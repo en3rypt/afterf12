@@ -5692,3 +5692,111 @@ Added by the coordinator, not the planner.
 - **Not built: approval on the Mac.** 38.1 shows that it cannot be made safe on a plain-HTTP setup page. The direction asked for it, so this is open until the user decides (38.11, point 1). Nothing in tasks E0 to E6 depends on that decision.
 - **Built: tasks E0 to E6 of 38.8.**
 - **A limit changed.** 38.7 raises the phone page's source limit from 81,920 to 83,968 bytes. The download limit of 32,768 bytes, which is what a phone loads, is unchanged.
+
+---
+
+## 39. Follow-ups 24
+
+I read the committed code for points 1 to 3. I ran nothing. Two small changes follow: **E2b** (point 1) and **E4b** (point 3). Point 2 needs no code.
+
+### 39.1 The three open points
+
+**1. Notice and approvals: change (E2b, `web/phone/app.js`).** The coder's suggestion is right, and is extended to approvals that arrive later. An approval always goes first:
+
+- The notice waits until the connection's first `approvals` event, and while any approval is waiting.
+- If one arrives while the notice is open, the notice closes. It comes back once no approval is waiting.
+- After a load or a return from being hidden, a waiting approval opens by itself, also over a notice that is still open.
+- A notice that the user dismissed stays dismissed.
+
+```js
+  // Shows the notice once for each certificate setup, and ends it with the
+  // setup. An approval goes first: the notice waits, or closes and comes back.
+  function offer() {
+    const port = data.state?.setup;
+    const waiting = data.approvals.items.length > 0;
+    if (offered && (!port || waiting)) {
+      const top = layers.at(-1) === offered;
+      offered.close(); // does nothing under another layer; asked again when that closes
+      if (top || (!port && !layers.includes(offered))) offered = null;
+    } else if (port && !offered && !waiting && !fresh && !layers.length && !document.hidden) {
+      offered = openPanel('setup', { port });
+    }
+  }
+```
+In `arrived()`:
+- The condition for opening by itself becomes `fresh && items.length && (!layers.length || layers.at(-1) === offered) && !document.hidden`.
+- After `fresh = false;` at the end, call `offer()`.
+
+The other calls of `offer()` stay. This also covers a case nobody reported: a setup that ends while the notice lies under an approval. The present code would then forget the notice and leave it open.
+
+**2. Order of the hub updates: no guard needed.** The wrong order can't happen. `held` is released before `hub.Update`, but `c.mu` is not: all callers of `setWindow` (`Do`, `View`, the timer, `stop`) hold it for the whole call, and `hub.Update` changes the state before it returns. So `prepare` and `cancel` can't overlap.
+- **Up to about a second late when the time ends, also after sleep:** acceptable. The setup page itself checks the clock on every request, so an old notice leads nowhere.
+- **The moment during `switch`:** acceptable. The plain port already refuses everyone, the old streams are being ended, and nobody can be connected over HTTPS yet.
+
+*Rule 35, new wording so that it says what is true:*
+- *Old:* "The notice carries only a port number, and only while a certificate is being set up and its window is open"
+- *New:* "The notice carries only a port number, and only while a certificate is being set up and its window is open. **It is withdrawn at once by `cancel`, by the end of `switch`, and within about a second when the time is over**"
+
+`TestRule35` stays as it is.
+
+**3. Button too long: change (E4b, `web/admin/own.js`).** The label becomes **"Install on another phone"**. It is 16 characters shorter, which should save more than the 62 px. No wrapping, for the reason the coder gave.
+
+### 39.2 Readings
+
+| # | Ruling |
+|---|---|
+| 4 | Accepted. It is useful when the user comes back to the deck's tab |
+| 5 | Accepted |
+| 6 | Accepted. The QR code on the Mac still leads to the new setup |
+| 7 | Accepted. It stays in hand check A, step 4 |
+| 8 | Accepted |
+| 9 | Accepted |
+| 10 | Accepted |
+| 11 | Accepted. The warning may be about another phone, so only its own "Done" or a new setup ends it |
+| 12 | Accepted |
+| 13 | Accepted |
+| 14 | Accepted, the 13 s with `-race` included |
+| 15 | Accepted. Only the setup handler can call `Opened`, so one check is enough |
+| 16 | Accepted. **This corrects 38.9:** `targetAddressSpace` is `'loopback'` for `127.*` and `'local'` for the private ranges. The user's check uses the second |
+| 17 | Accepted |
+| 18 | Accepted. It belongs there |
+
+### 39.3 Tasks
+
+| Task | Owns | Checks |
+|---|---|---|
+| **E2b** | `web/phone/app.js` | `make lint-web size-web` (expected about 82,700 of 83,968 source). In Chrome at 360 px against the mock, the cases below |
+| **E4b** | `web/admin/own.js` | On view at the normal column width, with "Go back?" armed: both buttons inside the column. If they still don't fit, stop and report the overlap |
+
+Both can run now, together and beside E5. Neither touches a contract, a rule test or an end-to-end test.
+
+*Cases for E2b, with a setup running:*
+1. Load with an approval waiting: the approval opens, no notice. Answer it: the notice appears.
+2. Load with nothing waiting: the notice appears.
+3. An approval arrives while the notice is open: the notice closes, the strip shows the approval. Answer it: the notice returns.
+4. Notice open, hide the page, an approval arrives, show the page: the approval opens by itself. Close it unanswered: the notice closes too, and the strip shows the approval.
+5. "Not now", then an approval comes and is answered: no notice.
+6. The setup ends while an approval lies over the notice. Close the approval: the notice goes as well.
+7. The Back button closes one layer at a time in cases 3, 4 and 6, and never leaves the page too early.
+
+**Accept the round:** `make check && make e2e && make app` after E2b, E4b and E5, with the measured sizes in the report.
+
+### 39.4 Hand checks: changed steps
+
+*In A of 38.10,* add after step 1:
+
+| # | Do this | You should see |
+|---|---|---|
+| 1a | If you have a Claude session open: before tapping anything, let Claude ask for a permission | The notice goes away and the top line shows the request. Answer it: the notice comes back |
+
+*In B of 38.10,* step 7 becomes:
+
+| # | Do this | You should see |
+|---|---|---|
+| 7 | Tap each of the two links in part 4 (Android only). After each, come back and choose what happened | One choice recorded for each link |
+
+All other steps stay. Two notes for B: type the Mac's address without `http://`. Each try is added to the results, so a second tap does no harm.
+
+### 39.5 Still open for the user
+
+Unchanged from 38.11: whether the second scan stays (recommended), and where, if at all, the test page may be published.
