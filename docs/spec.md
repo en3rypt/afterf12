@@ -3530,3 +3530,58 @@ Also, `SetLoginItem(true)` writes nothing if the file already has the same conte
 *Text for the user's hand check:* "Move Sidekey to its final folder, then turn on Start at login. If you move it later, open it once from the new place and the login item is corrected. A normal start keeps its data in `~/Library/Application Support/Sidekey`; delete that folder to start over."
 
 **Accept:** `go test -race ./internal/osx/shell && make lint-web && make app`. Until I1 is done, `make app` packages the placeholder, whose `minos` is already 13.0.
+
+---
+
+## 22. Follow-ups 11
+
+This section wins over sections 1–21. The CSS below has not been run.
+
+**U2-fix2** can start now. Its files are `web/phone/approval.js`, `web/phone/sheets.css`, and `internal/model/testdata/approvals/command-long.json`.
+
+### 1. Real lines and wrapped rows: number the real lines of a command
+
+Indentation alone can be imitated by the command itself. A line number in its own column cannot, because the command's text never reaches that column. A row with a number is a new line; a row without one continues the line above. Blank lines and leading spaces show too, since every real line has its number.
+
+*`approval.js`:* give the body its kind:
+```js
+    const body = el('div', { class: 'ap-body', tabindex: '0', 'data-body': item.bodyKind }, /* as today */);
+```
+
+*`sheets.css`,* after the `.ln` rule:
+```css
+/* A number marks each real line of a command; a wrapped row has none. */
+.ap-body[data-body="command"] { counter-reset: ln; }
+[data-body="command"] .ln { position: relative; padding-left: 32px; text-indent: 0; counter-increment: ln; }
+[data-body="command"] .ln::before {
+  content: counter(ln); position: absolute; top: 0; left: 0; width: 26px;
+  color: var(--faint); font-size: 11px; text-align: right;
+}
+```
+
+- The numbers show for one-line commands too, so the column always means the same thing.
+- **Diffs, JSON and plain text keep the hanging indent, without numbers.** In a diff, every added or removed line starts with a coloured `+` or `-` in the first column, and wrapped rows start further in. Only an unchanged context line can look like a wrapped row, and it changes nothing. Numbers there could also be mistaken for line numbers in the file.
+
+*Fixture `command-long.json`:* keep 60 lines, and replace two of them, so the case stays covered:
+- line 2: `echo "step 2 with a text that is long enough to wrap on every phone in portrait and in landscape"`
+- line 3: `  rm -rf build` (starts with two spaces)
+
+### 2. `whole(node)` also checked in `onHold`: confirmed
+
+That is what the comment asks for. Keep it.
+
+### 3. Size: both limits stay
+
+This change adds about 450 bytes of source, so it fits in the 1,671 left. Roughly 1.2 KB then remains for fixes after the real-phone test. If one of those does not fit, stop and report as before; correctness comes first, and the planner will then decide about the source limit.
+
+### 4. Readings: all confirmed
+
+### Acceptance
+
+`make lint-web size-web`, `go test -race ./internal/model ./cmd/mockdeck`, then under mockdeck in Chrome at 360×640 and 640×360, with `/mock/1` until each item appears:
+1. `command-long`: line 2 wraps, and its wrapped rows have no number. Line 3 has the number 3, and its two leading spaces are visible.
+2. Numbers 9, 10 and 60 are right-aligned and do not touch the text.
+3. `command-tap` shows "1".
+4. `diff`, `mcp` and `plan` show no numbers and look as before.
+5. Approve still unlocks only at the end of `command-long`.
+6. New screenshots of `command-long` at both sizes.
