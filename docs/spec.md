@@ -3852,3 +3852,181 @@ It hardly matters, since the product never makes such links, but the code should
 6. On failure, print the agent's stderr, `deck.log` and the duration.
 
 **Accept for I1-fix:** `make check` five times, then `make build`, and the I1 checks of section 5 once more.
+
+---
+
+## 26. Follow-ups 15
+
+This section wins over sections 1–25. The planner read `layout.js` and `layout.css`; the code below has not been run.
+
+**U4-fix2** can start now. Its files are `web/admin/layout.js` and `web/admin/layout.css`. U5-fix edits neither.
+
+### 1. Editor height: the grid scales
+
+The editor must work without scrolling the grid from **960×620 of window content**. At 720 px of visible page height, keys have their full 88×92 px. Below that the rows get lower, down to 62 px, exactly as keys do on a low phone. Only below that does the area scroll. The line stays under the grid, and its space is always reserved, so nothing jumps.
+
+In `layout.js` give the line a class: `el('p', { class: 'error l-say', role: 'alert' })`. In `layout.css` replace the rules for `.l-board`, `.l-grid`, `.cell img` and `.cell .label`:
+
+```css
+/* The page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart. Rows get lower in a
+   low window, down to 62 px. */
+.layout .l-board {
+  container-type: size;
+  flex: 1 1 0;
+  width: 370px;
+  min-height: 402px;
+  max-height: 582px;
+}
+.layout .l-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 88px);
+  grid-auto-rows: calc((100cqh - 30px) / 6);
+  gap: 6px;
+}
+.layout .l-say { flex: none; min-height: 22px; }
+
+.layout .cell { container-type: size; }
+.layout .cell img {
+  width: min(48cqmin, 100cqh - 36px);
+  height: min(48cqmin, 100cqh - 36px);
+}
+.layout .cell .label {
+  position: absolute; right: 3px; bottom: 7px; left: 3px; overflow: hidden;
+  font: var(--t-key); text-align: center; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Two lines where there is room, as on the phone */
+@container (min-height: 84px) {
+  .layout .cell .label {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow-wrap: anywhere; text-wrap: balance; white-space: normal;
+  }
+  .layout .cell img {
+    width: min(48cqmin, 100cqh - 50px);
+    height: min(48cqmin, 100cqh - 50px);
+  }
+}
+```
+Keep the other `.cell` properties. The toolbar rows get `flex: none`.
+
+### 2, 3, 5–9. Drafts: simpler rule, new code
+
+The earlier draft logic put the unfinished key into the configuration and tried to take it out again. That caused all of these cases. **New rule: an unfinished key is never in the configuration.** It is held beside it and only drawn in its place. This covers new keys, existing keys whose action is switched, and keys whose value is erased.
+
+Replace the draft code and `change` with:
+
+```js
+  let draft = null; // {key, page}: a key that lacks its value, kept out of config
+
+  const lacks = (key) => NEEDS[key.action.type] && !key.action[NEEDS[key.action.type]];
+
+  function dropDraft(keepId) {
+    if (!draft || draft.key.id === keepId) return;
+    draft = null;
+    typing = null;
+  }
+
+  function remember() {
+    past.push(snapshot());
+    if (past.length > MAX_UNDO) past.shift();
+    future = [];
+  }
+
+  function commit() {
+    notice = '';
+    inUse = '';
+    clearTimeout(waiting);
+    const mine = ++newest;
+    save(config);
+    // A save that succeeds takes the red lamp away. whenSaved sends at once,
+    // so the autosave goes first.
+    waiting = setTimeout(() => whenSaved().then(() => {
+      if (mine === newest) clearMark();
+    }, () => {}), SAVED_AFTER);
+  }
+
+  // Every change goes through here. Typing in one field is one step until blur.
+  function change(apply, field = null) {
+    if (draft) {
+      apply(); // it edits the draft, which is not in config
+      typing = field;
+      if (lacks(draft.key)) return;
+      const { key, page: id } = draft;
+      draft = null;
+      remember();
+      put(profile().pages.find((p) => p.id === id), key);
+      commit();
+      return;
+    }
+    const redo = future;
+    const first = !field || field !== typing;
+    if (first) remember();
+    typing = field;
+    apply();
+    const key = selectedKey();
+    if (key && lacks(key)) {
+      // Config goes back to before this edit; the key waits outside it.
+      draft = { key, page: pageId };
+      Object.assign(config, past.pop());
+      future = redo;
+      if (!first) save(config); // earlier letters of this edit may have been saved
+      return;
+    }
+    commit();
+  }
+```
+
+With it:
+- `selectedKey`: for a selected key, return `draft.key` if its ID matches, else look in the page as today.
+- `keyAt(slot)`: return `draft.key` first if `draft.page === page().id` and its slot matches.
+- `normalize`: a selected key is also "there" if it is the draft and `draft.page === pageId`.
+- `place`: if `lacks(key)`, set `selection = { type: 'key', id: key.id }` **before** `change(() => put(on, key))`. Remove `before`, `depth`, `draftKey` and `unfinished`.
+- `travel`: at the start,
+```js
+    if (draft) {
+      draft = null;
+      typing = null;
+      if (from === past) { // the first undo closes the draft
+        render();
+        return;
+      }
+    }
+```
+- Everything that changes something other than the open key calls `dropDraft()` first: `place`, `placeStarter`, `addPage`, `addProfile`, `dropOnCell`, `onDrop`, and Alt+arrow and Delete on another key. `select` calls `dropDraft(next?.id)`. This confirms the coder's additions.
+- A draft cannot be moved: `dragstart` on it calls `preventDefault()`, and Alt+arrow on it does nothing. "Remove key" and Delete on it call `dropDraft()`, clear the selection and render.
+
+What the user now sees:
+
+| Case | Result |
+|---|---|
+| Redo after undoing an open draft (5) | The draft is gone; nothing empty comes back |
+| Full undo history (6) | No empty undo steps |
+| Draft dropped on a tab (7) | Can't be dragged until it has a value |
+| Value erased, then left (8) | The key keeps the value from before the erasing |
+| Existing key switched to an action without a value, then left (9) | The key keeps its old action |
+
+### 4. Readings: confirmed, with one change
+
+- Lamp above the outline, the removing area, the form for every starter with a project, and "This page is full" first: confirmed.
+- **A refused key in another profile must show somewhere.** In `markLamps`, the profile list gets the red lamp also when the refused item is not in the profile shown:
+```js
+    const here = !!invalid && profile().pages.some((p) => p.id === invalid.id
+      || p.keys.some((k) => k.id === invalid.id));
+    pick.toggleAttribute('data-bad', !!invalid && !here);
+```
+  A refused profile is never "here", so it is still marked as today.
+
+### 10. Starter notes: nothing to do
+
+`layout.js` uses only the finished starter objects (`note`, `name`, `build` and so on). The parameter order of `macro()` is private to `starters.js`. The tooltips appear as soon as U5-fix lands.
+
+### Acceptance
+
+`make lint-web`, then under mockdeck in Chrome:
+1. At 960×700 and with 620 px of visible height: the whole grid and the line under it are visible; "Release to remove" appears without a jump. At 1280×800, keys are 88×92 px. With 10 pages whose tabs wrap, nothing overlaps.
+2. The five rows of the table above, each also followed by undo and redo.
+3. Drop "Open address" on a used key and type an address: one undo brings the old key back, one redo the new one.
+4. Watch the `PUT` requests during 2 and 3: no key in any of them has an empty address, text or shortcut name.
+5. Change something else and, within 400 ms, place "Copy text" and leave it: the first change is saved.
+6. The eight checks of section 18 again.
+7. A refused key in the second profile, seen from the first: the profile list has the red lamp. The mock refuses only names, so set this up by emptying a page name there and switching the profile.
+8. New screenshots at 960×700: grid with labels, "Release to remove", and a draft.
