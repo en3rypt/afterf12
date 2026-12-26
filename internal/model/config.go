@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 3
+	ConfigVersion = 4
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
@@ -127,12 +127,19 @@ type Settings struct {
 	Claude     ClaudeSettings `json:"claude"`
 	Codex      CodexSettings  `json:"codex"`
 	Look       LookSettings   `json:"look"`
+	Git        GitSettings    `json:"git"`
 }
 
 // LookSettings says how the deck looks on every phone.
 type LookSettings struct {
 	Style string `json:"style"` // Style* above
 	Theme string `json:"theme"` // Theme* above
+}
+
+// GitSettings says what is shown of the repositories of sessions.
+type GitSettings struct {
+	Show   bool `json:"show"`   // the Git status, read on this computer
+	GitHub bool `json:"github"` // ask GitHub about pull requests
 }
 
 // ClaudeSettings holds the Claude options.

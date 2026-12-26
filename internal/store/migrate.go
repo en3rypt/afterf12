@@ -30,6 +30,16 @@ var migrations = map[int]func(map[string]any) error{
 		settings["look"] = map[string]any{"style": model.StyleMatte, "theme": model.ThemeGraphite}
 		return nil
 	},
+	// Version 4 added Git. Its status stays on this computer and is shown;
+	// GitHub is asked only once the user says so.
+	3: func(doc map[string]any) error {
+		settings, ok := doc["settings"].(map[string]any)
+		if !ok {
+			return errors.New("no settings")
+		}
+		settings["git"] = map[string]any{"show": true, "github": false}
+		return nil
+	},
 }
 
 // migrate brings data from the version from to the current one.

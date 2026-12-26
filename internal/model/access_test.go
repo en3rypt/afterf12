@@ -157,7 +157,7 @@ func TestValidMay(t *testing.T) {
 		{"all", FullControl(), true},
 		{"all, other order", List[string]{MaySessions, MayApprove, MayMacros, MayKeys}, true},
 		{"unknown", List[string]{"type"}, false},
-		{"unknown after a known one", List[string]{MayKeys, "read"}, false},
+		{"unknown after a known one", List[string]{MayKeys, "write"}, false},
 		{"empty name", List[string]{""}, false},
 		{"other case", List[string]{"Keys"}, false},
 		{"repeat", List[string]{MayKeys, MayKeys}, false},

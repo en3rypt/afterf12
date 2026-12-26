@@ -162,6 +162,11 @@ type Session struct {
 	StartedAt int64  `json:"startedAt"`
 	Stopping  bool   `json:"stopping"`
 	CanStop   bool   `json:"canStop"`
+	// What is known about the session's folder and its work. Left out when
+	// there is nothing to say.
+	Repo *RepoView `json:"repo,omitempty"`
+	Test *TestView `json:"test,omitempty"`
+	Note string    `json:"note,omitempty"` // a problem for the tile
 }
 
 // Run is one execution of a macro.

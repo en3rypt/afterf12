@@ -56,7 +56,7 @@ func wantMay(t *testing.T, s *Store, want map[string][]string) {
 		if got := s.May(d.ID); !slices.Equal(got, rights) {
 			t.Errorf("%s: May = %v, want %v", d.ID, got, rights)
 		}
-		for _, right := range append(model.FullControl(), "type", "") {
+		for _, right := range append(model.Rights(), "type", "") {
 			if got, want := model.Allows(d.May, right), slices.Contains(rights, right); got != want {
 				t.Errorf("%s: allows %q = %v, want %v", d.ID, right, got, want)
 			}
@@ -78,7 +78,7 @@ func TestRule43(t *testing.T) {
 		)
 		write(t, dir, devicesName, content)
 		s := open(t, dir)
-		want := map[string][]string{"d_1": nil, "d_2": nil, "d_3": nil, "d_4": nil, "d_5": {"keys"}}
+		want := map[string][]string{"d_1": nil, "d_2": nil, "d_3": nil, "d_4": nil, "d_5": {"keys", "read"}}
 		wantMay(t, s, want)
 		if _, ok := s.DeviceKey("d_1"); !ok {
 			t.Error("a phone without rights is not paired")

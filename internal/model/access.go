@@ -8,6 +8,9 @@ const (
 	MayMacros   = "macros"
 	MayApprove  = "approve"
 	MaySessions = "sessions"
+	// MayRead shows titles and names, and only over an encrypted connection. It
+	// is not part of full control.
+	MayRead = "read"
 )
 
 // actionNeeds is the right each action type needs. The reserved input types are
@@ -26,14 +29,20 @@ var actionNeeds = map[string]string{
 	ActProfile:         "",
 }
 
-// FullControl returns all rights, in this order.
+// FullControl returns the rights of full control, in this order.
 func FullControl() List[string] {
 	return List[string]{MayKeys, MayMacros, MayApprove, MaySessions}
 }
 
+// Rights returns every right a phone can have, in this order: those of
+// FullControl and MayRead.
+func Rights() List[string] {
+	return append(FullControl(), MayRead)
+}
+
 // Allows reports whether may contains need. An empty or unknown need is never allowed.
 func Allows(may List[string], need string) bool {
-	return slices.Contains(FullControl(), need) && slices.Contains(may, need)
+	return slices.Contains(Rights(), need) && slices.Contains(may, need)
 }
 
 // ValidMay reports whether may is not nil, holds only known rights and none twice.
@@ -41,7 +50,7 @@ func ValidMay(may List[string]) bool {
 	if may == nil {
 		return false
 	}
-	known := FullControl()
+	known := Rights()
 	for i, right := range may {
 		if !slices.Contains(known, right) || slices.Contains(may[:i], right) {
 			return false

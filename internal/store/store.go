@@ -378,7 +378,7 @@ func (s *Store) Devices() []model.Device {
 }
 
 // May returns what the device may do: the known rights it has, in the order of
-// model.FullControl. An unknown phone has none.
+// model.Rights. An unknown phone has none.
 func (s *Store) May(id string) model.List[string] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -387,7 +387,7 @@ func (s *Store) May(id string) model.List[string] {
 		return nil
 	}
 	var may model.List[string]
-	for _, right := range model.FullControl() {
+	for _, right := range model.Rights() {
 		if model.Allows(s.devices.Devices[i].May, right) {
 			may = append(may, right)
 		}

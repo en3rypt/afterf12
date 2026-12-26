@@ -54,6 +54,7 @@ func DefaultConfig(pinned []platform.App, hasAgent bool) model.Config {
 			Claude:     model.ClaudeSettings{Hold: model.HoldHandoff},
 			Codex:      model.CodexSettings{Ask: true},
 			Look:       model.LookSettings{Style: model.StyleMatte, Theme: model.ThemeGraphite},
+			Git:        model.GitSettings{Show: true, GitHub: false},
 		},
 		Projects: model.List[model.Project]{},
 		Prompts:  model.List[model.Prompt]{},

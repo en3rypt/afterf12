@@ -328,7 +328,7 @@ func TestBrokenWithoutBackup(t *testing.T) {
 }
 
 func TestNewerRefused(t *testing.T) {
-	const newer = `{"version":4,"something":"new"}`
+	const newer = `{"version":5,"something":"new"}`
 	for _, name := range []string{"config.json", "devices.json"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -368,7 +368,7 @@ func TestMigrate(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	save(t, s, defaults(t))
-	old := strings.Replace(read(t, dir, "config.json"), `"version": 3,`, `"version": 0, "old": 1,`, 1)
+	old := strings.Replace(read(t, dir, "config.json"), `"version": 4,`, `"version": 0, "old": 1,`, 1)
 	write(t, dir, "config.json", old)
 
 	c, _ := open(t, dir).Config()
@@ -639,7 +639,7 @@ func TestSaveRefusesVersion(t *testing.T) {
 	before := read(t, dir, "config.json")
 
 	c, rev := s.Config()
-	c.Version = 4
+	c.Version = 5
 	_, err := s.SaveConfig(c, rev)
 	var verr *ValidationError
 	if !errors.As(err, &verr) || verr.Error() != "version: Unknown value" {

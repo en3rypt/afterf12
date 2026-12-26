@@ -27,6 +27,16 @@ type Event struct {
 	Pid                                          int
 	Detail                                       string // notification type, error or reason
 	Background                                   bool
+	Test                                         *TestRun // the test command that just ran, if its result is known
+	Edited                                       bool     // the agent has edited files
+	Pushed                                       bool     // the agent ran git push or a gh pr command
+}
+
+// TestRun is the result of one test command: the name to show, never the
+// command, and whether it passed.
+type TestRun struct {
+	Name string
+	OK   bool
 }
 
 // Can says what an agent is able to do.
