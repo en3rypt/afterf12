@@ -4188,3 +4188,302 @@ Add the case; it is the reason for the bound, and the installed hook text takes 
 - `TestMacroRun`, extended: a macro whose first step fails with "Keep going" ends `ok`, and `GET /admin/macro/run` has `"failed":[1]`.
 
 **Accept for all:** `make check && make e2e && make app`.
+
+---
+
+## 28. Bring a session's own tab to the front
+
+This section wins over sections 1–27. The facts marked "checked" were checked read-only, and no Apple Event was sent. The code has not been compiled. It follows the user's report that "Bring to front" brought iTerm forward but did not switch to the session's tab.
+
+### 28.0 Corrections
+
+| Earlier | Now |
+|---|---|
+| Section 2, item 7f: "Exact iTerm tab: needs an Automation permission prompt; deferred" | **Wrong.** iTerm2 has a documented link that reveals one session, and it needs no permission. The rule "no permission prompts" stays intact |
+
+### 28.1 Mechanism
+
+iTerm2 gives every session an ID, which programs started in it inherit as `ITERM_SESSION_ID`. Opening `iterm2:reveal?sessionid=<ID>` brings that session's window, tab and split pane to the front.
+
+Checked:
+- iTerm2's documentation describes the link and lists it as safe to trigger from other apps. Its changelog has it since 3.5.0; this Mac has 3.6.4.
+- The 3.6.4 source accepts exactly this form (no slashes) and compares only the part after the first `:`. A moved tab is therefore still found, because `w0t1p0` is ignored.
+- All four iTerm sessions here carry a valid ID, and an ordinary process of the same user can read it. No hooks are needed for this.
+
+| | iTerm2 link | Apple Events by tty |
+|---|---|---|
+| Permission | none | a macOS prompt per app, asked again for another build |
+| Info.plist | nothing | `NSAppleEventsUsageDescription` |
+| `./bin/deck` from a terminal | same behaviour | macOS holds the terminal responsible, not our app |
+| Finds split panes | yes | yes |
+
+**Decision: the link. No Apple Events in the product.**
+
+| Session runs in | "Bring to front" does |
+|---|---|
+| iTerm2 | the app, then its exact tab |
+| iTerm2, inside tmux | the app only: the inherited ID can belong to another tab |
+| Terminal.app, Ghostty, others | the app, as today. Terminal.app would need Apple Events |
+| Cursor, VS Code | the window with the session's folder, as today |
+| Background session | a new terminal attached to it, as today |
+
+Cursor's Claude extension also has a link for one session, and its code brings an open tab forward. It acts on whichever window is focused, though, and starts a **new** conversation if the session isn't found there. Deferred until the user asks for it.
+
+### 28.2 Code
+
+**Task J1** (alone; may run beside everything in section 29). Files:
+- `internal/platform/{platform,unsupported}.go`, `internal/platform/fake/fake.go`
+- `internal/osx/apps/*`, `internal/native/native_darwin.go`
+- `internal/actions/claude.go`, and the tests of these packages
+
+*`platform.go`,* new method:
+```go
+  // ProcessEnv returns one environment variable of a running process of this
+  // user. ok is false if the process, the variable or the right to read it is
+  // missing.
+  ProcessEnv(pid int, name string) (value string, ok bool)
+```
+- `Unsupported` returns `"", false`. The fake gets `SetEnv(pid int, name, value string)`.
+- *`osx/apps`:* `func ProcessEnv(pid int, name string) (string, bool)`. In C, `sysctl` with `CTL_KERN, KERN_PROCARGS2, pid`: skip `argc`, the program path, the padding zeros and `argc` arguments, then look for `name=`. Return only that value (at most 1024 bytes). **Overwrite the buffer with zeros before `free`:** it holds the process's whole environment, which can contain secrets. Nothing from it is logged. Every read stays inside the returned length.
+
+*`actions/claude.go`:*
+```go
+const itermID = "com.googlecode.iterm2"
+
+// itermSession is iTerm2's session ID, such as w0t1p0:<UUID>.
+var itermSession = regexp.MustCompile(`^w[0-9]{1,4}t[0-9]{1,4}p[0-9]{1,4}:[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$`)
+
+// itermLink returns the link that shows the iTerm2 tab a process runs in, or "".
+func itermLink(p platform.Platform, pid int) string {
+	if _, inside := p.ProcessEnv(pid, "TMUX"); inside {
+		return ""
+	}
+	id, ok := p.ProcessEnv(pid, "ITERM_SESSION_ID")
+	if !ok || !itermSession.MatchString(id) {
+		return ""
+	}
+	return "iterm2:reveal?sessionid=" + id
+}
+```
+In `jump`, after `OpenApp` succeeded: if `app.ID == itermID` and the link is not empty, call `OpenURL(ctx, link)`. If that fails, log "iTerm2 tab not shown" without the link and still return success, since the app is in front.
+
+**Safety:** the only outside value in the link is one that matched the expression above. No session name, prompt or path is ever part of it, and there is no script.
+
+**Tests**
+- `osx/apps`: `TestProcessEnv` starts a child with a known variable. It covers: found, missing, an empty value, a name that is only the start of another name, an argument that looks like `NAME=x`, a pid that has ended, and pid 1 (`false`).
+- `actions`: `TestJumpITermTab` (order: open app, then the exact link); `TestJumpITermWithoutTab` (tmux, no ID, malformed IDs such as one with `&` or a line break: app only); `TestJumpLinkFails` (still success); `TestJumpOtherApps` (no link).
+
+**Accept:** `go test -race ./internal/platform/... ./internal/osx/apps ./internal/native ./internal/actions && make check && make app`
+
+**Hand check by the user:** open three Claude sessions in iTerm: two tabs in one window, and one in a second window. From the phone, tap each session and "Bring to front". The right tab comes forward every time, also after dragging a tab to another place, and with one window minimised. macOS shows no prompt.
+
+---
+
+## 29. Private connection
+
+This section wins over sections 1–27. The planner read the documentation and Tailscale's current source, and checked this Mac read-only. Nothing was changed. It follows the user's request: "Make the connection private. Signed requests don't encrypt the HTTP page, commands or diffs. Offer a trusted HTTPS path, such as an opt-in private tailnet, before expanding beyond trusted Wi-Fi. Keep the editor Mac-only."
+
+**Tailscale is not installed on this Mac** (no app, no command, no running process). See 29.8.
+
+### 29.0 Corrections
+
+| Earlier | Now |
+|---|---|
+| Rule 4: the admin port accepts the same `Host` names as the phone port | Admin accepts only `localhost` and `127.0.0.1` |
+| Section 2, issue 4: `extraHosts` would serve HTTPS | Not used for it. The private name is kept separately and only the program sets it |
+| Rules 4, 5, 6, 8, 12, 13 | extended in 29.5 |
+
+### 29.1 What the user sees
+
+On the **Phones** page, above "Show code", a block "Connection". Nothing is contacted until "Make it private…" is clicked.
+
+| State | Text | Buttons |
+|---|---|---|
+| `wifi` (off) | "Wi-Fi: what the phone shows is sent unencrypted. Use this only on a network you trust." | Make it private… |
+| `missing` | "This needs Tailscale on this Mac and on the phone, signed in to the same account. <name> doesn't install it. Get it from tailscale.com." | Check again |
+| `stopped` | "Tailscale is installed but not connected. Open it and sign in." | Check again |
+| `nohttps` | "Your tailnet doesn't issue HTTPS certificates yet. Turn on MagicDNS and HTTPS Certificates on the DNS page of Tailscale's admin console." | Check again |
+| `busy` | "Tailscale already uses port 47802 for something else." | Check again |
+| `ready` | the plan below | Make private, Cancel |
+| `on` | "Private: phones connect encrypted, through your tailnet. The Wi-Fi port is closed." and the address | Go back to Wi-Fi |
+| `broken` | "Private, but not reachable: Tailscale is off, or its rule is missing. Phones can't connect. The Wi-Fi port stays closed." | Repair, Go back to Wi-Fi |
+
+**The plan (`ready`):**
+> - Tailscale will offer `https://<mac>.<tailnet>.ts.net:47802` inside your tailnet and pass it to <name> on this Mac.
+> - It runs: `tailscale serve --bg --https=47802 http://127.0.0.1:47800`
+> - The Wi-Fi port closes. Paired phones are removed and must be paired again, with Tailscale turned on.
+> - The name `<mac>.<tailnet>.ts.net` will appear in public certificate logs. Rename the Mac in Tailscale first if it says too much.
+> - Others in your tailnet can open the page, but can't use it without pairing.
+
+- "Go back to Wi-Fi" changes to "Go back? Phones must be paired again." and acts on the second click.
+- The two notes about macOS and trusted Wi-Fi show only in state `wifi`.
+- Pairing does not change: "Show code" draws a QR with the private address. The phone needs Tailscale installed, signed in and on. The first visit can take up to a minute while the certificate is made.
+- On the phone, the profile sheet ends with a line: "Private connection: encrypted" or "Wi-Fi connection: not encrypted".
+
+### 29.2 Mechanism
+
+New package `internal/tailnet`, standard library only. It runs the user's own command-line tool, at the first of:
+1. the flag `-tailscale <path>`
+2. `tailscale` on the resolved PATH
+3. `/usr/local/bin/tailscale`, `/opt/homebrew/bin/tailscale`
+4. `/Applications/Tailscale.app/Contents/MacOS/Tailscale`
+
+It runs with `TAILSCALE_BE_CLI=1`, empty stdin and a 20 s limit. With `-fake`, only the flag counts.
+
+| Purpose | Command | Used from it |
+|---|---|---|
+| State and name | `status --json --peers=false` | `BackendState == "Running"`; `Self.DNSName` without the final dot; HTTPS if `CertDomains` is not empty |
+| Current rules | `serve status --json` | `TCP`, `Web`, `AllowFunnel` |
+| On | `serve --bg --https=47802 http://127.0.0.1:<phone port>` | then the rules are read again and must be exactly ours |
+| Off | `serve --https=47802 off` | only if the rule is exactly ours |
+
+- **Never used:** `serve reset`, `funnel`, `up`, `set`, `cert`.
+- **Port 47802 on purpose:** Funnel, Tailscale's public sharing, can only use 443, 8443 and 10000. This port therefore cannot be made public by mistake.
+- **"Ours"** means: `TCP["47802"].HTTPS`; `Web["<name>:47802"]` has the single handler `/` with `Proxy` `http://127.0.0.1:<phone port>`; and no `AllowFunnel` for it. Nothing on 47802 → `none`. Anything else → `other`, which is never touched.
+- **HTTPS is not enabled by us.** `serve` can start an interactive step for that, so `CertDomains` is checked first and `nohttps` is shown.
+- **Certificates:** Tailscale obtains and renews them and ends the encryption on this Mac. The Mac's name and the tailnet's name are published in certificate logs. Page contents are not.
+- The rule survives restarts of the Mac and stays when our program is not running. That is why "Go back to Wi-Fi" removes it, and why it should be used before deleting the app.
+- The name, the command's output and tailnet details are never logged.
+
+```go
+package tailnet
+
+const Port = 47802
+type Info struct { Running, HTTPS bool; Name string }
+type Rule int
+const ( RuleNone Rule = iota; RuleOurs; RuleOther )
+
+func Find(path string) string                   // "" if there is none
+func New(bin, path string) *CLI
+func (c *CLI) Info(ctx context.Context) (Info, error)
+func (c *CLI) Rule(ctx context.Context, name string, phonePort int) (Rule, error)
+func (c *CLI) Reaches(ctx context.Context, port int) (bool, error) // any Proxy or TCPForward to this local port
+func (c *CLI) On(ctx context.Context, phonePort int) error
+func (c *CLI) Off(ctx context.Context) error
+func Command(phonePort int) string              // the text shown in the plan
+```
+A name must be a valid host name ending in `.ts.net`. Unknown JSON fields are ignored; a missing one counts as "not running" or "no HTTPS".
+
+### 29.3 The editor stays on this Mac
+
+Testable as rule 17 in 29.5. How a mistake is caught:
+1. The program only ever passes the phone port to Tailscale; the admin port is not a parameter anywhere in `tailnet`, apart from `Reaches`.
+2. The admin server refuses every request that came through a proxy, even if the user points Tailscale at port 47801 by hand. Its web proxy always adds `X-Forwarded-Host`, and the `Host` name is refused as well.
+3. A raw TCP rule adds no header, so it cannot be recognised that way. `Reaches(adminPort)` finds it, and the Phones page shows in `--bad`: "A Tailscale rule points at the editor's port. Remove it: the editor is meant for this Mac only." The sign-in token still protects the editor in that case.
+
+### 29.4 The plain Wi-Fi port
+
+- **Private on = phone port on `127.0.0.1` only.** Pairing over plain HTTP is then impossible.
+- **No silent fallback.** If Tailscale is off, phones cannot connect; the port never reopens to Wi-Fi by itself. Only "Go back to Wi-Fi" does that.
+- **Switching removes all paired phones,** in both directions. Their browser storage belongs to the old address, so they could not connect anyway. Keys made over an unencrypted page should also not live on.
+- The choice is stored in `<data>/private.json` (`{"version":1,"on":true,"name":"…"}`, 0600), not in `config.json`, so a save from the editor can never change it.
+- `-lan=off` still allows the private connection; it needs no network port.
+
+**Turning on:** state must be `ready` → run On → rule must be ours → store → bind the phone port to loopback → set the name → delete all devices and kick their streams. If a step before "store" fails, run Off if the rule is ours, and change nothing else.
+**Turning off:** store → clear the name → delete devices and kick → run Off if ours. The network port opens only at the next "Show code". If Off fails, the page says: "Tailscale still has the rule. To remove it, run: tailscale serve --https=47802 off". The leftover rule leads nowhere, because its `Host` name is refused.
+**Repair:** run On again. If the name changed, treat it like turning on, phones included.
+
+### 29.5 Security rules
+
+"Private" means the private connection is on; "the name" is the stored name with port 47802.
+
+| Rule | Change |
+|---|---|
+| 4 | **Phone port, private:** `Host` must be the name **and** `X-Forwarded-Proto` must be `https`; or `localhost`/`127.0.0.1` with the local port and no `X-Forwarded-*` header. IP addresses, `.local` and `extraHosts` get 403. **Private off:** as before; the name gets 403. **Admin port, always:** only `localhost` and `127.0.0.1` with its port |
+| 5 | Under the name, the own origin is `https://<name>:47802`; `http://` with the same host is refused |
+| 6 | Private: both ends of the connection must be loopback, checked **per request**, so a Wi-Fi connection opened before the switch is useless too |
+| 8 | Behind the proxy every request comes from `127.0.0.1`. For the failure limit only, private requests under the name are counted by the last valid address in `X-Forwarded-For` |
+| 13 | Private: `connect-src 'self'` only |
+| **17** new | The admin port answers 403 to any request with `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, or any header starting with `Tailscale-`, and to any connection whose two ends are not loopback. This includes pages, hooks and `/admin/open` |
+| **18** new | Private: the phone port listens on loopback only, after start, after "Show code" and after a wake |
+| **19** new | A request with `Tailscale-Funnel-Request` gets 403 on both ports |
+| **20** new | Identity headers from Tailscale (`Tailscale-User-*`) are never used, passed on or logged. Access still needs the device signature of rule 2 |
+| **21** new | Private and Tailscale unavailable: no request from the network is answered, and "Show code" fails with "The private connection isn't available" |
+| **22** new | Switching in either direction leaves no paired device, and every old key gets 401 |
+
+- **`.local` hop:** while private, `/ping` returns `"local":""`, so the pairing page never tries it. No page loads anything over HTTP, so there is no mixed content.
+- **Cookies** stay unused.
+- **Now protected:** reading and changing the traffic between phone and Mac, including the page itself.
+- **Still not protected:** a stolen unlocked phone (remove it on the Phones page), and malware running as the user.
+
+### 29.6 What HTTPS brings in this round
+
+| Feature | Now |
+|---|---|
+| Real wake lock | Yes, with no new code: `awake.js` already prefers it, and the video is then not loaded |
+| Use away from home | Yes, wherever both devices reach the tailnet |
+| Installable page, service worker | Deferred |
+| **Alerts on a locked phone** | **Deferred, and the best next step.** It needs a service worker, push encryption (possible with Go's standard library), and delivery through Google's or Apple's servers, which is its own decision for the user |
+
+**Phone page size:** both limits stay. This needs about 500 bytes of source; about 1.2 KB is left. The push round will need more, and the limits are ruled on then.
+
+### 29.7 Interfaces, tasks and tests
+
+*`internal/model/private.go`:*
+```go
+type PrivateView struct {
+	On      bool   `json:"on"`
+	State   string `json:"state"`   // ready | missing | stopped | nohttps | busy | on | broken
+	Address string `json:"address"` // https://name:47802, or ""
+	Command string `json:"command"` // what turning on runs
+	Exposed bool   `json:"exposed"` // a Tailscale rule points at the editor
+	Message string `json:"message,omitempty"`
+}
+type PrivateRequest struct { On bool `json:"on"` }
+```
+*`httpd.Deps`:*
+```go
+	Private Private
+
+type Private interface {
+	Host() string                                   // "name:47802" while on, else ""
+	View(ctx context.Context) model.PrivateView
+	Set(ctx context.Context, on bool) (model.PrivateView, error)
+}
+```
+Admin routes, with the usual token: `GET /admin/private` → `PrivateView`; `POST /admin/private` `PrivateRequest` → `PrivateView`. State `wifi` exists only on the page: off, and not asked yet. `GET` is sent when the page opens **only if** `GET /admin/system` says `"private":true` (new field in `SystemInfo`), else on the click.
+*`store`:* `Private() (on bool, name string)`, `SetPrivate(on bool, name string) error`, `DeleteAllDevices() error`.
+
+| Task | Owns | Depends on |
+|---|---|---|
+| **P1** Tailscale command | `internal/tailnet/*` | nothing |
+| **P2** Program and rules | `internal/model/{private,admin}.go`, `internal/store/*`, `internal/httpd/*`, `cmd/deck/*` (new `private.go`; flag `-tailscale`; `phonePort`) | P1 for the final wiring; start with an interface and a fake |
+| **P3** Pages | `web/admin/{phones.js,admin.css}`, `web/phone/{pair,panels}.js`, `cmd/mockdeck/*` (flag `-private <state>`, default `missing`; POST switches between `ready` and `on`) | the model types above |
+| **P4** End-to-end | `test/e2e/*` | P1, P2 |
+
+J1 (section 28), P1, P2 and P3 can run at the same time. P4 comes last.
+
+*P3, phone texts:*
+- `pair.js`: export `const SECURE = location.protocol === 'https:'`. The network error ends with "Check that Tailscale is on, on both." when secure, else as today. `mountHelp` does the same.
+- `mountProfiles`: the last line of 29.1.
+
+*Tests*
+- **P1**, with a stand-in script in a temporary folder that keeps its rules in a file: each state; malformed and partial JSON; `RuleOther` for another target, two handlers, or Funnel; Off never called for a rule that isn't ours; no command outside the table in 29.2; a limit hit; no output in errors.
+- **P2:** one test per changed or new rule (`TestRule04`, `05`, `06`, `08`, `13` extended; `TestRule17` to `TestRule22`); `TestPrivateOnFailsClean` (each step failing); `TestPrivateSurvivesRestart`; `TestPrivateNoFallback`; `TestConfigSaveKeepsPrivate`.
+- **P4:** the stand-in command, plus a small HTTPS proxy in the test that does what Tailscale's does: keeps `Host`, and sets `X-Forwarded-Host`, `-Proto`, `-For` and the identity headers. `TestPrivatePairAndPress` (turn on, pair, stream, press, approve through it); `TestPrivateClosesWifi`; `TestEditorNotThroughProxy` (the same proxy pointed at the admin port: 403 for page, API and hook); `TestBackToWifi`.
+
+**No agent runs a real `tailscale` command,** not even `status`. Its output names the user's devices.
+
+**Accept:** `make check && make e2e && make app`, and the Phones page in Chrome in all states of 29.1.
+
+**Hand check by the user** (needs 29.8 settled first):
+1. Install Tailscale on the Mac and the Android phone, and sign in to the same account.
+2. Phones page → "Make it private…". Follow what it asks, read the plan, then "Make private".
+3. "Show code", scan. Chrome shows a lock and the deck works; the profile sheet says "Private connection: encrypted".
+4. Turn Wi-Fi off on the phone, keep Tailscale on: the deck still works over mobile data.
+5. On the Wi-Fi, open `http://<Mac's IP>:47800` on the phone: it must not load.
+6. On the phone, open `https://<name>:47801`: it must not load.
+7. Turn Tailscale off on the phone: "Can't reach …". Turn it on: it returns.
+8. Leave the deck open for 10 minutes: the screen stays on.
+9. "Go back to Wi-Fi": the old phone entry is gone, and `tailscale serve status` no longer lists port 47802.
+
+### 29.8 Note for the user
+
+The private connection needs Tailscale on the Mac and on the phone. It is not installed on this Mac, and the product does not install it. On a company Mac, Tailscale is a VPN that would let the phone reach a program that can run commands on the Mac from anywhere; that is a bigger step than home Wi-Fi and could conflict with a company VPN, so IT should be asked before installing it. The Mac's name would appear in public certificate logs, so a neutral name should be chosen in Tailscale first. Until then the product is for home Wi-Fi only. Section 28 does not depend on any of this.
+
+### 29.9 Not verified
+
+- Any real run of Tailscale: its current source and documentation were read, not the version the user would install.
+- How the App Store version of the command behaves when started by the program.
+- Streaming through its proxy for hours; the 15 s heartbeat should keep it open.
+- Whether the company's MDM, Falcon or web filter blocks it.
