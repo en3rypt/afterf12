@@ -1,1 +1,188 @@
 /* Styles of the layout editor. */
+
+.layout {
+  display: flex;
+  gap: var(--s4);
+  height: 100%;
+}
+
+.layout .l-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+  min-width: 0;
+  overflow: auto;
+}
+
+.layout :is(.l-bar, .l-tabs) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s2);
+}
+
+.layout .l-profile {
+  max-width: 200px;
+}
+
+.layout .l-tab {
+  display: block;
+  position: relative;
+  max-width: 160px;
+  overflow: hidden;
+  line-height: 32px;
+  text-overflow: ellipsis;
+}
+
+/* The lamp of the current page and of the chosen symbol */
+.layout :is(.l-tab, .l-symbols button)[data-on]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 8px;
+  left: 8px;
+  height: var(--lamp);
+  background: var(--text);
+}
+
+/* The page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart */
+.layout .l-board {
+  flex: none;
+  width: 370px;
+}
+
+.layout .l-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 88px);
+  grid-auto-rows: 92px;
+  gap: 6px;
+}
+
+.layout .cell {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--well);
+}
+
+.layout .cell[data-key] {
+  background: var(--key);
+}
+
+.layout .cell > * {
+  pointer-events: none;
+}
+
+.layout .cell .art {
+  position: absolute;
+  top: 13px;
+  right: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.layout .cell img {
+  width: calc(88px * 0.48);
+  height: calc(88px * 0.48);
+}
+
+.layout .cell b {
+  font: var(--t-title);
+  line-height: 28px;
+}
+
+.layout .cell .label {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  left: 8px;
+  overflow: hidden;
+  font: var(--t-key);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The selected key and the drop target */
+.layout .cell:is([data-selected], [data-drop]) {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+/* While something is dragged, only the drop target is outlined. */
+.layout[data-dragging] .cell:not([data-drop]) {
+  outline: none;
+}
+
+/* Panel */
+.layout .panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+.layout .panel > * {
+  flex: none;
+}
+
+.layout .panel > .btn {
+  align-self: flex-start;
+}
+
+.layout .panel textarea {
+  resize: vertical;
+}
+
+.layout .panel h2 {
+  padding: 0 var(--s2) var(--s1);
+  color: var(--dim);
+  font: var(--t-strip);
+}
+
+.layout .l-item {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s2);
+  overflow: hidden;
+  cursor: grab;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout .l-symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 32px);
+  gap: var(--s1);
+}
+
+.layout .l-symbols button {
+  display: grid;
+  position: relative;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--key);
+}
+
+.layout .l-apps {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.layout .l-apps span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout .l-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
