@@ -51,13 +51,26 @@ func hmacSHA256(key []byte, message string) []byte {
 // send makes one request and returns the status and the body.
 func send(t *testing.T, client phoneHTTP, method, url string, header http.Header, body []byte) (int, []byte) {
 	t.Helper()
+	status, _, data := exchange(t, client, method, url, "", header, body)
+	return status, data
+}
+
+// exchange makes one request and returns the status, the headers and the body.
+// host, if not "", is sent as the Host in place of the address's own.
+func exchange(t *testing.T, client phoneHTTP, method, url, host string, header http.Header, body []byte) (int, http.Header, []byte) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header = header
+	if header != nil {
+		req.Header = header
+	}
+	if host != "" {
+		req.Host = host
+	}
 	started := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
@@ -68,7 +81,7 @@ func send(t *testing.T, client phoneHTTP, method, url string, header http.Header
 	if err != nil {
 		t.Fatalf("%s %s after %v: %v", method, req.URL.Path, time.Since(started), err)
 	}
-	return resp.StatusCode, data
+	return resp.StatusCode, resp.Header, data
 }
 
 func marshal(t *testing.T, v any) []byte {
@@ -280,17 +293,23 @@ func (d *deck) phoneURL(path string) string { return "http://127.0.0.1:" + strco
 // body.
 func (d *deck) admin(t *testing.T, method, path string, body any) []byte {
 	t.Helper()
+	status, data := d.adminTry(t, method, path, body)
+	if status != http.StatusOK {
+		t.Fatalf("%s %s: %d %s", method, path, status, data)
+	}
+	return data
+}
+
+// adminTry sends one request of the editor and returns the answer as it is.
+func (d *deck) adminTry(t *testing.T, method, path string, body any) (int, []byte) {
+	t.Helper()
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+d.token)
 	if method != http.MethodGet {
 		h.Set("Origin", d.adminURL(""))
 		h.Set("Content-Type", "application/json")
 	}
-	status, data := send(t, d.client, method, d.adminURL(path), h, marshal(t, body))
-	if status != http.StatusOK {
-		t.Fatalf("%s %s: %d %s", method, path, status, data)
-	}
-	return data
+	return send(t, d.client, method, d.adminURL(path), h, marshal(t, body))
 }
 
 type device struct {
@@ -308,15 +327,22 @@ func (d *deck) devices(t *testing.T) []device {
 // read it but is not paired yet: it signs with the code's secret.
 func (d *deck) offer(t *testing.T) *phone {
 	t.Helper()
+	// With the network off, the address is the loopback one.
+	return d.offerAt(t, d.phoneURL(""), d.client)
+}
+
+// offerAt is offer for a phone that reaches the program at base, through client.
+// The pairing address must start with base.
+func (d *deck) offerAt(t *testing.T, base string, client phoneHTTP) *phone {
+	t.Helper()
 	answer := decode[struct {
 		PairID string `json:"pairId"`
 		URL    string `json:"url"`
 		QR     string `json:"qr"`
 	}](t, d.admin(t, "POST", "/admin/pair", nil))
-	// With the network off, the address is the loopback one.
-	rest, ok := strings.CutPrefix(answer.URL, d.phoneURL("/#p="))
+	rest, ok := strings.CutPrefix(answer.URL, base+"/#p=")
 	if !ok {
-		t.Fatalf("pairing address does not start with %s", d.phoneURL("/#p="))
+		t.Fatalf("pairing address does not start with %s", base+"/#p=")
 	}
 	id, secret, ok := strings.Cut(rest, ".")
 	if !ok || id != answer.PairID {
@@ -329,7 +355,7 @@ func (d *deck) offer(t *testing.T) *phone {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &phone{base: d.phoneURL(""), id: id, key: key, secret: secret, url: answer.URL, client: d.client}
+	return &phone{base: base, id: id, key: key, secret: secret, url: answer.URL, client: client}
 }
 
 // pairOnce sends the pairing request of a phone that holds a code.
@@ -365,7 +391,12 @@ func (p *phone) paired(t *testing.T, data []byte) *phone {
 // pair pairs a new phone.
 func (d *deck) pair(t *testing.T) *phone {
 	t.Helper()
-	offered := d.offer(t)
+	return pairOffered(t, d.offer(t))
+}
+
+// pairOffered pairs a phone that has read a code.
+func pairOffered(t *testing.T, offered *phone) *phone {
+	t.Helper()
 	status, data := offered.pairOnce(t, "Test phone")
 	if status != http.StatusOK {
 		t.Fatalf("pair: %d %s", status, data)

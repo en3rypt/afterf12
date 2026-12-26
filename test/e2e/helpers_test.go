@@ -224,6 +224,7 @@ type deck struct {
 	code   string // the sign-in code that was used for it
 	gone   bool   // the test has ended it itself
 	client phoneHTTP
+	flags  []string // further flags of this run
 }
 
 var editorLine = regexp.MustCompile(`(?m)^Editor: http://127\.0\.0\.1:(\d+)/#c=([A-Za-z0-9_-]+)\n`)
@@ -231,13 +232,13 @@ var editorLine = regexp.MustCompile(`(?m)^Editor: http://127\.0\.0\.1:(\d+)/#c=(
 // args are the flags of every run. They keep the program away from the real
 // system, the network, the user's data and the user's Claude settings.
 func (d *deck) args() []string {
-	return []string{
+	return append([]string{
 		"-dev", "-fake", "-lan=off", "-no-open",
 		"-port", strconv.Itoa(d.port), "-admin-port", strconv.Itoa(d.adminPort),
 		"-data", d.data,
 		"-claude", claudeBin,
 		"-claude-settings", d.settings,
-	}
+	}, d.flags...)
 }
 
 // command is one run of the program with this instance's flags.
@@ -248,8 +249,9 @@ func (d *deck) command() *exec.Cmd {
 }
 
 // startDeck starts the program, waits until it serves and signs in to the
-// editor's API. The program is stopped when the test ends.
-func startDeck(t *testing.T) *deck {
+// editor's API. flags are added to those of every run. The program is stopped
+// when the test ends.
+func startDeck(t *testing.T, flags ...string) *deck {
 	t.Helper()
 	dir := t.TempDir()
 	d := &deck{
@@ -258,6 +260,7 @@ func startDeck(t *testing.T) *deck {
 		settings: filepath.Join(dir, "claude-settings.json"),
 		roster:   filepath.Join(dir, "roster.json"),
 		client:   newHTTP(),
+		flags:    flags,
 	}
 	if err := os.Mkdir(d.home, 0o700); err != nil {
 		t.Fatal(err)
