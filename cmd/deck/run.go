@@ -33,11 +33,11 @@ import (
 	"deck/web"
 )
 
-const (
-	allAddresses = "0.0.0.0"
-	shutdownWait = time.Second            // for requests to finish
-	streamWait   = 500 * time.Millisecond // for streams to end once the hub is closed
-)
+const allAddresses = "0.0.0.0"
+
+// shutdownWait is how long requests get to finish when the program stops. Tests
+// lengthen it.
+var shutdownWait = time.Second
 
 // app is the running program.
 type app struct {
@@ -68,6 +68,7 @@ type app struct {
 	workers sync.WaitGroup
 
 	installed atomic.Bool // our hooks are in the user's settings
+	hooked    atomic.Bool // a hook event has arrived since the start
 
 	layoutMu  sync.Mutex
 	layoutRev int
@@ -101,6 +102,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	// A developer run stays out of the Claude folder. This is checked before
+	// anything is read or made there.
+	if opts.dev && opts.data != "" {
+		home, _ := os.UserHomeDir() // without one, nothing is known to be outside
+		if insideClaude(dataDir, home) {
+			fmt.Fprintf(stderr, "%s: %v\n", brand.ID, errDevSettings)
+			return 2
+		}
+	}
 
 	// A second launch asks the first to open the editor.
 	token, adminPort := store.Peek(dataDir)
@@ -113,7 +123,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// The editor's port is also the lock against two agents starting together.
 	adminListener, err := listen(loopback, adminPort)
 	if err != nil {
-		fmt.Fprintln(stderr, portInUse(adminPort))
+		fmt.Fprintln(stderr, portMessage(adminPort, portTaken(err)))
 		return 1
 	}
 	defer adminListener.Close()
@@ -225,6 +235,7 @@ func (a *app) assemble(cacheDir string) {
 		Describe: a.table.Describe,
 		OnChange: a.approvalsChanged,
 		OnEvent: func(e claude.Event) {
+			a.hooked.Store(true) // before the table's change is published
 			a.table.Apply(e)
 			a.poller.hookEvent()
 		},
@@ -319,21 +330,18 @@ func (a *app) start(adminListener net.Listener) {
 // stop ends everything. Held approvals go back to the computer first.
 func (a *app) stop() {
 	a.broker.ReleaseAll()
+	// This ends the streams, which would otherwise keep their server waiting.
+	a.hub.Close()
 	a.macros.Stop()
 	servers := []*http.Server{a.server, a.phone.server}
-	shutdown := func(limit time.Duration) {
-		ctx, cancel := context.WithTimeout(context.Background(), limit)
-		defer cancel()
-		var wg sync.WaitGroup
-		for _, s := range servers {
-			// A server that does not finish in time is closed below.
-			wg.Go(func() { _ = s.Shutdown(ctx) })
-		}
-		wg.Wait()
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownWait)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, s := range servers {
+		// A server that does not finish in time is closed below.
+		wg.Go(func() { _ = s.Shutdown(ctx) })
 	}
-	shutdown(shutdownWait)
-	a.hub.Close()
-	shutdown(streamWait)
+	wg.Wait()
 	for _, s := range servers {
 		_ = s.Close()
 	}
@@ -440,7 +448,7 @@ type phonePort struct {
 	lan     bool // -lan=on
 	addrs   func() []netip.Addr
 	listen  func(host string, port int) (net.Listener, error)
-	blocked func(port int) // the port is in use, or 0 once it is not
+	blocked func(port int, err error) // the port cannot be opened, or 0 once it can
 	log     *slog.Logger
 
 	mu       sync.Mutex
@@ -497,7 +505,7 @@ func (p *phonePort) bind(host string) error {
 	l, err := p.listen(host, p.port)
 	if err != nil {
 		p.log.Error("phone port not opened", "port", p.port, "err", err)
-		p.blocked(p.port)
+		p.blocked(p.port, err)
 		if had {
 			if back, berr := p.listen(loopback, p.port); berr == nil {
 				p.listener = back
@@ -508,7 +516,7 @@ func (p *phonePort) bind(host string) error {
 	}
 	p.listener, p.network = l, host == allAddresses
 	p.port = portOf(l)
-	p.blocked(0)
+	p.blocked(0, nil)
 	serve(p.server, l, p.log)
 	p.log.Info("phone port open", "address", l.Addr().String())
 	return nil

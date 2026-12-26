@@ -154,7 +154,7 @@ func testPhonePort(t *testing.T, lan bool, addrs []netip.Addr) (*phonePort, *fak
 		port:    freePort(t),
 		addrs:   func() []netip.Addr { return addrs },
 		listen:  ports.listen,
-		blocked: func(port int) { blocked = append(blocked, port) },
+		blocked: func(port int, _ error) { blocked = append(blocked, port) },
 		log:     slog.New(slog.DiscardHandler),
 	}
 	t.Cleanup(func() { p.server.Close() })

@@ -182,8 +182,12 @@ func (a *app) cli() *claudecli.CLI {
 }
 
 // hooksInstalled reports whether our hooks are in the settings file of the
-// user scope.
+// user scope, or one of them has called since the start: an install for one
+// project is only seen that way.
 func (a *app) hooksInstalled() bool {
+	if a.hooked.Load() {
+		return true
+	}
 	path, err := a.settingsPath(scopeUser, "")
 	if err != nil {
 		return false
@@ -199,7 +203,7 @@ func (a *app) publishSessions() {
 		// Read under the hub's lock, so that the latest call wins.
 		s.Sessions = a.table.View()
 		s.Claude.Roster = a.table.RosterState()
-		s.Claude.Installed = a.installed.Load()
+		s.Claude.Installed = a.installed.Load() || a.hooked.Load()
 	})
 }
 

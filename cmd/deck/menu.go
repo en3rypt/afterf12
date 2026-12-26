@@ -29,9 +29,10 @@ const browserLimit = 10 * time.Second
 
 // menuState is what the menu shows.
 type menuState struct {
-	phones  int // connected phones
-	pending int // approvals waiting
-	blocked int // the phone port that is in use, or 0
+	phones  int  // connected phones
+	pending int  // approvals waiting
+	blocked int  // the phone port that cannot be opened, or 0
+	other   bool // it cannot for another reason than that it is in use
 	login   bool
 }
 
@@ -39,7 +40,7 @@ type menuState struct {
 func statusText(s menuState) string {
 	switch {
 	case s.blocked != 0:
-		return portInUse(s.blocked)
+		return portMessage(s.blocked, !s.other)
 	case s.pending == 1:
 		return "1 approval waiting"
 	case s.pending > 1:
@@ -74,13 +75,16 @@ type menu struct {
 	ui      platform.UI // nil until the platform runs
 	pending int
 	blocked int
+	other   bool
 }
 
 func (m *menu) attach(ui platform.UI) { m.change(func() { m.ui = ui }) }
 
 func (m *menu) setPending(n int) { m.change(func() { m.pending = n }) }
 
-func (m *menu) setBlocked(port int) { m.change(func() { m.blocked = port }) }
+func (m *menu) setBlocked(port int, err error) {
+	m.change(func() { m.blocked, m.other = port, !portTaken(err) })
+}
 
 func (m *menu) refresh() { m.change(func() {}) }
 
@@ -96,6 +100,7 @@ func (m *menu) change(f func()) {
 		phones:  m.phones(),
 		pending: m.pending,
 		blocked: m.blocked,
+		other:   m.other,
 		login:   m.login(),
 	}))
 	m.ui.SetAttention(m.pending > 0)

@@ -24,11 +24,13 @@ const (
 	maxAdminBody = 8 << 20
 	maxPlans     = 5
 
-	hookHeader    = "X-Deck-Hook"
-	controlHeader = "X-Deck-Control"
-	hookPrefix    = "/hook/v1/"
-	devicePrefix  = "/admin/devices/"
+	hookHeader   = "X-Deck-Hook"
+	hookPrefix   = "/hook/v1/"
+	devicePrefix = "/admin/devices/"
 )
+
+// ControlHeader carries the control token of a second launch.
+const ControlHeader = "X-Deck-Control"
 
 type plan struct {
 	id string
@@ -162,7 +164,7 @@ func (a *admin) login(w http.ResponseWriter, r *http.Request) {
 
 // open shows the editor for a second launch.
 func (a *admin) open(w http.ResponseWriter, r *http.Request) {
-	if !same(r.Header.Get(controlHeader), a.d.Store.ControlToken()) {
+	if !same(r.Header.Get(ControlHeader), a.d.Store.ControlToken()) {
 		writeError(w, model.ErrAuth, msgOpenFromMenu)
 		return
 	}
