@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -77,9 +78,9 @@ func TestStreamOrder(t *testing.T) {
 	}
 	want := model.Hello{
 		Inst: r.store.Inst(), Name: brand.Name, Host: "macbook", OS: "macos", Version: brand.Version,
-		Now: hello.Now, Device: model.HelloDevice{ID: d.id, Name: "Pixel"}, KeepAwake: true,
+		Now: hello.Now, Device: model.HelloDevice{ID: d.id, Name: "Pixel", May: model.FullControl()}, KeepAwake: true,
 	}
-	if hello != want || time.Since(time.UnixMilli(hello.Now)).Abs() > time.Minute {
+	if !reflect.DeepEqual(hello, want) || time.Since(time.UnixMilli(hello.Now)).Abs() > time.Minute {
 		t.Errorf("hello = %+v", hello)
 	}
 	if seen := r.store.Devices()[0].LastSeen; seen == 0 {
@@ -642,7 +643,7 @@ func TestStatusOf(t *testing.T) {
 func TestOverTheNetwork(t *testing.T) {
 	r := newRig(t)
 	s := server(t, r.phone)
-	id, encoded, _ := r.pairing.New()
+	id, encoded, _ := r.pairing.New(model.FullControl())
 	secret, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		t.Fatal(err)

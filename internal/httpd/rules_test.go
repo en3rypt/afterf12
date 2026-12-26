@@ -436,7 +436,7 @@ func (r *rig) pairWith(id string, secret []byte, body string) (int, []byte) {
 
 func (r *rig) offer() (id string, secret []byte) {
 	r.t.Helper()
-	id, encoded, _ := r.pairing.New()
+	id, encoded, _ := r.pairing.New(model.FullControl())
 	secret, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		r.t.Fatal(err)

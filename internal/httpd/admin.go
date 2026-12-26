@@ -1,9 +1,11 @@
 package httpd
 
 import (
+	"bufio"
 	"context"
 	"crypto/subtle"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -196,7 +198,7 @@ func (a *admin) api(w http.ResponseWriter, r *http.Request) {
 	if id, ok := strings.CutPrefix(r.URL.Path, devicePrefix); ok && id != "" && !strings.Contains(id, "/") {
 		switch r.Method {
 		case http.MethodPatch:
-			a.renameDevice(w, r, id)
+			a.updateDevice(w, r, id)
 			return
 		case http.MethodDelete:
 			a.deleteDevice(w, id)
@@ -289,9 +291,32 @@ func (a *admin) path(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+// offered reads what the phone of a new code may do: everything without a body,
+// else what the body says. It answers itself if it cannot.
+func (a *admin) offered(w http.ResponseWriter, r *http.Request) (model.List[string], bool) {
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); errors.Is(err, io.EOF) {
+		return model.FullControl(), true
+	}
+	r.Body = io.NopCloser(body)
+	var req model.PairOfferRequest
+	if !a.read(w, r, &req) {
+		return nil, false
+	}
+	if !model.ValidMay(req.May) {
+		writeError(w, model.ErrInvalid, msgBadRequest)
+		return nil, false
+	}
+	return req.May, true
+}
+
 // newOffer makes a pairing code. Its address holds the secret and is never
 // logged.
 func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
+	may, ok := a.offered(w, r)
+	if !ok {
+		return
+	}
 	message := a.noCode(r.Context())
 	if message == "" {
 		message = a.noOwnCode()
@@ -317,7 +342,7 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.ErrFailed, "Can't listen on the network")
 		return
 	}
-	id, secret, expires := a.d.Pairing.New()
+	id, secret, expires := a.d.Pairing.New(may)
 	url := base + "/#p=" + id + "." + secret
 	matrix, err := a.d.Platform.QRMatrix(url)
 	if err != nil {
@@ -353,6 +378,7 @@ func (a *admin) view(d model.Device) model.DeviceView {
 		CreatedAt: d.CreatedAt,
 		LastSeen:  d.LastSeen,
 		Online:    a.d.Hub.Online(d.ID),
+		May:       a.d.Store.May(d.ID),
 	}
 }
 
@@ -389,12 +415,20 @@ func (a *admin) listDevices(w http.ResponseWriter, _ *http.Request) {
 
 var errNoPhone = &apiError{model.ErrNotFound, "No such phone"}
 
-func (a *admin) renameDevice(w http.ResponseWriter, r *http.Request, id string) {
-	var req model.RenameRequest
+// updateDevice renames a phone or changes what it may do, one of the two.
+func (a *admin) updateDevice(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.DeviceUpdate
 	if !a.read(w, r, &req) {
 		return
 	}
-	a.answer(w, done, a.rename(id, req.Name))
+	switch {
+	case (req.Name == nil) == (req.May == nil), req.May != nil && !model.ValidMay(*req.May):
+		writeError(w, model.ErrInvalid, msgBadRequest)
+	case req.Name != nil:
+		a.answer(w, done, a.rename(id, *req.Name))
+	default:
+		a.answer(w, done, a.setMay(id, *req.May))
+	}
 }
 
 func (a *admin) rename(id, name string) error {
@@ -407,6 +441,20 @@ func (a *admin) rename(id, name string) error {
 		return errNoPhone
 	}
 	return err
+}
+
+// setMay changes what a phone may do and then closes its streams, so that it
+// connects again and is told.
+func (a *admin) setMay(id string, may model.List[string]) error {
+	found, err := a.d.Store.SetDeviceMay(id, may)
+	switch {
+	case err != nil:
+		return err
+	case !found:
+		return errNoPhone
+	}
+	a.d.Hub.Kick(id)
+	return nil
 }
 
 func (a *admin) deleteDevice(w http.ResponseWriter, id string) {

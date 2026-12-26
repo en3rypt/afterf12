@@ -207,7 +207,8 @@ func (r *rig) addDevice(name string) device {
 	r.t.Helper()
 	d := device{id: model.NewID("d"), key: make([]byte, 32)}
 	rand.Read(d.key)
-	err := r.store.PutDevice(model.Device{ID: d.id, Name: name, Key: base64.RawURLEncoding.EncodeToString(d.key)})
+	err := r.store.PutDevice(model.Device{ID: d.id, Name: name, Key: base64.RawURLEncoding.EncodeToString(d.key),
+		May: model.FullControl()})
 	if err != nil {
 		r.t.Fatal(err)
 	}

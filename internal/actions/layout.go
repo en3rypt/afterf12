@@ -21,6 +21,8 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 		for _, page := range profile.Pages {
 			pageView := model.PageView{ID: page.ID, Name: page.Name, Kind: page.Kind}
 			for _, key := range page.Keys {
+				// An unknown type gets none; a press of it is refused all the same.
+				need, _ := model.NeedOf(key.Action.Type)
 				pageView.Keys = append(pageView.Keys, model.KeyView{
 					ID:    key.ID,
 					Slot:  key.Slot,
@@ -29,6 +31,7 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 					Kind:  key.Action.Type,
 					Ref:   ref(key.Action),
 					Hold:  key.Hold,
+					Need:  need,
 				})
 			}
 			view.Pages = append(view.Pages, pageView)

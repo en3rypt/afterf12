@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"deck/internal/actions"
 	"deck/internal/auth"
 	"deck/internal/model"
 )
@@ -223,21 +224,27 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string) {
 		return
 	}
 
-	switch get := r.Method == http.MethodGet; {
-	case get && r.URL.Path == "/api/events":
+	get := r.Method == http.MethodGet
+	// The stream reads the rights itself, once a change of them would close it.
+	if get && r.URL.Path == "/api/events" {
 		p.events(w, r, device)
+		return
+	}
+	// Read once, so that every check of this request agrees.
+	by := caller{device, p.d.Store.May(device)}
+	switch {
 	case get && r.URL.Path == "/api/run":
-		p.run(w, r)
+		p.run(w, r, by)
 	case post && r.URL.Path == "/api/press":
-		p.act(w, r, device, body, strict(p.press))
+		p.act(w, r, by, body, strict(p.press))
 	case post && r.URL.Path == "/api/approval":
-		p.act(w, r, device, body, strict(p.approval))
+		p.act(w, r, by, body, strict(p.approval))
 	case post && r.URL.Path == "/api/session":
-		p.act(w, r, device, body, strict(p.session))
+		p.act(w, r, by, body, strict(p.session))
 	case post && r.URL.Path == "/api/run/cancel":
-		p.act(w, r, device, body, strict(p.cancel))
+		p.act(w, r, by, body, strict(p.cancel))
 	case post && r.URL.Path == "/api/unpair":
-		p.act(w, r, device, body, strict(p.unpair))
+		p.act(w, r, by, body, strict(p.unpair))
 	default:
 		writeError(w, model.ErrNotFound, msgNotFound)
 	}
@@ -258,23 +265,29 @@ func (p *phone) refuse(w http.ResponseWriter, ip string, err error) {
 	writeError(w, model.ErrAuth, msgNotPaired)
 }
 
+// caller is a phone whose signature passed, with the rights it had then.
+type caller struct {
+	device string
+	may    model.List[string]
+}
+
 // action carries out a signed request with a body and returns the answer.
-type action func(ctx context.Context, device string, body []byte) (any, error)
+type action func(ctx context.Context, by caller, body []byte) (any, error)
 
 // strict decodes the body, refusing unknown fields, before handle sees it.
-func strict[T any](handle func(context.Context, string, T) (any, error)) action {
-	return func(ctx context.Context, device string, body []byte) (any, error) {
+func strict[T any](handle func(context.Context, caller, T) (any, error)) action {
+	return func(ctx context.Context, by caller, body []byte) (any, error) {
 		var req T
 		if model.DecodeStrict(bytes.NewReader(body), &req) != nil {
 			return nil, errBadRequest
 		}
-		return handle(ctx, device, req)
+		return handle(ctx, by, req)
 	}
 }
 
 // act applies the action rate and runs each request ID once.
-func (p *phone) act(w http.ResponseWriter, r *http.Request, device string, body []byte, run action) {
-	if !p.rate.allow(device) {
+func (p *phone) act(w http.ResponseWriter, r *http.Request, by caller, body []byte, run action) {
+	if !p.rate.allow(by.device) {
 		writeError(w, model.ErrLimited, "Too many presses")
 		return
 	}
@@ -286,7 +299,7 @@ func (p *phone) act(w http.ResponseWriter, r *http.Request, device string, body 
 		writeError(w, model.ErrInvalid, msgBadRequest)
 		return
 	}
-	entry, first := p.seen.begin(device, head.RID)
+	entry, first := p.seen.begin(by.device, head.RID)
 	if !first {
 		select {
 		case <-entry.done:
@@ -300,27 +313,33 @@ func (p *phone) act(w http.ResponseWriter, r *http.Request, device string, body 
 	defer func() { p.seen.finish(entry, status, answer) }()
 	// A phone that drops the connection sends the request again and gets this
 	// answer, so the work is not cut off with the connection.
-	v, err := run(context.WithoutCancel(r.Context()), device, body)
+	v, err := run(context.WithoutCancel(r.Context()), by, body)
 	status, answer = encodeReply(p.log, v, err)
 	writeBody(w, status, answer)
 }
 
-func (p *phone) press(ctx context.Context, _ string, req model.PressRequest) (any, error) {
-	return p.d.Actions.Press(ctx, req.KeyID, req.Held)
+func (p *phone) press(ctx context.Context, by caller, req model.PressRequest) (any, error) {
+	return p.d.Actions.Press(ctx, req.KeyID, req.Held, by.may)
 }
 
-func (p *phone) approval(_ context.Context, _ string, req model.ApprovalRequest) (any, error) {
+func (p *phone) approval(_ context.Context, by caller, req model.ApprovalRequest) (any, error) {
+	if !model.Allows(by.may, model.MayApprove) {
+		return nil, actions.ErrForbidden
+	}
 	if err := p.d.Broker.Decide(req.ID, req.Decision); err != nil {
 		return nil, err
 	}
 	return done, nil
 }
 
-func (p *phone) session(ctx context.Context, _ string, req model.SessionRequest) (any, error) {
-	return p.d.Actions.Session(ctx, req)
+func (p *phone) session(ctx context.Context, by caller, req model.SessionRequest) (any, error) {
+	return p.d.Actions.Session(ctx, req, by.may)
 }
 
-func (p *phone) cancel(_ context.Context, _ string, req model.CancelRequest) (any, error) {
+func (p *phone) cancel(_ context.Context, by caller, req model.CancelRequest) (any, error) {
+	if !model.Allows(by.may, model.MayMacros) {
+		return nil, actions.ErrForbidden
+	}
 	if err := cancelRun(p.d, req.RunID); err != nil {
 		return nil, err
 	}
@@ -338,16 +357,21 @@ func cancelRun(d Deps, id string) error {
 	return nil
 }
 
-func (p *phone) unpair(_ context.Context, device string, _ model.UnpairRequest) (any, error) {
-	if err := p.d.Store.DeleteDevice(device); err != nil {
+func (p *phone) unpair(_ context.Context, by caller, _ model.UnpairRequest) (any, error) {
+	if err := p.d.Store.DeleteDevice(by.device); err != nil {
 		return nil, err
 	}
-	p.d.Hub.Kick(device)
-	p.log.Info("phone unpaired", "device", device)
+	p.d.Hub.Kick(by.device)
+	p.log.Info("phone unpaired", "device", by.device)
 	return done, nil
 }
 
-func (p *phone) run(w http.ResponseWriter, r *http.Request) {
+// run tells the output of a run, to a phone that may see it.
+func (p *phone) run(w http.ResponseWriter, r *http.Request, by caller) {
+	if !model.Allows(by.may, model.MayMacros) {
+		writeError(w, actions.ErrForbidden.Code, actions.ErrForbidden.Message)
+		return
+	}
 	detail, found := p.d.Macros.Tail(r.URL.Query().Get("id"))
 	if !found {
 		writeError(w, model.ErrNotFound, msgNoRun)
@@ -391,7 +415,8 @@ func (p *phone) complete(offer, name, was string) (model.PairResponse, error) {
 	name = freeName(name, p.d.Store.Devices())
 
 	id := model.NewID("d")
-	key, err := p.d.Pairing.Complete(offer, id)
+	// The rights are those the code was made with; the phone has no say.
+	key, may, err := p.d.Pairing.Complete(offer, id)
 	if err != nil {
 		return none, err
 	}
@@ -402,6 +427,7 @@ func (p *phone) complete(offer, name, was string) (model.PairResponse, error) {
 		Key:       base64.RawURLEncoding.EncodeToString(key),
 		CreatedAt: now,
 		LastSeen:  now,
+		May:       may,
 	})
 	if err != nil {
 		return none, err

@@ -44,6 +44,19 @@ type Error struct{ Code, Message string }
 // Error returns the message.
 func (e *Error) Error() string { return e.Message }
 
+// ErrForbidden is what a phone is told that lacks the right to what it asks.
+var ErrForbidden = &Error{model.ErrForbidden, "Not allowed on this phone"}
+
+// permit refuses an action of a type that needs a right may lacks, and one of an
+// unknown type.
+func permit(action string, may model.List[string]) error {
+	need, known := model.NeedOf(action)
+	if !known || need != "" && !model.Allows(may, need) {
+		return ErrForbidden
+	}
+	return nil
+}
+
 // caused is a failure together with the error behind it, which is for the log
 // only. errors.As finds the *Error that may be shown.
 type caused struct {
@@ -110,9 +123,10 @@ func New(d Deps) *Actions {
 	return &Actions{d: d}
 }
 
-// Press runs the key with the ID. held says that the key was held down. A
-// failure is an *Error, found with errors.As.
-func (a *Actions) Press(ctx context.Context, keyID string, held bool) (model.ActionResponse, error) {
+// Press runs the key with the ID, if a phone that has the rights may run it.
+// held says that the key was held down. A failure is an *Error, found with
+// errors.As.
+func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.List[string]) (model.ActionResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
@@ -121,6 +135,10 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool) (model.Act
 	key, ok := findKey(config, keyID)
 	if !ok {
 		return none, &Error{model.ErrNotFound, "This key no longer exists"}
+	}
+	// The key that is checked is the one that is run.
+	if err := permit(key.Action.Type, may); err != nil {
+		return none, err
 	}
 	if key.Hold && !held {
 		return none, &Error{model.ErrHold, "Hold to run"}

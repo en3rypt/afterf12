@@ -72,6 +72,14 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string) {
 		cancel()
 		switch {
 		case err == nil:
+			// Read again each time: the text of requests is only for a phone
+			// that may answer them now.
+			if event == model.EvApprovals && !model.Allows(p.d.Store.May(device), model.MayApprove) {
+				if data, err = withoutItems(data); err != nil {
+					p.log.Error("approvals not emptied", "err", err)
+					return
+				}
+			}
 			if !send(frame(event, data)) {
 				return
 			}
@@ -84,6 +92,17 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string) {
 			return // the phone left or was removed
 		}
 	}
+}
+
+// withoutItems is an approvals event with the same revision and no requests.
+func withoutItems(data []byte) ([]byte, error) {
+	var head struct {
+		Rev int `json:"rev"`
+	}
+	if err := json.Unmarshal(data, &head); err != nil {
+		return nil, err
+	}
+	return json.Marshal(model.Approvals{Rev: head.Rev})
 }
 
 func (p *phone) hello(device model.Device) model.Hello {
@@ -99,7 +118,7 @@ func (p *phone) hello(device model.Device) model.Hello {
 		OS:        p.d.Platform.OS(),
 		Version:   brand.Version,
 		Now:       model.Ms(time.Now()),
-		Device:    model.HelloDevice{ID: device.ID, Name: device.Name},
+		Device:    model.HelloDevice{ID: device.ID, Name: device.Name, May: p.d.Store.May(device.ID)},
 		KeepAwake: config.Settings.KeepAwake,
 	}
 }

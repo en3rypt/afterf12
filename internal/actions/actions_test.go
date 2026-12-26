@@ -187,7 +187,7 @@ func TestPressTable(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newRig(t)
-			got, err := r.actions.Press(context.Background(), tt.key, tt.held)
+			got, err := r.actions.Press(context.Background(), tt.key, tt.held, model.FullControl())
 			if err != nil || got != ok {
 				t.Fatalf("Press = %+v, %v", got, err)
 			}
@@ -207,7 +207,7 @@ func TestPressTable(t *testing.T) {
 			{"k_prompt", model.ErrInvalid, "This key is handled on the phone"},
 		} {
 			r := newRig(t)
-			_, err := r.actions.Press(context.Background(), tt.key, false)
+			_, err := r.actions.Press(context.Background(), tt.key, false, model.FullControl())
 			wantError(t, err, tt.code, tt.message)
 			wantCalls(t, r.fake)
 			if runs := r.macros.Runs(); len(runs) != 0 {
@@ -218,11 +218,11 @@ func TestPressTable(t *testing.T) {
 
 	t.Run("macro", func(t *testing.T) {
 		r := newRig(t)
-		got, err := r.actions.Press(context.Background(), "k_start", true)
+		got, err := r.actions.Press(context.Background(), "k_start", true, model.FullControl())
 		if err != nil || got.Status != "started" || got.RunID == "" {
 			t.Fatalf("Press = %+v, %v", got, err)
 		}
-		again, err := r.actions.Press(context.Background(), "k_start", true)
+		again, err := r.actions.Press(context.Background(), "k_start", true, model.FullControl())
 		if err != nil || again != (model.ActionResponse{Status: "busy"}) {
 			t.Fatalf("second Press = %+v, %v", again, err)
 		}
@@ -236,7 +236,7 @@ func TestPressTable(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		_, err := r.actions.Press(context.Background(), "k_start", true)
+		_, err := r.actions.Press(context.Background(), "k_start", true, model.FullControl())
 		wantError(t, err, model.ErrFailed, "Too many macros running")
 		if !errors.Is(err, macro.ErrTooMany) {
 			t.Errorf("cause is lost: %v", err)
@@ -264,7 +264,7 @@ func TestPressTable(t *testing.T) {
 		} {
 			r := newRig(t)
 			r.fake.Fail(tt.method, tt.err)
-			_, err := r.actions.Press(context.Background(), tt.key, false)
+			_, err := r.actions.Press(context.Background(), tt.key, false, model.FullControl())
 			wantError(t, err, model.ErrFailed, tt.message)
 			// What was passed to the system must not come back in the text
 			// that gets logged.
@@ -309,7 +309,7 @@ func (r *rig) session(id string) model.Session {
 func TestSessionOps(t *testing.T) {
 	ok := model.ActionResponse{Status: "ok"}
 	do := func(r *rig, req model.SessionRequest) (model.ActionResponse, error) {
-		return r.actions.Session(context.Background(), req)
+		return r.actions.Session(context.Background(), req, model.FullControl())
 	}
 
 	t.Run("jump to a terminal", func(t *testing.T) {
@@ -467,7 +467,7 @@ func TestPromptWithoutJump(t *testing.T) {
 	cause := errors.New("boom")
 	r.fake.Fail("OpenApp", cause)
 	_, err := r.actions.Session(context.Background(),
-		model.SessionRequest{SessionID: interactive, Op: "prompt", PromptID: "pr_test"})
+		model.SessionRequest{SessionID: interactive, Op: "prompt", PromptID: "pr_test"}, model.FullControl())
 	wantError(t, err, model.ErrFailed, "Copied, but the session didn't open")
 	if !errors.Is(err, cause) {
 		t.Errorf("cause is lost: %v", err)
@@ -485,7 +485,7 @@ const (
 // jumpTo brings the interactive session of withSessions to the front.
 func (r *rig) jumpTo(t *testing.T) {
 	t.Helper()
-	got, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: interactive, Op: "jump"})
+	got, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: interactive, Op: "jump"}, model.FullControl())
 	if err != nil || got != (model.ActionResponse{Status: "ok"}) {
 		t.Fatalf("Session = %+v, %v", got, err)
 	}
@@ -507,7 +507,7 @@ func TestJumpITermTab(t *testing.T) {
 	t.Run("prompt", func(t *testing.T) {
 		r := setUp(t)
 		_, err := r.actions.Session(context.Background(),
-			model.SessionRequest{SessionID: interactive, Op: "prompt", PromptID: "pr_test"})
+			model.SessionRequest{SessionID: interactive, Op: "prompt", PromptID: "pr_test"}, model.FullControl())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -518,7 +518,7 @@ func TestJumpITermTab(t *testing.T) {
 	t.Run("app not opened", func(t *testing.T) {
 		r := setUp(t)
 		r.fake.Fail("OpenApp", errors.New("boom"))
-		_, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: interactive, Op: "jump"})
+		_, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: interactive, Op: "jump"}, model.FullControl())
 		wantError(t, err, model.ErrFailed, "Didn't work")
 		wantCalls(t, r.fake, call("OpenApp", itermID))
 	})
@@ -601,7 +601,7 @@ func TestJumpOtherApps(t *testing.T) {
 		r := newRig(t)
 		r.withSessions()
 		r.fake.SetEnv(200, "ITERM_SESSION_ID", itermSessionID)
-		if _, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: inCursor, Op: "jump"}); err != nil {
+		if _, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: inCursor, Op: "jump"}, model.FullControl()); err != nil {
 			t.Fatal(err)
 		}
 		wantCalls(t, r.fake, call("OpenApp", cursorID), call("OpenPath", r.project, cursorID))
@@ -611,7 +611,7 @@ func TestJumpOtherApps(t *testing.T) {
 		r.withSessions()
 		// The roster gives no process for it.
 		r.fake.SetEnv(0, "ITERM_SESSION_ID", itermSessionID)
-		if _, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: background, Op: "jump"}); err != nil {
+		if _, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: background, Op: "jump"}, model.FullControl()); err != nil {
 			t.Fatal(err)
 		}
 		wantCalls(t, r.fake, call("OpenPath", filepath.Join(r.runDir, "attach-ab12cd34.command"), terminalID))
@@ -665,7 +665,7 @@ func TestBackgroundStart(t *testing.T) {
 		return s
 	}
 	press := func(s started) (model.ActionResponse, error) {
-		return s.r.actions.Press(context.Background(), "k_new", false)
+		return s.r.actions.Press(context.Background(), "k_new", false, model.FullControl())
 	}
 	ok := model.ActionResponse{Status: "ok"}
 
@@ -895,7 +895,8 @@ func TestAutomaticIcons(t *testing.T) {
 			Keys: model.List[model.Key]{{ID: "k", Slot: 3, Label: tt.label, Icon: tt.icon, Hold: true, Action: tt.action}},
 		}}}}}
 		got := BuildLayout(c, 1, icon).Profiles[0].Pages[0].Keys[0]
-		want := model.KeyView{ID: "k", Slot: 3, Label: tt.label, Icon: tt.want, Kind: tt.action.Type, Ref: tt.ref, Hold: true}
+		need, _ := model.NeedOf(tt.action.Type)
+		want := model.KeyView{ID: "k", Slot: 3, Label: tt.label, Icon: tt.want, Kind: tt.action.Type, Ref: tt.ref, Hold: true, Need: need}
 		if got != want {
 			t.Errorf("%+v %+v: got %+v, want %+v", tt.icon, tt.action, got, want)
 		}
@@ -905,4 +906,18 @@ func TestAutomaticIcons(t *testing.T) {
 func jsonOf(v any) (string, error) {
 	data, err := json.Marshal(v)
 	return string(data), err
+}
+
+func TestPermit(t *testing.T) {
+	// An unknown kind of action is refused, also with every right.
+	for _, kind := range []string{model.ActInputKeys, model.ActInputText, "nonsense", ""} {
+		wantError(t, permit(kind, model.FullControl()), model.ErrForbidden, "Not allowed on this phone")
+	}
+	// The phone handles these itself, so they need no right.
+	for _, kind := range []string{model.ActPage, model.ActProfile} {
+		if err := permit(kind, nil); err != nil {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+	wantError(t, permit(model.ActApp, nil), model.ErrForbidden, "Not allowed on this phone")
 }

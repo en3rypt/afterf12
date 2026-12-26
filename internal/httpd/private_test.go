@@ -399,7 +399,7 @@ func TestRule22(t *testing.T) {
 	} {
 		private := &fakePrivate{host: c.before}
 		r := newRig(t, with(private))
-		id, encoded, _ := r.pairing.New()
+		id, encoded, _ := r.pairing.New(model.FullControl())
 		secret, err := base64.RawURLEncoding.DecodeString(encoded)
 		if err != nil {
 			t.Fatal(err)

@@ -48,6 +48,14 @@ const (
 	opPrompt = "prompt"
 )
 
+// opNeeds is the right each operation on a session needs.
+var opNeeds = map[string]string{
+	opJump:   model.MayKeys,
+	opStop:   model.MaySessions,
+	opAck:    model.MaySessions,
+	opPrompt: model.MaySessions,
+}
+
 var (
 	errNoPrompt = &Error{model.ErrInvalid, "Enter the prompt"}
 	errMode     = &Error{model.ErrInvalid, "Unknown way to start Claude"}
@@ -147,9 +155,9 @@ func (a *Actions) startInBackground(ctx context.Context, start func(context.Cont
 	}
 }
 
-// Session carries out an operation on a session. A failure is an *Error, found
-// with errors.As.
-func (a *Actions) Session(ctx context.Context, r model.SessionRequest) (model.ActionResponse, error) {
+// Session carries out an operation on a session, if a phone that has the rights
+// may ask for it. A failure is an *Error, found with errors.As.
+func (a *Actions) Session(ctx context.Context, r model.SessionRequest, may model.List[string]) (model.ActionResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
@@ -158,6 +166,13 @@ func (a *Actions) Session(ctx context.Context, r model.SessionRequest) (model.Ac
 	info, ok := a.d.Sessions.Get(r.SessionID)
 	if !ok {
 		return none, &Error{model.ErrNotFound, "This session no longer exists"}
+	}
+	need, known := opNeeds[r.Op]
+	if !known {
+		return none, &Error{model.ErrInvalid, "Unknown operation"}
+	}
+	if !model.Allows(may, need) {
+		return none, ErrForbidden
 	}
 	switch r.Op {
 	case opJump:
@@ -185,8 +200,6 @@ func (a *Actions) Session(ctx context.Context, r model.SessionRequest) (model.Ac
 			return none, &caused{&Error{model.ErrFailed, "Copied, but the session didn't open"}, err}
 		}
 		done.Message = "Copied. Paste it in the session."
-	default:
-		return none, &Error{model.ErrInvalid, "Unknown operation"}
 	}
 	return done, nil
 }
