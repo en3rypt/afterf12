@@ -7263,3 +7263,339 @@ Rules 45 to 50 each have their numbered test, and rule 48's recording was renewe
 4. (K8) `GET /admin/codex` also reads this Mac's own two system-wide Codex policy paths, and developer mode has no flag to point elsewhere. The tests do not assert `policy`.
 5. (K9) Whether real Codex sends `sandbox_permissions: use_default` on ordinary commands is not known. If it does, those commands show as JSON on the phone. To be seen in the hand check with real Codex.
 6. (K9) A bare `@@` is accepted in any section of a patch; only empty lines are limited to `Update File`.
+
+---
+
+## 48. Git, pull request, checks and the last test run
+
+Design only. I read Git's manual and source, the source of `gh` (`cli/cli`, `trunk`), Codex's source at `rust-v0.180.0`, Claude Code's hook documentation and our own code. I ran one read-only command here: the planned `git status` in this project's folder, to see that this Mac's Git (2.54.0) accepts every option inside the planned sandbox. It took 0.02 s. I didn't run `gh`.
+
+### 48.0 Notes
+
+| # | Ruling |
+|---|---|
+| 1–4 | Accepted |
+| 5 | Accepted, left to the hand check. In Codex's source the field is sent only for an escalated command |
+| 6 | Accepted |
+| 7 | Accepted, the same as for any other damaged setting |
+| 8 | Accepted |
+| 9 | **Change** (Q6). `TestDetachResult` depends on speed: a detached command counts as started if it is still running after 300 ms, and a slow machine needs longer than that to run `exit 7`. `detachWait` becomes a package variable. `TestDetachResult` sets it to 60 s; every command in it ends by itself, so this costs no time. The tests whose command keeps running stay at 300 ms |
+
+**Q6** owns `internal/macro/{shell.go,shell_darwin_test.go}` and can run at any time. *Check:* `go test -race -count=20 -run TestDetach ./internal/macro`.
+
+### 48.1 Decisions in short
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | Git runs inside macOS's own sandbox: no network, no writing, no other program | A repository's settings can start programs. This closes that completely instead of listing the known cases |
+| 2 | Git status is on, GitHub is off until switched on | The first stays on this Mac, the second doesn't |
+| 3 | Everyone sees counts and passed or failed. Titles and names of checks need the new right `read` and an encrypted connection | 45.3 |
+| 4 | The last test run is only shown for Claude | **Codex's hook carries the output but no exit code** (checked). We don't guess |
+| 5 | A session's tile shows a problem in place of the project's name, and nothing when all is well | No new marks on the tile, hardly any bytes |
+
+### 48.2 Git
+
+**Which folder.** For each listed session, walk up from its folder to the first one that has `.git` (at most 40 levels, plain file reads). Nothing runs if there is none, or if it is the home folder. Sessions in one repository share the result.
+
+**Which Git.** The first `git` in the program's PATH, with links resolved. If that is `/usr/bin/git`, ask `/usr/bin/xcode-select -p` and use `<answer>/usr/bin/git`, if it exists. The file `/usr/bin/git` itself is never run: without the developer tools it opens a dialog asking to install them.
+
+**The command,** run in the repository's top folder:
+```
+/usr/bin/sandbox-exec -D GIT=<git> -p <profile> <git> --no-pager
+  -c core.fsmonitor=false -c core.hooksPath=/dev/null
+  status --porcelain=v2 --branch --show-stash --ahead-behind
+  --untracked-files=normal --ignore-submodules=all --no-renames -z
+```
+```
+(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (literal "/dev/null"))(deny process-exec*)(allow process-exec* (literal (param "GIT")))
+```
+**Environment, nothing else:** `HOME`, `PATH=/usr/bin:/bin`, `LC_ALL=C`, `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GIT_NO_LAZY_FETCH=1`, `GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904` (Git's empty tree, so that filters named in `.gitattributes` aren't used).
+
+**Limits:** 5 s and 4 MiB of output. Anything beyond, or an exit code other than 0, counts as failed.
+
+**Reading the output** (parts end with NUL)
+
+| Part | Result |
+|---|---|
+| `# branch.oid <commit>` | First 7 characters; `(initial)` → none |
+| `# branch.head <name>` | Branch; `(detached)` → no branch |
+| `# branch.upstream …` | Has an upstream |
+| `# branch.ab +A -B` | Ahead, behind |
+| `# stash N` | Stash |
+| `1 …` or `2 …` | Changed + 1. After a `2` line, the next part is the old path and is skipped |
+| `u …` | Conflicts + 1 |
+| `? …` | Untracked + 1. A new folder counts once |
+| Anything else | Ignored, as the manual asks |
+
+No path is kept.
+
+**From files only, without Git:** `.git` is a file that points into `…/worktrees/…` → worktree. In the Git folder: `rebase-merge` or `rebase-apply` → rebase, `MERGE_HEAD` → merge, `CHERRY_PICK_HEAD` → cherry-pick, `REVERT_HEAD` → revert, `BISECT_LOG` → bisect; the first match wins.
+
+**When**
+- Only while a phone is connected and the setting is on.
+- 1 s after an event of a session in the repository, but at least 5 s after the last run there. Otherwise every 60 s. All repositories once when the first phone connects.
+- One run at a time, at most 12 repositories, those with the latest events.
+- After a failure: not again for 5 minutes. The old values stay, marked as failed.
+
+**What it can't show:** "behind" is as of the last fetch, because we never fetch. Changes inside submodules aren't counted. A file handled by Git LFS that was touched but not changed can count as changed.
+
+### 48.3 GitHub
+
+**Off** until switched on in the editor. The command, in the repository's top folder, 15 s limit, 1 MiB:
+```
+gh pr view --json number,title,url,state,isDraft,reviewDecision,mergeable,statusCheckRollup
+```
+- Without a further argument, `gh` finds the pull request that belongs to the current branch.
+- **Environment:** `HOME`, `PATH` of the program, `LC_ALL=C`, `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_NO_EXTENSION_UPDATE_NOTIFIER=1`, `GH_TELEMETRY=false`, `NO_COLOR=1`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`. No token variable is passed on.
+- `gh` runs `git` itself, but for this only to read settings, remotes and the branch (checked in its source).
+- Not called on a detached head, or while Git status failed.
+
+**Answers**
+
+| Result | Meaning |
+|---|---|
+| Exit 0 | Pull request |
+| Exit 4 | Not signed in |
+| Exit 1, error text contains `no pull requests found` | None. Not an error |
+| Exit 1, contains `none of the git remotes` or `no git remotes` | Not a GitHub repository. Not asked again until the program restarts |
+| Anything else, or the time limit | Couldn't be asked. The old values stay with their age |
+| No `gh` in the PATH | Not installed. Looked for again every minute |
+
+**Checks.** `CheckRun` with a `status` other than `COMPLETED`: running. Otherwise by `conclusion`: `SUCCESS`, `NEUTRAL`, `SKIPPED` passed; `FAILURE`, `CANCELLED`, `TIMED_OUT`, `ACTION_REQUIRED`, `STARTUP_FAILURE` failed; anything else running. `StatusContext` by `state`: `SUCCESS` passed; `FAILURE`, `ERROR` failed; anything else running. This is `gh`'s own reading, except that it counts `STARTUP_FAILURE` as pending.
+
+**How often,** per branch: once when it is first seen; 10 s after the agent ran `git push` or `gh pr …`; every 60 s while checks are running; otherwise every 10 minutes. Never two within 10 s, and at most 60 an hour in all. After "not signed in": every 10 minutes.
+
+**What leaves the computer:** `gh` tells GitHub which repository and branch are asked about, with the user's own sign-in. So GitHub learns when someone works there. Nothing else is sent. Sidekey never sees or stores the sign-in.
+
+### 48.4 The last test run (Claude only)
+
+**A command counts only if all of this is true:**
+1. The tool is `Bash`, and `run_in_background` isn't true.
+2. It is one simple command. Allowed around it: one leading `cd <path> &&`, leading `NAME=value`, and `2>&1` at the end. Any other `|`, `;`, `&`, `&&`, `||`, `<`, `>`, `$(`, backtick, bracket or line break: it doesn't count.
+3. It begins with one of these:
+
+| Begins with | Name shown |
+|---|---|
+| `go test` | go test |
+| `npm`, `pnpm`, `yarn` or `bun`, then `test`, `run test` or `run test:…` | npm test (and so on) |
+| `npx` or nothing, then `jest`, `vitest` or `playwright test` | jest, vitest, playwright |
+| `pytest`, `python -m pytest`, `python3 -m pytest` | pytest |
+| `cargo test`, `cargo nextest run` | cargo test |
+| `make test`, `make check` | make test, make check |
+| `swift test`, `dotnet test`, `deno test`, `mix test` | as typed |
+| `mvn test`, `mvn verify`, `./gradlew test`, `gradle test` | mvn test, gradle test |
+| `rspec`, `bundle exec rspec`, `phpunit`, `ctest` | rspec, phpunit, ctest |
+
+**Result:** `PostToolUse` with `interrupted` not true → passed. `PostToolUseFailure` with `is_interrupt` not true and a first line `Exit code N` → failed. Anything else is ignored, and the last result stays.
+
+**Kept,** in memory, for the session: name, passed or failed, time, and whether the agent has edited files since (a later successful `Edit`, `Write` or `NotebookEdit`). Never the command or its output.
+
+### 48.5 Contracts
+
+```go
+// model
+const MayRead = "read"
+func Rights() List[string] // FullControl and MayRead; used by Allows, ValidMay and store.May
+
+type RepoView struct {
+	Branch    string  `json:"branch"`             // "" on a detached head
+	Commit    string  `json:"commit"`             // 7 characters, or ""
+	Op        string  `json:"op,omitempty"`       // merge | rebase | cherry-pick | revert | bisect
+	Worktree  bool    `json:"worktree,omitempty"`
+	Upstream  bool    `json:"upstream"`
+	Ahead     int     `json:"ahead"`
+	Behind    int     `json:"behind"`
+	Changed   int     `json:"changed"`
+	Untracked int     `json:"untracked"`
+	Conflicts int     `json:"conflicts"`
+	Stash     int     `json:"stash"`
+	Failed    bool    `json:"failed,omitempty"`   // the last try failed; the rest is older
+	At        int64   `json:"at"`
+	PR        *PRView `json:"pr,omitempty"`
+}
+type PRView struct {
+	Number    int    `json:"number"`
+	State     string `json:"state"`            // open | draft | merged | closed
+	Review    string `json:"review,omitempty"` // approved | changes | required
+	Conflicts bool   `json:"conflicts,omitempty"`
+	Passed    int    `json:"passed"`
+	Failed    int    `json:"failed"`
+	Running   int    `json:"running"`
+	At        int64  `json:"at"`
+}
+type TestView struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Edited bool   `json:"edited,omitempty"` // files were edited since
+	At     int64  `json:"at"`
+}
+Session.Repo *RepoView `json:"repo,omitempty"`
+Session.Test *TestView `json:"test,omitempty"`
+Session.Note string    `json:"note,omitempty"` // a problem for the tile
+
+type RepoDetail struct {
+	Title  string          `json:"title"`
+	Checks List[CheckView] `json:"checks"` // failed first, then running, then passed; at most 100
+}
+type CheckView struct { Name, State string } // name; passed | failed | running
+
+Settings.Git GitSettings `json:"git"`
+type GitSettings struct { Show bool `json:"show"`; GitHub bool `json:"github"` }
+type GitStatus struct { // GET /admin/git
+	Git    bool   `json:"git"`    // a usable git was found
+	GitHub string `json:"github"` // off | waiting | ok | missing | signedout | failed
+	At     int64  `json:"at"`     // last answer from GitHub, or 0
+}
+```
+- `ConfigVersion` 4; the step from 3 adds `{"show":true,"github":false}`.
+- All texts go through `visible`; branch at most 80 characters, title 200, check name 100.
+- **`Note`,** first match: `conflicts` → "Conflicts"; failed checks → "Checks failed"; last test failed and nothing edited since → "Tests failed".
+
+**`agent.Event`** gets `Test *TestRun` (`Name string; OK bool`), `Edited bool` and `Pushed bool`. Claude's adapter fills all three, Codex's `Edited` (`apply_patch`) and `Pushed`. The rules of 48.4 live in `internal/agent/testrun.go`.
+
+**New package `internal/repo`** (Git, GitHub, timing):
+```go
+type Session struct{ ID, Cwd string }
+type Options struct {
+	Git, GH  func() string // full path, or ""
+	Path     string
+	Home     string
+	Sessions func() []Session
+	Active   func() bool // a phone is connected
+	Settings func() model.GitSettings
+	OnChange func()
+	Log      *slog.Logger
+}
+func New(Options) *Watcher
+func (w *Watcher) Run(ctx context.Context)
+func (w *Watcher) Event(e agent.Event)   // never blocks
+func (w *Watcher) Wake()                 // the first phone connected, or a setting changed
+func (w *Watcher) Fill([]model.Session)  // sets Repo, Test and Note
+func (w *Watcher) Detail(id string) (model.RepoDetail, bool)
+func (w *Watcher) URL(id string) string  // of the pull request, or ""
+func (w *Watcher) Status() model.GitStatus
+```
+`publishSessions` calls `Fill`. Flags `-git` and `-gh` name other programs; with `-fake` and without them, neither exists.
+
+**Phone port**
+
+| Request | Right |
+|---|---|
+| `GET /api/repo?id=<session>` → `RepoDetail` | `read`, **and** the request came encrypted (`r.TLS`, or under the Tailscale name). Otherwise 403: "Not allowed on this phone" or "Needs an encrypted connection". No pull request: 404 "No pull request" |
+| `POST /api/session` with `op` `pr`: opens the pull request on the Mac | `keys`. The address comes from `gh`'s answer, only `https://` and without a user name |
+
+### 48.6 Texts
+
+**Editor, Settings page, new part "Git"**
+- Tick box "Show the Git status of sessions' folders" (on).
+- Tick box "Ask GitHub about pull requests" (off). Below, always, dim: "The command gh then asks GitHub about the pull request of each session's branch, with your own sign-in. GitHub learns the repository, the branch and when you work there. Nothing else is sent, and %NAME% never sees your sign-in."
+- State line, while the page is open every 5 s:
+
+| State | Text |
+|---|---|
+| `git` false | "Git wasn't found on this computer." |
+| `missing` | "The command gh isn't installed." |
+| `signedout` | "gh isn't signed in. In a terminal, run: gh auth login" |
+| `failed` | "GitHub couldn't be asked. It is tried again by itself." |
+| `waiting` | "Nothing asked yet. It starts when a phone is connected." |
+| `ok` | "Last answer from GitHub: 2 min ago" |
+
+**Editor, Phones page:** fifth right `read`: "Read titles and names"; short "read titles"; dim "Titles of pull requests and names of checks. Only over an encrypted connection." It isn't part of "Full control"; with all five the line says "Full control, read titles". "Tick all" ticks the first four.
+
+**Phone, tile:** `note` replaces the project line, in the colour of errors.
+
+**Phone, session sheet,** under the head, drawn by `web/extra/git.js`:
+
+| Line | Example |
+|---|---|
+| Branch | "main", "main, 2 ahead, 1 behind", "main, no upstream", "At commit 1a2b3c4". A worktree adds ", worktree" |
+| Operation | "Rebase in progress" |
+| Files | "5 changed, 2 untracked", "3 conflicts, 5 changed", "No changes". A stash adds ", 1 stashed" |
+| Failed | "Git status isn't available", only without older values; else the values and their age |
+| Pull request | "Pull request 123, open, approved". Words: open, draft, merged, closed; approved, changes requested, review required; has conflicts |
+| Checks | "Checks: 12 passed, 1 failed, 2 running". Parts with 0 are left out; none at all: "No checks" |
+| Tests | "Last test command passed, 4 min ago: go test". Failed: "failed". With `edited`: ", before the latest edits" |
+
+- With `read` and encrypted: the title below the pull request line, and the names of failed and running checks, at most 10.
+- With `keys` and a pull request: row "Open pull request on the Mac".
+- **View-only:** the same lines without title, names and row. **Plain Wi-Fi:** the same, and never title or names.
+
+### 48.7 Safety of running Git where an agent works
+
+| Risk | Closed or accepted |
+|---|---|
+| Repository settings or hooks start a program (`core.fsmonitor`, filters, hooks, pager) | **Closed.** The sandbox lets only the Git program itself run. The two `-c` options and the empty attribute source also keep Git from trying |
+| An agent in its own sandbox writes such a setting so that we run it outside | **Closed** by the same rule. This is the reason for the sandbox |
+| Git writes or locks something and disturbs the agent | **Closed.** No writing at all, and no optional locks |
+| Git contacts a server (missing objects, credentials) | **Closed.** No network |
+| A very large repository | Accepted: 5 s, then 5 minutes of rest |
+| Git reads a prepared repository and crashes, or is taken over through a bug | Accepted, contained by the sandbox. It can still read files, but can't write, send or start anything |
+| `gh` reads the repository's remotes and contacts a server | Accepted, only with the switch on. It talks to hosts it knows |
+| macOS asks whether Sidekey may read Documents, Desktop or Downloads | Accepted: once, if a project lies there. "Don't Allow" means no Git status for it |
+| `sandbox-exec` is marked as deprecated by Apple | Accepted. If it is missing or fails, there is no Git status. **Never without the sandbox** |
+
+### 48.8 Rules
+
+Rules 1–55 are unchanged. Rule 38's table gets the two requests above. Rule 48's recording stays as it is, since the new fields are left out when empty.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **56** | Git runs only for folders of listed sessions, only while a phone is connected and the setting is on, and within the limits of 48.2 | `TestRule56`, `internal/repo`, with a stand-in |
+| **57** | Nothing in a repository can start a program, write a file or use the network through us. Without the sandbox, Git isn't run | `TestRule57`, `internal/repo`: the real Git on a repository in a temporary folder with a filter (in `.gitattributes` and in `info/attributes`), an fsmonitor program, a hook and a pager, each of which would leave a file |
+| **58** | Reading the status changes nothing in the repository | `TestRule58`, same place: every file's bytes and time before and after, also with a touched file and a lock present |
+| **59** | GitHub is asked only with the switch on, with exactly the command and environment of 48.3, and never more often than stated there | `TestRule59`, `internal/repo`, with a stand-in for `gh` |
+| **60** | Titles and names of checks leave the Mac only in answer to a phone with `read`, over an encrypted connection. They are never in the stream | `TestRule60`, `internal/httpd` |
+| **61** | A test result is shown only for one plain test command whose exit code is known | `TestRule61`, `internal/agent` and `internal/claude`: a table with at least 40 commands |
+| **62** | The log holds no branch, title, check name, address or folder | `TestRule62`, `cmd/deck` |
+
+### 48.9 Sizes
+
+| | Line |
+|---|---|
+| Binary | + 6 steps on what item 1 ends with |
+| First load, download | + 150 bytes (tile line and its colour) |
+| `git.js` | 1,800 to download |
+
+### 48.10 Tasks
+
+| Task | Owns | Needs |
+|---|---|---|
+| **Q0** Contracts | `internal/model/*`, `internal/store/*` | item 1 accepted |
+| **Q1** Git and GitHub | `internal/repo/*` | Q0 |
+| **Q2** Events | `internal/{agent,claude,codex}/*` | Q0 |
+| **Q3** Servers | `internal/httpd/*`, `internal/actions/*` | Q1, Q2 |
+| **Q4** Program | `cmd/deck/*` | Q3 |
+| **Q5** Pages and mock | `web/phone/deck.js`, `web/shared/keys.css`, `web/extra/{session,git}.js`, `web/admin/{settings,phones}.js`, `cmd/mockdeck/*` | Q0 |
+| **Q7** End-to-end | `test/e2e/*` | Q4 |
+
+Order: Q0; then Q1, Q2 and Q5 together; then Q3, Q4, Q7. `Q1` needs `agent.Event`'s new fields: Q0 adds them to `internal/agent/agent.go` once, and Q2 takes that file over.
+
+**Stand-ins**
+- **Git:** tests use the real Git, but only on repositories they create in `t.TempDir()`, with `HOME` set to an empty folder there. Tests about timing use a script.
+- **`gh`:** always a script in a temporary folder that notes its arguments and environment and prints a prepared answer. The real one is never started.
+
+**Checks**
+- **Q0:** version 3 becomes 4; `FullControl` stays four; `read` can be stored and is refused nowhere but at use.
+- **Q1:** rules 56 to 59; every line kind of the status; each operation; worktree, detached head, empty repository, path with a line break; every answer of `gh`; the hour limit.
+- **Q2:** rule 61; the recording of rule 48 unchanged.
+- **Q3:** rule 60; `pr` without a pull request; an address that isn't `https`.
+- **Q4:** rule 62; with `-fake` and no flags, no program is started.
+- **Q5:** the mock gets `-git none|clean|busy|failed` (default `busy`: conflicts, a rebase, failed checks, a failed test on three sessions). In Chrome at 360 px: all lines of 48.6, with `view`, `full` and `read`, in Matte, Glass and Paper; the settings states.
+- **Q7:** `TestGitStatus` (a temporary repository; a change and an event; the counts arrive; the index file is untouched), `TestGitHubSwitch` (off: the stand-in was never called; on: called once with the exact arguments; counts in the stream, title only for a phone with `read` over TLS).
+
+**Accept:** `make check && make e2e && make app`, the measured sizes, and screenshots of a session sheet with everything on it in two looks.
+
+**All agents:** the standing rules of 43.10. Never run `gh`. Never run Git in a repository that isn't made by the test itself; the project's own is only for the coordinator. Never contact anything on the network.
+
+### 48.11 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open the deck, tap a session in a project with Git | Branch and counts, the same as `git status` says. macOS may ask once about a folder such as Documents |
+| 2 | Let Claude change a file | The count follows within a few seconds |
+| 3 | Let Claude run the project's tests | "Last test command passed" or "failed", with the right name |
+| 4 | Editor, Settings, "Git": read the text, then tick "Ask GitHub about pull requests" | "Last answer from GitHub: …", or what is missing |
+| 5 | A session on a branch with a pull request | Number, state and check counts as on GitHub. **Note any difference** |
+| 6 | "Open pull request on the Mac" | The right page |
+| 7 | Phones page, "Change…", tick "Read titles and names". Only over an encrypted connection | Title and names of failed checks on the phone |
+| 8 | Work for an hour with a phone connected | Claude and Git as quick as before, no message about a lock |
