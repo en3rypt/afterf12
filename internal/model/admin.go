@@ -124,6 +124,7 @@ type SystemInfo struct {
 	Addresses List[string] `json:"addresses"`
 	Version   string       `json:"version"`
 	Private   bool         `json:"private"` // the private connection is on, being changed, or a rule may be left
+	Own       bool         `json:"own"`     // the own-certificate mode is not off, or its certificate is to be removed
 }
 
 // SystemUpdate changes system options.
