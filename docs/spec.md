@@ -5241,3 +5241,70 @@ The rest of the test stays. With this, no result depends on speed, as section 25
 | **When** | Beside C4. No file in common |
 | **Test for 3** | Over real TLS on loopback, a handler that panics with a marker text: the log has `request handler crashed` and a stack, but neither the marker nor `127.0.0.1`. A refused handshake writes nothing. The marker goes in at run time, so it isn't in the stack |
 | **Accept** | `go test -race -count=20 -run 'TestAdminMacro' ./internal/httpd`, then `make check` |
+
+---
+
+## 36. Follow-ups 22
+
+This section wins over sections 1–35. It rules on the readings C4 took, on one choice of C2b and on one defect in a test. Only point 13 changes code.
+
+### C4's readings
+
+1. `moved` means that no address of this Mac lies in the certificate's /24. With no address at all, the state stays `on`. Confirmed.
+2. `open` with no network gives "Connect this computer to Wi-Fi first". Confirmed.
+3. `Address` in state `on` is filled even when the encrypted port is not listening, using the configured port. Confirmed. It is the address the next code will use, whether or not the port is open yet. This replaces "the port is the one really open" in 33.2. With no network it stays empty.
+4. `Remove` is cleared only by `dismiss`, so the view can carry `remove: true` with a newer tag in `setup` or `on`. Confirmed. If two certificates are left over, only the newer one is named. That is harmless, as neither can be used any more.
+5. A setup window ends by the wall clock or by elapsed time, whichever comes first; a window in `on` also closes if the state becomes `moved` or `ended`. Confirmed.
+6. The Tailscale side takes its claim as soon as a change is asked for, including a job that only cleans up a leftover rule, and holds it until the job ends. Confirmed.
+7. No extra log line if a serving goroutine of the two new ports ends unexpectedly; failures of making, saving and removing have their own error lines, with no key, name or address. Confirmed.
+8. Start-up with a certificate file and Tailscale off: the plain port is never opened; the encrypted port opens at start only if a phone is paired and the file is usable (also when `moved` or `ended`), otherwise at "Show code" or `open`; the setup port stays closed. Confirmed.
+9. A certificate file of a newer version stops the program at start (exit 1) with nothing opened. Confirmed, as for `private.json`.
+10. Both files on: Tailscale wins, the encrypted port stays closed, the state is `off`, and one line is logged: "Tailscale and the own certificate are both on, Tailscale is used". A damaged `private.json` counts as Tailscale on. Confirmed.
+11. `switch`: (1) delete the phones on disk; if that fails nothing changes. (2) write `certificate.json`; if that fails the phones are gone and their streams ended, and Wi-Fi and the setup stay. (3, 4) close the plain port and set `Current` in one step. (5) end streams and remove latecomers. (6) close the setup port. Confirmed.
+12. `off`: delete the phones (if that fails nothing changes); delete the file (if that fails the phones are gone and the mode stays); close the setup port and the encrypted port; make the plain port available for the next code; remove latecomers; release; set `Remove` (with no tag if `broken`). Confirmed.
+
+### Gaps
+
+13. **Correction (C4: `cmd/deck/{own,run,own_test}.go`).** An encrypted port that cannot be opened must show in the menu bar. A text exists: the menu already builds "Port 47803 is in use" from `setBlocked(port, err)`. Without it, phones that can't connect after a start have no visible reason.
+    - `ownConn` gets `blocked func(port int, err error)`, set to `a.menu.setBlocked`.
+    - **Only while the mode is on** (`holder()` says shut): a failed listen on the encrypted port calls `blocked(port, err)`, a successful one calls `blocked(0, nil)`.
+    - `off` calls `blocked(0, nil)` after closing the ports.
+    - During a setup it is not called, because the menu then belongs to the plain port. It is never called for the setup port.
+    - *Test* `TestOwnBlockedMenu`: port taken at start with a paired phone → reported; port free and "Show code" → cleared; `off` → cleared; port taken during `prepare` → not reported.
+14. With a leftover Tailscale rule, a refused "Make private" shows the leftover-rule message, not "Another connection is on or being set up". Confirmed. The page never offers this.
+15. "Setup with the window closed" is not tested end to end; `cmd/deck` covers it. Confirmed: C6 leaves it out. No flag for the window time is added.
+16. Size: a stripped build is 9,434,930 bytes (8,789,922 before this mode). Nothing follows now. The limit stays at 10,485,760; about 1.05 MB is left. The next feature that adds to the program, such as alerts, must state its size before it is built.
+
+### C2b and the defect
+
+17. `errorLog.Write` cuts at the last `\ngoroutine `, not the first. Confirmed. The stack is of one goroutine, so the last match is the real start.
+18. `TestRule23` failed once because the test helper `keyFinder` counted one key twice when its base64 text held neither `+` nor `/`. Confirmed fix: count each public key once, and a test `TestKeyFinder` that makes keys until one has such a text and asserts it is counted once. It is a fault in the test only. The program stores one key.
+
+### What C6 must know
+
+C4's notes for C6 are confirmed: the flags are `-tls-port` and `-setup-port`; with `-dev -fake -lan=off` the network is `127.0.0`, the name `macbook.local`, the address `https://127.0.0.1:<tls>` and the setup page `http://127.0.0.1:<setup>/`; `POST /admin/own {"do":"prepare"}`, then `<setup url>about` gives `tag`, `file` and `check`, `<setup url><file>` is the authority's certificate, and a GET of `check` with that authority in `RootCAs` sets `seen`; `moved`, `ended` and `broken` are reached by preparing the data folder before start (`store.SetCertificate` of a `cert.Make` for another network or dated 900 days back, or garbage in `certificate.json`); with a certificate file the plain port does not listen at all, so helpers must not wait for it, and the encrypted port listens at start only if `devices.json` has a phone. In addition:
+
+- `freePorts` must hold **four** ports at once. All runs get `-tls-port` and `-setup-port`, also those of the older tests.
+- A taken encrypted or setup port does not stop the program at start, so the retry in `startDeck` does not see it. Such a clash shows as "Port … is in use" in the answer to `prepare`.
+- The data folder is changed only while the program is stopped, then the program is restarted with the same folder.
+- Every HTTPS client gets the authority from the setup port into its own `RootCAs`. No `InsecureSkipVerify`, no certificate or key text in any file, no trust setting touched.
+- Error answers: "Show code" gives 422, an action that doesn't fit gives 409, a refused connection kind gives 200 with a `message`.
+
+**Tests C6 writes, in `test/e2e/own_test.go`:**
+
+| Test | Content |
+|---|---|
+| `TestOwnPairAndPress` | Pair a phone over Wi-Fi first. `prepare`; that phone can still press. `switch` before `seen` → 409. Fetch `about`, the certificate and `check`; `seen` is true. The authority's fingerprint, calculated by the test, equals the view's. `switch`, pair over HTTPS, stream, press, approve through a hook. `/ping` over TLS gives `local` as `macbook.local`, and a request with that name as `Host` is answered |
+| `TestOwnUntrusted` | A client without the authority fails with an unknown-authority error, during the setup and after the switch. `seen` stays false. A plain HTTP request to the encrypted port never gets a page |
+| `TestOwnClosesWifi` | With an open Wi-Fi stream: `switch` ends it. The plain and setup ports refuse connections. The old key gets 401 over HTTPS. `/admin`, `/admin/own` and `/hook/v1/PermissionRequest` on the encrypted port give 404 |
+| `TestOwnBackToWifi` | `off`: the encrypted port refuses connections, `certificate.json` is gone, the state is `off` with `remove` and the tag. `dismiss` clears it. "Show code" gives an `http://` address again, and the plain page loads. The HTTPS phone's key gets 401 |
+| `TestOwnSurvivesRestart` | With a paired phone: after a restart the same fingerprint, the phone works without pairing, the plain port refuses connections. After removing the phone and restarting: the encrypted port opens only at "Show code" |
+| `TestOwnNoSecrets` | After a whole round (setup, switch, pair, off): no server key in any answer; no key, tag, fingerprint, name or address of the mode in the log |
+| `TestOwnUnusable` (new) | `moved`, `ended`, `broken`, each prepared in the data folder: the state, the matching "Show code" text of 32.8, the plain port refuses connections, and `off` leads back to Wi-Fi |
+| `TestOwnAndTailscale` (new) | With the existing Tailscale stand-in: mode on → "Make private" is refused and the stand-in records no change. Tailscale on → `prepare` is refused. The text is "Another connection is on or being set up" both times |
+
+**Changes from 32.9:** two tests are new because of sections 33 and 34 (the three unusable states, one kind at a time). The closed setup window is not tested end to end.
+
+**Accept C6:** `make check && make e2e && make app`, with the binary below its limit, and `make e2e` three times in a row without a failure.
+
+After that, only the user's hand check of 32.9 remains.
