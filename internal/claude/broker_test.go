@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -534,7 +535,7 @@ func TestSubagentEventKeepsPending(t *testing.T) {
 			evUserPromptSubmit: "prompt-submit", evStop: "stop", evStopFailure: "stop-failure",
 			evInterrupt: "interrupt", evSessionEnd: "session-end",
 		} {
-			h.send(event, with(t, name, map[string]any{"agent_id": "ag_1"}))
+			h.send(event, with(t, name, map[string]any{"agent_id": "ag_2"}))
 			if c.finished() || len(h.pending()) != 1 {
 				t.Fatalf("%s from a subagent removed the prompt", event)
 			}
@@ -811,7 +812,59 @@ func TestAlwaysDropsWholeBash(t *testing.T) {
 	var suggestions []any
 	for _, tool := range []string{"Bash", "PowerShell", "Monitor"} {
 		suggestions = append(suggestions, add(map[string]any{"toolName": tool}),
-			add(rule(tool, "*")), add(rule(tool, "npm test"), rule(tool, "*")))
+			add(rule(tool, "*")), add(rule(tool, "npm test"), rule(tool, "*")),
+			add(rule(tool, ":*")), add(rule(tool, "ls *")), add(rule(tool, "npx foo *")), add(rule(tool, "  ")))
+	}
+	for _, r := range []model.PermissionRule{
+		{ToolName: "Bash", RuleContent: "npm test"}, {ToolName: "Bash", RuleContent: "git status *"},
+		{ToolName: "Bash", RuleContent: "git log:*"}, {ToolName: "Monitor", RuleContent: " npm run test:unit * "},
+		{ToolName: "WebSearch"}, {ToolName: "mcp__github__create_issue"},
+		{ToolName: "Read", RuleContent: "src/**"}, {ToolName: "WebFetch", RuleContent: "domain:example.com"},
+	} {
+		if broadRule(r) {
+			t.Errorf("refused %+v", r)
+		}
+	}
+	for _, r := range []model.PermissionRule{
+		{ToolName: "Bash", RuleContent: "git *"}, {ToolName: "Bash", RuleContent: "git status*"},
+		{ToolName: "Bash", RuleContent: "git * status *"}, {ToolName: "Bash", RuleContent: "git status * x"},
+		{ToolName: "Bash", RuleContent: "git  status *"}, {ToolName: "Bash", RuleContent: "git 'x' *"},
+		{ToolName: "Bash", RuleContent: "sudo ls *"}, {ToolName: "Bash", RuleContent: "python3 -m:*"},
+		{ToolName: "Bash", RuleContent: "kubectl get *"}, {ToolName: "Read"}, {ToolName: "Edit"},
+		{ToolName: "WebFetch"}, {ToolName: "mcp__github"}, {ToolName: "mcp__github__*"}, {ToolName: "mcp__*__x"},
+		{ToolName: "Read", RuleContent: "*"}, {ToolName: "Read", RuleContent: "**"},
+		{ToolName: "Edit", RuleContent: "/**"}, {ToolName: "Read", RuleContent: "//**"},
+		{ToolName: "Read", RuleContent: "~/**"}, {ToolName: "WebFetch", RuleContent: "domain:*"},
+	} {
+		if !broadRule(r) {
+			t.Errorf("offered %+v", r)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		c, a := h.holdRequest(with(t, "permission-bash", map[string]any{"permission_suggestions": suggestions}))
+		if len(a.Always) != 0 {
+			t.Errorf("offered %+v", a.Always)
+		}
+		for i := range suggestions {
+			if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &i}); err != ErrInvalid {
+				t.Errorf("suggestion %d: %v", i, err)
+			}
+		}
+		h.b.ReleaseAll()
+		c.reply(t)
+	})
+}
+
+func TestAlwaysMixedRules(t *testing.T) {
+	good := map[string]any{"toolName": "Bash", "ruleContent": "npm test"}
+	var suggestions []any
+	for _, bad := range []map[string]any{
+		{"toolName": "Bash", "ruleContent": "ls *"}, {"toolName": "Read"}, {"toolName": "Read", "ruleContent": "~/**"},
+	} {
+		for _, rules := range [][]any{{good, bad}, {bad, good}} {
+			suggestions = append(suggestions, map[string]any{"type": "addRules", "behavior": "allow", "rules": rules})
+		}
 	}
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
@@ -912,6 +965,95 @@ func TestStopWithPending(t *testing.T) {
 		}
 		if list := h.pending(); len(list) != 1 || list[0].ID != o.ID || other.finished() {
 			t.Errorf("other session: %v", list)
+		}
+		h.b.ReleaseAll()
+		other.reply(t)
+	})
+}
+
+// The events that end the turn of one agent, with their fixtures.
+var turnEnds = map[string]string{
+	evUserPromptSubmit: "prompt-submit", evStop: "stop", evStopFailure: "stop-failure", evInterrupt: "interrupt",
+}
+
+func TestStopFlagIgnoresSubagents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.b.RequestStop(session)
+		events := maps.Clone(turnEnds)
+		events[evSessionEnd] = "session-end"
+		for event, name := range events {
+			h.send(event, with(t, name, map[string]any{"agent_id": "ag_1"}))
+			if !h.b.Stopping(session) {
+				t.Fatalf("%s from a subagent cleared the flag", event)
+			}
+		}
+		if got := h.send(evPreToolUse, fixture(t, "pre-tool-bash")); got != golden(t, "stop-pre") {
+			t.Errorf("pre: %q", got)
+		}
+		h.send(evStop, fixture(t, "stop"))
+		if h.b.Stopping(session) {
+			t.Error("the main agent's Stop left the flag")
+		}
+	})
+}
+
+func TestMainStopKeepsSubagentPrompt(t *testing.T) {
+	for event, name := range turnEnds {
+		t.Run(event, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				main, _ := h.holdRequest(fixture(t, "permission-bash"))
+				sub, s := h.holdRequest(fixture(t, "permission-subagent"))
+
+				h.send(event, fixture(t, name))
+				if body := main.reply(t); body != "" {
+					t.Errorf("main prompt released with %q", body)
+				}
+				if list := h.pending(); sub.finished() || len(list) != 1 || list[0].ID != s.ID {
+					t.Fatalf("subagent prompt gone: %v", list)
+				}
+
+				// The subagent's own event releases its prompt and no other.
+				main, o := h.holdRequest(fixture(t, "permission-bash"))
+				h.send(event, with(t, name, map[string]any{"agent_id": "ag_1"}))
+				if body := sub.reply(t); body != "" {
+					t.Errorf("subagent prompt released with %q", body)
+				}
+				if list := h.pending(); main.finished() || len(list) != 1 || list[0].ID != o.ID {
+					t.Fatalf("main prompt gone: %v", list)
+				}
+				h.b.ReleaseAll()
+				main.reply(t)
+			})
+		})
+	}
+}
+
+func TestSessionEndClearsAll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		main, _ := h.holdRequest(fixture(t, "permission-bash"))
+		sub, _ := h.holdRequest(fixture(t, "permission-subagent"))
+		second, _ := h.holdRequest(with(t, "permission-subagent", map[string]any{"agent_id": "ag_2"}))
+		other, o := h.holdRequest(with(t, "permission-bash", map[string]any{"session_id": "other"}))
+
+		h.send(evSessionEnd, with(t, "session-end", map[string]any{"agent_id": "ag_1"}))
+		if len(h.pending()) != 4 {
+			t.Fatalf("SessionEnd from a subagent left %v", h.pending())
+		}
+		h.b.RequestStop("flagged") // another session's flag is kept
+		h.send(evSessionEnd, fixture(t, "session-end"))
+		for _, c := range []*call{main, sub, second} {
+			if body := c.reply(t); body != "" {
+				t.Errorf("released with %q", body)
+			}
+		}
+		if list := h.pending(); other.finished() || len(list) != 1 || list[0].ID != o.ID {
+			t.Errorf("other session: %v", list)
+		}
+		if !h.b.Stopping("flagged") {
+			t.Error("another session's flag was cleared")
 		}
 		h.b.ReleaseAll()
 		other.reply(t)

@@ -115,9 +115,15 @@ func (b *Broker) apply(in model.HookInput) []byte {
 		if b.Stopping(in.SessionID) {
 			return stopAfterReply()
 		}
-	case evUserPromptSubmit, evStop, evStopFailure, evInterrupt, evSessionEnd:
-		b.ClearStop(in.SessionID)
+	case evUserPromptSubmit, evStop, evStopFailure, evInterrupt:
 		if in.AgentID == "" {
+			b.ClearStop(in.SessionID)
+		}
+		// Each agent's event says something about its own prompts only.
+		b.resolve(func(p *pending) bool { return sameSession(p) && p.agent == in.AgentID }, nil)
+	case evSessionEnd:
+		if in.AgentID == "" {
+			b.ClearStop(in.SessionID)
 			b.resolve(sameSession, nil)
 		}
 	}

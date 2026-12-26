@@ -19,12 +19,20 @@ var (
 	gitFlags    = []string{"--stat", "--cached", "--staged", "--oneline", "--name-only", "--name-status", "--short", "-s", "-b", "-p"}
 	branchFlags = []string{"-a", "-v", "-vv", "--show-current"}
 	goTestFlags = []string{"-v", "-race", "-short"}
+	goPackages  = []string{"test", "vet", "build"} // go commands that take package patterns
+	// A pattern such as ./internal/..., which the rules for a token refuse.
+	goPattern    = regexp.MustCompile(`^(\./)?([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*\.\.\.$`)
+	searchTokens = regexp.MustCompile(`^[A-Za-z0-9_*?/.{},@+-]+$`)
 )
 
-// safeCommand reports whether a Bash command is on the allow-list.
-func safeCommand(command string) bool {
+// safeCommand reports whether a Bash command run in cwd is on the allow-list.
+func safeCommand(cwd, command string) bool {
 	tokens := strings.Split(command, " ")
-	for _, t := range tokens {
+	patterns := len(tokens) > 1 && tokens[0] == "go" && slices.Contains(goPackages, tokens[1])
+	for i, t := range tokens {
+		if patterns && i > 1 && goPattern.MatchString(t) && !strings.Contains(t, "../") {
+			continue
+		}
 		if !plainToken.MatchString(t) || strings.HasPrefix(t, "/") || strings.Contains(t, "..") {
 			return false
 		}
@@ -43,7 +51,11 @@ func safeCommand(command string) bool {
 	switch name {
 	case "pwd", "ls", "cat", "head", "tail", "wc":
 		return all(args, func(a string) bool {
-			return isName(a) || slices.Contains(listFlags, a) || numberFlag.MatchString(a)
+			if isName(a) {
+				// A name may be a link that leads elsewhere.
+				return name == "pwd" || safePath(cwd, a)
+			}
+			return slices.Contains(listFlags, a) || numberFlag.MatchString(a)
 		})
 	case "git":
 		switch sub {
@@ -100,8 +112,27 @@ func optionalPathSafe(cwd string, fields toolInput, name string) bool {
 	return ok && safePath(cwd, path)
 }
 
+// searchPatternSafe reports whether the files a Glob or Grep call selects by
+// pattern stay inside the searched folder and out of hidden ones. Grep's
+// pattern is the text searched for and is not checked.
+func searchPatternSafe(tool string, fields toolInput) bool {
+	name := "pattern"
+	if tool == "Grep" {
+		name = "glob"
+		if _, present := fields[name]; !present {
+			return true
+		}
+	}
+	pattern, ok := fields.str(name)
+	if !ok || !searchTokens.MatchString(pattern) || strings.HasPrefix(pattern, "/") || strings.Contains(pattern, "..") {
+		return false
+	}
+	pieces := strings.FieldsFunc(pattern, func(r rune) bool { return strings.ContainsRune("/{,}", r) })
+	return !slices.ContainsFunc(pieces, func(p string) bool { return strings.HasPrefix(p, ".") })
+}
+
 // safePath reports whether path is inside cwd, after cleaning it and resolving
-// the links of its parent folder, with no segment that starts with a dot.
+// its links, with no segment that starts with a dot.
 func safePath(cwd, path string) bool {
 	if !filepath.IsAbs(cwd) || path == "" {
 		return false
@@ -131,6 +162,25 @@ func safePath(cwd, path string) bool {
 		return false
 	}
 	rel, ok := relInside(root, filepath.Join(parent, filepath.Base(path)))
+	if !ok || hasDotSegment(rel) {
+		return false
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	if info.Mode()&fs.ModeSymlink == 0 {
+		return true
+	}
+	// The path is itself a link: what it leads to must pass as well.
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	rel, ok = relInside(root, target)
 	return ok && !hasDotSegment(rel)
 }
 

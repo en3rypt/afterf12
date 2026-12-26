@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,6 +22,67 @@ const (
 	toolPlan     = "ExitPlanMode"
 	toolQuestion = "AskUserQuestion"
 )
+
+// knownFields lists, for each tool with its own view, the fields that view
+// takes into account. Any other field that holds something shows the whole
+// input.
+var knownFields = func() map[string][]string {
+	command := []string{"command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"}
+	return map[string][]string{
+		toolBash:       command,
+		"PowerShell":   command,
+		"Monitor":      command,
+		"Edit":         {"file_path", "old_string", "new_string", "replace_all"},
+		"Write":        {"file_path", "content"},
+		"NotebookEdit": {"notebook_path", "new_source", "cell_id", "cell_type", "edit_mode"},
+		"Read":         {"file_path", "offset", "limit", "pages"},
+		"WebFetch":     {"url", "prompt"},
+		"WebSearch":    {"query", "allowed_domains", "blocked_domains"},
+		toolPlan:       {"plan", "planFilePath", "allowedPrompts"},
+	}
+}()
+
+var zeroNumber = regexp.MustCompile(`^-?0(\.0+)?([eE][+-]?[0-9]+)?$`)
+
+// commandTool reports whether a tool runs shell commands.
+func commandTool(name string) bool {
+	return name == toolBash || name == "PowerShell" || name == "Monitor"
+}
+
+// isTrue reports whether the named field is the value true.
+func (t toolInput) isTrue(name string) bool { return string(t[name]) == "true" }
+
+// unexpected reports whether the view of the tool would leave something out: a
+// field it does not know holds something, or a field it acts on has another
+// type than it should.
+func (t toolInput) unexpected(tool string) bool {
+	known, ok := knownFields[tool]
+	if !ok {
+		return false
+	}
+	for name, raw := range t {
+		value := string(compactJSON(raw))
+		switch {
+		case !slices.Contains(known, name):
+			switch value {
+			case "null", "false", `""`, "[]", "{}":
+			default:
+				if !zeroNumber.MatchString(value) {
+					return true
+				}
+			}
+		case name == "dangerouslyDisableSandbox" || name == "run_in_background" || name == "replace_all":
+			if value != "true" && value != "false" {
+				return true
+			}
+		case name == "edit_mode" || name == "cell_id":
+			if _, ok := t.str(name); !ok {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // asked keeps the texts of one question as shown and as received.
 type asked struct {
@@ -85,6 +148,7 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 	p := &pending{
 		session: in.SessionID,
 		tool:    in.ToolName,
+		agent:   in.AgentID,
 		hash:    inputHash(in.ToolName, in.ToolInput),
 		input:   in.ToolInput,
 		done:    make(chan struct{}),
@@ -107,8 +171,8 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 
 	var title, body, reason, bodyKind string
 	tap := false
-	// incomplete shows the whole input when an expected field is missing. Such a
-	// request never gets tier tap.
+	// incomplete shows the whole input when an expected field is missing, or
+	// the view would leave something out. Such a request never gets tier tap.
 	incomplete := false
 	whole := func() {
 		body, bodyKind, incomplete = indentJSON(in.ToolInput), model.BodyJSON, true
@@ -123,6 +187,7 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 	}
 
 	command, isCommand := fields.str("command")
+	isCommand = isCommand && commandTool(in.ToolName)
 	switch {
 	case in.ToolName == toolQuestion:
 		var ok bool
@@ -136,11 +201,21 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 	case isCommand:
 		title, body, bodyKind = "Run a command", command, model.BodyCommand
 		reason, _ = fields.str("description")
-		tap = in.ToolName == toolBash && safeCommand(command)
+		tap = in.ToolName == toolBash && safeCommand(in.Cwd, command)
+		switch {
+		case fields.isTrue("dangerouslyDisableSandbox"):
+			title, tap = "Run a command outside the sandbox", false
+		case fields.isTrue("run_in_background"):
+			title = "Run a command in the background"
+		}
 	default:
 		switch in.ToolName {
 		case "Edit":
 			title = "Edit a file"
+			everyMatch := fields.isTrue("replace_all")
+			if everyMatch {
+				title = "Edit every match in a file"
+			}
 			path, ok1 := fields.str("file_path")
 			before, ok2 := fields.str("old_string")
 			after, ok3 := fields.str("new_string")
@@ -149,7 +224,7 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 				break
 			}
 			body, bodyKind = editDiff(shownPath(in.Cwd, path), before, after), model.BodyDiff
-			tap = safePath(in.Cwd, path)
+			tap = !everyMatch && safePath(in.Cwd, path)
 		case "Write":
 			title = "Create a file"
 			path, ok1 := fields.str("file_path")
@@ -165,13 +240,34 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 			tap = safePath(in.Cwd, path)
 		case "NotebookEdit":
 			title = "Edit a notebook"
+			mode, known := "replace", true
+			if _, present := fields["edit_mode"]; present {
+				mode, known = fields.str("edit_mode")
+			}
+			switch mode {
+			case "replace":
+			case "insert":
+				title = "Add a notebook cell"
+			case "delete":
+				title = "Delete a notebook cell"
+			default:
+				known = false
+			}
 			path, ok1 := fields.str("notebook_path")
 			source, ok2 := fields.str("new_source")
-			if !ok1 || !ok2 {
+			if mode == "delete" {
+				source, ok2 = "", true // the removed cell has no new text
+			}
+			if !known || !ok1 || !ok2 {
 				whole()
 				break
 			}
-			body, bodyKind = addedLines(shownPath(in.Cwd, path), source), model.BodyDiff
+			header := addedLines(shownPath(in.Cwd, path), "")
+			added := strings.TrimPrefix(addedLines(shownPath(in.Cwd, path), source), header)
+			if id, ok := fields.str("cell_id"); ok && id != "" {
+				header += "\n cell " + id
+			}
+			body, bodyKind = header+added, model.BodyDiff
 		case "Read":
 			title = "Read a file"
 			field("file_path", model.BodyText)
@@ -179,7 +275,7 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 			tap = safePath(in.Cwd, path)
 		case "Glob", "Grep":
 			title, body, bodyKind = "Search files", indentJSON(in.ToolInput), model.BodyJSON
-			tap = fields != nil && optionalPathSafe(in.Cwd, fields, "path")
+			tap = fields != nil && optionalPathSafe(in.Cwd, fields, "path") && searchPatternSafe(in.ToolName, fields)
 		case "WebFetch":
 			title = "Open a web page"
 			field("url", model.BodyText)
@@ -195,6 +291,10 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 			}
 			body, bodyKind = indentJSON(in.ToolInput), model.BodyJSON
 		}
+	}
+
+	if fields.unexpected(in.ToolName) {
+		whole()
 	}
 
 	a.Title = s.show(title)
@@ -256,7 +356,8 @@ func alwaysChoices(suggestions []model.PermissionUpdate, s *shower) (model.List[
 		var label string
 		var rule model.PermissionUpdate
 		switch {
-		case u.Type == "addRules" && u.Behavior == "allow" && len(u.Rules) > 0 && !allowsAnyCommand(u.Rules):
+		case u.Type == "addRules" && u.Behavior == "allow" && len(u.Rules) > 0 &&
+			!slices.ContainsFunc(u.Rules, broadRule):
 			names := make([]string, len(u.Rules))
 			for n, r := range u.Rules {
 				names[n] = r.RuleContent
@@ -279,16 +380,41 @@ func alwaysChoices(suggestions []model.PermissionUpdate, s *shower) (model.List[
 	return choices, rules
 }
 
-// allowsAnyCommand reports whether a rule allows every call of a tool that runs
-// commands.
-func allowsAnyCommand(rules []model.PermissionRule) bool {
-	for _, r := range rules {
-		switch r.ToolName {
-		case toolBash, "PowerShell", "Monitor":
-			if r.RuleContent == "" || r.RuleContent == "*" {
-				return true
-			}
+// Commands whose arguments say what really runs, so a rule that leaves those
+// open allows nearly anything.
+var openCommands = strings.Fields(`bash sh zsh fish dash pwsh powershell cmd python python3 node deno ruby perl php
+	osascript sudo doas env xargs eval exec command nohup time ssh npx bunx uvx pipx find awk sed curl wget docker kubectl`)
+
+// broadRule reports whether a rule allows too much to be offered.
+func broadRule(r model.PermissionRule) bool {
+	content := r.RuleContent
+	if commandTool(r.ToolName) {
+		content = strings.TrimSpace(content)
+		if content == "" {
+			return true
 		}
+		if !strings.Contains(content, "*") {
+			return false
+		}
+		// Only one "*", at the end, after at least two words.
+		prefix, ok := strings.CutSuffix(content, " *")
+		if !ok {
+			prefix, ok = strings.CutSuffix(content, ":*")
+		}
+		words := strings.Split(prefix, " ")
+		return !ok || len(words) < 2 || slices.Contains(openCommands, words[0]) ||
+			!all(words, plainToken.MatchString)
+	}
+	switch content {
+	case "":
+		if r.ToolName == "WebSearch" {
+			return false
+		}
+		rest, ok := strings.CutPrefix(r.ToolName, "mcp__")
+		server, tool, cut := strings.Cut(rest, "__")
+		return !ok || !cut || server == "" || tool == "" || strings.Contains(r.ToolName, "*")
+	case "*", "**", "/**", "//**", "~/**", "domain:*":
+		return true
 	}
 	return false
 }

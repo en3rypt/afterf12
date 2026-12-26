@@ -57,6 +57,7 @@ type pending struct {
 	approval model.Approval
 	session  string // as received
 	tool     string // as received
+	agent    string // agent_id, empty for the main agent
 	hash     [sha256.Size]byte
 	handoff  bool
 	input    json.RawMessage                // tool_input as received
