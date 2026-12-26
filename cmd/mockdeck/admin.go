@@ -92,6 +92,8 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("PUT /admin/system", action(maxAdminBody, m.putSystem))
 	mux.HandleFunc("GET /admin/private", m.getPrivate)
 	mux.HandleFunc("POST /admin/private", action(maxAdminBody, m.putPrivate))
+	mux.HandleFunc("GET /admin/own", m.getOwn)
+	mux.HandleFunc("POST /admin/own", action(maxAdminBody, m.postOwn))
 	// The mock holds no approval of Claude's and does not quit.
 	answer := delayed(func(http.ResponseWriter, *http.Request) reply { return done })
 	mux.HandleFunc("POST /admin/release", answer)
@@ -255,8 +257,16 @@ func pathInfo(w http.ResponseWriter, r *http.Request) {
 func (m *mock) newOffer(http.ResponseWriter, *http.Request) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	base := fmt.Sprintf("http://192.168.0.10:%d", m.config.Config.Settings.Port)
+	switch m.own.state {
+	case "on":
+		base = ownAddress
+	case "moved", "ended", "broken":
+		return reply{http.StatusUnprocessableEntity,
+			model.ErrorResponse{Error: model.ErrInvalid, Message: ownNoCode[m.own.state]}}
+	}
 	id := model.NewID("p")
-	url := fmt.Sprintf("http://192.168.0.10:%d/#p=%s.%s", m.config.Config.Settings.Port, id, model.NewToken(16))
+	url := fmt.Sprintf("%s/#p=%s.%s", base, id, model.NewToken(16))
 	matrix, err := fake.New().QRMatrix(url)
 	if err != nil {
 		return fail(model.ErrFailed, "The code could not be drawn")
@@ -422,6 +432,7 @@ func (m *mock) systemInfo() model.SystemInfo {
 		Addresses: model.List[string]{"192.168.0.10", "macbook.local"},
 		Version:   brand.Version,
 		Private:   m.privateKnown(),
+		Own:       m.ownKnown(),
 	}
 }
 

@@ -2,6 +2,7 @@
 // phones.
 
 import { el, clear } from '/s/shared/dom.js';
+import { button, createOwn, goBack } from './own.js';
 
 const POLL = 1000;
 const TICK = 250;
@@ -75,12 +76,29 @@ export function mount(root, { api }) {
   const message = el('p', { class: 'error', role: 'alert' });
   const actions = el('div', { class: 'row' });
   const connectionError = el('p', { class: 'error', role: 'alert' });
+  const own = createOwn({
+    api,
+    product,
+    onRender: render,
+    onError: (why) => { connectionError.textContent = why; },
+    onTailscale: () => ask(),
+    // Switching changes the address, so a code on screen is of no further use.
+    onSwitching: () => {
+      resetCode();
+      again.disabled = true;
+    },
+    onSwitched: () => {
+      again.disabled = false;
+      loadDevices(); // switching removes the paired phones
+    },
+  });
   const connection = el('div', { class: 'connection field fill' },
     el('label', {}, 'Connection'),
     connectionText,
     exposed,
     message,
     actions,
+    own.node,
     connectionError);
   const notes = [
     'The first time, macOS asks whether to accept incoming connections. Choose Allow.',
@@ -95,9 +113,8 @@ export function mount(root, { api }) {
   const list = el('ul', { class: 'list' });
   const listError = el('p', { class: 'error', role: 'alert' });
 
-  const box = el('div', { class: 'phones stack' },
-    connection,
-    notes,
+  // Pairing and the phones, hidden while the connection is being chosen or set up.
+  const pairing = el('div', { class: 'stack fill' },
     again,
     code,
     paired,
@@ -105,25 +122,12 @@ export function mount(root, { api }) {
     list,
     listError,
   );
+  const box = el('div', { class: 'phones stack' },
+    connection,
+    notes,
+    pairing,
+  );
   root.append(box);
-
-  const button = (label, onClick, attrs) => el('button', {
-    type: 'button', class: 'btn', onClick, ...attrs,
-  }, label);
-
-  // Removes every paired phone, so it acts on the second click.
-  function goBack() {
-    let armed = false;
-    const node = button('Go back to Wi-Fi', () => {
-      if (armed) {
-        ask(false);
-        return;
-      }
-      armed = true;
-      node.textContent = 'Go back? Phones must be paired again.';
-    }, { 'data-danger': true });
-    return node;
-  }
 
   // The text and the buttons of the connection's state.
   function connectionParts() {
@@ -132,7 +136,7 @@ export function mount(root, { api }) {
       case 'working':
         return [el('p', {}, WORKING), []];
       case 'wifi':
-        return [el('p', {}, WIFI), [button('Make it private…', () => ask())]];
+        return [el('p', {}, WIFI), [button('Make it private…', own.choose)]];
       case 'ready':
         return [plan(view, product), [
           button('Make private', () => ask(true)),
@@ -143,25 +147,32 @@ export function mount(root, { api }) {
           }),
         ]];
       case 'on':
-        return [[el('p', {}, ON), el('p', { class: 'address' }, view.address)], [goBack()]];
+        return [[el('p', {}, ON), el('p', { class: 'address' }, view.address)], [goBack(() => ask(false))]];
       case 'broken':
-        return [el('p', {}, BROKEN), [button('Repair', () => ask(true)), goBack()]];
+        return [el('p', {}, BROKEN), [button('Repair', () => ask(true)), goBack(() => ask(false))]];
       default:
         return [el('p', {}, BLOCKERS[state](product)), [button('Check again', () => ask())]];
     }
   }
 
   function render() {
-    const wifi = view === null || view?.state === 'wifi';
+    const theirs = own.shown; // the own-certificate views take this place
+    const wifi = !theirs && (view === null || view?.state === 'wifi');
     for (const note of notes) note.hidden = !wifi;
+    pairing.hidden = own.guided;
+    connectionText.hidden = theirs;
+    actions.hidden = theirs;
+    message.hidden = theirs;
+    own.render(wifi);
     if (view === undefined) return;
+    exposed.textContent = view?.exposed ? EXPOSED : '';
+    if (theirs) return;
     const [text, buttons] = connectionParts();
     // A rule that is left shows on the Wi-Fi view and not on the plan.
     const onPlan = view?.left && view.state === 'ready';
     if (view?.left && !onPlan) buttons.push(button('Try again', () => ask(false)));
     clear(connectionText).append(...[text].flat());
     clear(actions).append(...buttons);
-    exposed.textContent = view?.exposed ? EXPOSED : '';
     message.textContent = onPlan ? '' : view?.message ?? '';
   }
 
@@ -219,6 +230,7 @@ export function mount(root, { api }) {
         : await api.post('/admin/private', { on });
       if (!alive) return;
       if (on !== undefined) goingBack = !on;
+      own.leave(); // the choice leads here
       take(next);
     } catch (err) {
       if (!alive) return;
@@ -227,10 +239,12 @@ export function mount(root, { api }) {
     render(); // makes new buttons, so that a second click is asked for again
   }
 
-  // Nothing is asked about the private connection unless it is on.
+  // Nothing is asked about either private connection unless the system says that
+  // there is something to know.
   async function open() {
     try {
       const system = await api.get('/admin/system');
+      if (system.own) await own.load();
       const next = system.private ? await api.get('/admin/private') : null;
       if (!alive) return;
       // Off shows as Wi-Fi: the plan comes only after "Make it private…".
@@ -387,6 +401,7 @@ export function mount(root, { api }) {
       alive = false;
       stop();
       clearTimeout(askTimer);
+      own.destroy();
       box.remove();
     },
   };

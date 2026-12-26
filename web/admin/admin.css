@@ -228,6 +228,40 @@ input:where([type="checkbox"], [type="radio"]) {
   list-style: disc;
 }
 
+.phones .own,
+.phones .own > div:not(.row) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+.phones .own > div:empty {
+  display: none;
+}
+
+.phones .own strong {
+  font-weight: 650;
+}
+
+.phones .connection ol {
+  padding-left: var(--s5);
+  list-style: decimal;
+}
+
+.phones .connection ol > li + li {
+  margin-top: var(--s4);
+}
+
+.phones .own ol > li > * + * {
+  margin-top: var(--s2);
+}
+
+.phones .fingerprint {
+  font: var(--t-code);
+  white-space: pre;
+}
+
 .phones code {
   font: var(--t-code);
   overflow-wrap: anywhere;

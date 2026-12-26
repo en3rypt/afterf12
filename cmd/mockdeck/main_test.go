@@ -293,7 +293,7 @@ func TestPrivateSwitches(t *testing.T) {
 }
 
 func TestUnknownPrivateState(t *testing.T) {
-	err := run(context.Background(), "127.0.0.1:0", "127.0.0.1:0", webDir, dataDir, "ok", "off")
+	err := run(context.Background(), "127.0.0.1:0", "127.0.0.1:0", webDir, dataDir, "ok", "off", "off")
 	if err == nil || !strings.Contains(err.Error(), "-private must be") {
 		t.Errorf("run = %v", err)
 	}
