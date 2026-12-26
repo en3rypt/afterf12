@@ -7599,3 +7599,134 @@ Order: Q0; then Q1, Q2 and Q5 together; then Q3, Q4, Q7. `Q1` needs `agent.Event
 | 6 | "Open pull request on the Mac" | The right page |
 | 7 | Phones page, "Change…", tick "Read titles and names". Only over an encrypted connection | Title and names of failed checks on the phone |
 | 8 | Work for an hour with a phone connected | Claude and Git as quick as before, no message about a lock |
+
+---
+
+## 49. Follow-ups 27
+
+I read the committed code of L1, the macro tests, and Chrome's source for its video wake lock. I ran nothing.
+
+### 49.1 Rulings
+
+**A. The video hides the look: change (L1b).** The coder's idea is right, and it doesn't weaken keeping awake.
+
+- **Checked in Chrome's source** (`video_wake_lock.cc`, `main`): the screen stays on while the video plays, the page is visible, and the video's box lies more than 75 % inside the window and fills more than 20 % of it. Whether something is painted **over** it isn't looked at. The box doesn't change, so nothing changes for Chrome.
+- iPhone: not checked, as before. A real phone confirms it (49.4).
+
+*In `web/phone/app.css`,* after `.awake`:
+```css
+/* The wall again, above the video, which would hide the one of the body. */
+.wall::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--wall, var(--bg));
+  pointer-events: none;
+}
+```
+It comes after the video in the same layer, so it covers the video and stays behind the keys. `.wall` in `keys.css` stays, for the editor's preview and the first moment. `.awake` stays exactly as it is: no `opacity`, `visibility`, `display` or size may be set on it.
+
+**B. The pair leaves the list.** Faint text is only ever drawn on wells. The glass line of 46.6 now reads: "*Glass:* text and the five colours `--g-accent`, `--g-dim`, `--g-ok`, `--g-bad`, `--g-busy` on `--glass`; `--g-faint` on `--glass-well`; …". No value changes. `TestRule52` drops the logged pair, so nothing is measured without being asserted.
+
+**C. The look comes late: change (L1b).** The deck now waits for the look, but at most 1.5 s. The single black frame before it is accepted: avoiding it would need a script that blocks every load.
+
+**D. Lamps on low keys: change (L1b).** In `look.css`, all three lines `--lamp-y: 2px;` (Soft, Glass, Contrast) become:
+```css
+  --lamp-y: clamp(0px, 100cqh - 69px, 2px);
+```
+The lamp then ends where the name's box begins at every height, as in Matte: at the edge up to 69 px, 1 px down at 70, 2 px down from 71. The height is that of the key, because the value is worked out where it is used.
+
+**E. Words broken in Contrast: change (L1b, L3).** Names and labels are already set in 600, and 700 only makes them wider. The rule goes:
+```css
+[data-style="contrast"] .key :is(.label, .name) {
+  font-weight: 700;
+}
+```
+- `font-weight` also leaves the list of allowed properties in rule 54.
+- The line for Contrast in the editor becomes "Strong outlines, no shades" (L3, `web/admin/look.js`).
+
+**F. `wear()`: accepted.** It is the phone's part of rule 55.
+
+**G. All accepted.** Pale icons on Paper stay a point for the real icons on the user's phone.
+
+**H. Macro tests (Q6b)**
+
+| Test | Ruling |
+|---|---|
+| `TestInjection`, `TestUnlessPort` | `detachWait` to 60 s, as in `TestDetachResult`. Their commands end by themselves |
+| `TestCancelWhileDetaching` | `detachWait` to 60 s as well. The step's own 100 ms then always end first, however slow the machine |
+| `TestDetachSurvivesCancel` | Stays at 300 ms. Instead of sleeping 500 ms, it waits until the run shows step 2, at most 60 s |
+| `rig.finish`, `pidFrom` | Give up after 60 s by the clock, not after a number of rounds |
+
+The four overrides use one helper that restores the value.
+
+### 49.2 `dress`, new version (C)
+
+Replaces the code from `let looks;` to the end of `dress`:
+```js
+let looks; // settled once the file with the looks is there, or can't be had
+const tint = () => {
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement)
+    .getPropertyValue('--bg').trim();
+};
+// Dresses the page. The file with the looks is loaded only for one that isn't the default.
+function dress(look) {
+  const { dataset } = document.documentElement;
+  const plain = !look || (look.style === 'matte' && look.theme === 'graphite');
+  if (plain) {
+    delete dataset.style;
+    delete dataset.theme;
+  } else {
+    Object.assign(dataset, { style: look.style, theme: look.theme });
+    looks ??= new Promise((settle) => {
+      document.head.append(el('link', {
+        rel: 'stylesheet',
+        href: '/s/extra/look.css',
+        onLoad: () => {
+          tint();
+          settle();
+        },
+        onError: settle,
+      }));
+    });
+  }
+  tint();
+  store.set('deck.look', plain ? null : JSON.stringify(look));
+}
+```
+The last lines of the file:
+```js
+wear(stored);
+const device = await loadDevice();
+// The deck appears in its look, but doesn't wait for it for long.
+await Promise.race([looks, new Promise((go) => { setTimeout(go, 1500); })]);
+if (device) start(device);
+```
+With the default look, `looks` is empty and nothing waits.
+
+### 49.3 Tasks
+
+| Task | Owns | Checks |
+|---|---|---|
+| **L1b** | `web/phone/{app.js,app.css}`, `web/extra/look.css`, `web/web_test.go` | `make lint-web size-web`, rules 51 to 54, and the cases below |
+| **L3** | One text in `web/admin/look.js`, in its running task | |
+| **Q6b** | `internal/macro/{shell_darwin_test,engine_test}.go` | `go test -race -count=10 ./internal/macro` |
+
+L1b and Q6b can run now, beside L2 and L3.
+
+*Cases for L1b, in Chrome at 360×740 against the mock:*
+1. `navigator.wakeLock` removed, one tap, then all four themes in Matte and Glass: the wall looks the same before and after the tap. The video still plays, and its box still fills the window.
+2. Default look: the 11 screens are the same as before, pixel for pixel, also after the tap.
+3. `look.css` 1 s late, with a stored look: the deck appears only in its look. Blocked: it appears at once in the default look. 3 s late: in the default look after 1.5 s, then it changes.
+4. Session keys of 60, 67, 70, 71 and 92 px height in all four styles, with "typescript-66": lamp and letters don't touch.
+5. Contrast at 360 px with "Namespace allocation": the same line breaks as in Matte.
+
+**For the acceptance of item 1,** the 16 screenshots of 46.8 are taken with `wakeLock` removed and after a tap, since that is how most of the deck is used today.
+
+### 49.4 Hand check of 46.9: added steps
+
+| # | Do this | You should see |
+|---|---|---|
+| 3a | Over plain Wi-Fi, with Paper or Glass: tap any key once | The background stays as it is. It doesn't turn black |
+| 8a | Over plain Wi-Fi, with a look other than the default: leave the deck open for 10 minutes without touching it, longer than the phone's screen timeout | The screen stays on. **Note it if it goes dark** |
