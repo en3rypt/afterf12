@@ -23,8 +23,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"deck/internal/agent"
 	"deck/internal/brand"
-	"deck/internal/claude"
 	"deck/internal/model"
 	"deck/internal/platform"
 )
@@ -711,7 +711,7 @@ func TestHookDisconnect(t *testing.T) {
 	<-done
 	for deadline := time.Now().Add(2 * time.Second); ; {
 		err := r.broker.Decide(pending.ID, model.Decision{Choice: "nonsense"})
-		if errors.Is(err, claude.ErrGone) {
+		if errors.Is(err, agent.ErrGone) {
 			return
 		}
 		if time.Now().After(deadline) {

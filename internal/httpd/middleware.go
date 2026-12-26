@@ -17,8 +17,8 @@ import (
 	"unicode/utf8"
 
 	"deck/internal/actions"
+	"deck/internal/agent"
 	"deck/internal/auth"
-	"deck/internal/claude"
 	"deck/internal/claudecli"
 	"deck/internal/hub"
 	"deck/internal/model"
@@ -92,12 +92,12 @@ func explain(log *slog.Logger, err error) (code, message string) {
 			log.Warn("action failed", "err", err)
 		}
 		return action.Code, action.Message
-	case errors.Is(err, claude.ErrGone):
-		return model.ErrGone, claude.ErrGone.Error()
-	case errors.Is(err, claude.ErrHold):
-		return model.ErrHold, claude.ErrHold.Error()
-	case errors.Is(err, claude.ErrInvalid):
-		return model.ErrInvalid, claude.ErrInvalid.Error()
+	case errors.Is(err, agent.ErrGone):
+		return model.ErrGone, agent.ErrGone.Error()
+	case errors.Is(err, agent.ErrHold):
+		return model.ErrHold, agent.ErrHold.Error()
+	case errors.Is(err, agent.ErrInvalid):
+		return model.ErrInvalid, agent.ErrInvalid.Error()
 	case errors.Is(err, hub.ErrFull):
 		return model.ErrLimited, "Too many phones connected"
 	case errors.Is(err, auth.ErrGone):

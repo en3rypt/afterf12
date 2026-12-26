@@ -27,6 +27,7 @@ import (
 	"unicode"
 
 	"deck/internal/actions"
+	"deck/internal/agent"
 	"deck/internal/auth"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
@@ -69,7 +70,7 @@ type rig struct {
 	store    *store.Store
 	hub      *hub.Hub
 	fake     *fake.Fake
-	broker   *claude.Broker
+	broker   *agent.Broker
 	macros   *macro.Engine
 	pairing  *auth.Pairing
 	tokens   *auth.Admin
@@ -136,9 +137,10 @@ func newRig(t *testing.T, options ...setup) *rig {
 	t.Cleanup(r.hub.Close)
 	table := sessions.New(nil)
 	var announced sync.Map
-	r.broker = claude.NewBroker(claude.Options{
-		Hold:    func() string { return model.HoldRace },
-		OnEvent: table.Apply,
+	r.broker = agent.NewBroker(agent.Options{
+		Adapters: []agent.Adapter{claude.Adapter{}},
+		Hold:     func(string) string { return model.HoldRace },
+		OnEvent:  table.Apply,
 		OnChange: func(items []model.Approval) {
 			r.hub.SetApprovals(items)
 			table.SetApprovals(items)

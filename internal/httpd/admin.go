@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"deck/internal/brand"
+	"deck/internal/claude"
 	"deck/internal/claudecli"
 	"deck/internal/macro"
 	"deck/internal/model"
@@ -158,7 +159,7 @@ func (a *admin) hook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The broker writes the reply itself; Claude reads every byte of it.
-	a.d.Broker.HandleHook(w, r, event)
+	a.d.Broker.HandleHook(w, r, claude.Source, event)
 }
 
 func (a *admin) login(w http.ResponseWriter, r *http.Request) {

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"deck/internal/actions"
-	"deck/internal/claude"
+	"deck/internal/agent"
 	"deck/internal/model"
 	"deck/internal/platform"
 	"deck/internal/sessions"
@@ -193,7 +193,7 @@ func rule38Session(t *testing.T, may model.List[string]) {
 	d := r.addPhone("iPhone", may...)
 	// A table of the test's own, to see what became of the session.
 	table := sessions.New(nil)
-	table.Apply(claude.Event{SessionID: id, Name: "Stop", Pid: 100})
+	table.Apply(agent.Event{SessionID: id, Name: "Stop", Pid: 100})
 	r.fake.SetOwner(100, platform.App{ID: "com.googlecode.iterm2"}, false)
 	r.phone.d.Actions = actions.New(actions.Deps{
 		Store: r.store, Platform: r.fake, Macros: r.macros, Broker: r.broker, Sessions: table, RunDir: t.TempDir(),

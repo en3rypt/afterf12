@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"deck/internal/agent"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
 	"deck/internal/model"
@@ -15,17 +16,17 @@ import (
 
 var errRoster = errors.New("no roster")
 
-func ev(id, name string) claude.Event {
-	return claude.Event{SessionID: id, Name: name, Cwd: "/work/" + id}
+func ev(id, name string) agent.Event {
+	return agent.Event{SessionID: id, Name: name, Cwd: "/work/" + id}
 }
 
-func evPid(id, name string, pid int) claude.Event {
+func evPid(id, name string, pid int) agent.Event {
 	e := ev(id, name)
 	e.Pid = pid
 	return e
 }
 
-func sub(id, name string) claude.Event {
+func sub(id, name string) agent.Event {
 	e := ev(id, name)
 	e.AgentID = "agent1"
 	return e
@@ -592,7 +593,7 @@ func TestOnChange(t *testing.T) {
 	}
 	tb.SetRoster(nil, errRoster)
 	tb.SetApprovals(nil)
-	tb.Apply(claude.Event{Name: "Stop"})
+	tb.Apply(agent.Event{Name: "Stop"})
 	tb.Apply(ev("unknown", "SessionEnd"))
 	runs(0)
 	tb.Apply(ev("a", "SessionStart"))
@@ -641,9 +642,9 @@ func TestConcurrent(t *testing.T) {
 }
 
 func TestReleasedWaits(t *testing.T) {
-	released := map[string]claude.Event{
-		"main agent": ev("a", claude.EvReleased),
-		"subagent":   sub("a", claude.EvReleased),
+	released := map[string]agent.Event{
+		"main agent": ev("a", agent.EvReleased),
+		"subagent":   sub("a", agent.EvReleased),
 	}
 	for name, e := range released {
 		for _, goneFirst := range []bool{true, false} {
@@ -695,7 +696,7 @@ func TestRosterEndsWaiting(t *testing.T) {
 		e.Status = status
 		return e
 	}
-	for _, mark := range []string{"Notification", claude.EvReleased} {
+	for _, mark := range []string{"Notification", agent.EvReleased} {
 		for after, done := range map[string]string{"busy": model.StBusy, "idle": model.StIdle} {
 			t.Run(mark+", "+after, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
@@ -729,7 +730,7 @@ func TestRosterEndsWaiting(t *testing.T) {
 			tb := New(nil)
 			tb.Apply(ev("a", "Notification"))
 			time.Sleep(time.Minute)
-			tb.Apply(sub("a", claude.EvReleased))
+			tb.Apply(sub("a", agent.EvReleased))
 			time.Sleep(4 * time.Second)
 			roster(tb, status("busy"))
 			wantStatus(t, tb, "a", model.StWaiting)
@@ -861,7 +862,7 @@ func TestStoppingIgnoresSubagents(t *testing.T) {
 	tb := New(nil)
 	tb.Apply(ev("a", "UserPromptSubmit"))
 	tb.SetStopping("a", true)
-	for _, name := range []string{"UserPromptSubmit", "Stop", "StopFailure", "Interrupt", claude.EvReleased} {
+	for _, name := range []string{"UserPromptSubmit", "Stop", "StopFailure", "Interrupt", agent.EvReleased} {
 		tb.Apply(sub("a", name))
 		if !want(t, tb, "a").Stopping {
 			t.Fatalf("%s from a subagent cleared stopping", name)

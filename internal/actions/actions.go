@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"deck/internal/claude"
+	"deck/internal/agent"
 	"deck/internal/claudecli"
 	"deck/internal/macro"
 	"deck/internal/model"
@@ -104,7 +104,7 @@ type Deps struct {
 	Store    *store.Store
 	Platform platform.Platform
 	Macros   *macro.Engine
-	Broker   *claude.Broker
+	Broker   *agent.Broker
 	CLI      func() *claudecli.CLI
 	Sessions *sessions.Table
 	RunDir   string

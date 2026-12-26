@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	agents "deck/internal/agent"
 	"deck/internal/model"
 )
 
@@ -25,13 +26,13 @@ const session = "11111111-1111-4111-8111-111111111111"
 // harness is a Broker with recorded callbacks.
 type harness struct {
 	t *testing.T
-	b *Broker
+	b *agents.Broker
 
 	mu       sync.Mutex
 	hold     string
 	phones   int
 	changes  [][]model.Approval
-	events   []Event
+	events   []agents.Event
 	notified []model.Approval
 }
 
@@ -41,13 +42,14 @@ func (f notifyFunc) Notify(a model.Approval) { f(a) }
 
 func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, hold: model.HoldHandoff, phones: 1}
-	h.b = NewBroker(h.options())
+	h.b = agents.NewBroker(h.options())
 	return h
 }
 
-func (h *harness) options() Options {
-	return Options{
-		Hold: func() string { h.mu.Lock(); defer h.mu.Unlock(); return h.hold },
+func (h *harness) options() agents.Options {
+	return agents.Options{
+		Adapters: []agents.Adapter{Adapter{}},
+		Hold:     func(string) string { h.mu.Lock(); defer h.mu.Unlock(); return h.hold },
 		Phones: func() int {
 			h.mu.Lock()
 			defer h.mu.Unlock()
@@ -64,7 +66,7 @@ func (h *harness) options() Options {
 			defer h.mu.Unlock()
 			h.changes = append(h.changes, l)
 		},
-		OnEvent: func(e Event) {
+		OnEvent: func(e agents.Event) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.events = append(h.events, e)
@@ -104,7 +106,7 @@ func (h *harness) start(event string, body []byte, header ...string) *call {
 	c := &call{rec: httptest.NewRecorder(), done: make(chan struct{}), cancel: cancel}
 	go func() {
 		defer close(c.done)
-		h.b.HandleHook(c.rec, r, event)
+		h.b.HandleHook(c.rec, r, Source, event)
 	}()
 	return c
 }
@@ -267,7 +269,7 @@ func TestPermissionFixtures(t *testing.T) {
 		now := time.Now()
 		base := func(a model.Approval) model.Approval {
 			a.SessionID, a.Session, a.Project, a.Cwd = session, "API refactor", "web", "/Users/me/Work/web"
-			a.CreatedAt, a.ExpiresAt = model.Ms(now), model.Ms(now.Add(HandoffHold))
+			a.CreatedAt, a.ExpiresAt = model.Ms(now), model.Ms(now.Add(agents.HandoffHold))
 			return a
 		}
 		testRule := model.List[model.AlwaysChoice]{{Index: 0, Label: "npm test"}}
@@ -398,7 +400,7 @@ func expires(t *testing.T, h *harness, wait time.Duration, header ...string) {
 	if len(h.pending()) != 0 {
 		t.Errorf("still pending: %v", h.pending())
 	}
-	if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != ErrGone {
+	if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != agents.ErrGone {
 		t.Errorf("Decide after expiry: %v", err)
 	}
 }
@@ -422,7 +424,7 @@ func TestRaceByEntry(t *testing.T) {
 	defer delete(RaceEntries, "test-entry")
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
-		expires(t, h, RaceHold, "X-Deck-Entry", "test-entry")
+		expires(t, h, agents.RaceHold, "X-Deck-Entry", "test-entry")
 	})
 }
 
@@ -471,7 +473,7 @@ func TestGoneByDisconnect(t *testing.T) {
 		if !c.finished() || len(h.pending()) != 0 || c.rec.Body.Len() != 0 {
 			t.Fatalf("finished=%v pending=%d body=%q", c.finished(), len(h.pending()), c.rec.Body)
 		}
-		if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != ErrGone {
+		if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != agents.ErrGone {
 			t.Errorf("Decide: %v", err)
 		}
 	})
@@ -516,7 +518,7 @@ func TestGoneByEvents(t *testing.T) {
 					if body := c.reply(t); body != "" || len(h.pending()) != 0 {
 						t.Errorf("body %q, pending %d", body, len(h.pending()))
 					}
-					if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != ErrGone {
+					if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != agents.ErrGone {
 						t.Errorf("Decide: %v", err)
 					}
 					return
@@ -552,14 +554,14 @@ func TestSecondDecisionGone(t *testing.T) {
 		c, a := h.holdRequest(fixture(t, "permission-bash"))
 		h.decide(a.ID, model.Decision{Choice: "allow"})
 		for _, choice := range []string{"allow", "deny", "release", "bogus"} {
-			if err := h.b.Decide(a.ID, model.Decision{Choice: choice}); err != ErrGone {
+			if err := h.b.Decide(a.ID, model.Decision{Choice: choice}); err != agents.ErrGone {
 				t.Errorf("second %s: %v", choice, err)
 			}
 		}
 		if got := c.reply(t); got != golden(t, "allow") {
 			t.Errorf("reply %s", got)
 		}
-		if err := h.b.Decide("nothing", model.Decision{Choice: "allow"}); err != ErrGone {
+		if err := h.b.Decide("nothing", model.Decision{Choice: "allow"}); err != agents.ErrGone {
 			t.Errorf("unknown ID: %v", err)
 		}
 	})
@@ -571,7 +573,7 @@ func TestHoldRequired(t *testing.T) {
 		zero := 0
 
 		danger, a := h.holdRequest(fixture(t, "permission-bash-danger"))
-		if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != ErrHold {
+		if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != agents.ErrHold {
 			t.Errorf("allow without held: %v", err)
 		}
 		h.decide(a.ID, model.Decision{Choice: "allow", Held: true})
@@ -581,7 +583,7 @@ func TestHoldRequired(t *testing.T) {
 
 		// "always" needs a hold even on tier tap.
 		tap, a := h.holdRequest(fixture(t, "permission-bash"))
-		if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Suggestion: &zero}); err != ErrHold {
+		if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Suggestion: &zero}); err != agents.ErrHold {
 			t.Errorf("always without held: %v", err)
 		}
 		h.decide(a.ID, model.Decision{Choice: "always", Suggestion: &zero, Held: true})
@@ -621,7 +623,7 @@ func TestChoicesByKind(t *testing.T) {
 		for _, tc := range cases {
 			c, a := h.holdRequest(fixture(t, tc.fixture))
 			for _, d := range tc.invalid {
-				if err := h.b.Decide(a.ID, d); err != ErrInvalid {
+				if err := h.b.Decide(a.ID, d); err != agents.ErrInvalid {
 					t.Errorf("%s %+v: %v", tc.fixture, d, err)
 				}
 			}
@@ -637,7 +639,7 @@ func TestTruncated(t *testing.T) {
 		body := with(t, "permission-write", map[string]any{
 			"tool_input": map[string]any{
 				"file_path": "/Users/me/Work/web/big.txt",
-				"content":   strings.Repeat("é", maxShown),
+				"content":   strings.Repeat("é", agents.MaxShown),
 			},
 			"permission_suggestions": []any{map[string]any{"type": "setMode", "mode": "acceptEdits"}},
 		})
@@ -646,14 +648,14 @@ func TestTruncated(t *testing.T) {
 			if !a.Truncated || a.Tier != "hold" || len(a.Always) != 0 {
 				t.Fatalf("truncated=%v tier=%s always=%v", a.Truncated, a.Tier, a.Always)
 			}
-			if len(a.Body) > maxShown || len(a.Body) < maxShown-4 || !utf8Valid(a.Body) {
+			if len(a.Body) > agents.MaxShown || len(a.Body) < agents.MaxShown-4 || !utf8Valid(a.Body) {
 				t.Fatalf("body of %d bytes", len(a.Body))
 			}
 			zero := 0
 			for _, refused := range []model.Decision{
 				{Choice: "allow", Held: true}, {Choice: "always", Held: true, Suggestion: &zero},
 			} {
-				if err := h.b.Decide(a.ID, refused); err != ErrInvalid {
+				if err := h.b.Decide(a.ID, refused); err != agents.ErrInvalid {
 					t.Errorf("%s: %v", refused.Choice, err)
 				}
 			}
@@ -662,28 +664,65 @@ func TestTruncated(t *testing.T) {
 		}
 
 		// A cut question cannot be answered.
-		long := strings.Repeat("x", maxShown+1)
+		long := strings.Repeat("x", agents.MaxShown+1)
 		c, a := h.holdRequest(request(t, "AskUserQuestion", map[string]any{"questions": []any{
 			map[string]any{"question": "Q", "options": []any{map[string]any{"label": long}}},
 		}}))
 		if !a.Truncated || a.Tier != "hold" {
 			t.Errorf("question: truncated=%v tier=%s", a.Truncated, a.Tier)
 		}
-		answer := model.Decision{Choice: "answer", Held: true, Answers: map[string]string{"Q": long[:maxShown]}}
-		if err := h.b.Decide(a.ID, answer); err != ErrInvalid {
+		answer := model.Decision{Choice: "answer", Held: true, Answers: map[string]string{"Q": long[:agents.MaxShown]}}
+		if err := h.b.Decide(a.ID, answer); err != agents.ErrInvalid {
 			t.Errorf("answer: %v", err)
 		}
 		h.b.ReleaseAll()
 		c.reply(t)
 
 		// Exactly at the limit nothing is cut.
-		c, a = h.holdRequest(request(t, "Bash", map[string]any{"command": strings.Repeat("x", maxShown)}))
-		if a.Truncated || len(a.Body) != maxShown {
+		c, a = h.holdRequest(request(t, "Bash", map[string]any{"command": strings.Repeat("x", agents.MaxShown)}))
+		if a.Truncated || len(a.Body) != agents.MaxShown {
 			t.Errorf("at the limit: truncated=%v, %d bytes", a.Truncated, len(a.Body))
 		}
 		h.b.ReleaseAll()
 		c.reply(t)
 	})
+}
+
+// The name and the project are shown with a request. A cut in either makes it
+// one that can't be allowed, like a cut body.
+func TestLongNameOrProject(t *testing.T) {
+	long := strings.Repeat("x", agents.MaxShown+1)
+	for _, tc := range []struct{ name, session, project string }{
+		{"name", long, "web"},
+		{"project", "API refactor", long},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				o := h.options()
+				o.Describe = func(string, string) (string, string) { return tc.session, tc.project }
+				h.b = agents.NewBroker(o)
+				// Without the long text this one has tier tap and an "always" choice.
+				c, a := h.holdRequest(fixture(t, "permission-bash"))
+				if !a.Truncated || a.Tier != "hold" || len(a.Always) != 0 {
+					t.Errorf("truncated=%v tier=%s always=%v", a.Truncated, a.Tier, a.Always)
+				}
+				if len(a.Session) > agents.MaxShown || len(a.Project) > agents.MaxShown {
+					t.Errorf("%d and %d bytes shown", len(a.Session), len(a.Project))
+				}
+				zero := 0
+				for _, refused := range []model.Decision{
+					{Choice: "allow", Held: true}, {Choice: "always", Held: true, Suggestion: &zero},
+				} {
+					if err := h.b.Decide(a.ID, refused); err != agents.ErrInvalid {
+						t.Errorf("%s: %v", refused.Choice, err)
+					}
+				}
+				h.b.ReleaseAll()
+				c.reply(t)
+			})
+		})
+	}
 }
 
 func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "") == s }
@@ -710,18 +749,18 @@ func TestBodyLineLimit(t *testing.T) {
 		cut  bool
 		tier string
 	}{
-		{"command of 2000 lines", command(numbered(maxLines)), false, "hold"},
-		{"command of 2001 lines", command(numbered(maxLines + 1)), true, "hold"},
-		{"command of 2000 lines and a final newline", command(numbered(maxLines) + "\n"), true, "hold"},
-		{"diff of 2000 lines", write(numbered(maxLines - 1)), false, "tap"},
-		{"diff of 2001 lines", write(numbered(maxLines)), true, "hold"},
+		{"command of 2000 lines", command(numbered(agents.MaxLines)), false, "hold"},
+		{"command of 2001 lines", command(numbered(agents.MaxLines + 1)), true, "hold"},
+		{"command of 2000 lines and a final newline", command(numbered(agents.MaxLines) + "\n"), true, "hold"},
+		{"diff of 2000 lines", write(numbered(agents.MaxLines - 1)), false, "tap"},
+		{"diff of 2001 lines", write(numbered(agents.MaxLines)), true, "hold"},
 	}
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		zero := 0
 		for _, tc := range cases {
 			c, a := h.holdRequest(tc.body)
-			if n := strings.Count(a.Body, "\n") + 1; n != maxLines {
+			if n := strings.Count(a.Body, "\n") + 1; n != agents.MaxLines {
 				t.Errorf("%s: %d lines", tc.name, n)
 			}
 			if a.Truncated != tc.cut || a.Tier != tc.tier || (len(a.Always) == 0) != tc.cut {
@@ -731,7 +770,7 @@ func TestBodyLineLimit(t *testing.T) {
 				for _, refused := range []model.Decision{
 					{Choice: "allow", Held: true}, {Choice: "always", Held: true, Suggestion: &zero},
 				} {
-					if err := h.b.Decide(a.ID, refused); err != ErrInvalid {
+					if err := h.b.Decide(a.ID, refused); err != agents.ErrInvalid {
 						t.Errorf("%s, %s: %v", tc.name, refused.Choice, err)
 					}
 				}
@@ -777,7 +816,7 @@ func TestAnswerValidation(t *testing.T) {
 			t.Fatalf("shown %+v", a.Questions[0])
 		}
 		for _, answers := range invalid {
-			if err := h.b.Decide(a.ID, model.Decision{Choice: "answer", Answers: answers}); err != ErrInvalid {
+			if err := h.b.Decide(a.ID, model.Decision{Choice: "answer", Answers: answers}); err != agents.ErrInvalid {
 				t.Errorf("%v: %v", answers, err)
 			}
 		}
@@ -904,7 +943,7 @@ func TestAlwaysDropsWholeBash(t *testing.T) {
 			t.Errorf("offered %+v", a.Always)
 		}
 		for i := range suggestions {
-			if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &i}); err != ErrInvalid {
+			if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &i}); err != agents.ErrInvalid {
 				t.Errorf("suggestion %d: %v", i, err)
 			}
 		}
@@ -930,7 +969,7 @@ func TestAlwaysMixedRules(t *testing.T) {
 			t.Errorf("offered %+v", a.Always)
 		}
 		for i := range suggestions {
-			if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &i}); err != ErrInvalid {
+			if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &i}); err != agents.ErrInvalid {
 				t.Errorf("suggestion %d: %v", i, err)
 			}
 		}
@@ -1002,7 +1041,7 @@ func TestAlwaysLongDropped(t *testing.T) {
 				}
 				zero := 0
 				if !tc.offered {
-					if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &zero}); err != ErrInvalid {
+					if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &zero}); err != agents.ErrInvalid {
 						t.Errorf("Decide: %v", err)
 					}
 				}
@@ -1029,7 +1068,7 @@ func TestAlwaysAtMostThree(t *testing.T) {
 			t.Fatalf("always %+v", a.Always)
 		}
 		for _, index := range []int{5, 6} { // the fourth and fifth that would pass
-			if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &index}); err != ErrInvalid {
+			if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &index}); err != agents.ErrInvalid {
 				t.Errorf("suggestion %d: %v", index, err)
 			}
 		}
@@ -1242,8 +1281,8 @@ func TestNonDecisionBodiesEmpty(t *testing.T) {
 func TestEvents(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
-		base := Event{SessionID: session, Cwd: "/Users/me/Work/web"}
-		event := func(name, detail string) Event {
+		base := agents.Event{SessionID: session, Cwd: "/Users/me/Work/web"}
+		event := func(name, detail string) agents.Event {
 			e := base
 			e.Name, e.Detail = name, detail
 			return e
@@ -1260,7 +1299,7 @@ func TestEvents(t *testing.T) {
 		background.Background = true
 		agent := event(evInterrupt, "stop")
 		agent.AgentID = "ag_1"
-		want := []Event{first, event(evStopFailure, "rate_limit"), event(evSessionEnd, "other"), background, agent}
+		want := []agents.Event{first, event(evStopFailure, "rate_limit"), event(evSessionEnd, "other"), background, agent}
 		if !reflect.DeepEqual(h.events, want) {
 			t.Errorf("events\n got %+v\nwant %+v", h.events, want)
 		}
@@ -1281,7 +1320,7 @@ func TestBadRequests(t *testing.T) {
 			{evStop, []byte("{"), 400},
 			{evStop, nil, 400},
 			{evStop, []byte("null"), 400},
-			{evStop, bytes.Repeat([]byte(" "), maxBody+1), 413},
+			{evStop, bytes.Repeat([]byte(" "), agents.MaxBody+1), 413},
 		} {
 			c := h.start(tc.event, tc.body)
 			synctest.Wait()
@@ -1333,7 +1372,7 @@ func TestLogHidesSecrets(t *testing.T) {
 		h := newHarness(t)
 		o := h.options()
 		o.Log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-		h.b = NewBroker(o)
+		h.b = agents.NewBroker(o)
 
 		c, a := h.holdRequest(request(t, "Bash", map[string]any{"command": "echo s3cret", "description": "s3cret"}),
 			"X-Deck-Entry", "cli")
@@ -1358,7 +1397,7 @@ func TestLogHidesSecrets(t *testing.T) {
 func TestMinimalOptions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
-		h.b = NewBroker(Options{Phones: func() int { return 1 }})
+		h.b = agents.NewBroker(agents.Options{Adapters: []agents.Adapter{Adapter{}}, Phones: func() int { return 1 }})
 		c := h.start(evPermissionRequest, fixture(t, "permission-bash"))
 		synctest.Wait()
 		h.b.ReleaseAll()
@@ -1368,12 +1407,12 @@ func TestMinimalOptions(t *testing.T) {
 }
 
 // released returns the EvReleased events so far.
-func (h *harness) released() []Event {
+func (h *harness) released() []agents.Event {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var out []Event
+	var out []agents.Event
 	for _, e := range h.events {
-		if e.Name == EvReleased {
+		if e.Name == agents.EvReleased {
 			out = append(out, e)
 		}
 	}
@@ -1414,10 +1453,10 @@ func TestReleasedEvent(t *testing.T) {
 		released bool
 		do       func(*testing.T, *harness)
 	}{
-		{"hold timed out", true, held(func(*harness, *call, model.Approval) { time.Sleep(HandoffHold) })},
+		{"hold timed out", true, held(func(*harness, *call, model.Approval) { time.Sleep(agents.HandoffHold) })},
 		{"phone grace ended", true, held(func(h *harness, _ *call, _ model.Approval) {
 			h.b.PhonesChanged(0)
-			time.Sleep(phoneGrace)
+			time.Sleep(agents.PhoneGrace)
 		})},
 		{"release all", true, held(func(h *harness, _ *call, _ model.Approval) { h.b.ReleaseAll() })},
 		{"decide release", true, held(func(h *harness, _ *call, a model.Approval) {
@@ -1429,7 +1468,7 @@ func TestReleasedEvent(t *testing.T) {
 		}},
 		{"list full", true, func(t *testing.T, h *harness) {
 			var calls []*call
-			for range maxPending {
+			for range agents.MaxPending {
 				c, _ := h.holdRequest(fixture(t, "permission-bash"))
 				calls = append(calls, c)
 			}
@@ -1472,10 +1511,10 @@ func TestReleasedEvent(t *testing.T) {
 				h := newHarness(t)
 				tc.do(t, h)
 				synctest.Wait()
-				var want []Event
+				var want []agents.Event
 				if tc.released {
-					want = []Event{{
-						SessionID: session, Cwd: "/Users/me/Work/web", Name: EvReleased,
+					want = []agents.Event{{
+						SessionID: session, Cwd: "/Users/me/Work/web", Name: agents.EvReleased,
 						AgentID: agent, Entry: "cli", Pid: 4321,
 					}}
 				}
@@ -1490,7 +1529,7 @@ func TestReleasedEvent(t *testing.T) {
 func TestReleasedIsNotAHook(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
-		c := h.start(EvReleased, with(t, "stop", map[string]any{"hook_event_name": EvReleased}))
+		c := h.start(agents.EvReleased, with(t, "stop", map[string]any{"hook_event_name": agents.EvReleased}))
 		synctest.Wait()
 		c.cancel()
 		if c.rec.Code != http.StatusBadRequest || c.rec.Body.Len() != 0 {

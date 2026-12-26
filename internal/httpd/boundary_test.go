@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"deck/internal/actions"
+	"deck/internal/agent"
 	"deck/internal/claude"
 	"deck/internal/model"
 	"deck/internal/sessions"
@@ -247,8 +248,9 @@ func newBoundary(t *testing.T, f *boundaryFile, name, hold string, timed bool) *
 		}
 		return n
 	}
-	r.broker = claude.NewBroker(claude.Options{
-		Hold: func() string {
+	r.broker = agent.NewBroker(agent.Options{
+		Adapters: []agent.Adapter{claude.Adapter{}},
+		Hold: func(string) string {
 			config, _ := r.store.Config()
 			return config.Settings.Claude.Hold
 		},

@@ -1,4 +1,4 @@
-package claudecli
+package hookfile
 
 import (
 	"bytes"

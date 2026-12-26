@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"deck/internal/brand"
+	"deck/internal/claude"
 	"deck/internal/model"
 )
 
@@ -51,10 +52,16 @@ func TestInstalledByEvent(t *testing.T) {
 	// A hook of a project's settings calls.
 	body := `{"session_id":"sess-1","cwd":"/tmp/web","hook_event_name":"SessionStart"}`
 	req := httptest.NewRequest(http.MethodPost, "/hook/v1/SessionStart", strings.NewReader(body))
-	a.broker.HandleHook(httptest.NewRecorder(), req, "SessionStart")
+	a.broker.HandleHook(httptest.NewRecorder(), req, claude.Source, "SessionStart")
 
 	if !a.hub.State().Claude.Installed {
 		t.Error("the phones are not told at once")
+	}
+	// Nothing runs the poller here, so what the hook asked of it is still there.
+	select {
+	case <-a.poller.hooks:
+	default:
+		t.Error("the roster is not read after a hook")
 	}
 	if next := a.pollRoster(t.Context()); next != pollWithHooks || !a.hub.State().Claude.Installed {
 		t.Errorf("a poll: next in %v, installed %v", next, a.hub.State().Claude.Installed)

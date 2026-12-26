@@ -11,14 +11,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"deck/internal/agent"
 	"deck/internal/model"
 )
 
 const (
-	maxShown   = 64 << 10 // bytes of a shown string
-	maxContext = 3        // unchanged lines on each side of a diff
-	maxLabel   = 200      // characters of the label of an "always" choice
-	maxChoices = 3        // "always" choices offered for one request
+	maxContext = 3   // unchanged lines on each side of a diff
+	maxLabel   = 200 // characters of the label of an "always" choice
+	maxChoices = 3   // "always" choices offered for one request
 
 	toolBash     = "Bash"
 	toolPlan     = "ExitPlanMode"
@@ -93,39 +93,6 @@ type asked struct {
 	labels, shownLabels []string
 }
 
-// shower prepares strings for the phone and remembers whether any was cut.
-type shower struct{ cut bool }
-
-func (s *shower) show(v string) string {
-	v = visible(v)
-	if len(v) <= maxShown {
-		return v
-	}
-	s.cut = true
-	n := maxShown
-	for n > 0 && !utf8.RuneStart(v[n]) {
-		n--
-	}
-	return v[:n]
-}
-
-const maxLines = 2000 // lines of a shown body
-
-// showBody is show for a body, which is also cut after maxLines lines.
-func (s *shower) showBody(v string) string {
-	v = s.show(v)
-	at := 0
-	for range maxLines {
-		i := strings.IndexByte(v[at:], '\n')
-		if i < 0 {
-			return v
-		}
-		at += i + 1
-	}
-	s.cut = true
-	return v[:at-1]
-}
-
 // toolInput gives access to the fields of a tool_input object.
 type toolInput map[string]json.RawMessage
 
@@ -161,27 +128,18 @@ func inputHash(tool string, input json.RawMessage) [sha256.Size]byte {
 	return sha256.Sum256(append([]byte(tool+"\n"), compactJSON(input)...))
 }
 
-// newPending builds the approval for a permission request. It reports false if
-// the request cannot be shown, which leaves it to the computer.
-func newPending(in model.HookInput, name, project string) (*pending, bool) {
-	p := &pending{
-		session: in.SessionID,
-		tool:    in.ToolName,
-		agent:   in.AgentID,
-		hash:    inputHash(in.ToolName, in.ToolInput),
-		input:   in.ToolInput,
-		done:    make(chan struct{}),
-	}
-	var s shower
-	a := &p.approval
-	a.ID = model.NewToken(16)
-	a.SessionID = in.SessionID
-	a.Session = s.show(name)
-	a.Project = s.show(project)
+// newRequest builds the approval for a permission request and the replies to
+// it. It reports false if the request cannot be shown, which leaves it to the
+// computer.
+func newRequest(in model.HookInput) (agent.Request, bool) {
+	var s agent.Shower
+	var a model.Approval
+	var questionTexts []asked
+	var rules map[int]model.PermissionUpdate
 	a.Kind = model.KindTool
-	a.Tool = s.show(in.ToolName)
-	a.Cwd = s.show(in.Cwd)
-	a.Agent = s.show(in.AgentType)
+	a.Tool = s.Show(in.ToolName)
+	a.Cwd = s.Show(in.Cwd)
+	a.Agent = s.Show(in.AgentType)
 
 	var fields toolInput
 	if json.Unmarshal(in.ToolInput, &fields) != nil {
@@ -210,8 +168,8 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 	switch {
 	case in.ToolName == toolQuestion:
 		var ok bool
-		if a.Questions, p.asked, ok = questions(fields["questions"], &s); !ok {
-			return nil, false
+		if a.Questions, questionTexts, ok = questions(fields["questions"], &s); !ok {
+			return agent.Request{}, false
 		}
 		a.Kind, title, bodyKind, tap = model.KindQuestion, "Question", model.BodyText, true
 	case in.ToolName == toolPlan:
@@ -316,27 +274,64 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 		whole()
 	}
 
-	a.Title = s.show(title)
-	a.Body = s.showBody(body)
+	a.Title = s.Show(title)
+	a.Body = s.ShowBody(body)
 	a.BodyKind = bodyKind
-	a.Reason = s.show(reason)
+	a.Reason = s.Show(reason)
 	if a.Kind == model.KindTool {
-		a.Always, p.rules = alwaysChoices(in.Suggestions, &s)
+		a.Always, rules = alwaysChoices(in.Suggestions, &s)
 	}
 
-	a.Truncated = s.cut
+	a.Truncated = s.Cut
 	if a.Truncated {
-		a.Always, p.rules = nil, nil
+		a.Always, rules = nil, nil
 	}
 	a.Tier = model.TierHold
 	if tap && !incomplete && !a.Truncated {
 		a.Tier = model.TierTap
 	}
-	return p, true
+	return replies(a, in.ToolInput, questionTexts, rules), true
+}
+
+// replies returns the request for a, with what Claude is told for each answer.
+func replies(a model.Approval, input json.RawMessage, questionTexts []asked, rules map[int]model.PermissionUpdate) agent.Request {
+	plan := a.Kind == model.KindPlan
+	return agent.Request{
+		Approval: a,
+		Allow: func() []byte {
+			if plan {
+				return allowReply(nil, input)
+			}
+			return allowReply(nil, nil)
+		},
+		Always: func(index int) ([]byte, bool) {
+			rule, ok := rules[index]
+			if !ok {
+				return nil, false
+			}
+			return allowReply([]model.PermissionUpdate{rule}, nil), true
+		},
+		Answer: func(answers map[string]string) ([]byte, bool) {
+			out, ok := matchAnswers(questionTexts, answers)
+			if !ok {
+				return nil, false
+			}
+			return answerReply(input, out), true
+		},
+		Deny: func(message string, stop bool) []byte {
+			if message == "" {
+				message = "Denied from phone"
+				if plan {
+					message = "Keep planning"
+				}
+			}
+			return denyReply(message, stop)
+		},
+	}
 }
 
 // questions reads the questions of AskUserQuestion.
-func questions(raw json.RawMessage, s *shower) (model.List[model.Question], []asked, bool) {
+func questions(raw json.RawMessage, s *agent.Shower) (model.List[model.Question], []asked, bool) {
 	var in []struct {
 		Question string `json:"question"`
 		Header   string `json:"header"`
@@ -352,10 +347,10 @@ func questions(raw json.RawMessage, s *shower) (model.List[model.Question], []as
 	var out model.List[model.Question]
 	var keep []asked
 	for _, q := range in {
-		view := model.Question{Question: s.show(q.Question), Header: s.show(q.Header), Multi: q.Multi}
+		view := model.Question{Question: s.Show(q.Question), Header: s.Show(q.Header), Multi: q.Multi}
 		k := asked{text: q.Question, shown: view.Question, multi: q.Multi}
 		for _, o := range q.Options {
-			opt := model.Option{Label: s.show(o.Label), Description: s.show(o.Description)}
+			opt := model.Option{Label: s.Show(o.Label), Description: s.Show(o.Description)}
 			view.Options = append(view.Options, opt)
 			k.labels = append(k.labels, o.Label)
 			k.shownLabels = append(k.shownLabels, opt.Label)
@@ -366,9 +361,58 @@ func questions(raw json.RawMessage, s *shower) (model.List[model.Question], []as
 	return out, keep, true
 }
 
+// matchAnswers checks the answers of a phone, which saw the shown texts, and
+// returns them with the texts Claude sent.
+func matchAnswers(questions []asked, answers map[string]string) (map[string]string, bool) {
+	out := map[string]string{}
+	seen := map[string]bool{}
+	for _, q := range questions {
+		value, ok := answers[q.shown]
+		if !ok {
+			return nil, false
+		}
+		seen[q.shown] = true
+		var picked []int
+		if q.multi {
+			picked, ok = splitChoices(q.shownLabels, value, 0)
+		} else {
+			i := slices.Index(q.shownLabels, value)
+			picked, ok = []int{i}, i >= 0
+		}
+		if !ok {
+			return nil, false
+		}
+		labels := make([]string, len(picked))
+		for n, i := range picked {
+			labels[n] = q.labels[i]
+		}
+		out[q.text] = strings.Join(labels, ", ")
+	}
+	if len(answers) != len(seen) {
+		return nil, false
+	}
+	return out, true
+}
+
+// splitChoices reads value as labels from position from onwards, in order,
+// joined by ", ".
+func splitChoices(labels []string, value string, from int) ([]int, bool) {
+	for i := from; i < len(labels); i++ {
+		if value == labels[i] {
+			return []int{i}, true
+		}
+		if rest, ok := strings.CutPrefix(value, labels[i]+", "); ok {
+			if more, ok := splitChoices(labels, rest, i+1); ok {
+				return append([]int{i}, more...), true
+			}
+		}
+	}
+	return nil, false
+}
+
 // alwaysChoices returns the suggestions that may be offered, and for each the
 // rule that is sent back.
-func alwaysChoices(suggestions []model.PermissionUpdate, s *shower) (model.List[model.AlwaysChoice], map[int]model.PermissionUpdate) {
+func alwaysChoices(suggestions []model.PermissionUpdate, s *agent.Shower) (model.List[model.AlwaysChoice], map[int]model.PermissionUpdate) {
 	var choices model.List[model.AlwaysChoice]
 	rules := map[int]model.PermissionUpdate{}
 	for i, u := range suggestions {
@@ -393,7 +437,7 @@ func alwaysChoices(suggestions []model.PermissionUpdate, s *shower) (model.List[
 			continue
 		}
 		// A rule too long to read on the phone is not offered.
-		label = s.show(label)
+		label = s.Show(label)
 		if utf8.RuneCountInString(label) > maxLabel || len(choices) == maxChoices {
 			continue
 		}

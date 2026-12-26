@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"deck/internal/actions"
+	"deck/internal/agent"
 	"deck/internal/auth"
-	"deck/internal/claude"
 	"deck/internal/claudecli"
 	"deck/internal/hub"
 	"deck/internal/macro"
@@ -35,7 +35,7 @@ type Deps struct {
 	Hub          *hub.Hub
 	Actions      *actions.Actions
 	Macros       *macro.Engine
-	Broker       *claude.Broker
+	Broker       *agent.Broker
 	Pairing      *auth.Pairing
 	Admin        *auth.Admin
 	Platform     platform.Platform

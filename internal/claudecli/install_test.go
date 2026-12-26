@@ -72,6 +72,13 @@ func uninstall(t *testing.T, path string) int {
 	return n
 }
 
+// hookHandler is one handler as it reads in the file.
+type hookHandler struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+	Timeout int    `json:"timeout"`
+}
+
 type parsedGroup struct {
 	Matcher *string       `json:"matcher"`
 	Hooks   []hookHandler `json:"hooks"`

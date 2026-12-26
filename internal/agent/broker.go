@@ -1,15 +1,10 @@
-// Package claude answers Claude Code's hooks: it holds permission prompts until
-// they are answered on a phone, at the computer or not at all.
-package claude
+package agent
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"log/slog"
-	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -23,9 +18,14 @@ var (
 	ErrInvalid = errors.New("This answer is not possible here")
 )
 
+// How long a permission prompt is held in each mode. These are changed only
+// after the user's hand checks (spec 11.1).
+const RaceHold, HandoffHold = 580 * time.Second, 45 * time.Second
+
 const (
-	maxPending = 20
-	phoneGrace = 5 * time.Second
+	MaxPending = 20              // requests held at once
+	PhoneGrace = 5 * time.Second // after the last phone left, before its requests are released
+
 	stopTTL    = 10 * time.Minute
 	maxMessage = 500 // characters of a deny message
 )
@@ -33,21 +33,10 @@ const (
 // Notifier tells the user about a new approval.
 type Notifier interface{ Notify(model.Approval) }
 
-// EvReleased is the name of the Event sent when a permission request goes back
-// to the computer. It is not a Claude hook.
-const EvReleased = "Released"
-
-// Event is one hook event.
-type Event struct {
-	SessionID, Cwd, Name, AgentID, Entry string // Name = hook event name or EvReleased
-	Pid                                  int
-	Detail                               string // notification type, error or reason
-	Background                           bool
-}
-
 // Options connects a Broker to the rest of the program.
 type Options struct {
-	Hold     func() string
+	Adapters []Adapter
+	Hold     func(source string) string
 	Phones   func() int
 	Describe func(sessionID, cwd string) (name, project string)
 	Notify   Notifier               // may be nil
@@ -64,12 +53,10 @@ type pending struct {
 	agent    string // agent_id, empty for the main agent
 	hash     [sha256.Size]byte
 	handoff  bool
-	input    json.RawMessage                // tool_input as received
-	asked    []asked                        // questions only
-	rules    map[int]model.PermissionUpdate // offered "always" rules by index
-	done     chan struct{}                  // closed once, when answered
-	reply    []byte                         // set before done is closed
-	handed   bool                           // given back to the computer; set before done is closed
+	request  Request       // the replies of its agent
+	done     chan struct{} // closed once, when answered
+	reply    []byte        // set before done is closed
+	handed   bool          // given back to the computer; set before done is closed
 }
 
 // Broker holds the permission prompts that wait for an answer.
@@ -88,7 +75,7 @@ type Broker struct {
 // NewBroker returns a Broker with nothing pending.
 func NewBroker(o Options) *Broker {
 	if o.Hold == nil {
-		o.Hold = func() string { return model.HoldHandoff }
+		o.Hold = func(string) string { return model.HoldHandoff }
 	}
 	if o.Phones == nil {
 		o.Phones = func() int { return 0 }
@@ -140,25 +127,21 @@ func (p *pending) decide(d model.Decision) ([]byte, error) {
 	var reply []byte
 
 	switch {
-	case d.Choice == "allow" && approvable && kind == model.KindTool:
-		reply = allowReply(nil, nil)
-	case d.Choice == "allow" && approvable && kind == model.KindPlan:
-		reply = allowReply(nil, p.input)
-	case d.Choice == "always" && approvable && kind == model.KindTool && d.Suggestion != nil:
-		rule, ok := p.rules[*d.Suggestion]
-		if !ok {
+	case d.Choice == "allow" && approvable && (kind == model.KindTool || kind == model.KindPlan):
+		reply = p.request.Allow()
+	case d.Choice == "always" && approvable && kind == model.KindTool && d.Suggestion != nil && p.request.Always != nil:
+		var ok bool
+		if reply, ok = p.request.Always(*d.Suggestion); !ok {
 			return nil, ErrInvalid
 		}
-		reply = allowReply([]model.PermissionUpdate{rule}, nil)
 		needsHold = true
-	case d.Choice == "answer" && approvable && kind == model.KindQuestion:
-		answers, ok := matchAnswers(p.asked, d.Answers)
-		if !ok {
+	case d.Choice == "answer" && approvable && kind == model.KindQuestion && p.request.Answer != nil:
+		var ok bool
+		if reply, ok = p.request.Answer(d.Answers); !ok {
 			return nil, ErrInvalid
 		}
-		reply = answerReply(p.input, answers)
 	case d.Choice == "deny":
-		return denyReply(p.denyMessage(d.Message), d.Interrupt), nil
+		return p.deny(d.Message, d.Interrupt), nil
 	case d.Choice == "release":
 		return nil, nil
 	default:
@@ -171,66 +154,12 @@ func (p *pending) decide(d model.Decision) ([]byte, error) {
 	return reply, nil
 }
 
-func (p *pending) denyMessage(msg string) string {
-	if msg == "" {
-		if p.approval.Kind == model.KindPlan {
-			return "Keep planning"
-		}
-		return "Denied from phone"
-	}
+// deny returns the reply that refuses the request, with msg cut to size.
+func (p *pending) deny(msg string, stop bool) []byte {
 	if r := []rune(msg); len(r) > maxMessage {
-		return string(r[:maxMessage])
+		msg = string(r[:maxMessage])
 	}
-	return msg
-}
-
-// matchAnswers checks the answers of a phone, which saw the shown texts, and
-// returns them with the texts Claude sent.
-func matchAnswers(questions []asked, answers map[string]string) (map[string]string, bool) {
-	out := map[string]string{}
-	seen := map[string]bool{}
-	for _, q := range questions {
-		value, ok := answers[q.shown]
-		if !ok {
-			return nil, false
-		}
-		seen[q.shown] = true
-		var picked []int
-		if q.multi {
-			picked, ok = splitChoices(q.shownLabels, value, 0)
-		} else {
-			i := slices.Index(q.shownLabels, value)
-			picked, ok = []int{i}, i >= 0
-		}
-		if !ok {
-			return nil, false
-		}
-		labels := make([]string, len(picked))
-		for n, i := range picked {
-			labels[n] = q.labels[i]
-		}
-		out[q.text] = strings.Join(labels, ", ")
-	}
-	if len(answers) != len(seen) {
-		return nil, false
-	}
-	return out, true
-}
-
-// splitChoices reads value as labels from position from onwards, in order,
-// joined by ", ".
-func splitChoices(labels []string, value string, from int) ([]int, bool) {
-	for i := from; i < len(labels); i++ {
-		if value == labels[i] {
-			return []int{i}, true
-		}
-		if rest, ok := strings.CutPrefix(value, labels[i]+", "); ok {
-			if more, ok := splitChoices(labels, rest, i+1); ok {
-				return append([]int{i}, more...), true
-			}
-		}
-	}
-	return nil, false
+	return p.request.Deny(msg, stop)
 }
 
 // RequestStop stops a session. If it has pending prompts they are denied with
@@ -238,7 +167,7 @@ func splitChoices(labels []string, value string, from int) ([]int, bool) {
 func (b *Broker) RequestStop(sessionID string) (immediate bool) {
 	denied := b.resolve(
 		func(p *pending) bool { return p.session == sessionID },
-		func(p *pending) []byte { return denyReply(p.denyMessage(""), true) }, false)
+		func(p *pending) []byte { return p.deny("", true) }, false)
 	if denied {
 		return true
 	}
@@ -285,7 +214,7 @@ func (b *Broker) PhonesChanged(n int) {
 	}
 	b.graceGen++
 	gen := b.graceGen
-	b.grace = time.AfterFunc(phoneGrace, func() { b.graceOver(gen) })
+	b.grace = time.AfterFunc(PhoneGrace, func() { b.graceOver(gen) })
 }
 
 func (b *Broker) graceOver(gen int) {
@@ -331,7 +260,7 @@ func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte,
 // add puts p on the list, unless the list is full.
 func (b *Broker) add(p *pending) bool {
 	b.mu.Lock()
-	if len(b.items) >= maxPending {
+	if len(b.items) >= MaxPending {
 		b.mu.Unlock()
 		return false
 	}
@@ -352,14 +281,4 @@ func (b *Broker) publish() {
 	}
 	b.mu.Unlock()
 	b.o.OnChange(list)
-}
-
-// writeReply writes a hook reply. A nil reply is an empty body.
-func writeReply(w http.ResponseWriter, reply []byte) {
-	if len(reply) == 0 {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(reply)
 }

@@ -1,19 +1,19 @@
+// Package claude reads Claude Code's hooks and writes the replies Claude
+// understands. internal/agent holds its permission prompts.
 package claude
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"regexp"
 	"strconv"
-	"time"
 
+	"deck/internal/agent"
 	"deck/internal/model"
 )
 
-const maxBody = 8 << 20
+// Source names Claude to the broker.
+const Source = "claude"
 
 // The hook events.
 const (
@@ -42,39 +42,50 @@ func knownEvent(event string) bool {
 	return false
 }
 
-// HandleHook answers one hook call. The caller has already checked the token.
-// Every body it writes is one of the exact replies; anything else is empty.
-func (b *Broker) HandleHook(w http.ResponseWriter, r *http.Request, event string) {
-	// The whole body is read first, so that a closed connection is noticed.
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			w.WriteHeader(http.StatusRequestEntityTooLarge)
-		} else {
-			w.WriteHeader(http.StatusBadRequest)
-		}
-		return
-	}
+// Adapter is Claude behind the broker.
+type Adapter struct{}
+
+var _ agent.Adapter = Adapter{}
+
+// Source returns "claude".
+func (Adapter) Source() string { return Source }
+
+// Can says that Claude has an answer to everything the phone offers.
+func (Adapter) Can() agent.Can { return agent.Can{Always: true, Stop: true, Race: true} }
+
+// Parse reads the payload of the hook event. It reports false for an event it
+// does not know and for a payload that isn't that event's.
+func (Adapter) Parse(event string, body []byte, h http.Header) (agent.Call, bool) {
 	var in model.HookInput
 	if !knownEvent(event) || json.Unmarshal(body, &in) != nil || in.HookEventName != event {
-		w.WriteHeader(http.StatusBadRequest)
-		return
+		return agent.Call{}, false
 	}
-	ev := newEvent(in, r.Header)
-	b.o.Log.Info("hook", "event", event, "session", in.SessionID, "tool", in.ToolName, "entry", ev.Entry)
-
-	if event == evPermissionRequest {
-		writeReply(w, b.permission(r.Context(), in, ev))
-		return
+	c := agent.Call{Event: newEvent(in, h), Tool: in.ToolName}
+	switch event {
+	case evPostToolUse, evPostToolUseFailure:
+		c.Hash = inputHash(in.ToolName, in.ToolInput)
+	case evPermissionRequest:
+		c.Hash = inputHash(in.ToolName, in.ToolInput)
+		c.Race = RaceEntries[c.Event.Entry]
+		c.Request = func(string, string) (agent.Request, bool) { return newRequest(in) }
+		if in.ToolName == toolQuestion && !AnswerQuestions {
+			c.Event.Detail = "question"
+			c.Request = func(string, string) (agent.Request, bool) { return agent.Request{}, false }
+		}
 	}
-	reply := b.apply(in)
-	b.o.OnEvent(ev)
-	writeReply(w, reply)
+	return c, true
 }
 
-func newEvent(in model.HookInput, h http.Header) Event {
-	ev := Event{
+// StopReply returns the reply that stops Claude, before or after a tool runs.
+func (Adapter) StopReply(after bool) []byte {
+	if after {
+		return stopAfterReply()
+	}
+	return stopBeforeReply()
+}
+
+func newEvent(in model.HookInput, h http.Header) agent.Event {
+	ev := agent.Event{
 		SessionID:  in.SessionID,
 		Cwd:        in.Cwd,
 		Name:       in.HookEventName,
@@ -96,100 +107,4 @@ func newEvent(in model.HookInput, h http.Header) Event {
 		ev.Detail = in.Reason
 	}
 	return ev
-}
-
-// apply takes in an event other than a permission request and returns the reply.
-func (b *Broker) apply(in model.HookInput) []byte {
-	sameSession := func(p *pending) bool { return p.session == in.SessionID }
-
-	switch in.HookEventName {
-	case evPreToolUse:
-		if b.Stopping(in.SessionID) {
-			return stopBeforeReply()
-		}
-	case evPostToolUse, evPostToolUseFailure:
-		hash := inputHash(in.ToolName, in.ToolInput)
-		b.resolve(func(p *pending) bool {
-			return sameSession(p) && p.tool == in.ToolName && p.hash == hash
-		}, nil, false)
-		if b.Stopping(in.SessionID) {
-			return stopAfterReply()
-		}
-	case evUserPromptSubmit, evStop, evStopFailure, evInterrupt:
-		if in.AgentID == "" {
-			b.ClearStop(in.SessionID)
-		}
-		// Each agent's event says something about its own prompts only.
-		b.resolve(func(p *pending) bool { return sameSession(p) && p.agent == in.AgentID }, nil, false)
-	case evSessionEnd:
-		if in.AgentID == "" {
-			b.ClearStop(in.SessionID)
-			b.resolve(sameSession, nil, false)
-		}
-	}
-	return nil
-}
-
-// permission holds a permission request until it is answered and returns the
-// reply.
-func (b *Broker) permission(ctx context.Context, in model.HookInput, ev Event) []byte {
-	question := in.ToolName == toolQuestion
-	if question && !AnswerQuestions {
-		ev.Detail = "question"
-		b.o.OnEvent(ev)
-		b.released(ev)
-		return nil
-	}
-	b.o.OnEvent(ev)
-
-	handoff := b.o.Hold() != model.HoldRace && !RaceEntries[ev.Entry]
-	if handoff && b.o.Phones() == 0 {
-		b.released(ev)
-		return nil
-	}
-	wait := RaceHold
-	if handoff {
-		wait = HandoffHold
-	}
-
-	name, project := b.o.Describe(in.SessionID, in.Cwd)
-	p, ok := newPending(in, name, project)
-	if !ok {
-		b.released(ev)
-		return nil
-	}
-	p.handoff = handoff
-	now := time.Now()
-	p.approval.CreatedAt = model.Ms(now)
-	p.approval.ExpiresAt = model.Ms(now.Add(wait))
-	if !b.add(p) {
-		b.released(ev)
-		return nil
-	}
-	if b.o.Notify != nil {
-		go b.o.Notify.Notify(p.approval)
-	}
-
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	// handed is true when the wait ran out, false when the connection closed.
-	release := func(handed bool) { b.resolve(func(q *pending) bool { return q == p }, nil, handed) }
-	select {
-	case <-p.done:
-	case <-ctx.Done():
-		release(false)
-	case <-timer.C:
-		release(true)
-	}
-	<-p.done
-	if p.handed {
-		b.released(ev)
-	}
-	return p.reply
-}
-
-// released reports that the permission request of ev goes back to the computer.
-func (b *Broker) released(ev Event) {
-	ev.Name, ev.Detail = EvReleased, ""
-	b.o.OnEvent(ev)
 }

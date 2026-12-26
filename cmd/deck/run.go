@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"deck/internal/actions"
+	agents "deck/internal/agent"
 	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/claude"
@@ -58,7 +59,7 @@ type app struct {
 	platform platform.Platform
 	hub      *hub.Hub
 	table    *sessions.Table
-	broker   *claude.Broker
+	broker   *agents.Broker
 	macros   *macro.Engine
 	admin    *auth.Admin
 	icons    *httpd.Icons
@@ -235,15 +236,16 @@ func (a *app) assemble(cacheDir string) {
 	a.table = sessions.New(a.publishSessions)
 	a.poller = newPoller(a.hub.Phones, a.pollRoster)
 	a.menu = &menu{phones: a.connectedPhones, login: a.platform.LoginItem}
-	a.broker = claude.NewBroker(claude.Options{
-		Hold: func() string {
+	a.broker = agents.NewBroker(agents.Options{
+		Adapters: []agents.Adapter{claude.Adapter{}},
+		Hold: func(string) string {
 			config, _ := a.store.Config()
 			return config.Settings.Claude.Hold
 		},
 		Phones:   a.approvers,
 		Describe: a.table.Describe,
 		OnChange: a.approvalsChanged,
-		OnEvent: func(e claude.Event) {
+		OnEvent: func(e agents.Event) {
 			a.hooked.Store(true) // before the table's change is published
 			a.table.Apply(e)
 			a.poller.hookEvent()

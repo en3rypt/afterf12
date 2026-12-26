@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"deck/internal/agent"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
 	"deck/internal/macro"
@@ -49,7 +50,7 @@ type rig struct {
 	t         *testing.T
 	actions   *Actions
 	fake      *fake.Fake
-	broker    *claude.Broker
+	broker    *agent.Broker
 	table     *sessions.Table
 	macros    *macro.Engine
 	runDir    string
@@ -101,9 +102,10 @@ func newRig(t *testing.T) *rig {
 	}
 
 	r.table = sessions.New(nil)
-	r.broker = claude.NewBroker(claude.Options{
-		Hold:    func() string { return model.HoldRace },
-		OnEvent: r.table.Apply,
+	r.broker = agent.NewBroker(agent.Options{
+		Adapters: []agent.Adapter{claude.Adapter{}},
+		Hold:     func(string) string { return model.HoldRace },
+		OnEvent:  r.table.Apply,
 		OnChange: func(items []model.Approval) {
 			r.table.SetApprovals(items)
 			if len(items) > 0 {
@@ -383,7 +385,7 @@ func TestSessionOps(t *testing.T) {
 		go func() {
 			defer close(done)
 			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/hook/v1/PermissionRequest", strings.NewReader(body))
-			r.broker.HandleHook(answer, req, "PermissionRequest")
+			r.broker.HandleHook(answer, req, claude.Source, "PermissionRequest")
 		}()
 		select {
 		case <-r.pending:
@@ -438,7 +440,7 @@ func TestSessionOps(t *testing.T) {
 	})
 	t.Run("ack", func(t *testing.T) {
 		r := newRig(t)
-		r.table.Apply(claude.Event{SessionID: interactive, Name: "Stop", Pid: 1})
+		r.table.Apply(agent.Event{SessionID: interactive, Name: "Stop", Pid: 1})
 		if s := r.session(interactive); s.Status != model.StDone {
 			t.Fatalf("status = %s", s.Status)
 		}

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"deck/internal/agent"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
 	"deck/internal/model"
@@ -107,14 +108,14 @@ func New(onChange func()) *Table {
 }
 
 // Apply takes in a hook event.
-func (t *Table) Apply(e claude.Event) {
+func (t *Table) Apply(e agent.Event) {
 	if e.SessionID == "" {
 		return
 	}
 	t.change(func(now time.Time) { t.apply(e, now) })
 }
 
-func (t *Table) apply(e claude.Event, now time.Time) {
+func (t *Table) apply(e agent.Event, now time.Time) {
 	if e.Name == "SessionEnd" {
 		// The end of a subagent is not the end of the session.
 		if e.AgentID == "" {
@@ -142,7 +143,7 @@ func (t *Table) apply(e claude.Event, now time.Time) {
 	}
 
 	// A subagent's released prompt waits at the computer like any other.
-	if e.Name == claude.EvReleased {
+	if e.Name == agent.EvReleased {
 		r.handed, r.markedAt, r.statusSeq = true, now, t.seq
 		return
 	}
