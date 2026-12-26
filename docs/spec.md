@@ -3234,3 +3234,104 @@ To notice success without a new interface: in `change`, after calling `save`, ru
 6. Empty a profile name (the mock refuses it): the profile list gets the red lamp, and it goes after the name is filled in.
 7. Leave for another editor page and return: the same profile and page are shown.
 8. New screenshots: the grid with two-line labels, the drag with "Release to remove", a red lamp, and the library with icons.
+
+---
+
+## 19. Follow-ups 8
+
+This section wins over sections 1–18. The planner read the three files and five screenshots; the changes below have not been run.
+
+**U2-fix** can start now. Its files are:
+- `web/phone/{approval.js,sheets.css}`
+- `internal/claude/approval.go` and its tests
+- the label in `internal/model/testdata/approvals/diff.json`
+
+### 1. Size
+
+- **U2's own budget is dropped.** Per-file budgets served only the page limit, and U2's code is compact. Do not shorten code to save bytes.
+- **Both page limits stay:** 32,768 bytes to download and 81,920 bytes of source. Measured 30,435 and 79,132 today. U1-fix removes about as much as it adds, and U2-fix adds well under 1 KB of source.
+- If either limit is crossed later, stop and report. Do not raise it and do not minify.
+
+### Visible choices
+
+**2. "Always allow" also waits for the end of the body: confirmed.** A standing rule needs at least as much care as one approval.
+
+**3. and 4. Result texts and the long hold: change.** "Approved" and "Denied" are wrong for answers and plans.
+
+| Kind | Sent | Short tap on the left button | Text from 300 ms of holding | After holding |
+|---|---|---|---|---|
+| Tool | Approved | Denied | Deny and stop | Denied and stopped |
+| Question | Answer sent | Skipped | Stop Claude | Stopped |
+| Plan | Plan approved | Sent back | Stop Claude | Stopped |
+
+"Always allow" shows "Approved". Holding still sends `interrupt: true` for all kinds. A skipped question also sends a message, so Claude is not told "Denied from phone":
+
+```js
+    const [sent, refused, stopWord, stopped] = {
+      question: ['Answer sent', 'Skipped', 'Stop Claude', 'Stopped'],
+      plan: ['Plan approved', 'Sent back', 'Stop Claude', 'Stopped'],
+    }[item.kind] ?? ['Approved', 'Denied', 'Deny and stop', 'Denied and stopped'];
+    const why = question ? { message: 'The user skipped this question' } : {};
+```
+- Use `sent` in `answer()` and for Approve, `refused` and `stopped` for the left button, and `stopWord` in the observer.
+- Pass `why` with both deny calls: `send(refused, 'deny', why)` and `held(stopped, 'deny', { interrupt: true, ...why })`.
+
+**5. Questions are not gated by scrolling: confirmed.**
+
+**6. "Always" texts: change, on the server.** The phone keeps the prefix "Always allow in this session: ". `alwaysChoices` supplies the rest:
+
+| Suggestion | Label |
+|---|---|
+| Rules with content | the contents, joined by ", " (as today) |
+| Rule without content | `every <tool> call` |
+| `setMode` `acceptEdits` | `file edits, and commands such as mv and cp` |
+
+The last text is longer on purpose: the docs say this mode also allows common file commands, so "edits" alone would be untrue. Update `diff.json` to it.
+
+**7. Long rules: change, on both sides.**
+- *Server:* drop a suggestion whose label is longer than 200 characters after `visible()`. Offer at most 3 choices: the first three that pass.
+- *Phone:* an "Always" button works only while it is completely visible. A tap on one that is partly hidden scrolls it into view.
+
+```js
+    // A rule must be readable in full while it is held.
+    const whole = (node) => {
+      const a = node.getBoundingClientRect();
+      const b = extra.getBoundingClientRect();
+      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+    };
+```
+- Give `button` an optional last test for `enabled`, used only by the "Always" buttons: `whole(node)`.
+- On their `pointerup`, if `!whole(node)`, call `node.scrollIntoView({ block: 'nearest' })`.
+- A rule taller than the area can never be held. That is intended; Approve and "Answer at computer" remain.
+
+**8. Expiry text: tolerance of 1 second.**
+```js
+  const elsewhere = () => finish(now() + 1000 >= view.item.expiresAt
+```
+The clock can only lag by the network delay, and an answer at the computer in the very last second is rare and harmless to mislabel.
+
+**9. Smaller readings: all confirmed.**
+
+### Two points from the screenshots
+
+- **Wrapped lines look like new lines.** In a command that matters: a wrapped line must not be mistaken for a second command. Indent every continuation:
+```css
+.ln { min-height: 20px; padding-left: 2ch; text-indent: -2ch; }
+```
+- **"@ src/server.ts":** show the path without the "@ ". In the body lines use `line.slice(2)` as the text when `data-t` is `path`. The `-`, `+` and space of the other lines stay.
+
+### Tests and acceptance
+
+*Go, `internal/claude`:*
+- `TestAlwaysLabels`: one case per row of item 6.
+- `TestAlwaysLongDropped`: a label of 200 characters is offered, one of 201 is not; hidden characters count in their written form.
+- `TestAlwaysAtMostThree`: five valid suggestions give the first three, with their original indexes, and `Decide` refuses the index of the fourth.
+- Adjust existing tests that contain the old labels, and name them in the report.
+
+*Accept:* `go test -race ./internal/claude ./internal/model && make check`, then under mockdeck in Chrome at 360×640 and 640×360:
+1. Each result text of the table, for tap and hold.
+2. A skipped question sends the message (check the request body).
+3. The set-mode entry reads "Always allow in this session: file edits, and commands such as mv and cp".
+4. With the long-text test data: a half-hidden "Always" button cannot be held; a tap brings it into view; then holding works.
+5. A long single command shows its wrapped parts indented, and a real second line is not.
+6. New screenshots of the diff, a long command and the "Always" states.
