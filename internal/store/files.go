@@ -23,7 +23,7 @@ const (
 )
 
 // ownFiles are the files this package writes, without their backups.
-var ownFiles = []string{configName, devicesName, hookName, controlName}
+var ownFiles = []string{configName, devicesName, hookName, controlName, privateName}
 
 func makeDir(dir string) error {
 	if err := os.MkdirAll(dir, dirMode); err != nil {

@@ -38,10 +38,12 @@ const (
 	hookName    = "hook.hdr"
 	controlName = "control.token"
 	logsName    = "logs"
+	privateName = "private.json"
 
 	hookPrefix     = "X-Deck-Hook: "
 	tokenBytes     = 32
 	devicesVersion = 1
+	privateVersion = 1
 	touchInterval  = 10 * time.Minute
 )
 
@@ -49,6 +51,15 @@ type devicesFile struct {
 	Version int                      `json:"version"`
 	Inst    string                   `json:"inst"`
 	Devices model.List[model.Device] `json:"devices"`
+}
+
+// privateFile says whether phones connect through the private connection, and
+// by which name. It is apart from config.json, so that a save from the editor can
+// never change it.
+type privateFile struct {
+	Version int    `json:"version"`
+	On      bool   `json:"on"`
+	Name    string `json:"name"`
 }
 
 // Store holds the files of one data folder. It is safe for concurrent use.
@@ -64,6 +75,7 @@ type Store struct {
 	fresh    bool
 	watchers []func(model.Config, int)
 	devices  devicesFile
+	private  privateFile
 	dirty    bool      // a LastSeen is not yet on disk
 	written  time.Time // last write of devices.json
 }
@@ -90,6 +102,10 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir, now: time.Now, rev: 1}
+	// First, so that a folder of a newer version stays as it was.
+	if err := s.openPrivate(); err != nil {
+		return nil, err
+	}
 	if err := s.openConfig(); err != nil {
 		return nil, err
 	}
@@ -129,6 +145,30 @@ func (s *Store) openDevices() error {
 		return nil
 	}
 	return s.writeDevices(devicesFile{Version: devicesVersion, Inst: model.NewID("i")})
+}
+
+// openPrivate reads private.json. A missing file means off. A file that cannot
+// be understood means on without a name: phones then cannot connect, but the
+// port is never opened to the network by itself.
+func (s *Store) openPrivate() error {
+	data, err := os.ReadFile(filepath.Join(s.dir, privateName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	version, verr := readVersion(data)
+	if verr == nil && version > privateVersion {
+		return fmt.Errorf("%s: %w", privateName, ErrNewer)
+	}
+	var p privateFile
+	if verr != nil || model.DecodeStrict(bytes.NewReader(data), &p) != nil || p.Version != privateVersion {
+		slog.Warn("store: file is unusable, the network port stays closed", "file", privateName)
+		p = privateFile{Version: privateVersion, On: true}
+	}
+	s.private = p
+	return nil
 }
 
 func parseConfig(data []byte) (model.Config, error) {
@@ -365,6 +405,37 @@ func (s *Store) DeleteDevice(id string) error {
 	next := s.devices
 	next.Devices = slices.Delete(slices.Clone(next.Devices), i, i+1)
 	return s.writeDevices(next)
+}
+
+// DeleteAllDevices removes every device. Their keys stop working at once, even
+// if the file cannot be written; Close then tries again.
+func (s *Store) DeleteAllDevices() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.devices.Devices = model.List[model.Device]{}
+	s.dirty = true
+	return s.writeDevices(s.devices)
+}
+
+// Private reports whether the private connection is on, and the name it is
+// reached by.
+func (s *Store) Private() (on bool, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.private.On, s.private.Name
+}
+
+// SetPrivate records the private connection. Nothing changes if it cannot be
+// written.
+func (s *Store) SetPrivate(on bool, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := privateFile{Version: privateVersion, On: on, Name: name}
+	if err := writeJSON(s.dir, privateName, next, false); err != nil {
+		return err
+	}
+	s.private = next
+	return nil
 }
 
 // Touch records when a device was last seen. It is written at most every ten

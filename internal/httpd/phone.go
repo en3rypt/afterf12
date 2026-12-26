@@ -65,30 +65,48 @@ func logger(d Deps) *slog.Logger {
 	return d.Log
 }
 
-// ServeHTTP checks, in this order: the addresses of the connection, the Host,
-// the Origin, and the rate limit. The API checks more.
+// ServeHTTP checks, in this order: that the request is not from the public
+// internet, the addresses of the connection, the Host, the Origin, and the rate
+// limit. The API checks more.
 func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Read once, so that every check of this request agrees.
+	private := p.d.privateHost()
 	local := ""
-	if name, ap, ok := p.name(r); ok {
+	if name, ap, ok := p.name(r); ok && private == "" {
 		local = net.JoinHostPort(name, ap)
 	}
 	secure(w.Header(), local)
 
-	if !nearby(r) {
-		writeError(w, model.ErrForbidden, "Only this network can connect")
-		return
-	}
-	if !p.hosts.allowed(r) {
+	// Tailscale marks what it passes on from the public internet.
+	if len(r.Header.Values(funnelHeader)) > 0 {
 		writeError(w, model.ErrForbidden, "This address isn't allowed")
 		return
 	}
-	if r.URL.Path != "/ping" && !ownOrigin(r) {
+	// While private, only what comes through this computer is answered. This is
+	// checked for each request, because a connection from the network may be
+	// older than the switch.
+	if !nearby(r) || private != "" && !loopbackEnds(r) {
+		writeError(w, model.ErrForbidden, "Only this network can connect")
+		return
+	}
+	if !p.hosts.allowed(r, private) {
+		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		return
+	}
+	if r.URL.Path != "/ping" && !ownOrigin(r, private) {
 		writeError(w, model.ErrForbidden, "This page isn't allowed")
 		return
 	}
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		ip = r.RemoteAddr
+	}
+	// Behind the proxy every request comes from this computer, so failures are
+	// counted by the address the proxy names.
+	if underName(r, private) {
+		if from, ok := forwardedFor(r); ok {
+			ip = from
+		}
 	}
 	if p.limiter.Blocked(ip) {
 		writeError(w, model.ErrLimited, "Too many attempts")
@@ -97,9 +115,9 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch path := r.URL.Path; {
 	case strings.HasPrefix(path, "/api/"):
-		p.api(w, r, ip)
+		p.api(w, r, ip, private)
 	case path == "/ping" && r.Method == http.MethodGet:
-		p.ping(w)
+		p.ping(w, private)
 	case strings.HasPrefix(path, iconPrefix):
 		p.d.Icons.ServeHTTP(w, r)
 	default:
@@ -119,19 +137,25 @@ func (p *phone) name(r *http.Request) (host, port string, ok bool) {
 	return host, strconv.Itoa(int(local.Port())), true
 }
 
-func (p *phone) ping(w http.ResponseWriter) {
+// ping tells the .local name only while the connection is not private, so that
+// no private page leaves HTTPS for it.
+func (p *phone) ping(w http.ResponseWriter, private string) {
+	local := ""
+	if private == "" {
+		local = p.d.Platform.Hostname()
+	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	writeJSON(w, http.StatusOK, model.PingResponse{
 		OK:    true,
 		Inst:  p.d.Store.Inst(),
-		Local: p.d.Platform.Hostname(),
+		Local: local,
 		Now:   model.Ms(time.Now()),
 	})
 }
 
 // api serves /api/*. Nothing happens for a request whose signature is not
 // right, whatever it asks for.
-func (p *phone) api(w http.ResponseWriter, r *http.Request, ip string) {
+func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, private string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPhoneBody))
 	if err != nil {
 		message := msgBadRequest
@@ -144,7 +168,7 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip string) {
 	}
 	post := r.Method == http.MethodPost
 	if post && r.URL.Path == "/api/pair" {
-		p.pair(w, r, ip, body)
+		p.pair(w, r, ip, private, body)
 		return
 	}
 	device, err := p.devices.Verify(r, body)
@@ -288,7 +312,7 @@ func (p *phone) run(w http.ResponseWriter, r *http.Request) {
 
 // pair turns a pairing code into a device. The request is signed with the
 // secret of the code.
-func (p *phone) pair(w http.ResponseWriter, r *http.Request, ip string, body []byte) {
+func (p *phone) pair(w http.ResponseWriter, r *http.Request, ip, private string, body []byte) {
 	offer, err := p.offers.Verify(r, body)
 	if err != nil {
 		p.refuse(w, ip, err)
@@ -303,12 +327,13 @@ func (p *phone) pair(w http.ResponseWriter, r *http.Request, ip string, body []b
 		p.refuse(w, ip, auth.ErrAuth)
 		return
 	}
-	answer, err := p.complete(offer, req.Name)
+	answer, err := p.complete(offer, req.Name, private)
 	status, data := encodeReply(p.log, answer, err)
 	writeBody(w, status, data)
 }
 
-func (p *phone) complete(offer, name string) (model.PairResponse, error) {
+// complete stores the new phone. private is what the request was checked with.
+func (p *phone) complete(offer, name, private string) (model.PairResponse, error) {
 	var none model.PairResponse
 	name, err := cleanName(name)
 	if err != nil {
@@ -333,6 +358,14 @@ func (p *phone) complete(offer, name string) (model.PairResponse, error) {
 	})
 	if err != nil {
 		return none, err
+	}
+	// A switch of the connection removes every phone, this one too. Its name is
+	// set before the phones are deleted, so one stored too late is seen here.
+	if p.d.privateHost() != private {
+		if err := p.d.Store.DeleteDevice(id); err != nil {
+			return none, err
+		}
+		return none, auth.ErrGone
 	}
 	p.log.Info("phone paired", "device", id)
 	return model.PairResponse{DeviceID: id, Name: name, Inst: p.d.Store.Inst()}, nil

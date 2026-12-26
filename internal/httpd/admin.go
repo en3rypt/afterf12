@@ -82,23 +82,26 @@ func NewAdmin(d Deps) http.Handler {
 		"PUT /admin/system":            a.putSystem,
 		"POST /admin/release":          a.release,
 		"POST /admin/quit":             a.quit,
+		"GET /admin/private":           a.getPrivate,
+		"POST /admin/private":          a.setPrivate,
 	}
 	return a
 }
 
-// ServeHTTP checks the Host, the Origin and Sec-Fetch-Site of every request.
+// ServeHTTP checks the addresses of the connection, the Host, the Origin and
+// Sec-Fetch-Site of every request, and refuses whatever came through a proxy.
 // Being on this computer is never enough on its own: each route below the pages
 // asks for its own token.
 func (a *admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	secure(w.Header(), "")
-	if !a.hosts.allowed(r) {
+	if proxied(r) || !loopbackEnds(r) || !thisComputer(r) {
 		writeError(w, model.ErrForbidden, "This address isn't allowed")
 		return
 	}
 	path := r.URL.Path
 	hook := strings.HasPrefix(path, "/hook/")
 	// Only a browser sends an Origin, and no browser has a reason to call a hook.
-	if !ownOrigin(r) || hook && len(r.Header.Values("Origin")) > 0 || !ownSite(r) {
+	if !ownOrigin(r, "") || hook && len(r.Header.Values("Origin")) > 0 || !ownSite(r) {
 		writeError(w, model.ErrForbidden, "This page isn't allowed")
 		return
 	}
@@ -284,7 +287,13 @@ func (a *admin) path(w http.ResponseWriter, r *http.Request) {
 
 // newOffer makes a pairing code. Its address holds the secret and is never
 // logged.
-func (a *admin) newOffer(w http.ResponseWriter, _ *http.Request) {
+func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
+	// A code for the private address is no use while nothing leads there.
+	if a.d.privateHost() != "" && a.d.Private.View(r.Context()).State != stateOn {
+		writeJSON(w, http.StatusUnprocessableEntity,
+			model.ErrorResponse{Error: model.ErrInvalid, Message: msgNoPrivate})
+		return
+	}
 	base, err := a.d.PhoneURL()
 	switch {
 	case errors.Is(err, ErrNoNetwork):
@@ -560,7 +569,12 @@ func (a *admin) systemInfo() model.SystemInfo {
 	if name := a.d.Platform.Hostname(); name != "" {
 		addresses = append(addresses, name)
 	}
-	return model.SystemInfo{Login: a.d.Platform.LoginItem(), Addresses: addresses, Version: brand.Version}
+	return model.SystemInfo{
+		Login:     a.d.Platform.LoginItem(),
+		Addresses: addresses,
+		Version:   brand.Version,
+		Private:   a.d.privateHost() != "",
+	}
 }
 
 func (a *admin) getSystem(w http.ResponseWriter, _ *http.Request) {

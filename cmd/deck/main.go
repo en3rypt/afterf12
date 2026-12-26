@@ -37,6 +37,7 @@ type options struct {
 	data                       string
 	port, adminPort            int // 0 = as configured
 	claude, claudeSettings     string
+	tailscale                  string
 }
 
 var errUsage = errors.New("wrong usage")
@@ -58,6 +59,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	f.StringVar(&o.claude, "claude", "", "claude program")
 	f.StringVar(&o.claudeSettings, "claude-settings", "", "Claude settings file (needs -dev)")
 	f.BoolVar(&o.noOpen, "no-open", false, "do not open the editor on the first run")
+	f.StringVar(&o.tailscale, "tailscale", "", "tailscale program")
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
@@ -78,7 +80,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	}
 	o.lan = lan == "on"
 	// A command runs in another folder, so a path must not depend on this one.
-	for _, path := range []*string{&o.claude, &o.claudeSettings} {
+	for _, path := range []*string{&o.claude, &o.claudeSettings, &o.tailscale} {
 		if *path == "" {
 			continue
 		}

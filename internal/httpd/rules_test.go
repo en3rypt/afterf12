@@ -10,6 +10,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -46,6 +47,7 @@ var adminAPI = []struct{ method, path string }{
 	{"GET", "/admin/claude?scope=user"}, {"POST", "/admin/claude/plan"}, {"POST", "/admin/claude/install"},
 	{"POST", "/admin/claude/uninstall"}, {"GET", "/admin/system"}, {"PUT", "/admin/system"},
 	{"POST", "/admin/release"}, {"POST", "/admin/quit"},
+	{"GET", "/admin/private"}, {"POST", "/admin/private"},
 }
 
 // Rule 1: the LAN port serves no admin or hook route.
@@ -162,7 +164,9 @@ func TestRule03(t *testing.T) {
 	}
 }
 
-// Rule 4: only this computer's own names, with the right port.
+// Rule 4: only this computer's own names, with the right port. The admin port
+// takes only localhost and 127.0.0.1. While private, the phone port takes the
+// private name over HTTPS and this computer only.
 func TestRule04(t *testing.T) {
 	r := newRig(t)
 	config, rev := r.store.Config()
@@ -175,19 +179,23 @@ func TestRule04(t *testing.T) {
 		h    http.Handler
 		port string
 		req  func(method, target, body string) *http.Request
+		own  []string // the names it answers to
 	}{
-		{"phone", r.phone, "47800", phoneRequest},
-		{"admin", r.admin, "47801", adminRequest},
+		{"phone", r.phone, "47800", phoneRequest,
+			[]string{lanIP, "macbook.local", "MacBook.local", "localhost", "127.0.0.1", "desk.example.net"}},
+		{"admin", r.admin, "47801", adminRequest, []string{"localhost", "LocalHost", "127.0.0.1"}},
 	}
 	for _, s := range servers {
-		for _, host := range []string{lanIP, "macbook.local", "MacBook.local", "localhost", "127.0.0.1", "desk.example.net"} {
+		for _, host := range s.own {
 			req := s.req("GET", "/", "")
 			req.Host = host + ":" + s.port
 			if w := serve(s.h, req); w.Code != http.StatusOK {
 				t.Errorf("%s, Host %s: status %d", s.name, req.Host, w.Code)
 			}
 		}
+		// While the private connection is off, its name is not one of them.
 		for _, host := range []string{
+			tailHost, tailName + ":" + s.port,
 			"evil.example:" + s.port, lanIP + ":80", lanIP, "localhost", "8.8.8.8:" + s.port,
 			"192.168.0.99:" + s.port, "macbook.local.evil.example:" + s.port, "other.local:" + s.port, "",
 			"[::1]:" + s.port,
@@ -199,6 +207,80 @@ func TestRule04(t *testing.T) {
 			}
 		}
 	}
+
+	t.Run("admin names", rule04AdminNames)
+	t.Run("private", rule04Private)
+}
+
+// The admin port does not answer to the names of the network.
+func rule04AdminNames(t *testing.T) {
+	private := &fakePrivate{}
+	r := newRig(t, with(private))
+	config, rev := r.store.Config()
+	config.Settings.ExtraHosts = model.List[string]{"desk.example.net"}
+	if _, err := r.store.SaveConfig(config, rev); err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []string{"", tailHost} {
+		private.set(on)
+		for _, host := range []string{lanIP + ":47801", "macbook.local:47801", "desk.example.net:47801", tailName + ":47801", tailHost} {
+			for _, path := range []string{"/", "/admin/config", "/hook/v1/Stop"} {
+				req := adminRequest("GET", path, "")
+				req.Host = host
+				wantError(t, serve(r.admin, req), http.StatusForbidden, "forbidden", "This address isn't allowed")
+			}
+		}
+	}
+}
+
+// While private, the phone port answers to the private name over HTTPS, and to
+// this computer without a proxy.
+func rule04Private(t *testing.T) {
+	r := newRig(t, with(&fakePrivate{host: tailHost}))
+	config, rev := r.store.Config()
+	config.Settings.ExtraHosts = model.List[string]{"desk.example.net"}
+	if _, err := r.store.SaveConfig(config, rev); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(host string, header ...string) *httptest.ResponseRecorder {
+		req := proxyRequest("GET", "/", "")
+		req.Header = http.Header{}
+		req.Host = host
+		for i := 0; i+1 < len(header); i += 2 {
+			req.Header.Add(header[i], header[i+1])
+		}
+		return serve(r.phone, req)
+	}
+	wantOK(t, ask(tailHost, "X-Forwarded-Proto", "https"))
+	wantOK(t, ask(strings.ToUpper(tailHost), "X-Forwarded-Proto", "https"))
+	wantOK(t, ask("localhost:47800"))
+	wantOK(t, ask("127.0.0.1:47800"))
+
+	refused := func(w *httptest.ResponseRecorder) {
+		t.Helper()
+		wantError(t, w, http.StatusForbidden, "forbidden", "This address isn't allowed")
+	}
+	refused(ask(tailHost))
+	refused(ask(tailHost, "X-Forwarded-Proto", "http"))
+	refused(ask(tailHost, "X-Forwarded-Proto", "http", "X-Forwarded-Proto", "https"))
+	refused(ask(tailHost, "X-Forwarded-Proto", "https, http"))
+	for _, host := range []string{
+		tailName, tailName + ":47800", tailName + ":443", "other.tail1234.ts.net:47802", ":47802",
+		lanIP + ":47800", "macbook.local:47800", "desk.example.net:47800", "127.0.0.1:47802", "localhost", "",
+	} {
+		refused(ask(host))
+		refused(ask(host, "X-Forwarded-Proto", "https"))
+	}
+	for _, header := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Server"} {
+		refused(ask("localhost:47800", header, "x"))
+		refused(ask("127.0.0.1:47800", header, "https"))
+	}
+
+	// A name that is not known lets nothing through but this computer itself.
+	nameless := newRig(t, with(&fakePrivate{host: ":47802"}))
+	req := proxyRequest("GET", "/", "")
+	req.Host = ":47802"
+	wantError(t, serve(nameless.phone, req), http.StatusForbidden, "forbidden", "This address isn't allowed")
 }
 
 // Rule 5: a foreign Origin gets 403, and the admin port also checks
@@ -239,6 +321,37 @@ func TestRule05(t *testing.T) {
 			wantError(t, w, http.StatusForbidden, "forbidden", "")
 		}
 	}
+
+	t.Run("private", rule05Private)
+}
+
+// Under the private name the own origin is the HTTPS one.
+func rule05Private(t *testing.T) {
+	r := newRig(t, with(&fakePrivate{host: tailHost}))
+	ask := func(req *http.Request, origin string) *httptest.ResponseRecorder {
+		req.Header.Set("Origin", origin)
+		return serve(r.phone, req)
+	}
+	d := r.addDevice("iPhone")
+	wantOK(t, ask(proxyRequest("GET", "/", ""), "https://"+tailHost))
+	const body = `{"rid":"r1","keyId":"k_app1","held":false}`
+	press := proxyRequest("POST", "/api/press", body)
+	press.Header.Set("X-Deck-Auth", signature(d.id, d.key, "POST", "/api/press", body, time.Now()))
+	wantOK(t, ask(press, "https://"+tailHost))
+
+	for _, origin := range []string{
+		"http://" + tailHost, "https://" + tailName, "https://" + tailName + ":443", "https://evil.example",
+		"http://" + phoneHost, "http://127.0.0.1:47800", "null", "",
+	} {
+		w := ask(proxyRequest("GET", "/", ""), origin)
+		wantError(t, w, http.StatusForbidden, "forbidden", "This page isn't allowed")
+	}
+	// This computer keeps its own origin.
+	local := func() *http.Request {
+		return request("GET", "/", "", "127.0.0.1:50000", "127.0.0.1:47800")
+	}
+	wantOK(t, ask(local(), "http://127.0.0.1:47800"))
+	wantError(t, ask(local(), "https://127.0.0.1:47800"), http.StatusForbidden, "forbidden", "This page isn't allowed")
 }
 
 // Rule 6: both ends of a connection to the LAN port are private or loopback.
@@ -263,6 +376,49 @@ func TestRule06(t *testing.T) {
 	noLocal = noLocal.WithContext(t.Context())
 	if code := serve(r.phone, noLocal).Code; code != http.StatusForbidden {
 		t.Errorf("unknown local address: status %d", code)
+	}
+
+	t.Run("private", rule06Private)
+}
+
+// While private, both ends must be this computer. It is checked for every
+// request, so a connection from the network that was open before the switch is
+// useless too.
+func rule06Private(t *testing.T) {
+	private := &fakePrivate{}
+	r := newRig(t, with(private))
+	d := r.addDevice("iPhone")
+	wantOK(t, serve(r.phone, signed(d, "POST", "/api/press", `{"rid":"r1","keyId":"k_app1","held":false}`)))
+
+	private.set(tailHost)
+	ran := len(r.fake.Calls())
+	const body = `{"rid":"r2","keyId":"k_app1","held":false}`
+	for _, c := range []struct{ from, to, host string }{
+		{"192.168.0.20:1", phoneHost, phoneHost}, // opened before the switch
+		{"192.168.0.20:1", phoneHost, tailHost},
+		{"192.168.0.20:1", "127.0.0.1:47800", tailHost},
+		{"127.0.0.1:1", phoneHost, tailHost},
+		{"100.64.0.7:1", "127.0.0.1:47800", tailHost},
+		{"nonsense", "127.0.0.1:47800", tailHost},
+	} {
+		req := request("POST", "/api/press", body, c.from, c.to)
+		req.Host = c.host
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("X-Deck-Auth", signature(d.id, d.key, "POST", "/api/press", body, time.Now()))
+		wantError(t, serve(r.phone, req), http.StatusForbidden, "forbidden", "Only this network can connect")
+	}
+	noLocal := proxyRequest("GET", "/ping", "")
+	noLocal = noLocal.WithContext(t.Context())
+	wantError(t, serve(r.phone, noLocal), http.StatusForbidden, "forbidden", "Only this network can connect")
+	if len(r.fake.Calls()) != ran {
+		t.Errorf("calls = %v", r.fake.Calls())
+	}
+
+	for _, ends := range [][2]string{{"127.0.0.1:1", "127.0.0.1:47800"}, {"[::1]:1", "[::1]:47800"}} {
+		req := request("GET", "/ping", "", ends[0], ends[1])
+		req.Host = tailHost
+		req.Header.Set("X-Forwarded-Proto", "https")
+		wantOK(t, serve(r.phone, req))
 	}
 }
 
@@ -356,6 +512,68 @@ func TestRule08(t *testing.T) {
 			}
 		}
 		wantError(t, serve(r.phone, press("after pairing")), http.StatusTooManyRequests, "limited", "")
+	})
+
+	t.Run("private", rule08Private)
+}
+
+// Behind the proxy every request comes from 127.0.0.1, so failures under the
+// private name are counted by the last valid address in X-Forwarded-For.
+func rule08Private(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		private := &fakePrivate{host: tailHost}
+		r := newRig(t, with(private))
+		from := func(method, path string, forwarded []string) *httptest.ResponseRecorder {
+			req := proxyRequest(method, path, "")
+			req.Header.Del("X-Forwarded-For")
+			for _, f := range forwarded {
+				req.Header.Add("X-Forwarded-For", f)
+			}
+			return serve(r.phone, req)
+		}
+
+		// What a phone puts in front of the proxy's address changes nothing.
+		for i := range 10 {
+			forwarded := []string{"10.9.9." + strconv.Itoa(i) + ", 100.64.0.7"}
+			wantError(t, from("GET", "/api/events", forwarded), http.StatusUnauthorized, "auth", "")
+		}
+		for name, forwarded := range map[string][]string{
+			"the same":            {"100.64.0.7"},
+			"with junk behind":    {"100.64.0.7, not-an-address"},
+			"in the earlier line": {"100.64.0.7", "junk"},
+			"in the later line":   {"100.64.0.99", "100.64.0.7"},
+			"mapped":              {"::ffff:100.64.0.7"},
+		} {
+			if code := from("GET", "/", forwarded).Code; code != http.StatusTooManyRequests {
+				t.Errorf("%s: status %d", name, code)
+			}
+		}
+		for name, forwarded := range map[string][]string{
+			"another phone":   {"100.64.0.8"},
+			"another at last": {"100.64.0.7, 100.64.0.8"},
+			"no address":      nil,
+			"only junk":       {"junk"},
+		} {
+			if code := from("GET", "/", forwarded).Code; code != http.StatusOK {
+				t.Errorf("%s: status %d", name, code)
+			}
+		}
+		// This computer itself is counted by where it connects from.
+		local := request("GET", "/", "", "127.0.0.1:50000", "127.0.0.1:47800")
+		wantOK(t, serve(r.phone, local))
+		time.Sleep(time.Minute)
+		if code := from("GET", "/", []string{"100.64.0.7"}).Code; code != http.StatusOK {
+			t.Errorf("after a minute: status %d", code)
+		}
+
+		// While private is off, the header is not believed.
+		private.set("")
+		for i := range 10 {
+			req := phoneRequest("GET", "/api/events", "")
+			req.Header.Set("X-Forwarded-For", "100.64.1."+strconv.Itoa(i))
+			wantError(t, serve(r.phone, req), http.StatusUnauthorized, "auth", "")
+		}
+		wantError(t, serve(r.phone, phoneRequest("GET", "/", "")), http.StatusTooManyRequests, "limited", "")
 	})
 }
 
@@ -607,6 +825,25 @@ func TestRule13(t *testing.T) {
 	nameless := newRig(t, func(d *Deps) { d.Platform = noName{d.Platform} })
 	check(nameless.phone, phoneRequest("GET", "/", ""), "'self'")
 	check(nameless.admin, adminRequest("GET", "/", ""), "'self'")
+
+	// While private, a page talks to its own origin only, and is not told of
+	// the .local name.
+	private := newRig(t, with(&fakePrivate{host: tailHost}))
+	for _, path := range []string{"/", "/s/phone/app.js", "/nope", "/ping", "/api/events"} {
+		check(private.phone, proxyRequest("GET", path, ""), "'self'")
+	}
+	check(private.phone, request("GET", "/", "", "127.0.0.1:50000", "127.0.0.1:47800"), "'self'")
+	check(private.phone, refused, "'self'")
+	check(private.admin, adminRequest("GET", "/", ""), "'self'")
+	ping := func(h http.Handler, req *http.Request) string {
+		return decode[model.PingResponse](t, serve(h, req)).Local
+	}
+	if got := ping(private.phone, proxyRequest("GET", "/ping", "")); got != "" {
+		t.Errorf("/ping while private: local = %q", got)
+	}
+	if got := ping(r.phone, phoneRequest("GET", "/ping", "")); got != "macbook.local" {
+		t.Errorf("/ping: local = %q", got)
+	}
 }
 
 // Rule 14: the pages build no HTML from text and run no text as code.

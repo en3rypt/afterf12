@@ -30,6 +30,7 @@ import (
 	"deck/internal/platform/fake"
 	"deck/internal/sessions"
 	"deck/internal/store"
+	"deck/internal/tailnet"
 	"deck/web"
 )
 
@@ -79,6 +80,9 @@ type app struct {
 	awake           bool
 
 	streams int // open streams; used by the hub's callback only
+
+	tailscale    *tailnet.CLI // the Tailscale command in use, or nil
+	tailscaleBin string       // where it is
 }
 
 // run is the program. It returns the exit code. On macOS it must be called on
@@ -265,6 +269,26 @@ func (a *app) start(adminListener net.Listener) {
 		port = config.Settings.Port
 	}
 
+	on, name := a.store.Private()
+	a.phone = &phonePort{
+		lan:     a.opts.lan,
+		port:    port,
+		addrs:   httpd.Addrs,
+		listen:  listen,
+		blocked: a.menu.setBlocked,
+		log:     a.log,
+		private: on,
+		name:    name,
+	}
+	private := &privateConn{
+		store:     a.store,
+		hub:       a.hub,
+		phone:     a.phone,
+		adminPort: a.adminPort,
+		find:      a.findTailscale,
+		log:       a.log,
+	}
+
 	deps := httpd.Deps{
 		Store: a.store,
 		Hub:   a.hub,
@@ -291,17 +315,10 @@ func (a *app) start(adminListener net.Listener) {
 		PhoneURL:     func() (string, error) { return a.phone.url() },
 		OpenEditor:   func() { a.openEditor("") },
 		Quit:         a.quit,
+		Private:      private,
 		Log:          a.log,
 	}
-	a.phone = &phonePort{
-		server:  httpd.NewServer(httpd.NewPhone(deps)),
-		lan:     a.opts.lan,
-		port:    port,
-		addrs:   httpd.Addrs,
-		listen:  listen,
-		blocked: a.menu.setBlocked,
-		log:     a.log,
-	}
+	a.phone.server = httpd.NewServer(httpd.NewPhone(deps))
 	a.server = httpd.NewServer(httpd.NewAdmin(deps))
 
 	a.hub.OnPhones(a.phonesChanged)
@@ -445,7 +462,8 @@ func serve(s *http.Server, l net.Listener, log *slog.Logger) {
 }
 
 // phonePort is the port phones connect to. It listens on this computer only
-// until the network is needed. It is safe for concurrent use.
+// until the network is needed, and never on the network while the private
+// connection is on. It is safe for concurrent use.
 type phonePort struct {
 	server  *http.Server
 	lan     bool // -lan=on
@@ -458,7 +476,12 @@ type phonePort struct {
 	port     int
 	listener net.Listener // nil if the port is not open
 	network  bool         // the listener takes connections from the network
+	private  bool         // the private connection is on
+	name     string       // the name phones use for it, or ""
 }
+
+// errNoName means the private connection is on and its name is not known.
+var errNoName = errors.New("no private name")
 
 // start opens the port at the start of the program.
 func (p *phonePort) start(network bool) {
@@ -476,6 +499,17 @@ func (p *phonePort) start(network bool) {
 func (p *phonePort) url() (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.private {
+		if p.listener == nil || p.network {
+			if err := p.bind(loopback); err != nil {
+				return "", err
+			}
+		}
+		if p.name == "" {
+			return "", errNoName
+		}
+		return address(p.name), nil
+	}
 	if !p.lan {
 		if p.listener == nil {
 			if err := p.bind(loopback); err != nil {
@@ -496,9 +530,65 @@ func (p *phonePort) url() (string, error) {
 	return "http://" + net.JoinHostPort(addrs[0].String(), strconv.Itoa(p.port)), nil
 }
 
+// privacy returns the private name, and whether the private connection is on.
+func (p *phonePort) privacy() (name string, on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.name, p.private
+}
+
+// number is the port.
+func (p *phonePort) number() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.port
+}
+
+// open makes sure that the port is open, on this computer at least, and returns
+// it.
+func (p *phonePort) open() (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var err error
+	if p.listener == nil {
+		err = p.bind(loopback)
+	}
+	return p.port, err
+}
+
+// localOnly closes the port to the network and keeps it closed.
+func (p *phonePort) localOnly() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.private = true
+	if p.listener != nil && !p.network {
+		return nil
+	}
+	return p.bind(loopback)
+}
+
+// setName records the name phones use for the private connection.
+func (p *phonePort) setName(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.name = name
+}
+
+// leavePrivate lets the port be opened to the network again, when it is next
+// asked for.
+func (p *phonePort) leavePrivate() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.private, p.name = false, ""
+}
+
 // bind listens on host in place of what was open before. If that fails, the
 // port stays open on this computer. p.mu is held.
 func (p *phonePort) bind(host string) error {
+	// Whoever asks: while private, the port is for this computer only.
+	if p.private {
+		host = loopback
+	}
 	had := p.listener != nil
 	if had {
 		// Connections already accepted stay open.

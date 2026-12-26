@@ -197,19 +197,42 @@ type hosts struct {
 	addrs *addrCache
 }
 
-// allowed reports whether the Host of r is one of this computer's names, with
-// the port the request came in on.
-func (h hosts) allowed(r *http.Request) bool {
+// thisComputer reports whether the Host of r is localhost or 127.0.0.1, with the
+// port the request came in on. The admin port accepts nothing else.
+func thisComputer(r *http.Request) bool {
+	host, ok := hostName(r)
+	return ok && (strings.EqualFold(host, "localhost") || host == "127.0.0.1")
+}
+
+// hostName returns the Host of r without its port, if that is the port the
+// request came in on.
+func hostName(r *http.Request) (string, bool) {
 	local, ok := localAddr(r)
 	if !ok {
-		return false
+		return "", false
 	}
 	host, port, err := net.SplitHostPort(r.Host)
-	if err != nil || port != strconv.Itoa(int(local.Port())) {
-		return false
+	return host, err == nil && port == strconv.Itoa(int(local.Port()))
+}
+
+// allowed reports whether the phone port accepts the Host of r. private is the
+// private name with its port while the private connection is on, else "". While
+// it is on, only that name, over HTTPS, and this computer itself are accepted.
+// While it is off, this computer's own names are.
+func (h hosts) allowed(r *http.Request, private string) bool {
+	if private != "" {
+		if underName(r, private) {
+			return slices.Equal(r.Header.Values("X-Forwarded-Proto"), []string{"https"})
+		}
+		return thisComputer(r) && !hasHeader(r, "X-Forwarded-")
 	}
-	if strings.EqualFold(host, "localhost") || host == "127.0.0.1" {
+	if thisComputer(r) {
 		return true
+	}
+	local, _ := localAddr(r)
+	host, ok := hostName(r)
+	if !ok {
+		return false
 	}
 	if name := h.d.Platform.Hostname(); name != "" && strings.EqualFold(host, name) {
 		return true
@@ -227,10 +250,15 @@ func (h hosts) allowed(r *http.Request) bool {
 	return ip == local.Addr().Unmap() || slices.Contains(h.addrs.get(), ip)
 }
 
-// ownOrigin reports whether r has no Origin but that of its own host.
-func ownOrigin(r *http.Request) bool {
+// ownOrigin reports whether r has no Origin but that of its own host. Under the
+// private name that is the HTTPS one. private is as for allowed.
+func ownOrigin(r *http.Request, private string) bool {
+	scheme := "http://"
+	if underName(r, private) {
+		scheme = "https://"
+	}
 	for _, origin := range r.Header.Values("Origin") {
-		if !strings.EqualFold(origin, "http://"+r.Host) {
+		if !strings.EqualFold(origin, scheme+r.Host) {
 			return false
 		}
 	}

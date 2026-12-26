@@ -43,6 +43,8 @@ type Deps struct {
 	// if this computer has no address a phone could reach.
 	PhoneURL   func() (string, error)
 	OpenEditor func()
+	// Private is the private connection. nil means there is none, so it is off.
+	Private Private
 	// Quit ends the program, as the menu's Quit does.
 	Quit func()
 	Log  *slog.Logger
