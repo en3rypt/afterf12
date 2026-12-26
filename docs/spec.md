@@ -2512,3 +2512,150 @@ This replaces the vector-page condition in 10.4, 10.10 and 10.13 (items 1 and 14
 - C2-fix: `go test -race ./internal/claudecli ./cmd/fakehook`
 - F1-fix: `go test -race ./cmd/mockdeck`, and the title of `/signing.html` is `PASS` in Chrome
 - After all three: `make check`
+
+---
+
+## 13. Follow-ups 2
+
+This section wins over sections 1–12. The planner read the committed code; the snippets below have not been run.
+
+**Two small code changes come out of this:**
+
+| Task | Files | Items | When |
+|---|---|---|---|
+| **U3-fix** | `web/admin/admin.js`, `web/admin/claude.js` | 1, 2, 8 | before U5 starts |
+| **F1-fix** (extended) | `cmd/mockdeck/{main,admin}.go` | 8 | with the rest of F1-fix |
+
+### 1. Waiting for a save
+
+The shell gives every page one more function: `mount(root, {api, config, save, whenSaved})`.
+
+`whenSaved() → Promise<void>` sends pending changes at once, without the 400 ms delay. It resolves when nothing is unsaved. It rejects with `{code, message, path}` if the last save failed, on a conflict, or when signed out. `save` still returns nothing. No page reads the `.saved` element.
+
+**U3-fix, `admin.js`:**
+
+```js
+let failure = null; // why the last save failed
+let waiters = [];   // callers of whenSaved
+
+function whenSaved() {
+  if (signedOut) {
+    return Promise.reject({ code: 'auth', message: 'Open the editor from the menu bar icon.', path: '' });
+  }
+  if (conflict) return Promise.reject(failure);
+  if (!sending && !unsent) return failure ? Promise.reject(failure) : Promise.resolve();
+  const done = new Promise((resolve, reject) => { waiters.push({ resolve, reject }); });
+  clearTimeout(timer);
+  flush();
+  return done;
+}
+
+function settle() {
+  const list = waiters;
+  waiters = [];
+  for (const w of list) {
+    if (failure) w.reject(failure);
+    else w.resolve();
+  }
+}
+```
+
+- `save`: set `failure = null` after its early return, next to `unsent = true`.
+- `flush`: set `failure = null` where it sets `sending = true`. Set `failure = err` as the first line of the `catch`.
+- `flush`: replace the last two lines with:
+
+```js
+  sending = false;
+  if (unsent && !conflict && !signedOut) {
+    if (!timer || waiters.length) {
+      clearTimeout(timer);
+      flush();
+    }
+  } else {
+    settle();
+  }
+```
+- `show`: pass `{ api, config, save, whenSaved }` to `mount`.
+
+**U5, "Test" button:** disable it, then `await whenSaved()`, then `POST /admin/macro/run`. On rejection, show `err.message` below the button, start nothing, and enable the button again. The shell has already sent `deck:invalid` for a 422.
+
+### 2. Editor link to a page
+
+Form: `http://127.0.0.1:<adminPort>/#c=<code>&p=<page>`. `&p=<page>` is optional; page is `layout`, `macros`, `phones`, `claude` or `settings`. Codes are base64url, so they never contain `&`. The short form keeps working.
+
+**U3-fix, `admin.js`, in `start()`:**
+
+```js
+  const link = /^#c=([^&]*)(?:&p=([a-z]+))?$/.exec(location.hash);
+  if (link) {
+    // The code works once, so it leaves the address bar at once.
+    const target = link[2] ? `#${link[2]}` : '';
+    history.replaceState(null, '', location.pathname + location.search + target);
+    const { token } = await api.post('/admin/login', { code: link[1] });
+    sessionStorage.setItem('deck.token', token);
+  }
+```
+An unknown page shows Layout, as today.
+
+**I1:** one function `openEditor(page string)` makes a new code and opens the link.
+- "Connect a phone…" and the first run use `phones`; "Open editor" and `/admin/open` use `""`.
+- H1's `Deps.OpenEditor` stays `func()`; I1 passes `func() { openEditor("") }`.
+- With `-dev`, the printed `Editor:` line uses the short form.
+
+### 3. QR drawing (H1, `internal/httpd/qr.go`)
+
+Confirmed: the server draws the square and the margin. `func qrSVG(matrix [][]bool) string` returns one line with no line breaks. With `N` modules and `S = N + 8`:
+
+```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 S S" shape-rendering="crispEdges"><rect width="S" height="S" fill="#fff"/><path fill="#000" d="…"/></svg>
+```
+- One module is 1 unit and the margin is 4 units on each side.
+- `d` has `M<x+4> <y+4>h1v1h-1z` for each dark module, row by row. `x` is the column and `y` the row.
+- No `width` or `height` on `<svg>`; the page sets 240×240.
+- This matches `qrSVG` in `cmd/mockdeck/admin.go`. Write it again in `httpd`; do not import it.
+
+*Test:* `TestQRSVG`: a 2×2 matrix with one dark module gives this exact string, and it parses as XML.
+
+### 4. Pairing address as text
+
+Confirmed, keep as is. It shows the same thing as the QR next to it, works once, and ends after 2 minutes. The server must never log it.
+
+### 5. Uninstall body
+
+Confirmed: `ClaudeScope`, the same as for plan. H1 decodes both strictly.
+
+### 6. `Pairing.Status`
+
+Confirmed: 11.5 is right, `(status, deviceID string)`. H1 uses `deviceID` to fill `PairStatus.device` from the store. If that device has been removed since, H1 answers `expired`, because the page reads `device.name` for `paired`.
+
+### 7. Empty key
+
+Confirmed. Keep the guard.
+
+### 8. Other readings of U3
+
+- **409 "Reload" reloads the page:** confirmed. The sign-in and the current page survive it.
+- **Device list not live:** confirmed. Refreshing it on a timer would disturb a name being edited.
+- **"Can't reach Sidekey":** confirmed.
+- **Managed text only while off:** confirmed.
+- **Blocked text on or off:** confirmed.
+- **Show and Copy while blocked: change.** The editor must not help add hooks where policy forbids them.
+
+**U3-fix, `claude.js`, in `render()`:**
+```js
+    show.hidden = status.installed || plan !== null || blocked;
+    planBox.hidden = status.installed || plan === null || blocked;
+```
+- Remove the line `turnOn.hidden = blocked;`. "Turn off" stays available when installed.
+- Change `BLOCKED` to `"Claude settings on this computer don't allow added hooks."`. The state can also come from the user's own `disableAllHooks`, so naming the company could be wrong. This replaces the text in 11.14.
+
+**F1-fix, extra:** mockdeck gets a flag `-policy ok|managed|blocked`, default `ok`. Any other value is an error at start. It is returned as `policy` by `GET /admin/claude`.
+
+### Acceptance
+
+**U3-fix:** `make lint-web`, then under mockdeck:
+1. `#c=mock&p=phones` opens Phones and the code leaves the address bar; `#c=mock` opens Layout; `#c=mock&p=nope` opens Layout.
+2. Autosave behaves as before: one `PUT` per burst, and a 409 through a second window still shows "Reload".
+3. `whenSaved` has no caller until U5, so U5 tests it: change a step and press Test at once → the `PUT` finishes before the run request. An empty script → the message appears and no run starts. After a 409, Test shows the conflict message and does not hang.
+
+After F1-fix, the coordinator checks the Claude page with `-policy managed` and `-policy blocked`.
