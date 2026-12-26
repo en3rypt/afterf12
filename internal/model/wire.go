@@ -124,6 +124,7 @@ type State struct {
 	Claude   ClaudeState   `json:"claude"`
 	Sessions List[Session] `json:"sessions"`
 	Runs     List[Run]     `json:"runs"`
+	Setup    int           `json:"setup,omitempty"` // port of the setup page while a certificate is being set up, else 0
 }
 
 // AudioState is the sound and microphone state.
