@@ -219,10 +219,12 @@ type deck struct {
 	*process
 	data, home, settings, roster string
 	port, adminPort              int
+	tlsPort, setupPort           int // of the own certificate
 
 	token  string // of the editor's API
 	code   string // the sign-in code that was used for it
 	gone   bool   // the test has ended it itself
+	quiet  bool   // what the program wrote holds a key and is not to be shown
 	client phoneHTTP
 	flags  []string // further flags of this run
 }
@@ -235,6 +237,7 @@ func (d *deck) args() []string {
 	return append([]string{
 		"-dev", "-fake", "-lan=off", "-no-open",
 		"-port", strconv.Itoa(d.port), "-admin-port", strconv.Itoa(d.adminPort),
+		"-tls-port", strconv.Itoa(d.tlsPort), "-setup-port", strconv.Itoa(d.setupPort),
 		"-data", d.data,
 		"-claude", claudeBin,
 		"-claude-settings", d.settings,
@@ -269,7 +272,7 @@ func startDeck(t *testing.T, flags ...string) *deck {
 	t.Cleanup(func() { d.cleanup(t) })
 
 	for attempt := 1; ; attempt++ {
-		d.port, d.adminPort = freePorts(t)
+		d.port, d.adminPort, d.tlsPort, d.setupPort = freePorts(t)
 		d.process = start(t, d.command())
 		deadline := time.Now().Add(patience)
 		for !editorLine.MatchString(d.out.String()) && d.running() && time.Now().Before(deadline) {
@@ -335,7 +338,7 @@ func (d *deck) cleanup(t *testing.T) {
 	case !d.gone:
 		t.Errorf("the program ended by itself: %v", d.err)
 	}
-	if t.Failed() {
+	if t.Failed() && !d.quiet {
 		log, err := os.ReadFile(filepath.Join(d.data, "logs", "deck.log"))
 		t.Logf("stderr of the program:\n%s", d.errOut.String())
 		t.Logf("deck.log (read error: %v):\n%s", err, log)
@@ -354,19 +357,20 @@ func (d *deck) setRoster(t *testing.T, json string) {
 	}
 }
 
-// freePorts returns two loopback ports that nothing uses now.
-func freePorts(t *testing.T) (int, int) {
+// freePorts returns four loopback ports that nothing uses now: the phone port,
+// the editor's, the one with the own certificate and its setup page's.
+func freePorts(t *testing.T) (phone, admin, tls, setup int) {
 	t.Helper()
-	var ports [2]int
+	var ports [4]int
 	for i := range ports {
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer l.Close() // both are held, so they differ
+		defer l.Close() // all are held, so they differ
 		ports[i] = l.Addr().(*net.TCPAddr).Port
 	}
-	return ports[0], ports[1]
+	return ports[0], ports[1], ports[2], ports[3]
 }
 
 // eventually waits until ok returns true.
