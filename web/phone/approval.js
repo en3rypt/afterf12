@@ -133,7 +133,7 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
     const back = press(el('button', { class: 'ap-back', type: 'button', 'aria-label': 'Back' }, symbol('back', 24)),
       { onTap: close });
     const count = el('span', { class: 'ap-count' });
-    const body = el('div', { class: 'ap-body', tabindex: '0' }, asked ? choices() : item.body.split('\n')
+    const body = el('div', { class: 'ap-body', tabindex: '0', 'data-body': item.bodyKind }, asked ? choices() : item.body.split('\n')
       .map((line) => {
         const type = (item.bodyKind === 'diff' && LINES[line[0]]) || 'ctx';
         return el('div', { class: 'ln', 'data-t': type }, type === 'path' ? line.slice(2) : line);
