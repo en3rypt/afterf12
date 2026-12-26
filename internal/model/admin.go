@@ -71,11 +71,6 @@ type DeviceUpdate struct {
 	May  *List[string] `json:"may"`
 }
 
-// RenameRequest renames a phone.
-type RenameRequest struct {
-	Name string `json:"name"`
-}
-
 // MacroRunRequest test-runs a macro.
 type MacroRunRequest struct {
 	MacroID string `json:"macroId"`
