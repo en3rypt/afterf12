@@ -213,10 +213,17 @@ func TestMacroRun(t *testing.T) {
 	proof := filepath.Join(t.TempDir(), "proof.txt")
 	d.addPage(t,
 		[]map[string]any{key("k_e2e", 0, true, map[string]any{"type": "macro", "macro": "m_e2e"})},
-		[]map[string]any{macro("m_e2e",
-			map[string]any{"type": "shell", "script": "echo e2e-macro-output; echo ran >> '" + proof + "'"},
-			map[string]any{"type": "delay", "ms": 10},
-		)})
+		[]map[string]any{
+			macro("m_e2e",
+				map[string]any{"type": "shell", "script": "echo e2e-macro-output; echo ran >> '" + proof + "'"},
+				map[string]any{"type": "delay", "ms": 10},
+			),
+			// Run from the editor below: its first step fails with "Keep going".
+			macro("m_on",
+				map[string]any{"type": "shell", "script": "exit 3", "onError": "continue"},
+				map[string]any{"type": "shell", "script": "echo e2e-after-failure"},
+			),
+		})
 
 	p := d.pair(t)
 	s := p.open(t)
@@ -254,6 +261,53 @@ func TestMacroRun(t *testing.T) {
 	// Once, although the key was pressed twice.
 	if got, err := os.ReadFile(proof); err != nil || string(got) != "ran\n" {
 		t.Fatalf("the script's file: %q, %v", got, err)
+	}
+
+	// A step that fails with "Keep going" does not end the run, and is listed.
+	started := decode[actionResponse](t, d.admin(t, "POST", "/admin/macro/run", map[string]string{"macroId": "m_on"}))
+	if started.Status != "started" || started.RunID == "" {
+		t.Fatalf("test run: %+v", started)
+	}
+	type runAnswer struct {
+		Run    runView `json:"run"`
+		Detail struct {
+			Status string   `json:"status"`
+			Tail   []string `json:"tail"`
+			Failed []int    `json:"failed"`
+		} `json:"detail"`
+	}
+	var raw []byte
+	var view runAnswer
+	eventually(t, "the test run ends", func() bool {
+		raw = d.admin(t, "GET", "/admin/macro/run?id="+started.RunID, nil)
+		view = decode[runAnswer](t, raw)
+		return view.Run.Status != "running"
+	})
+	if view.Run.Status != "ok" || view.Run.Step != 2 || view.Detail.Status != "ok" ||
+		!slices.Equal(view.Detail.Failed, []int{1}) ||
+		!slices.Equal(view.Detail.Tail, []string{"Step 1 failed: Exit code 3", "e2e-after-failure"}) {
+		t.Fatalf("test run: %s", raw)
+	}
+}
+
+// TestQuitFromEditor: the editor's Quit is answered first and then ends the
+// program.
+func TestQuitFromEditor(t *testing.T) {
+	d := startDeck(t)
+	d.gone = true // the test ends it; cleanup still stops it if it lives on
+	started := time.Now()
+	// admin fails the test unless the answer is 200.
+	answer := decode[actionResponse](t, d.admin(t, "POST", "/admin/quit", nil))
+	if answer.Status != "ok" {
+		t.Errorf("quit: %+v", answer)
+	}
+	// The bound is what is checked.
+	if !d.wait(exitLimit) {
+		t.Fatalf("the program still lives %v after POST /admin/quit", time.Since(started))
+	}
+	took(t, "exit after POST /admin/quit", d.ended.Sub(started), exitLimit)
+	if d.err != nil {
+		t.Errorf("the program after POST /admin/quit: %v", d.err)
 	}
 }
 

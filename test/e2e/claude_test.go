@@ -223,6 +223,22 @@ func TestAgentKilledMidHold(t *testing.T) {
 	wantOutput(t, out, nil)
 }
 
+// TestQuitWhileHeld: quitting does not wait for a held approval, and the hook is
+// left with nothing to say.
+func TestQuitWhileHeld(t *testing.T) {
+	d, _, _, h, _ := held(t)
+	started := time.Now()
+	// stop sends SIGINT and checks and logs how long the program takes to exit.
+	d.stop(t)
+	if d.err != nil {
+		t.Errorf("the program after SIGINT: %v", d.err)
+	}
+	// The bound is what is checked.
+	out := h.finish(t, exitLimit)
+	took(t, "the hook ends after SIGINT", h.ended.Sub(started), exitLimit)
+	wantOutput(t, out, nil)
+}
+
 func TestAgentNotRunning(t *testing.T) {
 	d := startDeck(t)
 	d.installHooks(t)
