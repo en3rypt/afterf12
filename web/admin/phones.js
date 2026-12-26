@@ -50,9 +50,9 @@ function lastSeen(ms) {
   return `Last seen ${relative.format(-Math.floor(s / size), unit)}`;
 }
 
-// "Go back to Wi-Fi" or "Try again" is under way. Kept outside mount, so that
-// leaving the page and coming back ends as staying would have.
-let goingBack = false;
+// "Make private" or "Repair" is under way. Kept outside mount, so that leaving
+// the page and coming back ends as staying would have.
+let turningOn = false;
 
 export function mount(root, { api }) {
   const product = document.documentElement.dataset.name;
@@ -194,13 +194,14 @@ export function mount(root, { api }) {
       askTimer = setTimeout(follow, POLL);
       return;
     }
-    if (next && !next.on) {
+    if (was && next && !next.on) {
       // A change that ends off says what is left to say on the Wi-Fi view.
-      if (was && (next.left || next.message)) view = { ...next, state: 'wifi' };
-      // Back on Wi-Fi with nothing left to say.
-      else if (goingBack && !next.message) view = null;
+      if (next.left || next.message) view = { ...next, state: 'wifi' };
+      // Back on Wi-Fi with nothing left to say. After turning on, the state
+      // stays: it says what is missing.
+      else if (!turningOn) view = null;
     }
-    goingBack = false;
+    turningOn = false;
   }
 
   async function follow() {
@@ -229,7 +230,7 @@ export function mount(root, { api }) {
         ? await api.get('/admin/private')
         : await api.post('/admin/private', { on });
       if (!alive) return;
-      if (on !== undefined) goingBack = !on;
+      if (on !== undefined) turningOn = on;
       own.leave(); // the choice leads here
       take(next);
     } catch (err) {

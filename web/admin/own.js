@@ -48,6 +48,14 @@ export function goBack(act) {
   return node;
 }
 
+// Four lines of eight pairs.
+function inLines(fingerprint) {
+  const pairs = fingerprint.split(':');
+  const lines = [];
+  for (let i = 0; i < pairs.length; i += 8) lines.push(pairs.slice(i, i + 8).join(':'));
+  return lines.join('\n');
+}
+
 // "Numbers differ" was clicked for this certificate and the warning is not yet
 // done with. Kept outside the page, so that leaving it and coming back ends as
 // staying would have.
@@ -265,8 +273,14 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
       case 'plan':
         return plan();
       case 'over':
-        return [[el('p', {}, CLOSED)], [
+        // The numbers stay, so that they can still be compared.
+        return [[
+          el('p', {}, CLOSED),
+          el('p', {}, COMPARE),
+          el('p', { class: 'fingerprint' }, inLines(view.fingerprint)),
+        ], [
           button('Open it again', () => act('open')),
+          button('Numbers differ', differ),
           view.state === 'on'
             ? button('Done', () => act('done', () => { adding = false; }))
             : button('Cancel', () => act('cancel', () => { differed = null; })),
@@ -317,11 +331,7 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
       const source = `data:image/svg+xml,${encodeURIComponent(qr)}`;
       if (code.getAttribute('src') !== source) code.src = source;
       say(address, url);
-      // Four lines of eight pairs.
-      const pairs = view.fingerprint.split(':');
-      const lines = [];
-      for (let i = 0; i < pairs.length; i += 8) lines.push(pairs.slice(i, i + 8).join(':'));
-      say(fingerprint, lines.join('\n'));
+      say(fingerprint, inLines(view.fingerprint));
       say(status, seen ? SEEN : WAITING);
       for (const each of buttons) each.disabled = false;
       confirm.disabled = !seen;
