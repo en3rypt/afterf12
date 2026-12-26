@@ -10,6 +10,22 @@
 <meta name="apple-mobile-web-app-title" content="%NAME%">
 <title>%NAME%</title>
 <link rel="stylesheet" href="/s/shared/tokens.css">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/s/phone/app.css">
+<link rel="stylesheet" href="/s/phone/sheets.css">
+<script type="module" src="/s/phone/app.js"></script>
 </head>
-<body><main id="app">%NAME%</main></body>
+<body>
+<video class="awake" muted playsinline loop aria-hidden="true"></video>
+<main id="app" data-link="off" hidden>
+<header class="strip" data-mode="normal">
+<button class="strip-main" type="button" hidden></button>
+<span class="strip-marks"></span>
+<button class="strip-side" type="button" hidden></button>
+</header>
+<div class="pager"></div>
+<div class="marks"></div>
+</main>
+<div id="layers"></div>
+</body>
 </html>
