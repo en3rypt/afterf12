@@ -1,0 +1,188 @@
+package actions
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"deck/internal/claudecli"
+	"deck/internal/macro"
+	"deck/internal/model"
+	"deck/internal/platform"
+	"deck/internal/sessions"
+)
+
+// terminalID is the app that runs the file which attaches to a background
+// session.
+const terminalID = "com.apple.Terminal"
+
+const kindBackground = "background"
+
+// The operations on a session.
+const (
+	opJump   = "jump"
+	opStop   = "stop"
+	opAck    = "ack"
+	opPrompt = "prompt"
+)
+
+var (
+	errNoPrompt = &Error{model.ErrInvalid, "Enter the prompt"}
+	errMode     = &Error{model.ErrInvalid, "Unknown way to start Claude"}
+)
+
+// runner starts Claude sessions.
+type runner struct {
+	platform platform.Platform
+	cli      func() *claudecli.CLI
+}
+
+// NewRunner returns what starts Claude sessions for macros and keys.
+func NewRunner(p platform.Platform, cli func() *claudecli.CLI) macro.ClaudeRunner {
+	return runner{platform: p, cli: cli}
+}
+
+// NewSession starts a session in cwd, in the background or as a link that opens
+// it in a terminal.
+func (r runner) NewSession(ctx context.Context, mode, cwd, prompt string) error {
+	switch mode {
+	case model.ModeBackground:
+		if strings.TrimSpace(prompt) == "" {
+			return errNoPrompt
+		}
+		cli, err := claudeOf(r.cli)
+		if err != nil {
+			return err
+		}
+		_, err = cli.StartBackground(ctx, cwd, filepath.Base(cwd), prompt)
+		return err
+	case model.ModeTerminal:
+		return private(r.platform.OpenURL(ctx, claudecli.DeepLink(cwd, prompt)))
+	}
+	return errMode
+}
+
+func claudeOf(cli func() *claudecli.CLI) (*claudecli.CLI, error) {
+	if cli != nil {
+		if c := cli(); c != nil {
+			return c, nil
+		}
+	}
+	return nil, claudecli.ErrNotFound
+}
+
+// newSession starts the session of a claude.new key.
+func (a *Actions) newSession(ctx context.Context, config model.Config, act model.Action) error {
+	i := slices.IndexFunc(config.Projects, func(p model.Project) bool { return p.ID == act.Project })
+	if i < 0 {
+		return &Error{model.ErrFailed, "No project chosen"}
+	}
+	cwd := config.Projects[i].Path
+	if rest, ok := strings.CutPrefix(cwd, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		cwd = filepath.Join(home, rest)
+	}
+	if err := NewRunner(a.d.Platform, a.d.CLI).NewSession(ctx, act.Mode, cwd, act.Prompt); err != nil {
+		return err
+	}
+	a.refresh()
+	return nil
+}
+
+// Session carries out an operation on a session. A failure is an *Error, found
+// with errors.As.
+func (a *Actions) Session(ctx context.Context, r model.SessionRequest) (model.ActionResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+
+	var none model.ActionResponse
+	done := model.ActionResponse{Status: statusOK}
+	info, ok := a.d.Sessions.Get(r.SessionID)
+	if !ok {
+		return none, &Error{model.ErrNotFound, "This session no longer exists"}
+	}
+	switch r.Op {
+	case opJump:
+		if err := a.jump(ctx, info); err != nil {
+			return none, failure(err)
+		}
+	case opStop:
+		if !r.Held {
+			return none, &Error{model.ErrHold, "Hold to stop"}
+		}
+		return a.stop(ctx, info)
+	case opAck:
+		a.d.Sessions.Ack(info.ID)
+	case opPrompt:
+		config, _ := a.d.Store.Config()
+		i := slices.IndexFunc(config.Prompts, func(p model.Prompt) bool { return p.ID == r.PromptID })
+		if i < 0 {
+			return none, &Error{model.ErrNotFound, "This prompt no longer exists"}
+		}
+		if err := a.d.Platform.SetClipboard(config.Prompts[i].Text); err != nil {
+			return none, failure(private(err))
+		}
+		if err := a.jump(ctx, info); err != nil {
+			return none, failure(err)
+		}
+		done.Message = "Copied. Paste it in the session."
+	default:
+		return none, &Error{model.ErrInvalid, "Unknown operation"}
+	}
+	return done, nil
+}
+
+// jump brings the session to the front.
+func (a *Actions) jump(ctx context.Context, info sessions.Info) error {
+	p := a.d.Platform
+	if info.Kind == kindBackground {
+		cli, err := claudeOf(a.d.CLI)
+		if err != nil {
+			return err
+		}
+		path, err := claudecli.AttachCommandFile(a.d.RunDir, cli.Bin(), info.ShortID)
+		if err != nil {
+			return err
+		}
+		return p.OpenPath(ctx, path, terminalID)
+	}
+	app, openCwd, err := p.OwnerApp(info.PID, info.Cwd)
+	if err != nil {
+		return err
+	}
+	if err := p.OpenApp(ctx, app.ID); err != nil {
+		return err
+	}
+	if openCwd {
+		return p.OpenPath(ctx, info.Cwd, app.ID)
+	}
+	return nil
+}
+
+// stop stops a background session at once, and an interactive one at its next
+// step unless it is waiting for an answer.
+func (a *Actions) stop(ctx context.Context, info sessions.Info) (model.ActionResponse, error) {
+	var none model.ActionResponse
+	done := model.ActionResponse{Status: statusOK}
+	if info.Kind == kindBackground {
+		cli, err := claudeOf(a.d.CLI)
+		if err == nil {
+			err = cli.Stop(ctx, info.ShortID)
+		}
+		if err != nil {
+			return none, failure(err)
+		}
+		a.refresh()
+		return done, nil
+	}
+	if !a.d.Broker.RequestStop(info.ID) {
+		a.d.Sessions.SetStopping(info.ID, true)
+		done.Message = "Stops at the next step"
+	}
+	return done, nil
+}

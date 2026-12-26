@@ -1,0 +1,354 @@
+package httpd
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"deck/internal/auth"
+	"deck/internal/model"
+)
+
+const (
+	maxPhoneBody = 64 << 10
+	maxRID       = 40 // characters of a request ID
+)
+
+const msgNotPaired = "This phone isn't paired"
+
+// phone is the server for phones. It has no route that edits anything but the
+// caller's own pairing.
+type phone struct {
+	d       Deps
+	log     *slog.Logger
+	hosts   hosts
+	files   static
+	limiter *auth.Limiter
+	devices *auth.Verifier // signed with a device key
+	offers  *auth.Verifier // signed with a pairing secret
+	rate    rate
+	seen    dedupe
+
+	pairing sync.Mutex // one new name at a time
+}
+
+// NewPhone returns the handler of the phone port.
+func NewPhone(d Deps) http.Handler {
+	log := logger(d)
+	return &phone{
+		d:       d,
+		log:     log,
+		hosts:   hosts{d: d, addrs: newAddrCache()},
+		files:   loadStatic(d.Static, "phone", log),
+		limiter: auth.NewLimiter(nil),
+		devices: auth.NewVerifier(d.Store.DeviceKey, nil),
+		offers:  auth.NewVerifier(d.Pairing.Secret, nil),
+	}
+}
+
+func logger(d Deps) *slog.Logger {
+	if d.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return d.Log
+}
+
+// ServeHTTP checks, in this order: the addresses of the connection, the Host,
+// the Origin, and the rate limit. The API checks more.
+func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	local := ""
+	if name, ap, ok := p.name(r); ok {
+		local = net.JoinHostPort(name, ap)
+	}
+	secure(w.Header(), local)
+
+	if !nearby(r) {
+		writeError(w, model.ErrForbidden, "Only this network can connect")
+		return
+	}
+	if !p.hosts.allowed(r) {
+		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		return
+	}
+	if r.URL.Path != "/ping" && !ownOrigin(r) {
+		writeError(w, model.ErrForbidden, "This page isn't allowed")
+		return
+	}
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	if p.limiter.Blocked(ip) {
+		writeError(w, model.ErrLimited, "Too many attempts")
+		return
+	}
+
+	switch path := r.URL.Path; {
+	case strings.HasPrefix(path, "/api/"):
+		p.api(w, r, ip)
+	case path == "/ping" && r.Method == http.MethodGet:
+		p.ping(w)
+	case strings.HasPrefix(path, iconPrefix):
+		p.d.Icons.ServeHTTP(w, r)
+	default:
+		if !p.files.serve(w, r) {
+			writeError(w, model.ErrNotFound, msgNotFound)
+		}
+	}
+}
+
+// name is the .local name and port the phone page may also talk to.
+func (p *phone) name(r *http.Request) (host, port string, ok bool) {
+	host = p.d.Platform.Hostname()
+	local, ok := localAddr(r)
+	if host == "" || !ok {
+		return "", "", false
+	}
+	return host, strconv.Itoa(int(local.Port())), true
+}
+
+func (p *phone) ping(w http.ResponseWriter) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	writeJSON(w, http.StatusOK, model.PingResponse{
+		OK:    true,
+		Inst:  p.d.Store.Inst(),
+		Local: p.d.Platform.Hostname(),
+		Now:   model.Ms(time.Now()),
+	})
+}
+
+// api serves /api/*. Nothing happens for a request whose signature is not
+// right, whatever it asks for.
+func (p *phone) api(w http.ResponseWriter, r *http.Request, ip string) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPhoneBody))
+	if err != nil {
+		message := msgBadRequest
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			message = msgTooLarge
+		}
+		writeError(w, model.ErrInvalid, message)
+		return
+	}
+	post := r.Method == http.MethodPost
+	if post && r.URL.Path == "/api/pair" {
+		p.pair(w, r, ip, body)
+		return
+	}
+	device, err := p.devices.Verify(r, body)
+	if err != nil {
+		p.refuse(w, ip, err)
+		return
+	}
+
+	switch get := r.Method == http.MethodGet; {
+	case get && r.URL.Path == "/api/events":
+		p.events(w, r, device)
+	case get && r.URL.Path == "/api/run":
+		p.run(w, r)
+	case post && r.URL.Path == "/api/press":
+		p.act(w, r, device, body, strict(p.press))
+	case post && r.URL.Path == "/api/approval":
+		p.act(w, r, device, body, strict(p.approval))
+	case post && r.URL.Path == "/api/session":
+		p.act(w, r, device, body, strict(p.session))
+	case post && r.URL.Path == "/api/run/cancel":
+		p.act(w, r, device, body, strict(p.cancel))
+	case post && r.URL.Path == "/api/unpair":
+		p.act(w, r, device, body, strict(p.unpair))
+	default:
+		writeError(w, model.ErrNotFound, msgNotFound)
+	}
+}
+
+// refuse answers a request whose signature did not pass. A wrong clock is told
+// only to a real phone and does not count against it.
+func (p *phone) refuse(w http.ResponseWriter, ip string, err error) {
+	if errors.Is(err, auth.ErrClock) {
+		writeJSON(w, statusOf(model.ErrClock), model.ErrorResponse{
+			Error:   model.ErrClock,
+			Message: "The phone's clock is off",
+			Now:     model.Ms(time.Now()),
+		})
+		return
+	}
+	p.limiter.Fail(ip)
+	writeError(w, model.ErrAuth, msgNotPaired)
+}
+
+// action carries out a signed request with a body and returns the answer.
+type action func(ctx context.Context, device string, body []byte) (any, error)
+
+// strict decodes the body, refusing unknown fields, before handle sees it.
+func strict[T any](handle func(context.Context, string, T) (any, error)) action {
+	return func(ctx context.Context, device string, body []byte) (any, error) {
+		var req T
+		if model.DecodeStrict(bytes.NewReader(body), &req) != nil {
+			return nil, errBadRequest
+		}
+		return handle(ctx, device, req)
+	}
+}
+
+// act applies the action rate and runs each request ID once.
+func (p *phone) act(w http.ResponseWriter, r *http.Request, device string, body []byte, run action) {
+	if !p.rate.allow(device) {
+		writeError(w, model.ErrLimited, "Too many presses")
+		return
+	}
+	var head struct {
+		RID string `json:"rid"`
+	}
+	err := json.Unmarshal(body, &head)
+	if n := utf8.RuneCountInString(head.RID); err != nil || n < 1 || n > maxRID {
+		writeError(w, model.ErrInvalid, msgBadRequest)
+		return
+	}
+	entry, first := p.seen.begin(device, head.RID)
+	if !first {
+		select {
+		case <-entry.done:
+			writeBody(w, entry.status, entry.body)
+		case <-r.Context().Done():
+		}
+		return
+	}
+	// What a waiting duplicate gets if the request panics.
+	status, answer := encodeReply(p.log, nil, &apiError{model.ErrFailed, msgSomething})
+	defer func() { p.seen.finish(entry, status, answer) }()
+	// A phone that drops the connection sends the request again and gets this
+	// answer, so the work is not cut off with the connection.
+	v, err := run(context.WithoutCancel(r.Context()), device, body)
+	status, answer = encodeReply(p.log, v, err)
+	writeBody(w, status, answer)
+}
+
+func (p *phone) press(ctx context.Context, _ string, req model.PressRequest) (any, error) {
+	return p.d.Actions.Press(ctx, req.KeyID, req.Held)
+}
+
+func (p *phone) approval(_ context.Context, _ string, req model.ApprovalRequest) (any, error) {
+	if err := p.d.Broker.Decide(req.ID, req.Decision); err != nil {
+		return nil, err
+	}
+	return done, nil
+}
+
+func (p *phone) session(ctx context.Context, _ string, req model.SessionRequest) (any, error) {
+	return p.d.Actions.Session(ctx, req)
+}
+
+func (p *phone) cancel(_ context.Context, _ string, req model.CancelRequest) (any, error) {
+	if err := cancelRun(p.d, req.RunID); err != nil {
+		return nil, err
+	}
+	return done, nil
+}
+
+// cancelRun cancels a run. One that has already ended is not an error.
+func cancelRun(d Deps, id string) error {
+	if d.Macros.Cancel(id) {
+		return nil
+	}
+	if _, found := d.Macros.Tail(id); !found {
+		return &apiError{model.ErrNotFound, msgNoRun}
+	}
+	return nil
+}
+
+func (p *phone) unpair(_ context.Context, device string, _ model.UnpairRequest) (any, error) {
+	if err := p.d.Store.DeleteDevice(device); err != nil {
+		return nil, err
+	}
+	p.d.Hub.Kick(device)
+	p.log.Info("phone unpaired", "device", device)
+	return done, nil
+}
+
+func (p *phone) run(w http.ResponseWriter, r *http.Request) {
+	detail, found := p.d.Macros.Tail(r.URL.Query().Get("id"))
+	if !found {
+		writeError(w, model.ErrNotFound, msgNoRun)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+// pair turns a pairing code into a device. The request is signed with the
+// secret of the code.
+func (p *phone) pair(w http.ResponseWriter, r *http.Request, ip string, body []byte) {
+	offer, err := p.offers.Verify(r, body)
+	if err != nil {
+		p.refuse(w, ip, err)
+		return
+	}
+	var req model.PairRequest
+	if model.DecodeStrict(bytes.NewReader(body), &req) != nil {
+		writeError(w, model.ErrInvalid, msgBadRequest)
+		return
+	}
+	if req.PairID != offer {
+		p.refuse(w, ip, auth.ErrAuth)
+		return
+	}
+	answer, err := p.complete(offer, req.Name)
+	status, data := encodeReply(p.log, answer, err)
+	writeBody(w, status, data)
+}
+
+func (p *phone) complete(offer, name string) (model.PairResponse, error) {
+	var none model.PairResponse
+	name, err := cleanName(name)
+	if err != nil {
+		return none, err
+	}
+	p.pairing.Lock()
+	defer p.pairing.Unlock()
+	name = freeName(name, p.d.Store.Devices())
+
+	id := model.NewID("d")
+	key, err := p.d.Pairing.Complete(offer, id)
+	if err != nil {
+		return none, err
+	}
+	now := model.Ms(time.Now())
+	err = p.d.Store.PutDevice(model.Device{
+		ID:        id,
+		Name:      name,
+		Key:       base64.RawURLEncoding.EncodeToString(key),
+		CreatedAt: now,
+		LastSeen:  now,
+	})
+	if err != nil {
+		return none, err
+	}
+	p.log.Info("phone paired", "device", id)
+	return model.PairResponse{DeviceID: id, Name: name, Inst: p.d.Store.Inst()}, nil
+}
+
+// freeName returns name, with a number added if a phone already has it.
+func freeName(name string, devices []model.Device) string {
+	taken := func(n string) bool {
+		return slices.ContainsFunc(devices, func(d model.Device) bool { return d.Name == n })
+	}
+	next := name
+	for i := 2; taken(next); i++ {
+		suffix := " " + strconv.Itoa(i)
+		base := []rune(name)
+		base = base[:min(len(base), maxName-len(suffix))]
+		next = strings.TrimSpace(string(base)) + suffix
+	}
+	return next
+}

@@ -1,0 +1,172 @@
+// Package actions turns a key press or a session operation from the phone into
+// its effect.
+package actions
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"deck/internal/claude"
+	"deck/internal/claudecli"
+	"deck/internal/macro"
+	"deck/internal/model"
+	"deck/internal/platform"
+	"deck/internal/sessions"
+	"deck/internal/store"
+)
+
+// limit bounds one press or session operation.
+const limit = 10 * time.Second
+
+const statusOK = "ok"
+
+// The answers of Press that are not "ok".
+const (
+	statusStarted = "started"
+	statusBusy    = "busy"
+)
+
+// Error is a failure the phone is told about. Code is an error code of the
+// model package and Message is what the page shows.
+type Error struct{ Code, Message string }
+
+// Error returns the message.
+func (e *Error) Error() string { return e.Message }
+
+// caused is a failure together with the error behind it, which is for the log
+// only. errors.As finds the *Error that may be shown.
+type caused struct {
+	shown *Error
+	cause error
+}
+
+func (c *caused) Error() string   { return c.cause.Error() }
+func (c *caused) Unwrap() []error { return []error{c.shown, c.cause} }
+
+// withheld hides the text of an error from a call that was given an address, a
+// prompt or clipboard text, because the system may repeat it and none of them
+// may be logged. errors.Is still works.
+type withheld struct{ err error }
+
+func (w withheld) Error() string { return macro.ErrorText(w.err) + " (error text withheld)" }
+func (w withheld) Unwrap() error { return w.err }
+
+func private(err error) error {
+	if err == nil {
+		return nil
+	}
+	return withheld{err}
+}
+
+// failure turns an error of an effect into what the phone is told: the text of
+// a failed platform call, or one that Claude Code's own error carries.
+func failure(err error) error {
+	var shown *Error
+	if errors.As(err, &shown) {
+		return err
+	}
+	message := macro.ErrorText(err)
+	for _, known := range []error{claudecli.ErrNotFound, claudecli.ErrUntrusted, claudecli.ErrPrompt} {
+		if errors.Is(err, known) {
+			message = known.Error()
+			break
+		}
+	}
+	return &caused{&Error{model.ErrFailed, message}, err}
+}
+
+// Deps is what the actions work with.
+type Deps struct {
+	Store    *store.Store
+	Platform platform.Platform
+	Macros   *macro.Engine
+	Broker   *claude.Broker
+	CLI      func() *claudecli.CLI
+	Sessions *sessions.Table
+	RunDir   string
+	Refresh  func() // Refresh asks for a roster poll
+}
+
+// Actions carries out what the phone asks for. It is safe for concurrent use.
+type Actions struct{ d Deps }
+
+// New returns the actions.
+func New(d Deps) *Actions { return &Actions{d: d} }
+
+// Press runs the key with the ID. held says that the key was held down. A
+// failure is an *Error, found with errors.As.
+func (a *Actions) Press(ctx context.Context, keyID string, held bool) (model.ActionResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+
+	var none model.ActionResponse
+	config, _ := a.d.Store.Config()
+	key, ok := findKey(config, keyID)
+	if !ok {
+		return none, &Error{model.ErrNotFound, "This key no longer exists"}
+	}
+	if key.Hold && !held {
+		return none, &Error{model.ErrHold, "Hold to run"}
+	}
+
+	var err error
+	switch act := key.Action; act.Type {
+	case model.ActApp:
+		err = a.d.Platform.OpenApp(ctx, act.App)
+	case model.ActURL:
+		err = private(a.d.Platform.OpenURL(ctx, act.URL))
+	case model.ActMacro:
+		return a.startMacro(config, act.Macro)
+	case model.ActSystem:
+		err = macro.System(a.d.Platform, act.Op, nil)
+	case model.ActClipboard:
+		err = private(a.d.Platform.SetClipboard(act.Text))
+	case model.ActShortcut:
+		err = a.d.Platform.RunShortcut(ctx, act.Name)
+	case model.ActClaudeNew:
+		err = a.newSession(ctx, config, act)
+	default:
+		return none, &Error{model.ErrInvalid, "This key is handled on the phone"}
+	}
+	if err != nil {
+		return none, failure(err)
+	}
+	return model.ActionResponse{Status: statusOK}, nil
+}
+
+func (a *Actions) startMacro(config model.Config, id string) (model.ActionResponse, error) {
+	var none model.ActionResponse
+	i := slices.IndexFunc(config.Macros, func(m model.Macro) bool { return m.ID == id })
+	if i < 0 {
+		return none, &Error{model.ErrNotFound, "This macro no longer exists"}
+	}
+	runID, err := a.d.Macros.Start(config.Macros[i], config.Projects)
+	switch {
+	case errors.Is(err, macro.ErrBusy):
+		return model.ActionResponse{Status: statusBusy}, nil
+	case err != nil:
+		return none, failure(err)
+	}
+	return model.ActionResponse{Status: statusStarted, RunID: runID}, nil
+}
+
+func findKey(config model.Config, id string) (model.Key, bool) {
+	for _, profile := range config.Profiles {
+		for _, page := range profile.Pages {
+			for _, key := range page.Keys {
+				if key.ID == id {
+					return key, true
+				}
+			}
+		}
+	}
+	return model.Key{}, false
+}
+
+func (a *Actions) refresh() {
+	if a.d.Refresh != nil {
+		a.d.Refresh()
+	}
+}

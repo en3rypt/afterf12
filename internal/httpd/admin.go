@@ -1,0 +1,590 @@
+package httpd
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"deck/internal/brand"
+	"deck/internal/claudecli"
+	"deck/internal/macro"
+	"deck/internal/model"
+	"deck/internal/store"
+)
+
+const (
+	maxAdminBody = 8 << 20
+	maxPlans     = 5
+
+	hookHeader    = "X-Deck-Hook"
+	controlHeader = "X-Deck-Control"
+	hookPrefix    = "/hook/v1/"
+	devicePrefix  = "/admin/devices/"
+)
+
+type plan struct {
+	id string
+	p  claudecli.Plan
+}
+
+// admin is the server for the editor, Claude's hooks and a second launch. It
+// listens on this computer only.
+type admin struct {
+	d      Deps
+	log    *slog.Logger
+	hosts  hosts
+	files  static
+	routes map[string]http.HandlerFunc // "METHOD path" of the editor's API
+
+	// policy reads the managed settings of this computer.
+	policy func(ctx context.Context, settingsPath string) string
+
+	mu    sync.Mutex
+	plans []plan // oldest first
+
+	devices sync.Mutex // keeps a rename from bringing back a removed phone
+}
+
+// NewAdmin returns the handler of the admin port.
+func NewAdmin(d Deps) http.Handler {
+	log := logger(d)
+	a := &admin{
+		d:      d,
+		log:    log,
+		hosts:  hosts{d: d, addrs: newAddrCache()},
+		files:  loadStatic(d.Static, "admin", log),
+		policy: claudecli.Policy,
+	}
+	a.routes = map[string]http.HandlerFunc{
+		"GET /admin/config":            a.getConfig,
+		"PUT /admin/config":            a.putConfig,
+		"GET /admin/apps":              a.apps,
+		"GET /admin/path":              a.path,
+		"POST /admin/pair":             a.newOffer,
+		"GET /admin/pair":              a.pairStatus,
+		"GET /admin/devices":           a.listDevices,
+		"POST /admin/macro/run":        a.macroRun,
+		"POST /admin/macro/cancel":     a.macroCancel,
+		"GET /admin/macro/run":         a.macroStatus,
+		"GET /admin/claude":            a.claudeStatus,
+		"POST /admin/claude/plan":      a.claudePlan,
+		"POST /admin/claude/install":   a.claudeInstall,
+		"POST /admin/claude/uninstall": a.claudeUninstall,
+		"GET /admin/system":            a.getSystem,
+		"PUT /admin/system":            a.putSystem,
+	}
+	return a
+}
+
+// ServeHTTP checks the Host, the Origin and Sec-Fetch-Site of every request.
+// Being on this computer is never enough on its own: each route below the pages
+// asks for its own token.
+func (a *admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	secure(w.Header(), "")
+	if !a.hosts.allowed(r) {
+		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		return
+	}
+	path := r.URL.Path
+	hook := strings.HasPrefix(path, "/hook/")
+	// Only a browser sends an Origin, and no browser has a reason to call a hook.
+	if !ownOrigin(r) || hook && len(r.Header.Values("Origin")) > 0 || !ownSite(r) {
+		writeError(w, model.ErrForbidden, "This page isn't allowed")
+		return
+	}
+
+	switch post := r.Method == http.MethodPost; {
+	case hook:
+		a.hook(w, r)
+	case path == "/admin/login" && post:
+		a.login(w, r)
+	case path == "/admin/open" && post:
+		a.open(w, r)
+	case path == "/admin" || strings.HasPrefix(path, "/admin/"):
+		a.api(w, r)
+	case strings.HasPrefix(path, iconPrefix):
+		a.d.Icons.ServeHTTP(w, r)
+	default:
+		if !a.files.serve(w, r) {
+			writeError(w, model.ErrNotFound, msgNotFound)
+		}
+	}
+}
+
+// ownSite reports whether the browser says the request comes from this page or
+// from the user.
+func ownSite(r *http.Request) bool {
+	for _, site := range r.Header.Values("Sec-Fetch-Site") {
+		if site != "same-origin" && site != "none" {
+			return false
+		}
+	}
+	return true
+}
+
+// same compares a token in constant time. An empty one never matches.
+func same(got, want string) bool {
+	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+func (a *admin) hook(w http.ResponseWriter, r *http.Request) {
+	if !same(r.Header.Get(hookHeader), a.d.Store.HookToken()) {
+		writeError(w, model.ErrForbidden, "This hook isn't allowed")
+		return
+	}
+	event, ok := strings.CutPrefix(r.URL.Path, hookPrefix)
+	if !ok || r.Method != http.MethodPost {
+		writeError(w, model.ErrNotFound, msgNotFound)
+		return
+	}
+	// The broker writes the reply itself; Claude reads every byte of it.
+	a.d.Broker.HandleHook(w, r, event)
+}
+
+func (a *admin) login(w http.ResponseWriter, r *http.Request) {
+	var req model.LoginRequest
+	if !a.read(w, r, &req) {
+		return
+	}
+	token, ok := a.d.Admin.Login(req.Code)
+	if !ok {
+		writeError(w, model.ErrAuth, msgOpenFromMenu)
+		return
+	}
+	writeJSON(w, http.StatusOK, model.LoginResponse{Token: token})
+}
+
+// open shows the editor for a second launch.
+func (a *admin) open(w http.ResponseWriter, r *http.Request) {
+	if !same(r.Header.Get(controlHeader), a.d.Store.ControlToken()) {
+		writeError(w, model.ErrAuth, msgOpenFromMenu)
+		return
+	}
+	if a.d.OpenEditor != nil {
+		a.d.OpenEditor()
+	}
+	writeJSON(w, http.StatusOK, done)
+}
+
+func (a *admin) api(w http.ResponseWriter, r *http.Request) {
+	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || !a.d.Admin.Check(token) {
+		writeError(w, model.ErrAuth, msgOpenFromMenu)
+		return
+	}
+	if handle, ok := a.routes[r.Method+" "+r.URL.Path]; ok {
+		handle(w, r)
+		return
+	}
+	if id, ok := strings.CutPrefix(r.URL.Path, devicePrefix); ok && id != "" && !strings.Contains(id, "/") {
+		switch r.Method {
+		case http.MethodPatch:
+			a.renameDevice(w, r, id)
+			return
+		case http.MethodDelete:
+			a.deleteDevice(w, id)
+			return
+		}
+	}
+	writeError(w, model.ErrNotFound, msgNotFound)
+}
+
+// read decodes the body into v, refusing unknown fields, and answers if it
+// cannot.
+func (a *admin) read(w http.ResponseWriter, r *http.Request, v any) bool {
+	err := model.DecodeStrict(http.MaxBytesReader(w, r.Body, maxAdminBody), v)
+	if err == nil {
+		return true
+	}
+	message := msgBadRequest
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		message = msgTooLarge
+	}
+	writeError(w, model.ErrInvalid, message)
+	return false
+}
+
+// answer writes v, or else what err says.
+func (a *admin) answer(w http.ResponseWriter, v any, err error) {
+	status, body := encodeReply(a.log, v, err)
+	writeBody(w, status, body)
+}
+
+func (a *admin) getConfig(w http.ResponseWriter, _ *http.Request) {
+	config, rev := a.d.Store.Config()
+	writeJSON(w, http.StatusOK, model.ConfigEnvelope{Rev: rev, Config: config})
+}
+
+func (a *admin) putConfig(w http.ResponseWriter, r *http.Request) {
+	var req model.ConfigEnvelope
+	if !a.read(w, r, &req) {
+		return
+	}
+	rev, err := a.d.Store.SaveConfig(req.Config, req.Rev)
+	var invalid *store.ValidationError
+	if errors.As(err, &invalid) {
+		writeJSON(w, http.StatusUnprocessableEntity,
+			model.ErrorResponse{Error: model.ErrInvalid, Message: invalid.Message, Path: invalid.Path})
+		return
+	}
+	a.answer(w, model.RevResponse{Rev: rev}, err)
+}
+
+func (a *admin) apps(w http.ResponseWriter, _ *http.Request) {
+	installed, err := a.d.Platform.InstalledApps()
+	pinned, pinnedErr := a.d.Platform.PinnedApps()
+	if err := errors.Join(err, pinnedErr); err != nil {
+		a.log.Error("apps not listed", "err", err)
+		writeError(w, model.ErrFailed, "The apps couldn't be listed")
+		return
+	}
+	docked := map[string]bool{}
+	for _, app := range pinned {
+		docked[app.ID] = true
+	}
+	views := model.List[model.AppView]{}
+	for _, app := range installed {
+		views = append(views, model.AppView{
+			ID:     app.ID,
+			Name:   app.Name,
+			Icon:   a.d.Icons.URL(app.ID),
+			Pinned: docked[app.ID],
+		})
+	}
+	writeJSON(w, http.StatusOK, views)
+}
+
+// path says what is at a full path, or one under the home folder.
+func (a *admin) path(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("p")
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(home, rest)
+		}
+	}
+	var info model.PathInfo
+	if filepath.IsAbs(p) {
+		if found, err := os.Stat(p); err == nil {
+			info = model.PathInfo{Exists: true, Dir: found.IsDir()}
+		}
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// newOffer makes a pairing code. Its address holds the secret and is never
+// logged.
+func (a *admin) newOffer(w http.ResponseWriter, _ *http.Request) {
+	addrs := a.hosts.addrs.get()
+	if len(addrs) == 0 {
+		writeJSON(w, http.StatusUnprocessableEntity,
+			model.ErrorResponse{Error: model.ErrInvalid, Message: "Connect this computer to Wi-Fi first"})
+		return
+	}
+	if a.d.EnsureLAN != nil {
+		if err := a.d.EnsureLAN(); err != nil {
+			a.log.Error("phone port not opened to the network", "err", err)
+			writeError(w, model.ErrFailed, "Can't listen on the network")
+			return
+		}
+	}
+	config, _ := a.d.Store.Config()
+	id, secret, expires := a.d.Pairing.New()
+	host := net.JoinHostPort(addrs[0].String(), strconv.Itoa(config.Settings.Port))
+	url := "http://" + host + "/#p=" + id + "." + secret
+	matrix, err := a.d.Platform.QRMatrix(url)
+	if err != nil {
+		// The error is not logged, because it could repeat the address.
+		a.log.Error("pairing code not drawn")
+		writeError(w, model.ErrFailed, "The code couldn't be drawn")
+		return
+	}
+	writeJSON(w, http.StatusOK, model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)})
+}
+
+func (a *admin) view(d model.Device) model.DeviceView {
+	return model.DeviceView{
+		ID:        d.ID,
+		Name:      d.Name,
+		CreatedAt: d.CreatedAt,
+		LastSeen:  d.LastSeen,
+		Online:    a.d.Hub.Online(d.ID),
+	}
+}
+
+func (a *admin) device(id string) (model.Device, bool) {
+	devices := a.d.Store.Devices()
+	i := slices.IndexFunc(devices, func(d model.Device) bool { return d.ID == id })
+	if i < 0 {
+		return model.Device{}, false
+	}
+	return devices[i], true
+}
+
+func (a *admin) pairStatus(w http.ResponseWriter, r *http.Request) {
+	status, deviceID := a.d.Pairing.Status(r.URL.Query().Get("id"))
+	answer := model.PairStatus{Status: status}
+	if deviceID != "" {
+		if d, ok := a.device(deviceID); ok {
+			view := a.view(d)
+			answer.Device = &view
+		} else {
+			answer.Status = "expired" // the phone has been removed since
+		}
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+func (a *admin) listDevices(w http.ResponseWriter, _ *http.Request) {
+	views := model.List[model.DeviceView]{}
+	for _, d := range a.d.Store.Devices() {
+		views = append(views, a.view(d))
+	}
+	writeJSON(w, http.StatusOK, views)
+}
+
+var errNoPhone = &apiError{model.ErrNotFound, "No such phone"}
+
+func (a *admin) renameDevice(w http.ResponseWriter, r *http.Request, id string) {
+	var req model.RenameRequest
+	if !a.read(w, r, &req) {
+		return
+	}
+	a.answer(w, done, a.rename(id, req.Name))
+}
+
+func (a *admin) rename(id, name string) error {
+	name, err := cleanName(name)
+	if err != nil {
+		return err
+	}
+	a.devices.Lock()
+	defer a.devices.Unlock()
+	d, ok := a.device(id)
+	if !ok {
+		return errNoPhone
+	}
+	d.Name = name
+	return a.d.Store.PutDevice(d)
+}
+
+func (a *admin) deleteDevice(w http.ResponseWriter, id string) {
+	a.answer(w, done, a.revoke(id))
+}
+
+// revoke removes a phone and closes its streams.
+func (a *admin) revoke(id string) error {
+	a.devices.Lock()
+	defer a.devices.Unlock()
+	if _, ok := a.device(id); !ok {
+		return errNoPhone
+	}
+	if err := a.d.Store.DeleteDevice(id); err != nil {
+		return err
+	}
+	a.d.Hub.Kick(id)
+	a.log.Info("phone removed", "device", id)
+	return nil
+}
+
+func (a *admin) macroRun(w http.ResponseWriter, r *http.Request) {
+	var req model.MacroRunRequest
+	if !a.read(w, r, &req) {
+		return
+	}
+	config, _ := a.d.Store.Config()
+	i := slices.IndexFunc(config.Macros, func(m model.Macro) bool { return m.ID == req.MacroID })
+	if i < 0 {
+		writeError(w, model.ErrNotFound, "No such macro")
+		return
+	}
+	id, err := a.d.Macros.Start(config.Macros[i], config.Projects)
+	switch {
+	case errors.Is(err, macro.ErrBusy):
+		writeJSON(w, http.StatusOK, model.ActionResponse{Status: "busy"})
+	case errors.Is(err, macro.ErrTooMany):
+		writeError(w, model.ErrFailed, macro.ErrTooMany.Error())
+	default:
+		a.answer(w, model.ActionResponse{Status: "started", RunID: id}, err)
+	}
+}
+
+func (a *admin) macroCancel(w http.ResponseWriter, r *http.Request) {
+	var req model.AdminCancel
+	if !a.read(w, r, &req) {
+		return
+	}
+	a.answer(w, done, cancelRun(a.d, req.RunID))
+}
+
+func (a *admin) macroStatus(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	runs := a.d.Macros.Runs()
+	i := slices.IndexFunc(runs, func(run model.Run) bool { return run.ID == id })
+	detail, found := a.d.Macros.Tail(id)
+	if i < 0 || !found {
+		writeError(w, model.ErrNotFound, msgNoRun)
+		return
+	}
+	writeJSON(w, http.StatusOK, model.MacroRunView{Run: runs[i], Detail: detail})
+}
+
+// settingsPath answers 409 itself if there is no settings file for the scope.
+func (a *admin) settingsPath(w http.ResponseWriter, scope, dir string) (string, bool) {
+	path, err := a.d.SettingsPath(scope, dir)
+	if err == nil {
+		return path, true
+	}
+	// The texts of SettingsPath are written for the page; those of the file
+	// system are not.
+	var fileError *fs.PathError
+	message := sentence(err.Error())
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		message = "Folder not found"
+	case errors.As(err, &fileError):
+		a.log.Error("settings path", "err", err)
+		message = msgSomething
+	}
+	writeError(w, model.ErrConflict, message)
+	return "", false
+}
+
+// adminPort is the port hooks have to call: the one the editor is talking to.
+func adminPort(r *http.Request) int {
+	local, _ := localAddr(r) // the Host check has passed, so there is one
+	return int(local.Port())
+}
+
+func (a *admin) cli() *claudecli.CLI {
+	if a.d.CLI == nil {
+		return nil
+	}
+	return a.d.CLI()
+}
+
+func (a *admin) claudeStatus(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	path, ok := a.settingsPath(w, query.Get("scope"), query.Get("dir"))
+	if !ok {
+		return
+	}
+	installed, foreign, err := claudecli.Status(path, adminPort(r))
+	if err != nil {
+		a.answer(w, nil, err)
+		return
+	}
+	config, _ := a.d.Store.Config()
+	status := model.ClaudeStatus{
+		Installed: installed,
+		Foreign:   model.List[string](foreign),
+		Policy:    a.policy(r.Context(), path),
+		Hold:      config.Settings.Claude.Hold,
+	}
+	if cli := a.cli(); cli != nil && cli.Bin() != "" {
+		status.Found = true
+		version, err := cli.Version(r.Context())
+		if err != nil {
+			a.log.Warn("Claude Code version not read", "err", err)
+		}
+		status.Version = version
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+// claudePlan shows what turning Claude on would write, and keeps it, so that
+// install writes exactly that.
+func (a *admin) claudePlan(w http.ResponseWriter, r *http.Request) {
+	var req model.ClaudeScope
+	if !a.read(w, r, &req) {
+		return
+	}
+	path, ok := a.settingsPath(w, req.Scope, req.Dir)
+	if !ok {
+		return
+	}
+	p, err := claudecli.PlanInstall(path, a.d.Store.HookHeaderPath(), adminPort(r))
+	if err != nil {
+		a.answer(w, nil, err)
+		return
+	}
+	id := model.NewID("pl")
+	a.mu.Lock()
+	a.plans = append(a.plans, plan{id, p})
+	if len(a.plans) > maxPlans {
+		a.plans = slices.Delete(a.plans, 0, len(a.plans)-maxPlans)
+	}
+	a.mu.Unlock()
+	writeJSON(w, http.StatusOK, model.ClaudePlan{ID: id, Path: p.Path, Added: model.List[string](p.Added), After: string(p.After)})
+}
+
+func (a *admin) claudeInstall(w http.ResponseWriter, r *http.Request) {
+	var req model.InstallRequest
+	if !a.read(w, r, &req) {
+		return
+	}
+	a.mu.Lock()
+	i := slices.IndexFunc(a.plans, func(p plan) bool { return p.id == req.PlanID })
+	var p claudecli.Plan
+	if i >= 0 {
+		p = a.plans[i].p
+	}
+	a.mu.Unlock()
+	if i < 0 {
+		writeError(w, model.ErrConflict, "Show what will be added again")
+		return
+	}
+	backup, err := claudecli.Install(p)
+	a.answer(w, model.InstallResponse{Backup: backup}, err)
+}
+
+func (a *admin) claudeUninstall(w http.ResponseWriter, r *http.Request) {
+	var req model.ClaudeScope
+	if !a.read(w, r, &req) {
+		return
+	}
+	path, ok := a.settingsPath(w, req.Scope, req.Dir)
+	if !ok {
+		return
+	}
+	removed, err := claudecli.Uninstall(path, adminPort(r))
+	a.answer(w, model.UninstallResponse{Removed: removed}, err)
+}
+
+func (a *admin) systemInfo() model.SystemInfo {
+	addresses := model.List[string]{}
+	for _, addr := range a.hosts.addrs.get() {
+		addresses = append(addresses, addr.String())
+	}
+	if name := a.d.Platform.Hostname(); name != "" {
+		addresses = append(addresses, name)
+	}
+	return model.SystemInfo{Login: a.d.Platform.LoginItem(), Addresses: addresses, Version: brand.Version}
+}
+
+func (a *admin) getSystem(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, a.systemInfo())
+}
+
+func (a *admin) putSystem(w http.ResponseWriter, r *http.Request) {
+	var req model.SystemUpdate
+	if !a.read(w, r, &req) {
+		return
+	}
+	if err := a.d.Platform.SetLoginItem(req.Login); err != nil {
+		a.log.Error("login item not set", "err", err)
+		writeError(w, model.ErrFailed, msgSomething)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.systemInfo())
+}
