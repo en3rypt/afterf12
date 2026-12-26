@@ -94,6 +94,7 @@ func pages() fstest.MapFS {
 		"shared/tokens.css": page(":root { --bg: black; }\n"),
 		"admin/index.html":  page("<!doctype html><title>%NAME%</title><p>editor</p>"),
 		"admin/admin.js":    page("export const editor = true;\n"),
+		"extra/look.css":    page("[data-theme] { --sheen: #FFFFFF0F; }\n"),
 	}
 }
 

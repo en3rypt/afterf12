@@ -72,7 +72,7 @@ func NewAdmin(d Deps) http.Handler {
 		d:      d,
 		log:    log,
 		hosts:  hosts{d: d, addrs: newAddrCache()},
-		files:  loadStatic(d.Static, "admin", log),
+		files:  loadStatic(d.Static, "admin", log, "shared", "admin", "extra"),
 		policy: claudecli.Policy,
 	}
 	a.routes = map[string]http.HandlerFunc{

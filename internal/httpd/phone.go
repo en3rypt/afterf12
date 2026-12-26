@@ -53,7 +53,7 @@ func NewPhone(d Deps) http.Handler {
 		d:       d,
 		log:     log,
 		hosts:   hosts{d: d, addrs: newAddrCache()},
-		files:   loadStatic(d.Static, "phone", log),
+		files:   loadStatic(d.Static, "phone", log, "shared", "phone", "extra"),
 		limiter: auth.NewLimiter(nil),
 		devices: auth.NewVerifier(d.Store.DeviceKey, nil),
 		offers:  auth.NewVerifier(d.Pairing.Secret, nil),

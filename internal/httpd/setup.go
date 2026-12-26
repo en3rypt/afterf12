@@ -44,7 +44,7 @@ func NewSetup(d Deps) http.Handler {
 	return &setupPage{
 		d:     d,
 		hosts: hosts{d: d, addrs: newAddrCache()},
-		files: loadStatic(d.Static, "setup", logger(d)),
+		files: loadStatic(d.Static, "setup", logger(d), "shared", "setup"),
 	}
 }
 

@@ -48,9 +48,10 @@ func contentType(name string) (string, bool) {
 	return "", false
 }
 
-// loadStatic reads and gzips the files of page, "phone" or "admin", and the
-// shared ones.
-func loadStatic(files fs.FS, page string, log *slog.Logger) static {
+// loadStatic reads and gzips the index of page, "phone", "admin" or "setup",
+// and the files of folders, each served under /s/<folder>/. No other file is
+// served.
+func loadStatic(files fs.FS, page string, log *slog.Logger, folders ...string) static {
 	s := static{}
 	add := func(url, name string, edit func([]byte) []byte) {
 		kind, known := contentType(name)
@@ -77,7 +78,7 @@ func loadStatic(files fs.FS, page string, log *slog.Logger) static {
 	add("/", page+"/"+indexFile, func(data []byte) []byte {
 		return bytes.ReplaceAll(data, []byte(namePlaceholder), []byte(brand.Name))
 	})
-	for _, dir := range []string{"shared", page} {
+	for _, dir := range folders {
 		entries, err := fs.ReadDir(files, dir)
 		if err != nil {
 			log.Error("page folder not read", "folder", dir, "err", err)

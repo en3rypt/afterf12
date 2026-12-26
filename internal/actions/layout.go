@@ -15,7 +15,7 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 	for _, m := range c.Macros {
 		macros[m.ID] = m
 	}
-	layout := model.Layout{Rev: rev, FollowApp: c.Settings.FollowApp}
+	layout := model.Layout{Rev: rev, FollowApp: c.Settings.FollowApp, Look: c.Settings.Look}
 	for _, profile := range c.Profiles {
 		view := model.ProfileView{ID: profile.ID, Name: profile.Name, Apps: slices.Clone(profile.Apps)}
 		for _, page := range profile.Pages {
