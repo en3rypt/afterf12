@@ -47,7 +47,8 @@ func LoginItem() bool {
 }
 
 // SetLoginItem writes or removes the LaunchAgent that starts the program at
-// login. It takes effect at the next login.
+// login. It takes effect at the next login. A file that already has the right
+// content is not written again.
 func SetLoginItem(on bool) error {
 	path, err := loginItemPath()
 	if err != nil {
@@ -63,7 +64,72 @@ func SetLoginItem(on bool) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(path, launchAgent(programArguments(exe)))
+	data := launchAgent(programArguments(exe))
+	// macOS announces a new background item when the file is written.
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+		return nil
+	}
+	return writeFile(path, data)
+}
+
+// RepairLoginItem points the login item at this app if the app it names is
+// gone, as after moving it. Otherwise it changes nothing.
+func RepairLoginItem() error {
+	path, err := loginItemPath()
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	started, err := startedPath(data)
+	if err != nil || started == "" {
+		return err
+	}
+	// Only a path that is surely gone is replaced.
+	if _, err := os.Stat(started); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	exe, err := executable()
+	if err != nil {
+		return err
+	}
+	// Only an app bundle takes over, and not from the temporary place where
+	// macOS runs a downloaded app.
+	if len(programArguments(exe)) == 1 || strings.Contains(exe, "/AppTranslocation/") {
+		return nil
+	}
+	return SetLoginItem(true)
+}
+
+// startedPath is the last string of ProgramArguments in a property list, or ""
+// if there is none.
+func startedPath(data []byte) (string, error) {
+	var plist struct {
+		Dict struct {
+			// Keys and values, in turn.
+			Items []struct {
+				XMLName xml.Name
+				Text    string   `xml:",chardata"`
+				Strings []string `xml:"string"`
+			} `xml:",any"`
+		} `xml:"dict"`
+	}
+	if err := xml.Unmarshal(data, &plist); err != nil {
+		return "", err
+	}
+	items := plist.Dict.Items
+	for i := 0; i+1 < len(items); i += 2 {
+		if items[i].XMLName.Local == "key" && items[i].Text == "ProgramArguments" {
+			if args := items[i+1].Strings; len(args) > 0 {
+				return args[len(args)-1], nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // programArguments is what launchd runs. An executable inside an app bundle is

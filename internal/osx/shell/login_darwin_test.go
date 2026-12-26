@@ -1,13 +1,16 @@
 package shell
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"deck/internal/brand"
 )
@@ -63,7 +66,7 @@ func TestLoginItemFile(t *testing.T) {
 		t.Fatal("on before it was set")
 	}
 
-	// Twice, to replace a file that is there.
+	// Twice, over a file that is there.
 	for range 2 {
 		if err := SetLoginItem(true); err != nil {
 			t.Fatal(err)
@@ -149,6 +152,162 @@ func TestLoginItemWithoutHome(t *testing.T) {
 	}
 	if LoginItem() {
 		t.Error("on without a home folder")
+	}
+}
+
+// loginItemFor writes the login item as the program at exe would, into a
+// temporary folder, and then runs as the program at now. It returns the file
+// and its content.
+func loginItemFor(t *testing.T, exe, now string) (string, []byte) {
+	t.Helper()
+	dir := tempLaunchAgents(t, exe)
+	if err := SetLoginItem(true); err != nil {
+		t.Fatal(err)
+	}
+	executable = func() (string, error) { return now, nil }
+	path := filepath.Join(dir, brand.LaunchAgent+".plist")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, data
+}
+
+// repairKeeps repairs and expects the file at path to still hold want.
+func repairKeeps(t *testing.T, path string, want []byte) {
+	t.Helper()
+	if err := RepairLoginItem(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("content changed:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestRepairMovedApp(t *testing.T) {
+	root := t.TempDir() // nothing is in it, so every path below is gone
+	bundle := filepath.Join(root, "new", "Side & key.app")
+	for name, old := range map[string]string{
+		"app":    filepath.Join(root, "old", "Sidekey.app", "Contents", "MacOS", "deck"),
+		"binary": filepath.Join(root, "old", "deck"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			path, _ := loginItemFor(t, old, bundle+"/Contents/MacOS/deck")
+			if err := RepairLoginItem(); err != nil {
+				t.Fatal(err)
+			}
+			a := readAgent(t, path)
+			if want := []string{"/usr/bin/open", "-g", bundle}; !slices.Equal(a.ProgramArguments, want) {
+				t.Errorf("arguments = %q, want %q", a.ProgramArguments, want)
+			}
+		})
+	}
+}
+
+func TestRepairKeepsWorkingEntry(t *testing.T) {
+	root := t.TempDir()
+	// The characters are escaped in the file.
+	bundle := filepath.Join(root, `A & <B> "c" 'd' é.app`)
+	binary := filepath.Join(root, "deck")
+	if err := os.Mkdir(bundle, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, old := range map[string]string{
+		"app":    bundle + "/Contents/MacOS/deck",
+		"binary": binary,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path, data := loginItemFor(t, old, filepath.Join(root, "dev", "Sidekey.app", "Contents", "MacOS", "deck"))
+			repairKeeps(t, path, data)
+		})
+	}
+}
+
+func TestRepairOutsideBundle(t *testing.T) {
+	root := t.TempDir()
+	path, data := loginItemFor(t, filepath.Join(root, "old", "deck"), filepath.Join(root, "new", "deck"))
+	repairKeeps(t, path, data)
+}
+
+func TestRepairTranslocated(t *testing.T) {
+	root := t.TempDir()
+	path, data := loginItemFor(t, filepath.Join(root, "old", "deck"),
+		filepath.Join(root, "AppTranslocation", "1234", "d", "Sidekey.app", "Contents", "MacOS", "deck"))
+	repairKeeps(t, path, data)
+}
+
+func TestRepairWithoutLoginItem(t *testing.T) {
+	dir := tempLaunchAgents(t, "/Applications/Sidekey.app/Contents/MacOS/deck")
+	if err := RepairLoginItem(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the folder was made: err = %v", err)
+	}
+}
+
+func TestRepairUnreadableEntry(t *testing.T) {
+	dir := tempLaunchAgents(t, "/Applications/Sidekey.app/Contents/MacOS/deck")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, brand.LaunchAgent+".plist")
+	data := []byte("<plist><dict>")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RepairLoginItem(); err == nil {
+		t.Error("no error for a file that is cut off")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, data) {
+		t.Errorf("content changed:\n%s", got)
+	}
+}
+
+func TestSetLoginItemUnchanged(t *testing.T) {
+	dir := tempLaunchAgents(t, "/usr/local/bin/deck")
+	path := filepath.Join(dir, brand.LaunchAgent+".plist")
+	if err := SetLoginItem(true); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(path, past, past); err != nil {
+		t.Fatal(err)
+	}
+	modTime := func() time.Time {
+		t.Helper()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.ModTime()
+	}
+
+	if err := SetLoginItem(true); err != nil {
+		t.Fatal(err)
+	}
+	if got := modTime(); !got.Equal(past) {
+		t.Errorf("written again: modified %v", got)
+	}
+
+	// Other content is still written.
+	executable = func() (string, error) { return "/usr/local/bin/other", nil }
+	if err := SetLoginItem(true); err != nil {
+		t.Fatal(err)
+	}
+	if modTime().Equal(past) {
+		t.Error("new content was not written")
 	}
 }
 
