@@ -6161,3 +6161,100 @@ Before starting: older copies of Sidekey will refuse to start on this data folde
 | 8 | If you have a second phone or a tablet: choose "View only", "Show code", scan. Then let Claude ask again | "… is connected. It can only view." Only the first phone shows the request |
 
 **Please also do T1** of 40.4 when it suits you. Its result decides whether phase 2 or phase 3 comes next.
+
+---
+
+## 42. Follow-ups 25
+
+I read the committed code of G0 to G5. I ran nothing. Three small tasks follow (H1 to H3), all outside `cmd/deck` and `test/e2e`, so they can run now beside G6.
+
+### 42.1 Size (A1)
+
+**This phase is accepted at 9,484,386 bytes.** The size is explained, and 1,001,374 bytes are left. Stopping to report was right. My estimate ignored that the file grows in steps of 16,384 bytes.
+
+**From now on, budgets are given in steps of 16,384 bytes,** and a phase stops and reports only when it passes its own line. This replaces the binary column of 40.5:
+
+| Phase | At most | Highest total |
+|---|---|---|
+| 1 (built) | | 9,484,386 |
+| 2 | 8 steps | 9,615,458 |
+| 3 | 8 steps | 9,746,530 |
+| 4 | 8 steps | 9,877,602 |
+| 5 | 8 steps | 10,008,674 |
+
+The limit of 10,485,760 stays. H1 to H3 may add one step. The phone columns of 40.5 stay, but only 945 bytes of download and 615 of source are left, so phase 2 does start by moving the rarely used sheets out.
+
+### 42.2 Changes (B)
+
+**2. A code taken back must stop working: change (H1, H2).**
+- *H1:* `func (p *Pairing) End(id string)` ends an offer that is not used yet, as `New` does with the previous one. An unknown or used ID changes nothing.
+- *H1:* new route `DELETE /admin/pair?id=<pairId>`: `End`, then the same answer as `GET /admin/pair` (200, `PairStatus`: `expired`, or `paired` with the phone if it was quicker).
+- *H2,* in `phones.js`:
+  - `resetCode()` notes first whether a code is on screen and not expired. If so, it sends the `DELETE` after hiding it. This covers the changed choice and the switch of the connection.
+  - Answer `paired`: show the usual "… is connected." line. In every case, reload the list.
+  - The request fails: "The old code may still work for up to 2 minutes" in the code's error line.
+  - In `newCode()`, an answer that comes too late (`!alive || mine !== asked`) also gets a `DELETE`. Its failure is ignored, because that code was never shown.
+  - Leaving the page still doesn't end a code, so a phone that has just scanned it can finish.
+- The mock gets the same route.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **44** | A code that the editor takes off the screen, because the choice or the connection changes, stops working at once | `TestRule44`, `internal/httpd`: after `DELETE`, pairing with that code gives 401 and no phone is stored; `DELETE` without the editor's token gives 401 and ends nothing |
+
+**3 and 5. The look of keys a phone may not use: change (H3).** My rule in 41.3 was wrong. It turned the lamp off, although 41.0 promises that a view-only phone sees which apps run and how macros are doing. New rule: **the state stays visible, only the key itself looks unavailable.**
+- `deck.js`, last line of `look()`: `if (!can(key.need)) set({ fill: 'well', holdable: false, words: view.words ? `${view.words}, not allowed` : 'not allowed' });`. Lamp, label and symbol stay as the state says.
+- So the running step and the 3 s failure text on a macro key are right as built.
+- `app.css`: `.key[data-fill="well"] .art img { opacity: 0.35; filter: grayscale(1); }`
+
+**4. Wrong sentence: change (H3, `session.js`).** The text becomes **"This phone can't change anything here."** It is true for every phone that sees it. The condition stays.
+
+**6. Wrong message when `approve` is taken away: change (H3, `app.js`).**
+- On `hello`, if an approval is open and `!can('approve')`: `approval.layer.close()`.
+- In `arrived()`, update the open approval only if `can('approve')`. `hello` always comes before `approvals`, so the false message no longer appears.
+
+**7. A later version's right: accepted as built,** and 41.1 is corrected. Saving in the editor replaces the whole list. If someone chooses "View only", nothing hidden may come back with a later version. *New text for 41.1:* "An unknown name grants nothing. It survives other changes to the file, but not a change of this phone's rights in the editor."
+
+**8. The 5 s: accepted.** A phone that reconnects must not lose a request, and changing rights itself causes a reconnect.
+
+### 42.3 Readings (C)
+
+| # | Ruling |
+|---|---|
+| 9 | Accepted. Phase 2 separates "all known rights" from "Full control" |
+| 10 | Accepted |
+| 11 | Accepted |
+| 12 | Accepted. Nothing runs a second time |
+| 13 | Accepted. It is a state, not output |
+| 14 | Accepted. Showing the session is part of sending a prompt |
+| 15 | Accepted |
+| 16 | Accepted, without a further test |
+| 17 | Accepted, the lost focus included. The list reloads only after pairing or removing a phone |
+| 18 | Accepted |
+
+### 42.4 Tasks
+
+| Task | Owns | Checks |
+|---|---|---|
+| **H1** | `internal/auth/{pairing,pairing_test}.go`, `internal/httpd/{admin,rules_test}.go` | Rule 44. `End` after use leaves the phone paired. All older tests |
+| **H2** | `web/admin/phones.js`, `cmd/mockdeck/*` | In Chrome: change the choice with a code on screen; change it while a code is on its way; with an expired code (no request sent); with the mock stopped (the error text) |
+| **H3** | `web/phone/{app,deck,session}.js`, `web/phone/app.css` | `make lint-web size-web`: about 83,650 of 83,968 source. In Chrome at 360 px with `view`, `approve` and `macros`: pale icons, lamps of running apps visible, the new sentence. Taking `approve` away with a request open closes the screen without a message |
+
+H2's page needs H1's route in the real program, but its check runs against the mock. No contract type changes.
+
+**Accept the phase:** `make check && make e2e && make app` after G6 and H1 to H3, with the measured sizes in the report.
+
+### 42.5 Hand check of 41.7: changed steps
+
+| # | Do this | You should see |
+|---|---|---|
+| 3 | "Change…", untick "Run macros and shortcuts", "Save" | The phone reconnects by itself. Macro keys are dimmed and don't react; the others work |
+| 4 | "Change…", "Untick all", "Save" | The list says "View only". Keys are dimmed, with pale icons, but you still see which apps run. Changing pages still works |
+| 6 | Tap that session on the phone | "This phone can't change anything here." |
+
+*New, after step 7:*
+
+| # | Do this | You should see |
+|---|---|---|
+| 7a | "Full control", "Show code". Don't scan it, but take a photo of it with another device. Change the choice to "View only", then scan the photo with the phone | "This code has expired. Click New code on the computer and scan again." No new phone in the list. Your phone's old pairing stays; open the deck's normal address again |
+
+All other steps stay.
