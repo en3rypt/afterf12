@@ -71,7 +71,7 @@ export function mountSession(root, { session, prompts, act, buzz, can }) {
 
   const name = el('h2');
   const status = el('p', { class: 'dim' });
-  const none = el('p', { class: 'note' }, 'This phone can only view.');
+  const none = el('p', { class: 'note' }, 'This phone can\'t change anything here.');
   const node = el('div', { class: 'panel' },
     el('div', { class: 'head' }, name, status), none, jump.node, ask, list, stop.node);
 

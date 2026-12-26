@@ -183,6 +183,8 @@ body {
   cursor: default;
 }
 
+.key[data-fill="well"] .art img { opacity: 0.35; filter: grayscale(1); }
+
 .key[data-press] {
   background: var(--down);
   color: var(--text);

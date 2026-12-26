@@ -179,8 +179,10 @@ function start(device) {
     const { items } = data.approvals;
     const added = items.some((a) => !known.has(a.id));
     known = new Set(items.map((a) => a.id));
-    if (approval) approval.layer.handle.update(ordered(approval.first));
-    else if (fresh && items.length && (!layers.length || layers.at(-1) === offered)
+    if (approval) {
+      // Without the right the list is empty, which says nothing about the request.
+      if (can('approve')) approval.layer.handle.update(ordered(approval.first));
+    } else if (fresh && items.length && (!layers.length || layers.at(-1) === offered)
       && !document.hidden) {
       openApproval(items[0].id);
     } else if (added && !document.hidden) buzz('call');
@@ -190,7 +192,10 @@ function start(device) {
 
   function onEvent(name, value) {
     data[name] = value;
-    if (name === 'hello') data.host = value.host;
+    if (name === 'hello') {
+      data.host = value.host;
+      if (approval && !can('approve')) approval.layer.close();
+    }
     refresh();
     if (name === 'approvals') arrived();
     if (name === 'state' && session) {

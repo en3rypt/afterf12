@@ -209,7 +209,7 @@ export function createDeck(root, {
       if (n) set({ fill: 'call', art: { count: n }, label: 'Approvals', words: `${n} waiting` });
       else set({ label: 'Approvals', words: 'nothing waiting' });
     }
-    if (!can(key.need)) set({ fill: 'well', lamp: 'none', words: 'not allowed' });
+    if (!can(key.need)) set({ fill: 'well', holdable: false, words: view.words ? `${view.words}, not allowed` : 'not allowed' });
     return view;
   }
 
