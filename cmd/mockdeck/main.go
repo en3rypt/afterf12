@@ -13,9 +13,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
+
+	"deck/internal/model"
 )
 
 func main() {
@@ -23,23 +26,28 @@ func main() {
 	adminAddr := flag.String("admin", "127.0.0.1:47901", "address of the editor")
 	webDir := flag.String("web", "web", "folder with the pages")
 	dataDir := flag.String("data", "internal/model/testdata", "folder with the fixtures")
+	policy := flag.String("policy", "ok", "Claude policy shown by the editor: ok, managed or blocked")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir); err != nil {
+	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy); err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir string) error {
+func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy string) error {
+	if !slices.Contains([]string{"ok", "managed", "blocked"}, policy) {
+		return fmt.Errorf("-policy must be ok, managed or blocked, not %q", policy)
+	}
 	fx, err := loadFixtures(dataDir)
 	if err != nil {
 		return err
 	}
 	m := newMock(fx, webDir)
+	m.policy = policy
 
 	phone, err := net.Listen("tcp", phoneAddr)
 	if err != nil {
@@ -52,9 +60,9 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir string) erro
 	}
 	defer admin.Close()
 
-	fmt.Printf("Phone:  http://%s/#p=p_mock.AAECAwQFBgcICQoLDA0ODw\n", phone.Addr())
+	fmt.Printf("Phone:  http://%s/#p=p_mock.%s\n", phone.Addr(), model.NewToken(16))
 	fmt.Printf("Admin:  http://%s/#c=mock\n", admin.Addr())
-	fmt.Printf("Vectors: http://%s/vectors.html\n", admin.Addr())
+	fmt.Printf("Signing: http://%s/signing.html\n", admin.Addr())
 
 	failed := make(chan error, 2)
 	serve := func(l net.Listener, h http.Handler) *http.Server {

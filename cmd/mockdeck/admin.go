@@ -1,7 +1,11 @@
 package main
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -52,8 +56,9 @@ const sampleSettings = `{
 func (m *mock) adminHandler() http.Handler {
 	mux := http.NewServeMux()
 	m.pageRoutes(mux, "admin")
-	mux.HandleFunc("GET /vectors.html", embedded("static/vectors.html"))
-	mux.HandleFunc("GET /vectors.js", embedded("static/vectors.js"))
+	mux.HandleFunc("GET /signing.html", embedded("static/signing.html"))
+	mux.HandleFunc("GET /signing.js", embedded("static/signing.js"))
+	mux.HandleFunc("POST /mock/sign-check", signCheck)
 
 	mux.HandleFunc("POST /admin/login", action(maxAdminBody, m.loginCode))
 	mux.HandleFunc("GET /admin/config", m.getConfig)
@@ -109,6 +114,59 @@ func embedded(name string) http.HandlerFunc {
 		}
 		serveBytes(w, r, path.Ext(name), data)
 	}
+}
+
+// signedRequest is one case of signing.html: what the page signed and what it
+// got.
+type signedRequest struct {
+	Secret   string `json:"secret"`
+	DeviceID string `json:"deviceId"`
+	Pairing  bool   `json:"pairing"`
+	Method   string `json:"method"`
+	Path     string `json:"path"`
+	Body     string `json:"body"`
+	TS       int64  `json:"ts"`
+	Nonce    string `json:"nonce"`
+	Key      string `json:"key"`
+	Header   string `json:"header"`
+}
+
+type signResult struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message,omitempty"`
+}
+
+// signCheck works out the key and header of section 3.4 again and compares
+// them with the page's. It logs no values.
+func signCheck(w http.ResponseWriter, r *http.Request) {
+	var req signedRequest
+	err := readBody(w, r, maxAdminBody, &req)
+	secret, secretErr := base64.RawURLEncoding.DecodeString(req.Secret)
+	if errors.Join(err, secretErr) != nil {
+		write(w, fail(model.ErrInvalid, "The request body is not valid"))
+		return
+	}
+	sum := func(key []byte, message string) []byte {
+		h := hmac.New(sha256.New, key)
+		h.Write([]byte(message))
+		return h.Sum(nil)
+	}
+	key := secret // pairing signs with the secret itself
+	if !req.Pairing {
+		key = sum(secret, "deck-device-v1\n"+req.DeviceID)
+	}
+	bodyHash := sha256.Sum256([]byte(req.Body))
+	message := fmt.Sprintf("v1\n%s\n%s\n%d\n%s\n%x", req.Method, req.Path, req.TS, req.Nonce, bodyHash)
+	header := fmt.Sprintf("v1 %s %d %s %s", req.DeviceID, req.TS, req.Nonce, hex.EncodeToString(sum(key, message)))
+
+	result := signResult{OK: true}
+	switch {
+	case req.Key != base64.RawURLEncoding.EncodeToString(key):
+		result = signResult{Message: "key differs"}
+	case req.Header != header:
+		result = signResult{Message: "header differs"}
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (m *mock) loginCode(_ *http.Request, req model.LoginRequest) reply {
@@ -292,7 +350,7 @@ func (m *mock) claudeStatus(w http.ResponseWriter, _ *http.Request) {
 		Version:   "2.1.358",
 		Installed: m.installed,
 		Foreign:   model.List[string]{"Logi Options+"},
-		Policy:    "ok",
+		Policy:    m.policy,
 		Hold:      m.config.Config.Settings.Claude.Hold,
 	}
 	m.mu.Unlock()

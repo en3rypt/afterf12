@@ -68,9 +68,10 @@ func loadFixtures(dir string) (*fixtures, error) {
 
 // mock is the in-memory state behind both servers.
 type mock struct {
-	fx   *fixtures
-	web  string
-	keys map[string]model.KeyView // every key of the layout, by ID
+	fx     *fixtures
+	web    string
+	keys   map[string]model.KeyView // every key of the layout, by ID
+	policy string                   // the -policy flag; a reset keeps it
 
 	mu          sync.Mutex
 	gen         int         // changes on reset, so that older timers do nothing
@@ -103,7 +104,7 @@ type subscriber struct {
 }
 
 func newMock(fx *fixtures, web string) *mock {
-	m := &mock{fx: fx, web: web, keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}}
+	m := &mock{fx: fx, web: web, policy: "ok", keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}}
 	for _, profile := range fx.layout.Profiles {
 		for _, page := range profile.Pages {
 			for _, key := range page.Keys {
@@ -217,9 +218,19 @@ func (m *mock) snapshot() (model.State, model.Approvals) {
 			state.Sessions[i].Status = model.StQuestion
 		}
 	}
+	// Every status is final here, so canStop always follows it.
+	for i, s := range state.Sessions {
+		state.Sessions[i].CanStop = canStop(s.Kind, s.Status)
+	}
 	approvals := m.approvals
 	approvals.Items = slices.Clone(m.approvals.Items)
 	return state, approvals
+}
+
+// canStop is the rule of section 14 item 8.
+func canStop(kind, status string) bool {
+	return kind == "background" || status == model.StBusy ||
+		status == model.StApproval || status == model.StQuestion
 }
 
 // session returns the session with id, or nil. The caller holds the lock.

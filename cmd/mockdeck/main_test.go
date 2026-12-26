@@ -3,6 +3,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"deck/internal/model"
 )
 
 const (
@@ -94,4 +102,89 @@ func TestStreamSendsFourEvents(t *testing.T) {
 	if want := []string{"hello", "layout", "state", "approvals"}; !slices.Equal(events, want) {
 		t.Errorf("events = %v, want %v (%v)", events, want, lines.Err())
 	}
+}
+
+func TestSignCheck(t *testing.T) {
+	fx, err := loadFixtures(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(newMock(fx, webDir).adminHandler())
+	t.Cleanup(s.Close)
+
+	sum := func(key []byte, message string) []byte {
+		h := hmac.New(sha256.New, key)
+		h.Write([]byte(message))
+		return h.Sum(nil)
+	}
+	for _, pairing := range []bool{false, true} {
+		secret := make([]byte, 16)
+		rand.Read(secret)
+		id, nonce := model.NewID("d"), model.NewToken(12)
+		ts := time.Now().UnixMilli()
+		body := `{"name":"Zoë 📱 ` + model.NewToken(8) + `"}`
+		key := secret
+		if !pairing {
+			key = sum(secret, "deck-device-v1\n"+id)
+		}
+		message := fmt.Sprintf("v1\nPOST\n/api/press?a=1\n%d\n%s\n%x", ts, nonce, sha256.Sum256([]byte(body)))
+		header := fmt.Sprintf("v1 %s %d %s %x", id, ts, nonce, sum(key, message))
+		// The last hex digit is swapped for another one.
+		altered := header[:len(header)-1] + "0"
+		if altered == header {
+			altered = header[:len(header)-1] + "1"
+		}
+
+		for sent, want := range map[string]string{
+			header:  `{"ok":true}`,
+			altered: `{"ok":false,"message":"header differs"}`,
+		} {
+			input, err := json.Marshal(map[string]any{
+				"secret": base64.RawURLEncoding.EncodeToString(secret), "deviceId": id, "pairing": pairing,
+				"method": "POST", "path": "/api/press?a=1", "body": body, "ts": ts, "nonce": nonce,
+				"key": base64.RawURLEncoding.EncodeToString(key), "header": sent,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp := request(t, context.Background(), "POST", s.URL+"/mock/sign-check", string(input))
+			answer, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.TrimSpace(string(answer)); resp.StatusCode != http.StatusOK || got != want {
+				t.Errorf("pairing %v: %d %s, want %s", pairing, resp.StatusCode, got, want)
+			}
+		}
+	}
+}
+
+func TestCanStopFollowsStatus(t *testing.T) {
+	fx, err := loadFixtures(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newMock(fx, webDir)
+	check := func(when string, want ...bool) {
+		t.Helper()
+		m.mu.Lock()
+		state, _ := m.snapshot()
+		m.mu.Unlock()
+		var got []bool
+		for _, s := range state.Sessions {
+			got = append(got, s.CanStop)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: canStop = %v, want %v", when, got, want)
+		}
+	}
+	// s_0, s_1 and s_7 are busy, s_3 is in the background.
+	start := []bool{true, true, false, true, false, false, false, true}
+	check("start", start...)
+	m.trigger("2") // a question for s_1
+	check("question", start...)
+	m.mu.Lock()
+	m.removeApproval(0, model.StWaiting)
+	m.mu.Unlock()
+	check("waiting", true, false, false, true, false, false, false, true)
 }
