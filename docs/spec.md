@@ -4697,3 +4697,366 @@ Two small tasks, which can run at the same time:
 - Drag a key along a scrolled tab row and give up: the current tab is in view afterwards.
 
 **Accept:** `make check && make e2e`.
+---
+
+## 32. Own certificate mode
+
+Design only. I changed no project file, made no key or certificate, and touched no trust setting. "Checked" means I read it in the named source today. Chrome, Android and Apple source is the current main branch, so a given phone may differ. Nothing was tried on a real phone.
+
+### 32.0 Decisions in short
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | The Mac makes an authority, signs **one** server certificate with it, and drops the authority's private key. It is never written, logged or sent | Afterwards nobody, not even this Mac, can make another certificate the phone would trust |
+| 2 | The certificate covers `<mac>.local` and all 254 addresses of the current `/24` network | A new address from the router needs no new certificate |
+| 3 | No automatic re-issue. Another network, or the end of validity, means setting up again | Re-issue would need the authority key to be kept |
+| 4 | Three ports, one job each: **47800** plain HTTP (Wi-Fi and Tailscale, as today), **47803** TLS only, **47804** setup page, open only during a setup | No port ever speaks both |
+| 5 | Wi-Fi keeps working during setup. The switch is a separate click, possible only after a device has accepted the certificate | A failed setup costs nothing |
+| 6 | The user compares the fingerprint in Android's own settings screen with the editor | The first download is unencrypted, and a changed page could lie about anything it shows |
+| 7 | Own certificate and Tailscale can only be started from Wi-Fi | Only one kind is ever active |
+| 8 | No HSTS, no redirects, no HTTP/2 | See 32.4 |
+
+**Correction to earlier thinking:** name constraints do not protect an Android phone. Chrome adds user-installed authorities as plain trust anchors, and for those its verifier uses only the name and public key. It ignores constraints and even the expiry date. Dropping the key is therefore the real protection.
+
+**Core principles**
+
+| Principle | How it is met |
+|---|---|
+| Lightweight | No background work. One small file. Two extra ports: one open only in this mode, one only during a setup |
+| Few dependencies | `crypto/x509`, `crypto/tls`, `crypto/ecdsa`. No module, no cgo, no command, nothing installed on the Mac |
+| Best UX | Existing tokens and Phones-page patterns, one setup page, exact texts below, live progress in the editor |
+| Security | Rules 23–32, one test each. Every change starts with a click after its effects are shown. No fallback |
+| Build process | Tasks C0–C6 with exclusive files. No decision left open |
+
+### 32.1 Certificates
+
+New package `internal/cert`, no file access:
+
+```go
+type Made struct {
+	Tag       string // four characters, such as "K7QF"
+	Host      string // "macbook.local" or ""
+	Network   netip.Prefix // always /24
+	Ends      time.Time
+	Authority []byte // DER, public
+	Server    []byte // DER, public
+	Key       []byte // PKCS#8 DER of the server key
+}
+func Make(host string, addr netip.Addr, now time.Time) (Made, error)
+func (m Made) Check(now time.Time) error       // parses, key fits, Server verifies against Authority; not expiry
+func (m Made) TLS() (tls.Certificate, error)
+func (m Made) Covers(host string) bool         // name without case, or an address in the certificate
+func Fingerprint(der []byte) string            // SHA-256, upper case, "AB:CD:..."
+```
+
+`Make` keeps the authority key in one local variable and returns no trace of it. Go cannot promise to wipe memory; say so in the package comment.
+
+| Field | Authority | Server |
+|---|---|---|
+| Key, signature | ECDSA P-256, SHA-256 | same, a separate key |
+| Subject | O = `brand.Name`, CN = `<Tag> <host without .local>` | O = `brand.Name`, **no CN** |
+| Serial | nil (Go makes a random one) | same |
+| NotBefore / NotAfter | now − 24 h / now + 800 days | same |
+| Basic constraints | CA, `MaxPathLenZero` | not a CA |
+| Key usage | `CertSign` | `DigitalSignature` |
+| Extended key usage | none | `ServerAuth` |
+| Names | none | DNS: Host, if any. IP: `.1` to `.254` of the network |
+| Name constraints, critical | DNS: Host, or `deck.invalid` without one. IP: the `/24` | none |
+
+- `Tag`: four random characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. It tells certificates apart in Android's list and in file names.
+- 801 days in total is below Apple's limit of 825 (checked, support.apple.com/103769).
+- The constraints stay for iPhone. Apple's published trust code processes DNS and IP constraints from the root downwards (checked, `trust/trustd/SecPolicyServer.c`, `nameconstraints.c`; not tried on a phone).
+- `TLS()` sends only the server certificate; the phone has the authority.
+
+**Storage:** `certificate.json` in the data folder, 0600, atomic, no `.bak`: `{"version":1,"tag","host","network","ends","authority","server","key"}`, bytes as base64. **The file's existence means the mode is on.** A certificate still being set up lives only in memory.
+
+- **No keychain:** it would need cgo, may prompt after each new build because the app has no signing identity, and does not stop malware running as the user.
+- **A stolen server key** lets someone pose as this Mac to these phones, on the names above only. It does not open recorded traffic, because TLS 1.3 uses fresh keys. Backups of the data folder contain it.
+
+*Rejected:* clicking through a self-signed warning (teaches a bad habit); one certificate as both authority and server (the signing key would stay live); keeping the authority key (permanent danger to the phone); a public authority (needs a domain and a third party).
+
+### 32.2 Names and addresses
+
+| Event | Result |
+|---|---|
+| New address in the same `/24` | Nothing on the Mac changes. A phone paired by address scans a new code, as today. One paired by name carries on |
+| Another network | State `moved`. The HTTPS port stays open and nothing falls back. Coming home ends the state |
+| Mac renamed | Address codes still work. The old name is no longer offered |
+| `.local` | Kept as today: used only if it answers twice, now over HTTPS |
+
+The network is the `/24` around the first address of `httpd.Addrs()`. With `-lan=off` it is the one around `127.0.0.1`, which is also what the tests use.
+
+### 32.3 Getting it onto the phone
+
+**What was checked**
+
+| Claim | Status |
+|---|---|
+| Chrome on Android loads user-installed authorities, and reloads them when the list changes | Checked: Chromium `trust_store_android.cc`, `X509Util.java` |
+| Chrome ignores constraints and expiry on them | Checked: same file, plus BoringSSL `trust_store_in_memory.cc`, `verify_certificate_chain.cc` |
+| Chrome accepts a plain address if it is in the certificate | Checked: `x509_certificate.cc`, `VerifyHostname` |
+| A `.crt` over HTTP gives "File can't be downloaded securely" with **Keep** / **Discard** | Checked: `insecure_download_blocking.cc`, `android_chrome_strings.grd` |
+| Chrome's new HTTPS-by-default asks only for public sites, so private addresses still open | Checked: Google security blog, October 2025. Applies to today's Wi-Fi mode too |
+| Tapping the file does not install it: "Install CA certificates in Settings" | Checked: Android CertInstaller strings |
+| Settings asks for the screen lock, warns "Your data won't be private", button "Install anyway" | Checked: Android Settings and CertInstaller source |
+| "Network may be monitored" | Checked: Android Settings strings |
+| From Android 15, also a notification after installing and after each restart | Checked: AdGuard help page only |
+| Trusted credentials > User shows the SHA-256 fingerprint as `AB:CD:…` and has "Uninstall" | Checked: Android source |
+| The list shows the organisation first, then the common name | Checked: same |
+| Menu names on Samsung and others | Not checked; they differ. Hence "search for" in the texts |
+| iPhone: "Profile Downloaded" in Settings, Install, within 8 minutes. Stolen Device Protection may block it away from familiar places | Checked: support.apple.com/102400 |
+| iPhone: also General > About > Certificate Trust Settings, turn it on | Checked: support.apple.com/102390 |
+| Safari's prompt for a `.crt`, where iPhone shows the fingerprint, wake lock in this mode | Not checked |
+
+**During setup, someone on the same Wi-Fi could** replace the setup page or certificate with their own. If the user installs that one, they could read much of the phone's browser traffic. The comparison in step 3 is the only defence, so the page never shows a fingerprint itself. Someone who only listens learns nothing useful: the certificate is public.
+
+**Setup page**, `web/setup/{index.html,setup.css,setup.js}`. It uses `tokens.css`, static HTML with one list per system, and shows the list that fits. Desktop browsers see the Android list. `%NAME%` is filled in by the server; `<file>` and `<tag>` by the script.
+
+- **Title:** "Let this phone trust your Mac"
+- **Intro:** "%NAME% made a certificate so that this phone can talk to your Mac encrypted. You do this once."
+
+*Android*
+1. **Download the certificate.** Button "Download certificate". "Chrome says the file can't be downloaded securely. Choose Keep. You check the file in step 3."
+2. **Install it.** "Open Settings and search for "CA certificate". Tap it, then Install anyway. Enter your screen lock and choose `<file>`." Below, dim: "Android shows this warning for every certificate you add yourself."
+3. **Check it.** "In Settings, search for "Trusted credentials". Open User and tap %NAME% `<tag>`. Compare the SHA-256 fingerprint with the one on your Mac's screen. If they differ, tap Uninstall."
+
+*iPhone*
+1. **Download the certificate.** Same button. "If Safari asks, choose Allow."
+2. **Install it.** "Open Settings, tap Profile Downloaded, then Install."
+3. **Trust it.** "In Settings, open General, About, Certificate Trust Settings, and turn on %NAME% `<tag>`."
+4. **Check it.** "Open the certificate's details in Settings and compare the SHA-256 fingerprint with the one on your Mac's screen."
+
+*Last line, `role="status"`:* "Waiting for the certificate" → "This phone trusts the certificate. Continue on your Mac." → or "This setup has ended. Start it again on your Mac."
+
+While visible, the script fetches the `check` address every 2 s with a 4 s limit. Success gives the second text and stops. If `/about` answers 404, it shows the third.
+
+### 32.4 Serving
+
+**47803, HTTPS**
+- `http.Server` with `ServeTLS`, `MinVersion: tls.VersionTLS13`, HTTP/1 only through `http.Protocols`. One stream plus short requests gains nothing from HTTP/2, and streams then behave exactly as tested today.
+- `ErrorLog` discards. Otherwise every refused handshake would write a phone's address to the log.
+- The same phone handler as port 47800. A new `http.Server` is made each time the port opens; closing it ends all its connections.
+- Opened on all addresses, or on `127.0.0.1` with `-lan=off`. At start only if a phone is paired, else by "Show code" or a setup, as today.
+
+**47804, setup, plain HTTP**
+- Open for 15 minutes from the click, or until switched, cancelled or done. The end time is also checked per request by wall clock, because timers pause in sleep.
+- Serves only `GET`/`HEAD`: `/`, `/s/shared/*`, `/s/setup/*`, `/about`, and `/<brand.ID>-<tag>.crt` (DER, `application/x-x509-ca-cert`, no `Content-Disposition`). Anything else is 404.
+
+**47800** is closed while the mode is on.
+
+- **No HSTS:** it applies to a host name on all its ports, so `<mac>.local` would then break on Wi-Fi mode and on any other local server.
+- **No redirect:** a plain request that is answered at all can be answered by an attacker.
+- **Firewall:** macOS decides per app, so no second question is expected. Not checked.
+
+### 32.5 The Phones page
+
+New file `web/admin/own.js`, used by `phones.js`. "Show code" and the device list stay below, and are hidden in the choice, plan and setup views.
+
+**Wi-Fi:** text and button "Make it private…" as today. The button now opens:
+
+> **Choice**
+> - **Own certificate.** "Encrypts on your own Wi-Fi. You install a certificate once on each phone. No other app or service."
+> - **Tailscale.** "Encrypts anywhere, also away from home. Needs the Tailscale app on this Mac and on the phone."
+>
+> Buttons: "Own certificate…", "Tailscale…", "Cancel". "Tailscale…" leads to the flow of 29.1, unchanged.
+
+**Plan** (nothing has been made yet)
+- "%NAME% makes a certificate that is valid only for `macbook.local` and `192.168.1.1` to `192.168.1.254`. The key that signs it is destroyed right away."
+- "You install it once on each phone. Android then says the network may be monitored, as for any certificate you add yourself."
+- "While you do that, a page with the certificate is open on port 47804, for 15 minutes at most."
+- "Nothing changes for your phones until you click Switch. Then the Wi-Fi port closes, and paired phones are removed and must be paired again."
+- "It works on this network only and lasts about two years."
+
+Buttons: "Make the certificate", "Cancel".
+
+**Setup**
+1. "Scan this with the phone and follow the steps there." QR code, address, "This page closes in 14:32"
+2. "Compare this SHA-256 fingerprint with the one in the phone's settings." The fingerprint in `--t-code`, four lines of eight pairs
+3. Status: "Waiting for the phone" → "A phone trusts the certificate."
+
+Buttons: "Numbers match, switch now" (disabled until a phone was seen), "Numbers differ", "Cancel".
+- Time over: instead of the QR code, "The setup page has closed." and the button "Open it again".
+- "Numbers differ" cancels and shows: "Remove the certificate from the phone now: in Settings, search for "Trusted credentials", open User, tap %NAME% `<tag>`, then Uninstall. Someone on this network may have changed the download. Try again on a network you trust."
+
+**On**
+- "Own certificate: phones connect encrypted on this network. The Wi-Fi port is closed."
+- The address. Dim: "Certificate K7QF, valid until 5 March 2029. A phone that has it only needs Show code."
+- In the last 30 days: "The certificate ends on 5 March 2029. To make a new one, go back to Wi-Fi and set it up again."
+- Buttons: "Set up another phone", "Go back to Wi-Fi" (two clicks, existing text). The first opens the setup view with the buttons "Done" and "Numbers differ"; the mode stays on.
+
+| State | Text | Buttons |
+|---|---|---|
+| `moved` | "Own certificate, but made for another network. Phones can't connect here. The Wi-Fi port stays closed." | "Check again", "Go back to Wi-Fi" |
+| `ended` | "The certificate has ended. Phones can't connect. The Wi-Fi port stays closed." | "Go back to Wi-Fi" |
+| `broken` | "The certificate file can't be read. Phones can't connect. The Wi-Fi port stays closed." | "Go back to Wi-Fi" |
+
+**After turning off or cancelling**, on the Wi-Fi view until "Done" is clicked or the program ends: "Remove the certificate from each phone: in Settings, search for "Trusted credentials", open User, tap %NAME% `<tag>`, then Uninstall. It's of no use any more, but Android keeps warning about it." Without a known tag, leave the tag out.
+
+The page asks for the state every second only while a setup is open.
+
+### 32.6 The phone page
+
+- **Pairing:** as today, over HTTPS. In `pair.js` the `.local` address uses `location.protocol` instead of `http:`.
+- **Texts:** `pair.js` exports `TAILNET = /\.ts\.net$/.test(location.hostname)`. The two "Check that Tailscale is on, on both." lines depend on `TAILNET` instead of `SECURE`; otherwise the same-Wi-Fi text shows. The line "Private connection: encrypted" is already right for both kinds.
+- **Limits:** the phone limits stay (32,768 / 81,920 bytes); this adds about 60 bytes. The setup folder gets its own: **6,144** to download, **16,384** source.
+- **Unlocked now:** the real screen wake lock, with no new code. **Later:** installable page, alerts.
+
+### 32.7 Security rules
+
+| Rule | Change or new statement |
+|---|---|
+| 4 | On 47803, `Host` must have that port and be the certificate's name, or an address that is in the certificate **and** is this Mac's. `localhost` and `extraHosts` get 403 |
+| 5 | On 47803 the own origin is `https://<Host>` |
+| 6 | On 47803 and 47804 both ends must be on a private network or this computer |
+| 13 | On 47803 `connect-src` may add only `https://<name>:<port>`. On 47804 only the HTTPS origin of the same host |
+| 17 | Unchanged. Ports 47803 and 47804 serve no `/admin` and no `/hook` path |
+| 22 | Also holds for this mode, in both directions |
+| **23** | The authority's private key is in no file, log or answer |
+| **24** | The certificate has exactly the fields of 32.1. One signed by the same authority for another name or address fails verification |
+| **25** | 47803 answers TLS 1.3 only. Before the switch it answers only `GET /ping` |
+| **26** | While the mode is on, 47800 is not listening, and a connection opened earlier gets 403 for every request |
+| **27** | 47804 is open only during a setup and serves only the paths in 32.4 |
+| **28** | A damaged file, ended certificate, other network or taken port never opens a plain port or removes the mode |
+| **29** | Only one kind is active or being set up. Starting another is refused |
+| **30** | The switch is refused until a device has completed a TLS request in this setup |
+| **31** | No answer has `Strict-Transport-Security`, and no port redirects |
+| **32** | The server key is in no answer. The log holds no key, fingerprint, tag, name or address of this mode |
+
+Rule 30 only prevents a useless switch: a device that ignores certificates could also satisfy it. The user's comparison is the security step.
+
+- **Protected:** everything between phone and Mac, including the page itself, against anyone on the Wi-Fi, provided the fingerprint was compared.
+- **Not protected:** a stolen unlocked phone; malware running as the user; the minutes between installing a wrong certificate and comparing; use away from home.
+
+### 32.8 Program
+
+**`internal/model/own.go`** (C0). Times use the type of `PairOffer.ExpiresAt`.
+```go
+type OwnView struct {
+	State, Host, Network, Address, Tag, Fingerprint // strings; json in lower case
+	// State: off | setup | on | moved | ended | broken.  Network: "192.168.1"
+	Ends    (time)    `json:"ends"`
+	Setup   *OwnSetup `json:"setup,omitempty"`
+	Remove  bool      `json:"remove"` // tell the user to remove certificate Tag
+	Message string    `json:"message,omitempty"`
+}
+type OwnSetup struct { URL, QR string; EndsAt (time); Seen bool } // url, qr, endsAt, seen
+type OwnRequest struct { Do string } // prepare | open | done | switch | cancel | off | dismiss
+type SetupInfo struct { Name, File, Check string } // name, file, check
+```
+`SystemInfo` gets `Own bool` (`own`): not off, or `Remove` is set. `internal/platform` and `web/shared` do not change.
+
+**`httpd.Deps.Own`**; nil means off:
+```go
+type Own interface {
+	Current() string          // not "" while the mode is on, also when unusable; differs per certificate
+	Covers(host string) bool
+	Known() bool
+	View() model.OwnView      // Setup.QR empty; httpd draws it and keeps the last one by URL
+	Do(do string) (model.OwnView, error)
+	Setup() (tag string, authority []byte, id string, tlsPort int, ok bool)
+	Seen(id string)
+}
+```
+- Routes: `GET` and `POST /admin/own`. An action that does not fit the state gives 409 "Changed in another window". Failures are told in `Message`.
+- The phone handler tells the ports apart by `r.TLS != nil`. TLS and mode off: `GET /ping` only. Plain and mode on: 403 "This address isn't allowed".
+- `/ping?setup=<id>` over TLS calls `Seen`.
+- `complete()` compares one string from `Private.Host()` and `Own.Current()` before and after storing.
+- `httpd.NewSetup(Deps)` is the setup handler. `check` = `https://<host of the request>:<tlsPort>/ping?setup=<id>`.
+- "Show code" errors: "The certificate was made for another network", "The certificate has ended", "The certificate can't be used".
+
+**`cmd/deck/own.go`**, type `ownConn`. Every action is short and runs in the request under one lock. `Current` and `Covers` use a second, briefly held lock.
+
+| Action | Allowed in | Steps |
+|---|---|---|
+| `prepare` | off | Claim the connection; make the certificate in memory; open 47803 and 47804. On any failure close both, forget it, release |
+| `open` | setup, on | New window ID, 15 minutes, both ports open |
+| `done` | on | Close 47804 |
+| `switch` | setup, seen | **1** delete all phones on disk, **2** write `certificate.json`, **3** close 47800, **4** make `Current` non-empty, **5** end streams and remove latecomers, **6** close 47804 |
+| `cancel` | setup | Close both ports, forget the certificate, release, set `Remove` |
+| `off` | on, moved, ended, broken | Delete all phones on disk; delete the file; close 47803; empty `Current`; let 47800 open at the next code; remove latecomers; release; set `Remove` |
+| `dismiss` | any | Clear `Remove` |
+
+- `switch` step 1 fails: nothing changed, "Something went wrong". Step 2 fails: the phones are gone, Wi-Fi and the setup stay, same message.
+- When a window ends before the switch, 47803 closes too. The certificate stays in memory for "Open it again".
+- `phonePort` gets `claim(kind) bool`, `release(kind)`, `shut()` and `reopen()`. While shut, `bind` and `url` fail. `privateConn` claims before turning on and releases when it ends off. If refused it says "Another connection is being set up".
+- `removePhones`/`removeLatecomers` move to a small shared type used by both kinds.
+- Store: `Certificate() (c Certificate, on, usable bool)`, `SetCertificate(c)`, `DeleteCertificate()`. A newer version gives `ErrNewer`; anything unreadable means on but not usable.
+- Flags `-tls-port` and `-setup-port`, 0 = 47803 and 47804.
+
+| Situation | Behaviour |
+|---|---|
+| Start | Single-instance check and admin lock unchanged. Then: Tailscale on → as today; else certificate file → 47800 never opens; else Wi-Fi |
+| Both files say on | Tailscale wins, 47803 stays closed, one log line without names. Turning Tailscale off then shows this mode |
+| Sleep and wake | Nothing to do; listeners stay |
+| Quit | 47803 and 47804 shut down with the other servers, after the streams end |
+| `-dev`, `-fake` | Work the same; the data folder decides |
+| App bundle | No change |
+
+### 32.9 Tests and hand check
+
+**For all agents**
+- Certificates and keys are made by the running test only, in memory or `t.TempDir()`. No PEM or base64 of one goes into any file or report.
+- No agent runs `security`, opens Keychain Access, adds a profile, or changes any trust setting. Test clients trust the test's authority through their own `RootCAs`, never `InsecureSkipVerify`, except to show that rule 30 is not a security step.
+- A blocked tool call means stop and report.
+- Section 25 applies: no result may depend on machine speed.
+
+**Unit:** one test per rule 23–32, and rules 4, 5, 6, 13 and 22 extended. Also: `TestMake` (every field), `TestSwitchFails` (each step), `TestWindowEnds` (short limit), `TestOwnDamagedFile`, `TestOwnMoved`, `TestOwnEnded`, `TestOneKind` (both orders).
+
+**End-to-end**, real TLS on `127.0.0.1` with `-lan=off`:
+- `TestOwnPairAndPress`: prepare, fetch the certificate from the setup port, trust it in the client, check, switch, pair, stream, press, approve
+- `TestOwnUntrusted`: a client without the authority cannot connect
+- `TestOwnClosesWifi`, `TestOwnBackToWifi`, `TestOwnSurvivesRestart`
+- `TestOwnNoSecrets`: log and answers
+
+**By the user, on the Android phone, at home**
+1. Phones page → "Make it private…" → "Own certificate…". Read the plan. "Make the certificate".
+2. Before going on, press a key on the already paired phone: it still works.
+3. Scan the code. Follow steps 1 to 3 on the phone. Note any menu name that differs.
+4. Compare all 32 pairs. The Mac says "A phone trusts the certificate."
+5. "Numbers match, switch now". The old phone entry is gone.
+6. "Show code", scan. Chrome shows no warning, and the deck works. The profile sheet says "Private connection: encrypted".
+7. Open `http://<Mac's address>:47800` and `:47804` on the phone: neither loads. `https://<Mac's address>:47801` doesn't either.
+8. Leave the deck open for 10 minutes: the screen stays on.
+9. Restart the Mac app: the deck returns by itself.
+10. Restart the phone: note which warnings Android shows, and whether you can live with them.
+11. "Go back to Wi-Fi", remove the certificate as shown, and check that "Network may be monitored" is gone.
+
+### 32.10 Tasks
+
+| Task | Owns | Needs |
+|---|---|---|
+| **C0** Contracts | `internal/model/{own,admin}.go` | nothing |
+| **C1** Certificates | `internal/cert/*` | nothing |
+| **C2** Servers and store | `internal/httpd/*`, `internal/store/*` | C0, C3 |
+| **C3** Phone side | `web/setup/*`, `web/embed.go`, `web/web_test.go`, `web/phone/{pair,panels}.js`, `Makefile` | C0 |
+| **C4** Program | `cmd/deck/*` | C0, C1, C2 |
+| **C5** Editor | `web/admin/{own,phones}.js`, `web/admin/admin.css`, `cmd/mockdeck/*` (flag `-own <state>`, default `off`; plus `seen` and `closed` for the setup view) | C0 |
+| **C6** End-to-end | `test/e2e/*` | C4 |
+
+Order: C0; then C1, C3 and C5 together; then C2; then C4; then C6.
+
+**Accept**
+- C1: `go test -race ./internal/cert`; rules 23 (package part) and 24 pass.
+- C2: rules 4, 5, 6, 13, 25, 27, 31 and 32 pass; every existing rule test passes unchanged.
+- C3: `make lint-web size-web`, with the new setup limits in `size-web`; the page is usable at 360 px width.
+- C4: rules 22, 23 and 26–30 pass; all Tailscale tests pass, changed only where a constructor changed.
+- C5: every state of 32.5 checked in Chrome against the mock, light on text wrapping at 900 px; no card, gradient or toast.
+- C6 and the whole: `make check && make e2e && make app`; binary below its 10 MiB limit (8.79 MB today).
+
+### 32.11 Deferred, and decisions for the user
+
+**Deferred:** alerts, installable page, saving the certificate as a file for transfer by cable, more than one network, renewal without a new setup, IPv6.
+
+**The user decides**
+1. **Is it worth it without alerts?** My recommendation: yes, if Tailscale is not welcome on the company Mac. It closes the gap that commands and diffs travel readable over Wi-Fi, and HTTPS is also what alerts will need later. If the deck is only used on a home Wi-Fi with trusted people, staying on Wi-Fi mode is a fair choice.
+2. **Validity:** about two years (recommended), or one. Shorter limits a stolen server key, but means installing again sooner.
+3. **Android's warnings:** possibly after every restart. If that is not acceptable, don't build this.
+
+### 32.12 Note for the user
+
+- **Company Mac:** nothing is installed and no Mac setting changes. But the app opens port 47803 to the network, plus 47804 during a setup, and it can run commands. Your earlier yes covered the listener for phone testing. Everyday use, and running your own certificate authority, may fall under company rules, so ask IT if unsure.
+- **Personal phone:** a certificate authority is a strong permission. A wrong one could let someone read much of your browser traffic, which is why the comparison matters. Ours can sign nothing more once made. Install it only at home, and remove it when you stop using this mode. A phone managed by an employer may refuse it (not checked).
+
+### 32.13 Decisions taken by the user
+
+The user approved this design as written on 26 December 2026 and started the build without changing the three questions of 32.11, so the recommended answers apply: the mode is built now, before alerts exist; the certificate lasts about two years (800 days, as in 32.1); and Android's warnings for a certificate the user adds are accepted.
