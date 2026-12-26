@@ -8587,3 +8587,179 @@ Look for: text on text at the lowest height, the level line clipped at round cor
 - **Checked:** the code this changes; the placement by argument and by 200,000 random pages; the contrast values by calculation; that the page's rule for styles covers attributes and files, not properties set by script.
 - **Not checked, only on a phone:** the feel of 8 px, 160 px and 80 ms; that iPhones respect `pan-x` here; that a drag turning sideways stays a drag on both systems. For the last two the code has a second safeguard (`touchmove`, and `pointercancel` ends the drag cleanly). Whether TalkBack and VoiceOver can move the slider is open; "Louder" and "Quieter" remain.
 - **Not measured:** all sizes in 51.10 are estimates.
+
+---
+
+## 52. Follow-ups 28
+
+Section 51 was already delivered and stays valid, with the corrections in 52.6.
+
+### 52.1 The three gaps in reading Git (A)
+
+**1 and 2. Attributes are read again.** `GIT_ATTR_SOURCE` goes. The sandbox alone already keeps filters from starting, so the variable cost correct counts and gained nothing. SHA-256 repositories work again as well.
+
+Git LFS needs three more options. LFS marks its filter as required, so a touched file would otherwise make the whole status fail.
+
+**3. The folder is fixed.** `--work-tree=<top>` goes before everything else. It overrides `core.worktree`, so the status is always about the folder with `.git`, and that is never the home folder.
+
+**The command of 48.2 becomes:**
+```
+/usr/bin/sandbox-exec -D GIT=<git> -p <profile> <git> --no-pager --work-tree=<top>
+  -c core.fsmonitor=false -c core.hooksPath=/dev/null
+  -c filter.lfs.clean= -c filter.lfs.process= -c filter.lfs.required=false
+  status --porcelain=v2 --branch --show-stash --ahead-behind
+  --untracked-files=normal --ignore-submodules=all --no-renames -z
+```
+The environment is the same without `GIT_ATTR_SOURCE`; the profile is unchanged. I ran this form read-only in the project's own repository with Git 2.54.0. It exits 0, and the output is the same with and without `--work-tree`. **Not checked by me:** the `eol=crlf` case, SHA-256, LFS and `core.worktree`. The tests below must show them.
+
+**48.7, first row,** now reads: "**Closed.** The sandbox lets only the Git program itself run. It passes the sandbox on to anything it starts. The options for fsmonitor, hooks and LFS also keep Git from trying."
+
+**What can still differ from `git status`** (added to 48.2):
+
+| Case | Shown |
+|---|---|
+| A file renamed and staged | Two changed files instead of one |
+| A touched file with LFS or another filter | Can count as changed until Git is next used there |
+| A touched file with another filter marked as required (git-crypt, for example) | "Git status isn't available", or the older values with their age |
+| A repository whose `core.worktree` really is elsewhere | Counts for the folder with `.git` |
+
+**Tests** (rule 57 keeps its number and statement)
+- The five traps, with attributes now read: each still leaves a file without the sandbox and none with it.
+- New traps: `filter.x.process`; a filter marked as required; a filter whose program is Git itself (`<git> init <marker folder>`). None may leave anything.
+- `*.txt text eol=crlf`, file just checked out: 0 changed.
+- An LFS attribute with `filter.lfs.required=true` and a trap as its program, file touched: the status succeeds and the trap leaves nothing.
+- `git init --object-format=sha256`: right counts.
+- `core.worktree` pointing to a folder with three files, and to the test's home folder: neither is counted.
+
+**If any trap leaves something, stop and report.** Don't add options until it passes.
+
+### 52.2 Rulings (B to E)
+
+| # | Ruling |
+|---|---|
+| 4 | **Confirmed.** Both are right |
+| 5 | **Change:** `agent` exports `Visible`; `repo` uses it and its copy goes. What is shown for approval and elsewhere must not drift apart. The test cases stay in `agent` |
+| 6 | Accepted, with one **change:** a pull request counts for the note only while it is `open` or `draft`. Otherwise a merged one with a failed check would mark the tile until the branch changes |
+| 7 | Accepted |
+| 8 | **`at: 0` is the contract** for "no older values". `git.js` uses `repo.at > 0` instead of `branch \|\| commit`. In practice both give the same result |
+| 9 | **Change to `OnChange`:** also call it when the new `At` is 5 minutes or more after the one last announced for that repository. Otherwise a quiet repository looks old on the phone although it is read every minute. The rest is accepted: the last test run comes from hooks, not from Git |
+| 10 | Accepted, both |
+| 11 | Accepted. A program started from the Finder doesn't have these variables anyway |
+| 12 | Accepted; exact requirements for Q4 in 52.4 |
+| 13 | Accepted |
+| 14 | **Change,** see 52.3. Agents often use `-run 'A\|B'` |
+| 15 | **Change,** see 52.3 |
+| 16 | **Yes, wider, for `Pushed` only,** see 52.3. A wrong hit costs one question to GitHub |
+| 17 | Accepted |
+| 18 | **Change:** the payload gets `"error": "Exit code 1"`. The recording of rule 48 must stay byte for byte the same; if it doesn't, stop and report |
+| 19 | See 52.5 |
+| 20 | Accepted, also the cut at 320 px. **Change:** the spoken label of a tile gets the note at its end, after a comma |
+| 21 | Accepted, all |
+| 22 | **Two changes** in `git.js`. (a) The state follows each name: "lint: failed", "build: running". (b) If `pr.at` is more than 20 minutes before `now()`, the pull request line ends with its age: "Pull request 123, open, 35 min ago". The normal rhythm is 10 minutes, so this shows only when asking fails or is held back. The title that isn't asked for again: accepted, reopening the sheet does it |
+| 23 | Accepted |
+| 24 | Accepted |
+
+### 52.3 Test commands and pushes (`internal/agent/testrun.go`)
+
+**Quotes (14).** A character is refused only where the shell would act on it.
+
+| Where | Refused |
+|---|---|
+| Outside quotes | As now: `\|` `;` `&` `<` `>` backtick, brackets, `#` at the start of a word |
+| Inside `'…'`, or after `\` | Nothing |
+| Inside `"…"` | Only a backtick and `$(` |
+| Anywhere | A line break, as now |
+
+The allowed `&&` and `2>&1` count only when they are not quoted. Row `go test -run 'TestA|TestB' ./...` of the table now gives "go test". New rows:
+
+| Command | Name |
+|---|---|
+| `go test -run "TestA\|TestB" ./...` | go test |
+| `pytest -k 'a and (b or c)'` | pytest |
+| `pytest "tests/a.py::t[1]"` | pytest |
+| `go test "$(go list ./...)"` | none |
+| ``go test "`go list`"`` | none |
+| `go test 'a' \| tail` | none |
+
+**Runs that test nothing (15).** No result if any word after the beginning is one of these, or is one of these followed by `=`:
+
+| For | Words |
+|---|---|
+| All | `-h`, `--help`, `--version`, `--list`, `--list-tests`, `--listTests`, `--collect-only`, `--co`, `--no-run`, `--dry-run`, `--show-only`, `--showConfig` |
+| go test | `-c`, `-list`, `-n` |
+| make test, make check | `-n`, `--just-print`, `--recon`, `-q`, `--question`, `-t`, `--touch` |
+| mvn test | `-DskipTests`, `-Dmaven.test.skip` |
+| gradle test | `-m` |
+| ctest | `-N` |
+| dotnet test | `-t` |
+| vitest | `list` |
+
+One row in the table for each word. If a word is refused wrongly, only a result is missing.
+
+**Failures that aren't test failures:** exit codes from 126 up give no result: not executable, not found, ended by a signal. A failing `cd` still shows "failed". Accepted: it is rare, and the agent's own output says why.
+
+**`Pushes`** no longer needs a simple command. The tool must be `Bash` and the command must match:
+```
+(?:^|[^\w.-])(?:git(?:\s+-C\s+\S+)?\s+push|gh\s+pr\s+(?:create|ready|merge|close|reopen|edit|review))\b
+```
+- `gh pr view` and `gh pr checks` no longer count. They change nothing, and an agent that waits in a loop would use up the 60 questions an hour.
+- It applies to Claude and Codex, after success and failure, as now.
+- Rows that match: `git add -A && git commit -m x && git push`; `git -C web push`; `gh pr create --body "$(cat <<EOF …)"` over several lines.
+- Rows that don't: `git stash push`; `git pushed`; `mygit push`; `gh pr view`; `gh pr checks --watch`.
+
+### 52.4 What Q4 must guarantee (12)
+
+| Option | Exactly |
+|---|---|
+| `Git` | Found as in 48.2, all links resolved, never `/usr/bin/git`. The answer is kept. Look again only if there was none (at most once a minute) or the file is gone |
+| `GH` | `exec.LookPath` with links resolved, or `""`. Not kept; it only looks at files |
+| `Settings` | From an `atomic.Pointer[model.GitSettings]`, set at the start and after each saved configuration, **before** `Wake`. Never through `Store.Config()`: that decodes the whole configuration, and `Fill` runs with every state |
+| `Active` | `hub.Phones() > 0` |
+| `OnChange` | `publishSessions` |
+| `Fill` | Inside `hub.Update` in `publishSessions`, right after `s.Sessions = a.table.View()` |
+
+**Order of locks:** hub, then watcher. I checked that the watcher calls `Active`, `Sessions`, `Settings` and `OnChange` without holding its own lock. That must stay so.
+
+### 52.5 Public documentation (19)
+
+The rule becomes, for all sections: **"Never contact a device, an account or a service. Reading public documentation and public source code is allowed."** Conditions:
+- Requests hold no name, path, text or code of this project or its user.
+- Tests and the program itself never do it.
+- The report lists the pages that were read.
+
+What the Q2 coder did was right.
+
+### 52.6 Corrections to section 51
+
+| Where | Change |
+|---|---|
+| 51.6, age | A `repo` with `failed` and `at` 0 has no values: treat it as "No Git status". The 10 minutes stay and are safe because of ruling 9 |
+| 51.10, first load | 31,101 now, so 1,667 are left. Items 4 to 10 may use 950. The 500 of item 3 leave 217 |
+| 51.10, on demand | 6,459 now. With item 3 and the rest of 45.4 about 14,460 of 32,768 |
+| 51.11, order | R0 starts when Q7 is accepted |
+
+### 52.7 Tasks
+
+| Task | Owns | Needs | Beside Q3 |
+|---|---|---|---|
+| **V1** Test commands, pushes, `Visible` | `internal/agent/*`, `internal/claude/*`, `internal/codex/*`, `internal/model/testdata/hooks/post-tool-failure.json` | none | Yes |
+| **V2** Reading Git | `internal/repo/*` | V1, for `agent.Visible` only; everything else can start at once | Yes |
+| **V3** Pages | `web/extra/git.js`, `web/phone/deck.js`, `cmd/mockdeck/git.go` and its test | none | Yes |
+| **Q4** Program | as before | Q3, V2 | |
+
+**Checks**
+- **V1:** the tables of 52.3; rule 61; the recording of rule 48 unchanged; exit codes 1, 2, 125, 126, 127, 130.
+- **V2:** the tests of 52.1; rules 56 to 59, with the new command and environment pinned; a merged pull request with failed checks gives no note; an unchanged repository calls `OnChange` again after 5 minutes and not before (with a changed clock, no waiting).
+- **V3:** the mock can give `at: 0` for a first failure and a `pr.at` 35 minutes old. In Chrome at 360 px: names with their state, the age on the pull request line, no "years ago" anywhere, the note in the spoken label. First load at most + 40 bytes.
+
+**Coordinator:** after V1 and V2, `make check`; after Q7, the acceptance of 48.10.
+
+**All agents:** the rules of 48.10, with the new wording of 52.5.
+
+### 52.8 Hand check of 48.11: changes
+
+| # | Change |
+|---|---|
+| 1 | Compare with `git status`. A staged rename counts as two; a new folder counts once |
+| 3 | Also with a command such as `go test -run 'A\|B'`. A command that ends in `\| tail` shows no result: its exit code is that of `tail` |
+| 5 | Let Claude commit and push in one command: the pull request follows within about 15 seconds. If the push itself takes longer, it can take up to 10 minutes |
