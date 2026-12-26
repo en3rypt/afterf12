@@ -418,4 +418,6 @@ func TestRule22(t *testing.T) {
 			t.Errorf("%s: %d devices", name, n)
 		}
 	}
+
+	t.Run("own certificate", rule22Own)
 }

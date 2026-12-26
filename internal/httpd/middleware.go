@@ -42,6 +42,7 @@ const (
 	msgChanged      = "Changed in another window"
 	msgNoRun        = "No such run"
 	msgNoName       = "Enter a name"
+	msgNotDrawn     = "The code couldn't be drawn"
 	msgLongName     = "Use at most 40 characters"
 )
 
@@ -154,12 +155,12 @@ func writeError(w http.ResponseWriter, code, message string) {
 
 var done = model.ActionResponse{Status: "ok"}
 
-// secure sets the headers of rule 13. local is "name.local" with its port, or
-// "" if the page talks to nothing but its own origin.
-func secure(h http.Header, local string) {
+// secure sets the headers of rule 13. other is the one origin beside its own
+// that the page may talk to, or "".
+func secure(h http.Header, other string) {
 	connect := "'self'"
-	if local != "" {
-		connect += " http://" + local
+	if other != "" {
+		connect += " " + other
 	}
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
 		"img-src 'self' data:; media-src 'self'; connect-src "+connect+
@@ -250,11 +251,11 @@ func (h hosts) allowed(r *http.Request, private string) bool {
 	return ip == local.Addr().Unmap() || slices.Contains(h.addrs.get(), ip)
 }
 
-// ownOrigin reports whether r has no Origin but that of its own host. Under the
-// private name that is the HTTPS one. private is as for allowed.
+// ownOrigin reports whether r has no Origin but that of its own host. Over TLS
+// and under the private name that is the HTTPS one. private is as for allowed.
 func ownOrigin(r *http.Request, private string) bool {
 	scheme := "http://"
-	if underName(r, private) {
+	if r.TLS != nil || underName(r, private) {
 		scheme = "https://"
 	}
 	for _, origin := range r.Header.Values("Origin") {

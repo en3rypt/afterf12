@@ -1,9 +1,13 @@
-// Package httpd holds the two servers: the one for phones on the local network,
-// and the one for the editor and Claude's hooks on this computer only.
+// Package httpd holds the three servers: the one for phones on the local network,
+// plain or with the program's own certificate, the one for the editor and
+// Claude's hooks on this computer only, and the one for the setup page of that
+// certificate.
 package httpd
 
 import (
+	"crypto/tls"
 	"io/fs"
+	"log"
 	"log/slog"
 	"net/http"
 	"time"
@@ -45,6 +49,8 @@ type Deps struct {
 	OpenEditor func()
 	// Private is the private connection. nil means there is none, so it is off.
 	Private Private
+	// Own is the own certificate mode. nil means there is none, so it is off.
+	Own Own
 	// Quit ends the program, as the menu's Quit does.
 	Quit func()
 	Log  *slog.Logger
@@ -52,11 +58,38 @@ type Deps struct {
 
 // NewServer returns a server for h. It has no write timeout, because streams
 // and held hooks stay open.
+//
+// The same server can serve with a certificate: the caller adds it to TLSConfig
+// and calls ServeTLS. It then speaks TLS 1.3 and HTTP/1 only.
 func NewServer(h http.Handler) *http.Server {
-	return &http.Server{
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	s := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: readHeaderLimit,
 		IdleTimeout:       idleLimit,
 		MaxHeaderBytes:    headerLimit,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS13},
+		Protocols:         protocols,
+		// "OPTIONS *" goes to the handler too, so that only it decides.
+		DisableGeneralOptionsHandler: true,
 	}
+	s.ErrorLog = log.New(errorLog{s}, "", 0)
+	return s
+}
+
+// errorLog takes what a server writes on its own. A server that serves with a
+// certificate, and the one of the setup page, say nothing: every refused
+// handshake would write a phone's address. The others write to the standard log,
+// as a server without an ErrorLog does.
+type errorLog struct{ s *http.Server }
+
+func (e errorLog) Write(line []byte) (int, error) {
+	_, setup := e.s.Handler.(*setupPage)
+	c := e.s.TLSConfig
+	certified := c != nil && (len(c.Certificates) > 0 || c.GetCertificate != nil || c.GetConfigForClient != nil)
+	if !setup && !certified {
+		log.Print(string(line))
+	}
+	return len(line), nil
 }

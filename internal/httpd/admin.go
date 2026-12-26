@@ -49,8 +49,10 @@ type admin struct {
 	// policy reads the managed settings of this computer.
 	policy func(ctx context.Context, settingsPath string) string
 
-	mu    sync.Mutex
-	plans []plan // oldest first
+	mu        sync.Mutex // guards what follows
+	plans     []plan     // oldest first
+	setupURL  string     // the address of the last setup page code drawn
+	setupCode string     // that code
 }
 
 // NewAdmin returns the handler of the admin port.
@@ -84,6 +86,8 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/quit":             a.quit,
 		"GET /admin/private":           a.getPrivate,
 		"POST /admin/private":          a.setPrivate,
+		"GET /admin/own":               a.getOwn,
+		"POST /admin/own":              a.setOwn,
 	}
 	return a
 }
@@ -288,7 +292,11 @@ func (a *admin) path(w http.ResponseWriter, r *http.Request) {
 // newOffer makes a pairing code. Its address holds the secret and is never
 // logged.
 func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
-	if message := a.noCode(r.Context()); message != "" {
+	message := a.noCode(r.Context())
+	if message == "" {
+		message = a.noOwnCode()
+	}
+	if message != "" {
 		writeJSON(w, http.StatusUnprocessableEntity,
 			model.ErrorResponse{Error: model.ErrInvalid, Message: message})
 		return
@@ -300,7 +308,12 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 			model.ErrorResponse{Error: model.ErrInvalid, Message: "Connect this computer to Wi-Fi first"})
 		return
 	case err != nil:
-		a.log.Error("phone port not opened to the network", "err", err)
+		var detail []any
+		// With the own certificate, no address goes into the log.
+		if a.d.ownCurrent() == "" {
+			detail = []any{"err", err}
+		}
+		a.log.Error("phone port not opened to the network", detail...)
 		writeError(w, model.ErrFailed, "Can't listen on the network")
 		return
 	}
@@ -310,7 +323,7 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// The error is not logged, because it could repeat the address.
 		a.log.Error("pairing code not drawn")
-		writeError(w, model.ErrFailed, "The code couldn't be drawn")
+		writeError(w, model.ErrFailed, msgNotDrawn)
 		return
 	}
 	writeJSON(w, http.StatusOK, model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)})
@@ -590,6 +603,7 @@ func (a *admin) systemInfo() model.SystemInfo {
 		Addresses: addresses,
 		Version:   brand.Version,
 		Private:   a.d.Private != nil && a.d.Private.Known(),
+		Own:       a.d.Own != nil && a.d.Own.Known(),
 	}
 }
 

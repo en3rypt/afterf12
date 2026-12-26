@@ -48,6 +48,7 @@ var adminAPI = []struct{ method, path string }{
 	{"POST", "/admin/claude/uninstall"}, {"GET", "/admin/system"}, {"PUT", "/admin/system"},
 	{"POST", "/admin/release"}, {"POST", "/admin/quit"},
 	{"GET", "/admin/private"}, {"POST", "/admin/private"},
+	{"GET", "/admin/own"}, {"POST", "/admin/own"},
 }
 
 // Rule 1: the LAN port serves no admin or hook route.
@@ -210,6 +211,7 @@ func TestRule04(t *testing.T) {
 
 	t.Run("admin names", rule04AdminNames)
 	t.Run("private", rule04Private)
+	t.Run("own certificate", rule04Own)
 }
 
 // The admin port does not answer to the names of the network.
@@ -323,6 +325,7 @@ func TestRule05(t *testing.T) {
 	}
 
 	t.Run("private", rule05Private)
+	t.Run("own certificate", rule05Own)
 }
 
 // Under the private name the own origin is the HTTPS one.
@@ -379,6 +382,7 @@ func TestRule06(t *testing.T) {
 	}
 
 	t.Run("private", rule06Private)
+	t.Run("own certificate", rule06Own)
 }
 
 // While private, both ends must be this computer. It is checked for every
@@ -844,6 +848,8 @@ func TestRule13(t *testing.T) {
 	if got := ping(r.phone, phoneRequest("GET", "/ping", "")); got != "macbook.local" {
 		t.Errorf("/ping: local = %q", got)
 	}
+
+	t.Run("own certificate", rule13Own)
 }
 
 // Rule 14: the pages build no HTML from text and run no text as code.

@@ -84,8 +84,13 @@ type Store struct {
 	watchers []func(model.Config, int)
 	devices  devicesFile
 	private  privateFile
-	dirty    bool      // a LastSeen is not yet on disk
-	written  time.Time // last write of devices.json
+
+	certificate       Certificate // empty unless usable
+	certificateOn     bool        // there is a certificate.json
+	certificateUsable bool
+
+	dirty   bool      // a LastSeen is not yet on disk
+	written time.Time // last write of devices.json
 }
 
 // Open reads the data folder dir and creates what is missing, except
@@ -112,6 +117,9 @@ func Open(dir string) (*Store, error) {
 	s := &Store{dir: dir, now: time.Now, rev: 1}
 	// First, so that a folder of a newer version stays as it was.
 	if err := s.openPrivate(); err != nil {
+		return nil, err
+	}
+	if err := s.openCertificate(); err != nil {
 		return nil, err
 	}
 	if err := s.openConfig(); err != nil {
