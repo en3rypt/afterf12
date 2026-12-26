@@ -21,6 +21,15 @@ var migrations = map[int]func(map[string]any) error{
 		settings["codex"] = map[string]any{"ask": true}
 		return nil
 	},
+	// Version 3 added the look. The default is how the deck looked before.
+	2: func(doc map[string]any) error {
+		settings, ok := doc["settings"].(map[string]any)
+		if !ok {
+			return errors.New("no settings")
+		}
+		settings["look"] = map[string]any{"style": model.StyleMatte, "theme": model.ThemeGraphite}
+		return nil
+	},
 }
 
 // migrate brings data from the version from to the current one.

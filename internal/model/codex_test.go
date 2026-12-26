@@ -24,8 +24,10 @@ func TestAgentJSONNames(t *testing.T) {
 			"session", "sessionId", "source", "stop", "tier", "title", "tool", "truncated",
 		}},
 		{"Settings", Settings{}, []string{
-			"adminPort", "claude", "codex", "extraHosts", "followApp", "keepAwake", "port",
+			"adminPort", "claude", "codex", "extraHosts", "followApp", "keepAwake", "look", "port",
 		}},
+		{"LookSettings", LookSettings{}, []string{"style", "theme"}},
+		{"Layout", Layout{}, []string{"followApp", "look", "profiles", "prompts", "rev"}},
 		{"CodexSettings", CodexSettings{}, []string{"ask"}},
 		{"CodexStatus", CodexStatus{}, []string{"both", "found", "installed", "policy", "seen"}},
 	} {

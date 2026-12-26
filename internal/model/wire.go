@@ -77,6 +77,7 @@ type HelloDevice struct {
 type Layout struct {
 	Rev       int               `json:"rev"`
 	FollowApp bool              `json:"followApp"`
+	Look      LookSettings      `json:"look"`
 	Profiles  List[ProfileView] `json:"profiles"`
 	Prompts   List[PromptView]  `json:"prompts"`
 }

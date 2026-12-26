@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -12,6 +12,10 @@
     },
     "codex": {
       "ask": true
+    },
+    "look": {
+      "style": "matte",
+      "theme": "graphite"
     }
   },
   "projects": [

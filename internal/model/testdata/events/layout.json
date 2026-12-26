@@ -1,6 +1,10 @@
 {
   "rev": 1,
   "followApp": true,
+  "look": {
+    "style": "matte",
+    "theme": "graphite"
+  },
   "profiles": [
     {
       "id": "main",

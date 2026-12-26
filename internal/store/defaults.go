@@ -14,8 +14,8 @@ const (
 )
 
 // DefaultConfig returns the configuration of a first run: the pinned apps and
-// the system keys, and a page of Claude sessions if Claude was found.
-func DefaultConfig(pinned []platform.App, hasClaude bool) model.Config {
+// the system keys, and a page of sessions if an agent was found.
+func DefaultConfig(pinned []platform.App, hasAgent bool) model.Config {
 	keys := model.List[model.Key]{}
 	for _, app := range pinned {
 		if len(keys) == maxPinnedKeys {
@@ -40,8 +40,8 @@ func DefaultConfig(pinned []platform.App, hasClaude bool) model.Config {
 		systemKey("k_lock", 23, "Lock", "lock", model.OpLock),
 	)
 	pages := model.List[model.Page]{{ID: "apps", Name: "Apps", Kind: model.PageKeys, Keys: keys}}
-	if hasClaude {
-		pages = append(pages, model.Page{ID: "claude", Name: "Claude", Kind: model.PageSessions, Keys: model.List[model.Key]{}})
+	if hasAgent {
+		pages = append(pages, model.Page{ID: "sessions", Name: "Sessions", Kind: model.PageSessions, Keys: model.List[model.Key]{}})
 	}
 	return model.Config{
 		Version: model.ConfigVersion,
@@ -53,6 +53,7 @@ func DefaultConfig(pinned []platform.App, hasClaude bool) model.Config {
 			ExtraHosts: model.List[string]{},
 			Claude:     model.ClaudeSettings{Hold: model.HoldHandoff},
 			Codex:      model.CodexSettings{Ask: true},
+			Look:       model.LookSettings{Style: model.StyleMatte, Theme: model.ThemeGraphite},
 		},
 		Projects: model.List[model.Project]{},
 		Prompts:  model.List[model.Prompt]{},

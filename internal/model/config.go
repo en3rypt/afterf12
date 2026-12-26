@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 2
+	ConfigVersion = 3
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
@@ -14,6 +14,22 @@ const (
 const (
 	HoldRace    = "race"
 	HoldHandoff = "handoff"
+)
+
+// Styles of the deck: how its surfaces look. StyleMatte is the default.
+const (
+	StyleMatte    = "matte"
+	StyleSoft     = "soft"
+	StyleGlass    = "glass"
+	StyleContrast = "contrast"
+)
+
+// Themes of the deck: its colours. ThemeGraphite is the default.
+const (
+	ThemeGraphite = "graphite"
+	ThemeMidnight = "midnight"
+	ThemeMoss     = "moss"
+	ThemePaper    = "paper"
 )
 
 // Kinds of page.
@@ -110,6 +126,13 @@ type Settings struct {
 	ExtraHosts List[string]   `json:"extraHosts"`
 	Claude     ClaudeSettings `json:"claude"`
 	Codex      CodexSettings  `json:"codex"`
+	Look       LookSettings   `json:"look"`
+}
+
+// LookSettings says how the deck looks on every phone.
+type LookSettings struct {
+	Style string `json:"style"` // Style* above
+	Theme string `json:"theme"` // Theme* above
 }
 
 // ClaudeSettings holds the Claude options.

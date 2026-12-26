@@ -138,7 +138,12 @@ func (v *validator) settings(c model.Config) *ValidationError {
 	if s.Claude.Hold != model.HoldRace && s.Claude.Hold != model.HoldHandoff {
 		return invalid("settings.claude.hold", msgUnknownValue)
 	}
-	return nil
+	if err := at("settings.look.style", oneOf(s.Look.Style,
+		model.StyleMatte, model.StyleSoft, model.StyleGlass, model.StyleContrast)); err != nil {
+		return err
+	}
+	return at("settings.look.theme", oneOf(s.Look.Theme,
+		model.ThemeGraphite, model.ThemeMidnight, model.ThemeMoss, model.ThemePaper))
 }
 
 // validHost reports whether h is a host name or an IP address without a port.
