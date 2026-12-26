@@ -16,7 +16,7 @@ build:
 	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; test $$n -le $(MAX_BIN)
 
 test:
-	go test -race ./...
+	go test -race -p 4 ./...
 
 fmt:
 	@out=$$(gofmt -l $(SRC)); test -z "$$out" || { echo "gofmt needed:"; echo "$$out"; exit 1; }
@@ -51,7 +51,7 @@ app: build
 	sh packaging/build.sh $(BIN) build
 
 e2e: build
-	go test -count=1 -tags e2e ./test/e2e/...
+	go test -count=1 -p 1 -tags e2e ./test/e2e/...
 
 clean:
 	rm -rf bin build

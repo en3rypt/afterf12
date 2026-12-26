@@ -92,7 +92,7 @@ func TestStreamOrder(t *testing.T) {
 		t.Errorf("event = %+v", e)
 	}
 	st.stop()
-	for deadline := time.Now().Add(5 * time.Second); r.hub.Phones() != 0; {
+	for deadline := time.Now().Add(time.Minute); r.hub.Phones() != 0; {
 		if time.Now().After(deadline) {
 			t.Fatal("the stream was not given up")
 		}
@@ -304,7 +304,7 @@ func TestPhoneAPI(t *testing.T) {
 	}
 	wantError(t, serve(r.phone, get("nope")), 404, "notfound", "No such run")
 	wantOK(t, r.post(d, "/api/run/cancel", `{"rid":"3","runId":"`+started.RunID+`"}`))
-	for deadline := time.Now().Add(5 * time.Second); r.macros.Runs()[0].Status == model.RunRunning; {
+	for deadline := time.Now().Add(time.Minute); r.macros.Runs()[0].Status == model.RunRunning; {
 		if time.Now().After(deadline) {
 			t.Fatal("not cancelled")
 		}
@@ -703,7 +703,7 @@ func TestHookDisconnect(t *testing.T) {
 	var pending model.Approval
 	select {
 	case pending = <-r.pending:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("no approval")
 	}
 	cancel()

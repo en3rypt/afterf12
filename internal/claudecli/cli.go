@@ -30,14 +30,16 @@ var (
 	errVersion   = errors.New("Claude Code didn't report a version")
 )
 
-const (
+// How long each kind of run may take. Tests lengthen these.
+var (
 	rosterLimit     = 5 * time.Second
 	versionLimit    = 5 * time.Second
 	stopLimit       = 15 * time.Second
 	backgroundLimit = 30 * time.Second
-	// pipeDelay bounds the wait for output still held open by a child of claude.
-	pipeDelay = time.Second
 )
+
+// pipeDelay bounds the wait for output still held open by a child of claude.
+const pipeDelay = time.Second
 
 var (
 	sessionIDPattern    = regexp.MustCompile(`^[a-z0-9]{4,16}$`)

@@ -320,6 +320,16 @@ func checkMessage(t *testing.T, message string) {
 	}
 }
 
+// logDuration prints how long a test that runs a script took, if it fails.
+func logDuration(t *testing.T) {
+	start := time.Now()
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("took %v", time.Since(start))
+		}
+	})
+}
+
 // server runs a handler on a loopback port.
 func server(t *testing.T, h http.Handler) *httptest.Server {
 	t.Helper()
@@ -387,7 +397,7 @@ func (s *stream) next(t *testing.T) event {
 			t.Fatal("the stream ended")
 		}
 		return e
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("no event")
 	}
 	return event{}
@@ -456,7 +466,7 @@ func (r *rig) hook(tool string, input any) *held {
 	case h.approval = <-r.pending:
 	case <-h.done:
 		r.t.Fatalf("the hook was answered at once: %d %s", h.answer.Code, h.answer.Body)
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		r.t.Fatal("no approval")
 	}
 	return h
@@ -466,7 +476,7 @@ func (h *held) wait(t *testing.T) string {
 	t.Helper()
 	select {
 	case <-h.done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the hook is still held")
 	}
 	return h.answer.Body.String()

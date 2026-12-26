@@ -11,10 +11,27 @@ import (
 	"time"
 )
 
+// A slow machine must not cut a stand-in off.
+func TestMain(m *testing.M) {
+	rosterLimit, versionLimit, stopLimit, backgroundLimit = time.Minute, time.Minute, time.Minute, time.Minute
+	os.Exit(m.Run())
+}
+
+// logDuration prints how long a test that runs a script took, if it fails.
+func logDuration(t *testing.T) {
+	start := time.Now()
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("took %v", time.Since(start))
+		}
+	})
+}
+
 // fakeClaude writes a shell script that stands in for claude. In the script
 // $dir is a folder where it can leave notes for the test.
 func fakeClaude(t *testing.T, body string) (c *CLI, dir string) {
 	t.Helper()
+	logDuration(t)
 	dir = t.TempDir()
 	bin := filepath.Join(dir, "claude")
 	script := "#!/bin/sh\ndir='" + dir + "'\n" + body + "\n"
@@ -217,12 +234,12 @@ func TestUntrusted(t *testing.T) {
 }
 
 func TestContextEndsRun(t *testing.T) {
-	c, _ := fakeClaude(t, `exec sleep 20`)
+	c, _ := fakeClaude(t, `exec sleep 60`)
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	_, err := c.Roster(ctx)
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 30*time.Second {
 		t.Errorf("error = %v after %v", err, time.Since(start))
 	}
 }

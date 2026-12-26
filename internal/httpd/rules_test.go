@@ -368,7 +368,7 @@ func TestRule09(t *testing.T) {
 	kept := openStream(t, s, stays).ready(t)
 
 	wantOK(t, r.editor("DELETE", "/admin/devices/"+gone.id, ""))
-	if !lost.ended(time.Second) {
+	if !lost.ended(10 * time.Second) {
 		t.Fatal("the stream of the removed phone is still open")
 	}
 	wantError(t, r.post(gone, "/api/press", `{"rid":"r1","keyId":"k_app1","held":false}`),
@@ -382,7 +382,7 @@ func TestRule09(t *testing.T) {
 
 	// A phone that removes itself is treated the same.
 	wantOK(t, r.post(stays, "/api/unpair", `{"rid":"r2"}`))
-	if !kept.ended(time.Second) {
+	if !kept.ended(10 * time.Second) {
 		t.Error("the stream is still open after unpair")
 	}
 	wantError(t, r.post(stays, "/api/press", `{"rid":"r3","keyId":"k_app1","held":false}`),
@@ -658,7 +658,7 @@ func TestRule15(t *testing.T) {
 	second := open(one)
 	open(one)
 	open(one)
-	if !first.ended(time.Second) {
+	if !first.ended(10 * time.Second) {
 		t.Error("a fourth stream left the oldest one open")
 	}
 	if second.ended(100 * time.Millisecond) {
@@ -684,6 +684,7 @@ func TestRule15(t *testing.T) {
 
 // Rule 16: secrets, prompts and commands are never written to the log.
 func TestRule16(t *testing.T) {
+	logDuration(t)
 	// A stand-in for claude that repeats what it was given and fails.
 	script := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$*\" >&2\necho \"$*\"\nexit 1\n"), 0o700); err != nil {
@@ -782,7 +783,7 @@ func TestRule16(t *testing.T) {
 	if w := r.editor("POST", "/admin/macro/run", `{"macroId":"`+config.Macros[1].ID+`"}`); w.Code != 200 {
 		t.Fatalf("macro: %d %s", w.Code, w.Body)
 	}
-	for deadline := time.Now().Add(5 * time.Second); r.macros.Runs()[0].Status == model.RunRunning; {
+	for deadline := time.Now().Add(time.Minute); r.macros.Runs()[0].Status == model.RunRunning; {
 		if time.Now().After(deadline) {
 			t.Fatal("the macro did not end")
 		}

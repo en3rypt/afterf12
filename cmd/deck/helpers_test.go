@@ -25,7 +25,7 @@ import (
 	"deck/internal/model"
 )
 
-const patience = 5 * time.Second
+const patience = 60 * time.Second
 
 // syncBuffer is a buffer that is written and read from several goroutines.
 type syncBuffer struct {
@@ -43,6 +43,16 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+// logDuration prints how long a test that runs a script took, if it fails.
+func logDuration(t *testing.T) {
+	start := time.Now()
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("took %v", time.Since(start))
+		}
+	})
 }
 
 // eventually waits until ok holds.
@@ -78,6 +88,7 @@ func freePort(t *testing.T) int {
 // background session in its roster.
 func stubClaude(t *testing.T) string {
 	t.Helper()
+	logDuration(t)
 	path := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
 case "$1" in

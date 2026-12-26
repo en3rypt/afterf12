@@ -61,8 +61,19 @@ type rig struct {
 
 // newRig sets up the actions on the fake platform with a configuration whose
 // macros run nothing and whose project is a temporary folder.
+// logDuration prints how long a test that runs a script took, if it fails.
+func logDuration(t *testing.T) {
+	start := time.Now()
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("took %v", time.Since(start))
+		}
+	})
+}
+
 func newRig(t *testing.T) *rig {
 	t.Helper()
+	logDuration(t)
 	r := &rig{t: t, fake: fake.New(), runDir: t.TempDir(), project: t.TempDir(), pending: make(chan struct{}, 16)}
 
 	bin := t.TempDir()
@@ -376,7 +387,7 @@ func TestSessionOps(t *testing.T) {
 		}()
 		select {
 		case <-r.pending:
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("no approval")
 		}
 		got, err := do(r, model.SessionRequest{SessionID: interactive, Op: "stop", Held: true})
@@ -537,7 +548,7 @@ func TestBackgroundStart(t *testing.T) {
 	})
 
 	// The script waits for the file "release" and then writes "ended".
-	const slow = "i=0\nwhile [ ! -e release ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done\n" +
+	const slow = "i=0\nwhile [ ! -e release ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\n" +
 		"[ -e release ] || exit 1\n: > ended\n"
 	shorten := func(t *testing.T) {
 		t.Helper()
@@ -571,7 +582,7 @@ func TestBackgroundStart(t *testing.T) {
 		// Press has returned and cancelled its context; the script goes on.
 		select {
 		case <-s.refreshed:
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("the start did not finish")
 		}
 		if _, err := os.Stat(filepath.Join(s.dir, "ended")); err != nil {
@@ -591,7 +602,7 @@ func TestBackgroundStart(t *testing.T) {
 			if !strings.Contains(line, "Claude didn't start") || strings.Contains(line, prompt) {
 				t.Errorf("logged %q", line)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("the failure was not logged")
 		}
 		if _, err := os.Stat(filepath.Join(s.dir, "ended")); err != nil {

@@ -331,6 +331,7 @@ func TestAdminMacro(t *testing.T) {
 }
 
 func TestAdminClaude(t *testing.T) {
+	logDuration(t)
 	bin := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho '9.8.7 (Claude Code)'\n"), 0o700); err != nil {
 		t.Fatal(err)

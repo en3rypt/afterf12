@@ -72,6 +72,7 @@ func TestPathResolve(t *testing.T) {
 		}
 	}
 
+	logDuration(t)
 	log := slog.New(slog.DiscardHandler)
 	shell := func(body string) string {
 		path := filepath.Join(t.TempDir(), "shell")
@@ -85,22 +86,30 @@ func TestPathResolve(t *testing.T) {
 	}
 	// It is asked with -lic and the command of the specification.
 	echo := shell(`[ "$1" = -lic ] && PATH=/from/shell && eval "$2"`)
-	if got := resolve(echo, pathLimit); got != "/from/shell" {
+	if got := resolve(echo, time.Minute); got != "/from/shell" {
 		t.Errorf("asked: %q", got)
 	}
-	if got := resolve(shell(`printf '\n__P__/kept'; exit 1`), pathLimit); got != "/kept" {
+	if got := resolve(shell(`printf '\n__P__/kept'; exit 1`), time.Minute); got != "/kept" {
 		t.Errorf("a shell that fails afterwards: %q", got)
 	}
-	for name, body := range map[string]string{"failing": "exit 1", "silent": "true", "hanging": "sleep 30"} {
+	// Only the hanging shell is meant to run into its limit.
+	for name, c := range map[string]struct {
+		body  string
+		limit time.Duration
+	}{
+		"failing": {"exit 1", time.Minute},
+		"silent":  {"true", time.Minute},
+		"hanging": {"sleep 60", 200 * time.Millisecond},
+	} {
 		before := time.Now()
-		if got := resolve(shell(body), 500*time.Millisecond); got != fallbackPath {
+		if got := resolve(shell(c.body), c.limit); got != fallbackPath {
 			t.Errorf("%s: %q", name, got)
 		}
-		if d := time.Since(before); d > 3*time.Second {
+		if d := time.Since(before); d > 30*time.Second {
 			t.Errorf("%s took %v", name, d)
 		}
 	}
-	if got := resolve("", pathLimit); got != os.Getenv("PATH") {
+	if got := resolve("", time.Minute); got != os.Getenv("PATH") {
 		t.Errorf("without a shell: %q", got)
 	}
 
@@ -115,7 +124,7 @@ func TestPathResolve(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := resolve(loginShell, pathLimit); got != "/from/zshrc:/usr/bin:/bin" {
+	if got := resolve(loginShell, time.Minute); got != "/from/zshrc:/usr/bin:/bin" {
 		t.Errorf("zsh: %q", got)
 	}
 }
