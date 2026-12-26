@@ -109,6 +109,23 @@ func (s *shower) show(v string) string {
 	return v[:n]
 }
 
+const maxLines = 2000 // lines of a shown body
+
+// showBody is show for a body, which is also cut after maxLines lines.
+func (s *shower) showBody(v string) string {
+	v = s.show(v)
+	at := 0
+	for range maxLines {
+		i := strings.IndexByte(v[at:], '\n')
+		if i < 0 {
+			return v
+		}
+		at += i + 1
+	}
+	s.cut = true
+	return v[:at-1]
+}
+
 // toolInput gives access to the fields of a tool_input object.
 type toolInput map[string]json.RawMessage
 
@@ -300,7 +317,7 @@ func newPending(in model.HookInput, name, project string) (*pending, bool) {
 	}
 
 	a.Title = s.show(title)
-	a.Body = s.show(body)
+	a.Body = s.showBody(body)
 	a.BodyKind = bodyKind
 	a.Reason = s.show(reason)
 	if a.Kind == model.KindTool {

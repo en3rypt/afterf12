@@ -688,6 +688,62 @@ func TestTruncated(t *testing.T) {
 
 func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "") == s }
 
+func TestBodyLineLimit(t *testing.T) {
+	// numbered returns n lines without a final newline.
+	numbered := func(n int) string { return strings.Repeat("x\n", n-1) + "x" }
+	suggestions := []any{map[string]any{"type": "setMode", "mode": "acceptEdits"}}
+	command := func(body string) []byte {
+		return with(t, "permission-bash", map[string]any{
+			"tool_input": map[string]any{"command": body}, "permission_suggestions": suggestions,
+		})
+	}
+	// The diff of a new file has a header line above the lines of the content.
+	write := func(content string) []byte {
+		return with(t, "permission-write", map[string]any{
+			"tool_input":             map[string]any{"file_path": "/Users/me/Work/web/long.txt", "content": content},
+			"permission_suggestions": suggestions,
+		})
+	}
+	cases := []struct {
+		name string
+		body []byte
+		cut  bool
+		tier string
+	}{
+		{"command of 2000 lines", command(numbered(maxLines)), false, "hold"},
+		{"command of 2001 lines", command(numbered(maxLines + 1)), true, "hold"},
+		{"command of 2000 lines and a final newline", command(numbered(maxLines) + "\n"), true, "hold"},
+		{"diff of 2000 lines", write(numbered(maxLines - 1)), false, "tap"},
+		{"diff of 2001 lines", write(numbered(maxLines)), true, "hold"},
+	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		zero := 0
+		for _, tc := range cases {
+			c, a := h.holdRequest(tc.body)
+			if n := strings.Count(a.Body, "\n") + 1; n != maxLines {
+				t.Errorf("%s: %d lines", tc.name, n)
+			}
+			if a.Truncated != tc.cut || a.Tier != tc.tier || (len(a.Always) == 0) != tc.cut {
+				t.Errorf("%s: truncated=%v tier=%s always=%v", tc.name, a.Truncated, a.Tier, a.Always)
+			}
+			if tc.cut {
+				for _, refused := range []model.Decision{
+					{Choice: "allow", Held: true}, {Choice: "always", Held: true, Suggestion: &zero},
+				} {
+					if err := h.b.Decide(a.ID, refused); err != ErrInvalid {
+						t.Errorf("%s, %s: %v", tc.name, refused.Choice, err)
+					}
+				}
+				h.decide(a.ID, model.Decision{Choice: "deny"})
+			} else {
+				h.decide(a.ID, model.Decision{Choice: "allow", Held: true})
+			}
+			c.reply(t)
+		}
+	})
+}
+
 func TestAnswerValidation(t *testing.T) {
 	input := map[string]any{"questions": []any{
 		map[string]any{"question": "One\u202E?", "multiSelect": false, "options": []any{

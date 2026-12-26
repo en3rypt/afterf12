@@ -18,8 +18,8 @@
 .ap-body[data-body="command"] { counter-reset: ln; }
 [data-body="command"] .ln { position: relative; padding-left: 32px; text-indent: 0; counter-increment: ln; }
 [data-body="command"] .ln::before {
-  content: counter(ln); position: absolute; top: 0; left: 0; width: 26px;
-  color: var(--faint); font-size: 11px; text-align: right;
+  content: counter(ln); position: absolute; top: 0; left: 0; width: 28px;
+  color: var(--faint); font-size: 11px; text-align: right; white-space: nowrap;
 }
 .ln[data-t="add"] { color: var(--ok); }
 .ln[data-t="del"] { color: var(--bad); }
