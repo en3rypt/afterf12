@@ -6,7 +6,7 @@ const OFF = "Claude isn't connected. Sessions are listed, but you can't approve 
 const ON = 'Claude is connected. Approvals appear on your phone while the deck is open.';
 const NOT_FOUND = "Claude Code wasn't found on this computer.";
 const MANAGED = 'Your company manages Claude settings on this computer. Check with IT before turning this on.';
-const BLOCKED = "Your company's Claude settings don't allow added hooks.";
+const BLOCKED = "Claude settings on this computer don't allow added hooks.";
 const LOGI = 'Logi Options+ also has Claude hooks here. You can leave them. '
   + 'If phone answers arrive late, remove them in Logi Options+.';
 
@@ -93,9 +93,8 @@ export function mount(root, { api, config, save }) {
     policy.textContent = blocked ? BLOCKED : MANAGED;
     policy.hidden = !(blocked || (status.policy === 'managed' && !status.installed));
 
-    show.hidden = status.installed || plan !== null;
-    planBox.hidden = status.installed || plan === null;
-    turnOn.hidden = blocked;
+    show.hidden = status.installed || plan !== null || blocked;
+    planBox.hidden = status.installed || plan === null || blocked;
     if (plan) {
       planPath.textContent = plan.path;
       planEvents.textContent = plan.added.join(', ');

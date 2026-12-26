@@ -37,6 +37,29 @@ let timer = 0;
 let sending = false;
 let unsent = false;
 let conflict = false;
+let failure = null; // why the last save failed
+let waiters = [];   // callers of whenSaved
+
+function whenSaved() {
+  if (signedOut) {
+    return Promise.reject({ code: 'auth', message: 'Open the editor from the menu bar icon.', path: '' });
+  }
+  if (conflict) return Promise.reject(failure);
+  if (!sending && !unsent) return failure ? Promise.reject(failure) : Promise.resolve();
+  const done = new Promise((resolve, reject) => { waiters.push({ resolve, reject }); });
+  clearTimeout(timer);
+  flush();
+  return done;
+}
+
+function settle() {
+  const list = waiters;
+  waiters = [];
+  for (const w of list) {
+    if (failure) w.reject(failure);
+    else w.resolve();
+  }
+}
 
 function onSignedOut() {
   if (signedOut) return;
@@ -55,6 +78,7 @@ function save(next) {
   config = next;
   if (conflict || signedOut) return;
   unsent = true;
+  failure = null;
   status('Saving');
   clearTimeout(timer);
   timer = setTimeout(flush, SAVE_DELAY);
@@ -65,12 +89,14 @@ async function flush() {
   timer = 0;
   if (sending || !unsent || conflict || signedOut) return;
   sending = true;
+  failure = null;
   unsent = false;
   status('Saving');
   try {
     ({ rev } = await api.put('/admin/config', { rev, config }));
     if (!unsent) status('Saved');
   } catch (err) {
+    failure = err;
     if (err.code === 'conflict') {
       conflict = true;
       clearTimeout(timer);
@@ -85,7 +111,14 @@ async function flush() {
     }
   }
   sending = false;
-  if (unsent && !timer) flush();
+  if (unsent && !conflict && !signedOut) {
+    if (!timer || waiters.length) {
+      clearTimeout(timer);
+      flush();
+    }
+  } else {
+    settle();
+  }
 }
 
 function unmount() {
@@ -106,7 +139,7 @@ function show() {
   const screen = el('div', { class: 'screen' });
   view.append(screen);
   view.scrollTop = 0;
-  page = { id, handle: module.mount(screen, { api, config, save }) };
+  page = { id, handle: module.mount(screen, { api, config, save, whenSaved }) };
 }
 
 function build() {
@@ -130,11 +163,12 @@ function build() {
 }
 
 async function start() {
-  const code = /^#c=(.*)$/.exec(location.hash)?.[1];
-  if (code !== undefined) {
+  const link = /^#c=([^&]*)(?:&p=([a-z]+))?$/.exec(location.hash);
+  if (link) {
     // The code works once, so it leaves the address bar at once.
-    history.replaceState(null, '', location.pathname + location.search);
-    const { token } = await api.post('/admin/login', { code });
+    const target = link[2] ? `#${link[2]}` : '';
+    history.replaceState(null, '', location.pathname + location.search + target);
+    const { token } = await api.post('/admin/login', { code: link[1] });
     sessionStorage.setItem('deck.token', token);
   }
   ({ rev, config } = await api.get('/admin/config'));
