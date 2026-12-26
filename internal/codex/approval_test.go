@@ -114,7 +114,13 @@ func TestWholeInput(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tool, input, title, kind string
 	}{
-		"listed fields":        {"Bash", `{"command":"ls","description":"d","sandbox_permissions":"use_default"}`, command, "command"},
+		"listed fields":     {"Bash", `{"command":"ls","description":"d","sandbox_permissions":"require_escalated"}`, "Run a command outside the sandbox", "command"},
+		"sandbox default":   {"Bash", `{"command":"ls","description":"d","sandbox_permissions":"use_default"}`, command, "json"},
+		"sandbox with more": {"Bash", `{"command":"ls","sandbox_permissions":"with_additional_permissions"}`, command, "json"},
+		"sandbox empty":     {"Bash", `{"command":"ls","sandbox_permissions":""}`, command, "json"},
+		"sandbox null":      {"Bash", `{"command":"ls","sandbox_permissions":null}`, command, "json"},
+		"sandbox and network": {"Bash", `{"command":"ls","description":"network-access h","sandbox_permissions":"use_default"}`,
+			"Allow network access", "json"},
 		"no description":       {"Bash", `{"command":"ls"}`, command, "command"},
 		"another field":        {"Bash", `{"command":"ls","workdir":"/"}`, command, "json"},
 		"another field, empty": {"Bash", `{"command":"ls","additional_permissions":null}`, command, "json"},
@@ -135,6 +141,9 @@ func TestWholeInput(t *testing.T) {
 		"patch with more":       {"apply_patch", `{"command":"*** Begin Patch\n*** Delete File: a\n*** End Patch","workdir":"/"}`, "Change files", "json"},
 		"broken patch":          {"apply_patch", `{"command":"*** Begin Patch\nx\n*** End Patch"}`, "Change files", "json"},
 		"patch not a string":    {"apply_patch", `{"command":["apply_patch"]}`, "Change files", "json"},
+		"patch with bare parts": {"apply_patch", `{"command":"*** Begin Patch\n*** Update File: a\n@@\n\n-1\n+2\n@@\n+3\n*** End Patch"}`, "Change files", "diff"},
+		"empty line after add":  {"apply_patch", `{"command":"*** Begin Patch\n*** Add File: a\n+1\n\n+2\n*** End Patch"}`, "Change files", "json"},
+		"empty line after del":  {"apply_patch", `{"command":"*** Begin Patch\n*** Delete File: a\n\n*** End Patch"}`, "Change files", "json"},
 		"mcp without its parts": {"mcp__alone", `{}`, "Use mcp__alone", "json"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -143,6 +152,12 @@ func TestWholeInput(t *testing.T) {
 				c, a := h.holdRequest(Source, request(t, tc.tool, json.RawMessage(tc.input)))
 				if a.Title != tc.title || a.BodyKind != tc.kind {
 					t.Errorf("title %q, kind %q", a.Title, a.BodyKind)
+				}
+				if a.Tier != model.TierHold {
+					t.Errorf("tier %q", a.Tier)
+				}
+				if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != agents.ErrHold {
+					t.Errorf("allow without a hold: %v", err)
 				}
 				if tc.kind == "json" {
 					var compact, out bytes.Buffer

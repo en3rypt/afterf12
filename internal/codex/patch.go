@@ -1,6 +1,9 @@
 package codex
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // The marks around a patch of apply_patch.
 const (
@@ -8,11 +11,18 @@ const (
 	patchEnd   = "*** End Patch"
 )
 
+// The headers that start a section, one for each file of a patch.
+const (
+	patchUpdate = "*** Update File: "
+	patchAdd    = "*** Add File: "
+	patchDelete = "*** Delete File: "
+)
+
 // patchHeaders are the lines that name a file, and how the diff names it.
 var patchHeaders = []struct{ mark, before, after string }{
-	{"*** Update File: ", "@ ", ""},
-	{"*** Add File: ", "@ ", " (new)"},
-	{"*** Delete File: ", "@ ", " (deleted)"},
+	{patchUpdate, "@ ", ""},
+	{patchAdd, "@ ", " (new)"},
+	{patchDelete, "@ ", " (deleted)"},
 	{"*** Move to: ", "@ moved to ", ""},
 }
 
@@ -25,10 +35,21 @@ func patchDiff(patch string) (string, bool) {
 		return "", false
 	}
 	var out []string
+	update := false // inside an Update File section
 	for _, line := range lines[1 : len(lines)-1] {
+		// Only there may an empty context line come without its space.
+		if line == "" && update {
+			line = " "
+		}
 		shown, ok := patchLine(line)
 		if !ok {
 			return "", false
+		}
+		switch {
+		case strings.HasPrefix(line, patchUpdate):
+			update = true
+		case strings.HasPrefix(line, patchAdd), strings.HasPrefix(line, patchDelete):
+			update = false
 		}
 		out = append(out, shown)
 	}
@@ -42,6 +63,8 @@ func patchLine(line string) (string, bool) {
 		return "", false
 	case line[0] == '+' || line[0] == '-' || line[0] == ' ':
 		return line, true
+	case strings.TrimRightFunc(line, unicode.IsSpace) == "@@":
+		return " @@", true
 	case strings.HasPrefix(line, "@@ ") || line == "*** End of File":
 		return " " + line, true
 	}

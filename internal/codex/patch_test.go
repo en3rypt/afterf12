@@ -20,7 +20,9 @@ func TestPatchLines(t *testing.T) {
 		" ":                         " ",
 		" @ not a header":           " @ not a header",
 		"@@ func main() {":          " @@ func main() {",
-		"@@ ":                       " @@ ",
+		"@@":                        " @@",
+		"@@ ":                       " @@",
+		"@@ \t\r":                   " @@",
 		"*** End of File":           " *** End of File",
 	} {
 		if got, ok := patchDiff(wrap(line)); !ok || got != want {
@@ -37,6 +39,28 @@ func TestPatchLines(t *testing.T) {
 	}
 }
 
+// Bare @@ parts and empty context lines, as Codex's own parser takes them.
+func TestPatchBarePartsAndEmptyLines(t *testing.T) {
+	for name, tc := range map[string]struct{ lines, want string }{
+		"several parts": {
+			"*** Update File: a.go\n@@\n package a\n\n-var x = 1\n+var x = 2\n@@ \n\n func f() {\n-\n+\treturn\n@@\t\n-old\n+new\n\n*** End of File",
+			"@ a.go\n @@\n package a\n \n-var x = 1\n+var x = 2\n @@\n \n func f() {\n-\n+\treturn\n @@\n-old\n+new\n \n *** End of File",
+		},
+		"right after the header": {"*** Update File: a\n\n+1", "@ a\n \n+1"},
+		"after a move":           {"*** Update File: a\n*** Move to: b\n\n+1", "@ a\n@ moved to b\n \n+1"},
+		"after the end of file":  {"*** Update File: a\n+1\n*** End of File\n\n@@\n+2", "@ a\n+1\n *** End of File\n \n @@\n+2"},
+		"before the next file":   {"*** Update File: a\n+1\n\n*** Add File: b\n+2", "@ a\n+1\n \n@ b (new)\n+2"},
+		"a later update": {
+			"*** Add File: a\n+1\n*** Update File: b\n@@\n\n+2",
+			"@ a (new)\n+1\n@ b\n @@\n \n+2",
+		},
+	} {
+		if got, ok := patchDiff(wrap(tc.lines)); !ok || got != tc.want {
+			t.Errorf("%s: %v\n got %q\nwant %q", name, ok, got, tc.want)
+		}
+	}
+}
+
 func TestBrokenPatches(t *testing.T) {
 	for name, patch := range map[string]string{
 		"nothing":                "",
@@ -48,9 +72,14 @@ func TestBrokenPatches(t *testing.T) {
 		"an empty line after":    wrap("+1") + "\n\n",
 		"windows line ends":      "*** Begin Patch\r\n+1\r\n*** End Patch\r\n",
 		"a space after the mark": "*** Begin Patch \n+1\n*** End Patch",
-		"a bare @@":              wrap("*** Update File: a\n@@\n-1\n+2"),
 		"@@ without a space":     wrap("@@x"),
-		"an empty line":          wrap("*** Update File: a\n-1\n\n+2"),
+		"an empty line first":    wrap("\n+1"),
+		"an empty line, no file": wrap("+1\n\n+2"),
+		"empty line after add":   wrap("*** Add File: a\n+1\n\n+2"),
+		"empty line after del":   wrap("*** Delete File: a\n"),
+		"add after an update":    wrap("*** Update File: a\n+1\n*** Add File: b\n\n+2"),
+		"delete after an update": wrap("*** Update File: a\n+1\n*** Delete File: b\n"),
+		"a space before @@":      wrap("\t@@"),
 		"plain text":             wrap("*** Add File: a\n+1\nrm -rf /"),
 		"an unknown mark":        wrap("*** Environment ID: remote\n*** Add File: a"),
 		"a second begin":         wrap("*** Begin Patch"),

@@ -91,13 +91,16 @@ func newRequest(in hookInput) (agent.Request, bool) {
 	case toolBash:
 		title = "Run a command"
 		description, _ := fields.str("description")
-		if sandbox, _ := fields.str("sandbox_permissions"); sandbox == "require_escalated" {
+		sandbox, asked := fields.str("sandbox_permissions")
+		escalated := sandbox == "require_escalated"
+		if escalated {
 			title = "Run a command outside the sandbox"
 		} else if strings.HasPrefix(description, "network-access ") {
 			title = "Allow network access"
 		}
 		command, ok := fields.str("command")
-		if !ok || !fields.only("command", "description", "sandbox_permissions") {
+		// Any other sandbox_permissions asks for something no title names.
+		if !ok || !fields.only("command", "description", "sandbox_permissions") || asked && !escalated {
 			whole()
 			break
 		}
