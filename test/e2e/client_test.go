@@ -120,8 +120,9 @@ type (
 		Name   string `json:"name"`
 		Inst   string `json:"inst"`
 		Device struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
+			ID   string   `json:"id"`
+			Name string   `json:"name"`
+			May  []string `json:"may"`
 		} `json:"device"`
 	}
 	keyView struct {
@@ -175,6 +176,7 @@ type (
 		Tier      string `json:"tier"`
 	}
 	approvalsEvent struct {
+		Rev   int            `json:"rev"`
 		Items []approvalView `json:"items"`
 	}
 )
@@ -314,14 +316,21 @@ func (d *deck) adminTry(t *testing.T, method, path string, body any) (int, []byt
 }
 
 type device struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Online bool   `json:"online"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Online bool     `json:"online"`
+	May    []string `json:"may"`
 }
 
 func (d *deck) devices(t *testing.T) []device {
 	t.Helper()
 	return decode[[]device](t, d.admin(t, "GET", "/admin/devices", nil))
+}
+
+// setMay changes in the editor what a phone may do; none is "View only".
+func (d *deck) setMay(t *testing.T, id string, may ...string) {
+	t.Helper()
+	d.admin(t, "PATCH", "/admin/devices/"+id, map[string]any{"may": append([]string{}, may...)})
 }
 
 // offer asks the editor's API for a pairing code and returns a phone that has
@@ -332,15 +341,28 @@ func (d *deck) offer(t *testing.T) *phone {
 	return d.offerAt(t, d.phoneURL(""), d.client)
 }
 
+// offerMay is offer for a phone that gets the given rights; none is "View only".
+func (d *deck) offerMay(t *testing.T, may ...string) *phone {
+	t.Helper()
+	return d.offerWith(t, d.phoneURL(""), d.client, map[string]any{"may": append([]string{}, may...)})
+}
+
 // offerAt is offer for a phone that reaches the program at base, through client.
 // The pairing address must start with base.
 func (d *deck) offerAt(t *testing.T, base string, client phoneHTTP) *phone {
+	t.Helper()
+	// Without a body, the phone gets full control.
+	return d.offerWith(t, base, client, nil)
+}
+
+// offerWith is offerAt with the body of the request for the code.
+func (d *deck) offerWith(t *testing.T, base string, client phoneHTTP, body any) *phone {
 	t.Helper()
 	answer := decode[struct {
 		PairID string `json:"pairId"`
 		URL    string `json:"url"`
 		QR     string `json:"qr"`
-	}](t, d.admin(t, "POST", "/admin/pair", nil))
+	}](t, d.admin(t, "POST", "/admin/pair", body))
 	rest, ok := strings.CutPrefix(answer.URL, base+"/#p=")
 	if !ok {
 		t.Fatalf("pairing address does not start with %s", base+"/#p=")

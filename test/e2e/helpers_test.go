@@ -46,11 +46,12 @@ var (
 )
 
 // claudeScript prints the roster from the file that E2E_ROSTER names, which the
-// test edits.
+// test edits. Each session it is told to stop, it notes beside that file.
 const claudeScript = `#!/bin/sh
 case "$1" in
   agents) exec /bin/cat "$E2E_ROSTER" ;;
   --version) echo '0.0.0 (stand-in)' ;;
+  stop) echo "$2" >> "$E2E_ROSTER.stopped" ;;
   *) exit 1 ;;
 esac
 `
