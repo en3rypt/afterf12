@@ -270,6 +270,7 @@ func TestPermissionFixtures(t *testing.T) {
 		base := func(a model.Approval) model.Approval {
 			a.SessionID, a.Session, a.Project, a.Cwd = session, "API refactor", "web", "/Users/me/Work/web"
 			a.CreatedAt, a.ExpiresAt = model.Ms(now), model.Ms(now.Add(agents.HandoffHold))
+			a.Source, a.Stop = model.SourceClaude, true
 			return a
 		}
 		testRule := model.List[model.AlwaysChoice]{{Index: 0, Label: "npm test"}}
@@ -1281,7 +1282,7 @@ func TestNonDecisionBodiesEmpty(t *testing.T) {
 func TestEvents(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
-		base := agents.Event{SessionID: session, Cwd: "/Users/me/Work/web"}
+		base := agents.Event{Source: "claude", SessionID: session, Cwd: "/Users/me/Work/web"}
 		event := func(name, detail string) agents.Event {
 			e := base
 			e.Name, e.Detail = name, detail
@@ -1514,7 +1515,7 @@ func TestReleasedEvent(t *testing.T) {
 				var want []agents.Event
 				if tc.released {
 					want = []agents.Event{{
-						SessionID: session, Cwd: "/Users/me/Work/web", Name: agents.EvReleased,
+						Source: "claude", SessionID: session, Cwd: "/Users/me/Work/web", Name: agents.EvReleased,
 						AgentID: agent, Entry: "cli", Pid: 4321,
 					}}
 				}

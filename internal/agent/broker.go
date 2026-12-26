@@ -36,7 +36,7 @@ type Notifier interface{ Notify(model.Approval) }
 // Options connects a Broker to the rest of the program.
 type Options struct {
 	Adapters []Adapter
-	Hold     func(source string) string
+	Hold     func(source string) string // a hold of the configuration, or HoldOff
 	Phones   func() int
 	Describe func(sessionID, cwd string) (name, project string)
 	Notify   Notifier               // may be nil
@@ -48,6 +48,7 @@ type Options struct {
 // pending is one held permission request.
 type pending struct {
 	approval model.Approval
+	source   string // the agent that asked
 	session  string // as received
 	tool     string // as received
 	agent    string // agent_id, empty for the main agent
@@ -140,7 +141,7 @@ func (p *pending) decide(d model.Decision) ([]byte, error) {
 		if reply, ok = p.request.Answer(d.Answers); !ok {
 			return nil, ErrInvalid
 		}
-	case d.Choice == "deny":
+	case d.Choice == "deny" && (!d.Interrupt || p.approval.Stop):
 		return p.deny(d.Message, d.Interrupt), nil
 	case d.Choice == "release":
 		return nil, nil
@@ -160,6 +161,23 @@ func (p *pending) deny(msg string, stop bool) []byte {
 		msg = string(r[:maxMessage])
 	}
 	return p.request.Deny(msg, stop)
+}
+
+// Can says what the agent source is able to do; nothing if it is unknown.
+func (b *Broker) Can(source string) Can {
+	if a := b.adapter(source); a != nil {
+		return a.Can()
+	}
+	return Can{}
+}
+
+// adapter returns the adapter of source, or nil.
+func (b *Broker) adapter(source string) Adapter {
+	i := slices.IndexFunc(b.o.Adapters, func(a Adapter) bool { return a.Source() == source })
+	if i < 0 {
+		return nil
+	}
+	return b.o.Adapters[i]
 }
 
 // RequestStop stops a session. If it has pending prompts they are denied with

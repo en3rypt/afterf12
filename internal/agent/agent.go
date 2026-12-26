@@ -10,13 +10,20 @@ import (
 	"deck/internal/model"
 )
 
+// HoldOff is what Options.Hold returns to leave every permission request of an
+// agent to the computer. It is not a value of the configuration.
+const HoldOff = "off"
+
 // EvReleased is the name of the Event sent when a permission request goes back
 // to the computer. It is not a hook.
 const EvReleased = "Released"
 
 // Event is one hook event.
 type Event struct {
-	Source, SessionID, Cwd, Name, AgentID, Entry string // Name = hook event name or EvReleased
+	// Source is set by the Broker from the address of the hook, and a
+	// SessionID fits it: see HandleHook. Name is a hook event name or
+	// EvReleased.
+	Source, SessionID, Cwd, Name, AgentID, Entry string
 	Pid                                          int
 	Detail                                       string // notification type, error or reason
 	Background                                   bool
@@ -27,7 +34,7 @@ type Can struct{ Always, Stop, Race bool } // Stop: a running session, and "deny
 
 // Request is a permission request that can be shown, and the replies to it.
 type Request struct {
-	Approval model.Approval // without ID, source, session, project and times
+	Approval model.Approval // without ID, source, stop, session, project and times
 	Allow    func() []byte
 	Always   func(index int) ([]byte, bool)
 	Answer   func(answers map[string]string) ([]byte, bool)

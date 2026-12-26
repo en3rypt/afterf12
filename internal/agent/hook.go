@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"slices"
+	"strings"
 	"time"
 
 	"deck/internal/model"
@@ -42,21 +42,22 @@ func (b *Broker) HandleHook(w http.ResponseWriter, r *http.Request, source, even
 		}
 		return
 	}
-	i := slices.IndexFunc(b.o.Adapters, func(a Adapter) bool { return a.Source() == source })
-	if i < 0 {
+	adapter := b.adapter(source)
+	if adapter == nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	adapter := b.o.Adapters[i]
 	c, ok := adapter.Parse(event, body, r.Header)
-	if !ok {
+	// The address alone says which agent this is.
+	c.Event.Source = source
+	if !ok || !fits(source, c.Event.SessionID) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	b.o.Log.Info("hook", "event", event, "session", c.Event.SessionID, "tool", c.Tool, "entry", c.Event.Entry)
 
 	if c.Request != nil {
-		writeReply(w, b.permission(r.Context(), source, c))
+		writeReply(w, b.permission(r.Context(), adapter, c))
 		return
 	}
 	reply := b.apply(adapter, c)
@@ -64,10 +65,20 @@ func (b *Broker) HandleHook(w http.ResponseWriter, r *http.Request, source, even
 	writeReply(w, reply)
 }
 
+// fits reports whether a session ID is one that the agent source may name:
+// Claude's hold no "/", and those of any other agent start with "<source>/". So
+// the IDs of two agents are never equal.
+func fits(source, sessionID string) bool {
+	if source == model.SourceClaude {
+		return !strings.Contains(sessionID, "/")
+	}
+	return strings.HasPrefix(sessionID, source+"/")
+}
+
 // apply takes in an event other than a permission request and returns the reply.
 func (b *Broker) apply(adapter Adapter, c Call) []byte {
 	ev := c.Event
-	sameSession := func(p *pending) bool { return p.session == ev.SessionID }
+	sameSession := func(p *pending) bool { return p.source == ev.Source && p.session == ev.SessionID }
 
 	switch ev.Name {
 	case evPreToolUse:
@@ -98,11 +109,17 @@ func (b *Broker) apply(adapter Adapter, c Call) []byte {
 
 // permission holds a permission request until it is answered and returns the
 // reply.
-func (b *Broker) permission(ctx context.Context, source string, c Call) []byte {
+func (b *Broker) permission(ctx context.Context, adapter Adapter, c Call) []byte {
 	ev := c.Event
 	b.o.OnEvent(ev)
 
-	handoff := b.o.Hold(source) != model.HoldRace && !c.Race
+	hold := b.o.Hold(ev.Source)
+	if hold == HoldOff {
+		return nil
+	}
+	can := adapter.Can()
+	// An agent that shows no prompt of its own meanwhile is held phone first.
+	handoff := !can.Race || hold != model.HoldRace && !c.Race
 	if handoff && b.o.Phones() == 0 {
 		b.released(ev)
 		return nil
@@ -113,7 +130,7 @@ func (b *Broker) permission(ctx context.Context, source string, c Call) []byte {
 	}
 
 	name, project := b.o.Describe(ev.SessionID, ev.Cwd)
-	p, ok := newPending(c, name, project)
+	p, ok := newPending(c, can, name, project)
 	if !ok {
 		b.released(ev)
 		return nil
@@ -151,12 +168,13 @@ func (b *Broker) permission(ctx context.Context, source string, c Call) []byte {
 // newPending has the request of c built and fills in what every agent's
 // approval has. It reports false if the request cannot be shown, which leaves it
 // to the computer.
-func newPending(c Call, name, project string) (*pending, bool) {
+func newPending(c Call, can Can, name, project string) (*pending, bool) {
 	request, ok := c.Request(name, project)
 	if !ok {
 		return nil, false
 	}
 	p := &pending{
+		source:  c.Event.Source,
 		session: c.Event.SessionID,
 		tool:    c.Tool,
 		agent:   c.Event.AgentID,
@@ -168,6 +186,8 @@ func newPending(c Call, name, project string) (*pending, bool) {
 	*a = request.Approval
 	a.ID = model.NewToken(16)
 	a.SessionID = c.Event.SessionID
+	a.Source = c.Event.Source
+	a.Stop = can.Stop
 	var s Shower
 	a.Session = s.Show(name)
 	a.Project = s.Show(project)

@@ -24,6 +24,9 @@ const terminalID = "com.apple.Terminal"
 const itermID = "com.googlecode.iterm2"
 
 // itermSession is iTerm2's session ID, such as w0t1p0:<UUID>.
+// errStopThere refuses to stop a session from the phone.
+var errStopThere = &Error{model.ErrUnsupported, "Stop it at the computer"}
+
 var itermSession = regexp.MustCompile(`^w[0-9]{1,4}t[0-9]{1,4}p[0-9]{1,4}:[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$`)
 
 // itermLink returns the link that shows the iTerm2 tab a process runs in, or "".
@@ -220,6 +223,11 @@ func (a *Actions) jump(ctx context.Context, info sessions.Info) error {
 	}
 	app, openCwd, err := p.OwnerApp(info.PID, info.Cwd)
 	if err != nil {
+		// Codex usually runs in a shared background process, which may have no
+		// window above it.
+		if info.Source() == model.SourceCodex {
+			return &caused{&Error{model.ErrFailed, "Open it at the computer"}, err}
+		}
 		return err
 	}
 	if err := p.OpenApp(ctx, app.ID); err != nil {
@@ -245,6 +253,9 @@ func (a *Actions) jump(ctx context.Context, info sessions.Info) error {
 func (a *Actions) stop(ctx context.Context, info sessions.Info) (model.ActionResponse, error) {
 	var none model.ActionResponse
 	done := model.ActionResponse{Status: statusOK}
+	if !a.d.Broker.Can(info.Source()).Stop {
+		return none, errStopThere
+	}
 	if info.Kind == kindBackground {
 		cli, err := claudeOf(a.d.CLI)
 		if err == nil {
@@ -257,7 +268,7 @@ func (a *Actions) stop(ctx context.Context, info sessions.Info) (model.ActionRes
 		return done, nil
 	}
 	if !claude.InteractiveStop {
-		return none, &Error{model.ErrUnsupported, "Stop it at the computer"}
+		return none, errStopThere
 	}
 	if !a.d.Broker.RequestStop(info.ID) {
 		a.d.Sessions.SetStopping(info.ID, true)

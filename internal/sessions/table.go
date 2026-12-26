@@ -1,12 +1,19 @@
-// Package sessions keeps the table of Claude sessions that the phone shows: it
-// merges hook events, the roster and the pending approvals, and gives every
+// Package sessions keeps the table of agent sessions that the phone shows: it
+// merges hook events, Claude's roster and the pending approvals, and gives every
 // session a slot that it keeps for life.
+//
+// The ID of a session says which agent it belongs to: Claude's hold no "/", and
+// those of any other agent start with "<source>/" (agent.Broker checks it). The
+// roster, the rule for a session that is missing in it and the takeover of a
+// slot by process are Claude's alone.
 package sessions
 
 import (
 	"cmp"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +39,7 @@ const (
 const (
 	doneLimit    = 30 * time.Minute // done status, and finished background sessions
 	silenceLimit = 10 * time.Minute // without a good roster
+	eventLimit   = 2 * time.Hour    // without events, before a session with no roster goes
 	idleAfter    = 5 * time.Second  // without events, before a roster "idle" ends busy
 	stopTTL      = 10 * time.Minute // the life of the broker's stop flag
 	staleRoster  = 5 * time.Second  // a roster read before a session ended may still list it
@@ -48,9 +56,15 @@ type Info struct {
 	Slot                         int
 }
 
+// Source names the agent of the session.
+func (i Info) Source() string { return sourceOf(i.ID) }
+
 // record is one session the table knows, listed or not.
 type record struct {
 	id, cwd   string
+	source    string // the agent
+	number    int    // its place among that agent's sessions in one folder, from 1; not Claude
+	numbered  string // the folder that number was given for
 	pid       int
 	slot      int // noSlot while not listed
 	startedAt int64
@@ -138,7 +152,9 @@ func (t *Table) apply(e agent.Event, now time.Time) {
 	if e.Cwd != "" && r.entry.Cwd == "" && (e.AgentID == "" || r.cwd == "") {
 		r.cwd = e.Cwd
 	}
-	if !known && r.pid > 0 {
+	t.number(r)
+	// Other agents run many sessions in one background process.
+	if !known && r.pid > 0 && r.ofClaude() {
 		t.takeOver(r, nil, now)
 	}
 
@@ -173,6 +189,10 @@ func (t *Table) apply(e agent.Event, now time.Time) {
 		r.busy, r.failed = false, true
 	case "Interrupt":
 		r.busy = false
+		// Without a roster, an interrupted turn leaves no earlier "done" behind.
+		if !r.ofClaude() {
+			r.stoppedAt = time.Time{}
+		}
 	}
 	switch e.Name {
 	case "UserPromptSubmit", "PreToolUse", "Stop", "StopFailure", "Interrupt", "Notification":
@@ -206,7 +226,8 @@ func (t *Table) setRoster(entries []claudecli.Entry, err error, now time.Time) {
 	listed := map[string]claudecli.Entry{}
 	var order []string
 	for _, e := range entries {
-		if _, gone := t.ended[e.SessionID]; e.SessionID == "" || gone && e.PID > 0 {
+		// Claude's roster names Claude's sessions only.
+		if _, gone := t.ended[e.SessionID]; e.SessionID == "" || sourceOf(e.SessionID) != model.SourceClaude || gone && e.PID > 0 {
 			continue
 		}
 		old, seen := listed[e.SessionID]
@@ -262,7 +283,7 @@ func (t *Table) setRoster(entries []claudecli.Entry, err error, now time.Time) {
 	}
 
 	for id, r := range t.records {
-		if _, ok := listed[id]; ok {
+		if _, ok := listed[id]; ok || !r.ofClaude() {
 			continue
 		}
 		r.present = false
@@ -349,7 +370,7 @@ func (t *Table) Get(id string) (Info, bool) {
 }
 
 // Describe returns the name and project of a session, known or not, that works
-// in cwd.
+// in cwd. For a Codex session the table knows, they are those of its tile.
 func (t *Table) Describe(id, cwd string) (name, project string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -360,7 +381,7 @@ func (t *Table) Describe(id, cwd string) (name, project string) {
 	if cwd == "" {
 		cwd = r.cwd
 	}
-	return r.name(cwd), folder(cwd)
+	return r.name(cwd), r.project(cwd)
 }
 
 // View returns the listed sessions by slot.
@@ -410,7 +431,7 @@ func (t *Table) settle(now time.Time) {
 		t.release(r)
 		// A finished background session is kept, so that it does not count
 		// as newly finished when the roster returns.
-		if t.silent(r, now) && r.doneSince.IsZero() {
+		if !r.ofClaude() || t.silent(r, now) && r.doneSince.IsZero() {
 			delete(t.records, id)
 		}
 	}
@@ -424,6 +445,10 @@ func (t *Table) silent(r *record, now time.Time) bool {
 
 // listed reports whether r belongs in the view.
 func (t *Table) listed(r *record, now time.Time) bool {
+	// Only events say anything about a session with no roster.
+	if !r.ofClaude() {
+		return now.Sub(r.eventAt) < eventLimit
+	}
 	if t.silent(r, now) {
 		return false
 	}
@@ -445,16 +470,35 @@ func (t *Table) listed(r *record, now time.Time) bool {
 
 // add puts a new session in the table. It gets its slot from assign.
 func (t *Table) add(id string, now time.Time) *record {
-	r := &record{id: id, slot: noSlot, startedAt: model.Ms(now)}
+	r := &record{id: id, source: sourceOf(id), slot: noSlot, startedAt: model.Ms(now)}
 	t.records[id] = r
 	return r
+}
+
+// number gives a session that has no name of its own the lowest number that no
+// other session of its agent in its folder has. It keeps it while it stays there.
+func (t *Table) number(r *record) {
+	if r.ofClaude() || r.cwd == r.numbered {
+		return
+	}
+	used := map[int]bool{}
+	for _, other := range t.records {
+		if other != r && other.source == r.source && other.cwd == r.cwd {
+			used[other.number] = true
+		}
+	}
+	n := 1
+	for used[n] {
+		n++
+	}
+	r.number, r.numbered = n, r.cwd
 }
 
 // takeOver gives r the slot of the session that had its process before, as
 // after /clear. Sessions in keep are still there and are left alone.
 func (t *Table) takeOver(r *record, keep map[string]claudecli.Entry, now time.Time) {
 	for id, old := range t.records {
-		if old == r || old.pid != r.pid {
+		if old == r || old.pid != r.pid || !old.ofClaude() {
 			continue
 		}
 		if _, ok := keep[id]; ok {
@@ -470,7 +514,10 @@ func (t *Table) takeOver(r *record, keep map[string]claudecli.Entry, now time.Ti
 
 // end removes a session at once.
 func (t *Table) end(id string, now time.Time) {
-	t.ended[id] = now
+	// Only a roster can bring a session back, and only Claude has one.
+	if sourceOf(id) == model.SourceClaude {
+		t.ended[id] = now
+	}
 	if r, ok := t.records[id]; ok {
 		t.release(r)
 		delete(t.records, id)
@@ -482,7 +529,7 @@ func (t *Table) release(r *record) {
 	if r.slot == noSlot {
 		return
 	}
-	if r.pid > 0 {
+	if r.pid > 0 && r.ofClaude() {
 		t.freed[r.pid] = r.slot
 	}
 	r.slot = noSlot
@@ -514,7 +561,7 @@ func (t *Table) assign(now time.Time) {
 	}
 	// Inherited slots go first, so that no other session takes them.
 	for _, r := range fresh {
-		if slot, ok := t.freed[r.pid]; ok && !used[slot] {
+		if slot, ok := t.freed[r.pid]; ok && r.ofClaude() && !used[slot] {
 			take(r, slot)
 		}
 	}
@@ -539,14 +586,15 @@ func (t *Table) view(now time.Time) []model.Session {
 		}
 		kind, status := r.kind(), t.status(r, now)
 		canStop := kind == kindBackground
-		if !canStop && claude.InteractiveStop {
+		if !canStop && r.ofClaude() && claude.InteractiveStop {
 			canStop = status == model.StBusy || status == model.StApproval || status == model.StQuestion
 		}
 		list = append(list, model.Session{
 			ID:        r.id,
+			Source:    r.source,
 			Slot:      r.slot,
 			Name:      r.name(r.cwd),
-			Project:   folder(r.cwd),
+			Project:   r.project(r.cwd),
 			Kind:      kind,
 			Status:    status,
 			StartedAt: r.startedAt,
@@ -583,9 +631,36 @@ func (t *Table) status(r *record, now time.Time) string {
 	return model.StIdle
 }
 
-// name is the roster name, or else the name of the folder cwd.
+// name is the roster name, or else the name of the folder cwd. A session of
+// another agent is named after its own folder, with " 2" and so on if it is not
+// the first there.
 func (r *record) name(cwd string) string {
-	return cmp.Or(r.entry.Name, folder(cwd))
+	if r.ofClaude() {
+		return cmp.Or(r.entry.Name, folder(cwd))
+	}
+	name := folder(r.cwd)
+	if r.number > 1 {
+		name += " " + strconv.Itoa(r.number)
+	}
+	return name
+}
+
+// project is the second line of a session that works in cwd.
+func (r *record) project(cwd string) string {
+	if r.source == model.SourceCodex {
+		return "Codex"
+	}
+	return folder(cwd)
+}
+
+func (r *record) ofClaude() bool { return r.source == model.SourceClaude }
+
+// sourceOf names the agent of a session ID.
+func sourceOf(id string) string {
+	if source, _, ok := strings.Cut(id, "/"); ok {
+		return source
+	}
+	return model.SourceClaude
 }
 
 func (r *record) kind() string {
