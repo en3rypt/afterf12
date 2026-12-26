@@ -59,7 +59,7 @@ func menuItems(s menuState) []platform.MenuItem {
 		{ID: menuConnect, Title: "Connect a phone…"},
 		{ID: menuOpen, Title: "Open editor"},
 		{Separator: true},
-		{ID: menuAnswer, Title: "Answer Claude at the computer", Disabled: s.pending == 0},
+		{ID: menuAnswer, Title: "Answer at the computer", Disabled: s.pending == 0},
 		{ID: menuLogin, Title: "Start at login", Checked: s.login},
 		{Separator: true},
 		{ID: menuQuit, Title: "Quit " + brand.Name},

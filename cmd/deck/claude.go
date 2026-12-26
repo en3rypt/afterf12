@@ -30,8 +30,8 @@ var (
 
 // settingsPaths returns the function that names the Claude settings file of a
 // scope. In developer mode it never names the user's own file, nor anything
-// else inside the .claude folder of home. override replaces the file of both
-// scopes.
+// else inside the .claude or .codex folder of home. override replaces the file of
+// both scopes.
 func settingsPaths(home string, dev bool, override string) func(scope, dir string) (string, error) {
 	return func(scope, dir string) (string, error) {
 		if scope != scopeUser && scope != scopeProject {
@@ -62,7 +62,7 @@ func settingsPaths(home string, dev bool, override string) func(scope, dir strin
 			}
 			path = filepath.Join(dir, ".claude/settings.local.json")
 		}
-		if dev && insideClaude(path, home) {
+		if dev && insideAgents(path, home) {
 			return "", errDevSettings
 		}
 		return path, nil
@@ -77,27 +77,32 @@ func expandHome(path, home string) string {
 	return path
 }
 
-// insideClaude reports whether path is in the .claude folder of home, directly
-// or through links. What cannot be found out counts as inside.
-func insideClaude(path, home string) bool {
+// insideAgents reports whether path is in the .claude or .codex folder of home,
+// directly or through links. What cannot be found out counts as inside.
+func insideAgents(path, home string) bool {
 	if home == "" {
 		return true
 	}
-	claudeDir := filepath.Join(home, ".claude")
-	// The text alone decides first, so that nothing in the folder is looked at.
-	if within(path, claudeDir) {
+	dirs := []string{filepath.Join(home, ".claude"), filepath.Join(home, ".codex")}
+	// The text alone decides first, so that nothing in either folder is looked at.
+	if slices.ContainsFunc(dirs, func(dir string) bool { return within(path, dir) }) {
 		return true
 	}
+	return slices.ContainsFunc(dirs, func(dir string) bool { return inside(path, dir) })
+}
+
+// inside is insideAgents for one folder, once the text of path is not in it.
+func inside(path, dir string) bool {
 	real, err := followLinks(path)
-	if err != nil || within(real, claudeDir) {
+	if err != nil || within(real, dir) {
 		return true
 	}
-	realDir, err := followLinks(claudeDir)
+	realDir, err := followLinks(dir)
 	if err != nil || within(real, realDir) {
 		return true
 	}
 	// Another spelling of the same folder.
-	folder, err := os.Stat(claudeDir)
+	folder, err := os.Stat(dir)
 	if err != nil {
 		return !errors.Is(err, fs.ErrNotExist)
 	}

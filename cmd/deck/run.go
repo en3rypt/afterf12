@@ -23,6 +23,7 @@ import (
 	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/claude"
+	"deck/internal/codex"
 	"deck/internal/httpd"
 	"deck/internal/hub"
 	"deck/internal/macro"
@@ -73,8 +74,8 @@ type app struct {
 	changed chan struct{}
 	workers sync.WaitGroup
 
-	installed atomic.Bool // our hooks are in the user's settings
-	hooked    atomic.Bool // a hook event has arrived since the start
+	installed atomic.Bool // our hooks are in the user's Claude settings
+	hooked    atomic.Bool // a hook event of Claude's has arrived since the start
 
 	layoutMu  sync.Mutex
 	layoutRev int
@@ -111,11 +112,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	// A developer run stays out of the Claude folder. This is checked before
-	// anything is read or made there.
+	// A developer run stays out of the folders of Claude and Codex. This is
+	// checked before anything is read or made there.
 	if opts.dev && opts.data != "" {
 		home, _ := os.UserHomeDir() // without one, nothing is known to be outside
-		if insideClaude(dataDir, home) {
+		if insideAgents(dataDir, home) {
 			fmt.Fprintf(stderr, "%s: %v\n", brand.ID, errDevSettings)
 			return 2
 		}
@@ -237,20 +238,13 @@ func (a *app) assemble(cacheDir string) {
 	a.poller = newPoller(a.hub.Phones, a.pollRoster)
 	a.menu = &menu{phones: a.connectedPhones, login: a.platform.LoginItem}
 	a.broker = agents.NewBroker(agents.Options{
-		Adapters: []agents.Adapter{claude.Adapter{}},
-		Hold: func(string) string {
-			config, _ := a.store.Config()
-			return config.Settings.Claude.Hold
-		},
+		Adapters: []agents.Adapter{claude.Adapter{}, codex.Adapter{}},
+		Hold:     a.hold,
 		Phones:   a.approvers,
 		Describe: a.table.Describe,
 		OnChange: a.approvalsChanged,
-		OnEvent: func(e agents.Event) {
-			a.hooked.Store(true) // before the table's change is published
-			a.table.Apply(e)
-			a.poller.hookEvent()
-		},
-		Log: a.log,
+		OnEvent:  a.hookEvent,
+		Log:      a.log,
 	})
 	a.macros = macro.New(macro.Env{
 		Platform: a.platform,
@@ -347,12 +341,18 @@ func (a *app) start(adminListener net.Listener) {
 		Icons:        a.icons,
 		Static:       web.FS,
 		SettingsPath: a.settingsPath,
-		PhoneURL:     a.phoneURL,
-		OpenEditor:   func() { a.openEditor("") },
-		Quit:         a.quit,
-		Private:      a.private,
-		Own:          a.own,
-		Log:          a.log,
+
+		CodexDir:          codexDir(a.opts.dev, a.opts.codexHome, a.home),
+		CodexRequirements: codex.RequirementsFile,
+		CodexPreferences:  codex.PreferencesFile,
+		Dev:               a.opts.dev,
+
+		PhoneURL:   a.phoneURL,
+		OpenEditor: func() { a.openEditor("") },
+		Quit:       a.quit,
+		Private:    a.private,
+		Own:        a.own,
+		Log:        a.log,
 	}
 	// One handler for both phone ports, so that nonces, the limit of failures and
 	// the check for repeated requests are shared.
@@ -424,7 +424,7 @@ func (a *app) approvalsChanged(items []model.Approval) {
 }
 
 // approvers returns the number of open streams of phones that may answer
-// Claude. A request is held only while there is one.
+// requests. An agent's request is held only while there is one.
 func (a *app) approvers() int {
 	n := 0
 	for _, id := range a.hub.Devices() {

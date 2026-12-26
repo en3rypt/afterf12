@@ -1,5 +1,5 @@
-// Command fakehook runs a hook command the way Claude Code would. It is used in
-// development and tests only.
+// Command fakehook runs a hook command the way Claude Code would, or with -login
+// the way Codex would. It is used in development and tests only.
 package main
 
 import (
@@ -28,13 +28,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	settings := flags.String("settings", "", "settings file to take the command from")
 	event := flags.String("event", "", "event name, used with -settings")
 	payload := flags.String("payload", "", "file sent to the command on stdin")
+	login := flags.Bool("login", false, "run the command in a login shell, as Codex does")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 
 	fromFile := *settings != "" && *event != ""
 	if *payload == "" || (*command != "") == fromFile || (*command != "" && (*settings != "" || *event != "")) {
-		fmt.Fprintln(stderr, "usage: fakehook (-command <string> | -settings <file> -event <name>) -payload <file>")
+		fmt.Fprintln(stderr, "usage: fakehook (-command <string> | -settings <file> -event <name>) -payload <file> [-login]")
 		return 2
 	}
 	if fromFile {
@@ -53,7 +54,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer in.Close()
 
-	cmd := exec.Command("/bin/sh", "-c", *command)
+	mode := "-c"
+	if *login {
+		mode = "-lc"
+	}
+	cmd := exec.Command("/bin/sh", mode, *command)
 	cmd.Stdin = in
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

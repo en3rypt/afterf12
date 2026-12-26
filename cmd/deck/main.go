@@ -39,6 +39,7 @@ type options struct {
 	port, adminPort            int // 0 = as configured
 	tlsPort, setupPort         int // of the own certificate; 0 = the usual ones
 	claude, claudeSettings     string
+	codexHome                  string
 	tailscale                  string
 }
 
@@ -62,6 +63,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	f.IntVar(&o.setupPort, "setup-port", 0, "port of the certificate's setup page")
 	f.StringVar(&o.claude, "claude", "", "claude program")
 	f.StringVar(&o.claudeSettings, "claude-settings", "", "Claude settings file (needs -dev)")
+	f.StringVar(&o.codexHome, "codex-home", "", "Codex folder (needs -dev)")
 	f.BoolVar(&o.noOpen, "no-open", false, "do not open the editor on the first run")
 	f.StringVar(&o.tailscale, "tailscale", "", "tailscale program")
 	if err := f.Parse(args); err != nil {
@@ -82,10 +84,12 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		return fail("a port is from 1 to 65535")
 	case o.claudeSettings != "" && !o.dev:
 		return fail("-claude-settings needs -dev")
+	case o.codexHome != "" && !o.dev:
+		return fail("-codex-home needs -dev")
 	}
 	o.lan = lan == "on"
 	// A command runs in another folder, so a path must not depend on this one.
-	for _, path := range []*string{&o.claude, &o.claudeSettings, &o.tailscale} {
+	for _, path := range []*string{&o.claude, &o.claudeSettings, &o.codexHome, &o.tailscale} {
 		if *path == "" {
 			continue
 		}

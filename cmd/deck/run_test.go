@@ -402,12 +402,12 @@ func TestMenuText(t *testing.T) {
 		return list
 	}
 	want := []string{"(No phone connected)", "Connect a phone…", "Open editor", "-",
-		"(Answer Claude at the computer)", "Start at login", "-", "Quit " + brand.Name}
+		"(Answer at the computer)", "Start at login", "-", "Quit " + brand.Name}
 	if got := titles(menuState{}); !slices.Equal(got, want) {
 		t.Errorf("menu = %q", got)
 	}
 	want = []string{"(1 approval waiting)", "Connect a phone…", "Open editor", "-",
-		"Answer Claude at the computer", "*Start at login", "-", "Quit " + brand.Name}
+		"Answer at the computer", "*Start at login", "-", "Quit " + brand.Name}
 	if got := titles(menuState{pending: 1, login: true}); !slices.Equal(got, want) {
 		t.Errorf("menu = %q", got)
 	}

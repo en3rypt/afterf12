@@ -7,12 +7,17 @@ import (
 	"deck/internal/model"
 )
 
-// Claude is held only while a phone that may answer is connected (rule 42).
+// An agent is held only while a phone that may answer is connected (rule 42).
 //
 // The list of requests gets a new number whenever it changes, and a new stream
 // gets the present one first. So a number that has not grown shows that a
 // request was never held, however soon it went back to the computer.
-func TestRule42(t *testing.T) {
+func TestRule42(t *testing.T) { rule42(t, askPermission) }
+
+func TestRule42Codex(t *testing.T) { rule42(t, askCodex) }
+
+// rule42 is rule 42 for the agent whose permission hook askAgent calls.
+func rule42(t *testing.T, askAgent func(t *testing.T, editor, data, session, command string) *held) {
 	g := startAgent(t)
 	token := signIn(t, g.editor, editorLine.FindStringSubmatch(g.stdout.String())[3])
 	setMay := func(p phone, may string) {
@@ -41,7 +46,7 @@ func TestRule42(t *testing.T) {
 	}
 	ask := func(session string) *held {
 		t.Helper()
-		return askPermission(t, g.editor, g.data, session, "make deploy")
+		return askAgent(t, g.editor, g.data, session, "make deploy")
 	}
 	waits := func(h *held) {
 		t.Helper()

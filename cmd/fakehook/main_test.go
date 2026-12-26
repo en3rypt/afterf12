@@ -46,3 +46,29 @@ func TestRun(t *testing.T) {
 		})
 	}
 }
+
+// With -login the command runs in a login shell, which reads the profile of the
+// home folder, here one of the test's own.
+func TestLogin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DECK_LOGIN", "")
+	for name, content := range map[string]string{".profile": "export DECK_LOGIN=read\n", "payload.json": "{}"} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"-command", `cat; echo " $DECK_LOGIN"`, "-payload", filepath.Join(home, "payload.json")}
+	for _, c := range []struct {
+		args []string
+		out  string
+	}{
+		{args, "{} \n"},
+		{append([]string{"-login"}, args...), "{} read\n"},
+	} {
+		var out bytes.Buffer
+		if code := run(c.args, &out, io.Discard); code != 0 || out.String() != c.out {
+			t.Errorf("%q: code %d, output %q", c.args, code, out.String())
+		}
+	}
+}
