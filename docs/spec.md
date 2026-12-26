@@ -6612,3 +6612,74 @@ If the phone isn't asked in step 5, note your Codex version and stop there.
 
 - **Copilot CLI:** its hooks can allow and deny, and could be the third adapter. Reports disagree on whether they also fire for requests it approves itself.
 - **opencode:** it has its own local web interface with answers to requests, so its adapter would be a client instead of hooks, and needs a design for its password.
+
+---
+
+## 44. Follow-ups 26
+
+I read the committed code of K1 and Codex's source at tag `rust-v0.180.0`. I ran nothing. The gate of 43.10 is accepted, and K3 can start.
+
+### 44.1 Exact answers for K3
+
+**1. The keys in Codex's `hooks.json`: `hookfile` already writes the right ones.** Codex uses the same names as Claude. Nothing in `hookfile` changes.
+
+| Place | Key | Meaning | Status |
+|---|---|---|---|
+| Top level | `hooks`, optional `description` | Any other key makes Codex refuse the **whole file**, with a warning | Checked: `HooksFile`, `deny_unknown_fields` |
+| Event | `PermissionRequest`, `SessionStart` … | An unknown event name is ignored | Checked: the type doesn't refuse unknown names |
+| Group | `matcher`, `hooks` | `matcher` may be left out | Checked: `MatcherGroup` |
+| Handler | `type` | `"command"` | Checked: `HookHandlerConfig` |
+| Handler | `command` | Must not be empty | Checked |
+| Handler | `timeout` | Whole **seconds** | Checked: `timeout_sec`, written as `timeout` |
+| Handler | `async` | true or false. On `SessionEnd` it is ignored, with a warning | Checked |
+| Handler | `statusMessage` | Text shown while the hook runs | Checked |
+| Handler | Any other key | Ignored | Checked in the type, which doesn't refuse unknown keys; not tried |
+
+- **The file must always be valid as a whole.** One wrong value makes Codex drop every hook in it, the user's own included. So `PlanInstall` for Codex also refuses a file that has a top-level key other than `hooks` and `description`, with the existing "This settings file has an unexpected hooks section". Codex wouldn't read such a file anyway. K3 does this in `internal/codex`, before calling `hookfile`.
+- **Trust covers more than the command.** The hash also contains the event, the matcher, `timeout`, `async` and `statusMessage`. So 43.5 now reads: the user must trust the hooks again if we change **any** of these.
+
+**2. Error texts:** accepted as they are, for both agents.
+
+**3. `Event.Source`: Claude's events carry `claude` inside the program too.** The expected events in `TestEvents` and `TestReleasedEvent` may gain `Source: "claude"`, and nothing else. An empty source with a hidden meaning would be the special case that this boundary is meant to remove.
+
+*For rule 45, exactly:*
+- `HandleHook` sets `Event.Source` from the address, not from the adapter's word.
+- After `Parse`, a session ID must fit its source: for `claude` it contains no `/`; for any other it starts with `<source>/`. Otherwise 400, and nothing happens. IDs of different agents can then never be equal, so the session table and the phone's requests go on using the ID alone.
+- Pending requests also keep their source, and `apply` compares source **and** session.
+
+**4. Confirmed. The refusals, exactly:**
+
+| Case | Where | Answer |
+|---|---|---|
+| `always` or `answer` without a function | Broker, as built | `ErrInvalid`: 400 "This answer is not possible here" |
+| `deny` with `interrupt` when `Can().Stop` is false | Broker, new in K3 | the same; the request stays open |
+| `stop` for a session of an agent that can't stop | `actions`, K3 | 501 "Stop it at the computer" |
+| `Race` false | Broker, K3 | Always phone first, whatever `Hold` returns |
+
+- `Hold` may also return `agent.HoldOff` (`"off"`), a new constant that is not a configuration value. The broker then answers with an empty body at once. It still sends the request's own event, but **not** `EvReleased`, so the tile doesn't say "At computer".
+- K4 tests rule 50 through the real port.
+
+**5. Confirmed.** The broker fills in session and project. The two arguments stay for adapters that need them; both present ones ignore them.
+
+### 44.2 Readings
+
+| # | Ruling |
+|---|---|
+| 6 | Accepted |
+| 7 | Accepted. Codex's broker tests go to `internal/codex` in the same way |
+| 8 | Accepted |
+| 9 | Accepted. The path isn't used today |
+| 10 | Accepted |
+| 11 | Accepted, the 14 s included |
+
+**What may differ in the new recording:** only what you name.
+- `"source": "claude"` in every session and every approval.
+- `"stop": true` in **every** approval, also for questions and plans, because Claude can stop there too.
+- No reply byte, no order, no count and no other field.
+
+### 44.3 Who does what, and when tests are red
+
+- After **K2**, `TestRule48` fails, because the new fields are there but empty. That is expected until K4.
+- **K3** sets `source` and `stop`, and doesn't touch `internal/httpd/testdata/boundary/`.
+- **K4** makes the new recording, once, after K3. It reports the difference in counts: files, lines with `source`, lines with `stop`, other lines. The last must be 0.
+- No new task. The changes above belong to K3, whose files stay as in 43.10.
