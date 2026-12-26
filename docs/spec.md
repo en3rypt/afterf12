@@ -6258,3 +6258,29 @@ H2's page needs H1's route in the real program, but its check runs against the m
 | 7a | "Full control", "Show code". Don't scan it, but take a photo of it with another device. Change the choice to "View only", then scan the photo with the phone | "This code has expired. Click New code on the computer and scan again." No new phone in the list. Your phone's old pairing stays; open the deck's normal address again |
 
 All other steps stay.
+
+### 42.6 Acceptance of phase 1, and notes left open
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `fd0562f`, 27 December 2026:
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 21 packages ok |
+| `make e2e`, three times | ok each time (16.7 s, 16.1 s, 16.3 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | 9,484,402 bytes of 10,485,760 (accepted in 42.1 at 9,484,386; H1 to H3 added 16 bytes) |
+| Phone page | 31,950 bytes to download of 32,768; 83,679 of source of 83,968 |
+| Setup page | 2,935 and 6,952, unchanged |
+
+Rules 38 to 44 each have their numbered test. Nothing was tried on a phone. The copy for the user's hand check (41.7 with the changes of 42.5) is `bin/deck-rights`. Older copies refuse this data folder once the new copy has written the device file.
+
+**Notes from H1, H2, H3 and G6, not ruled on.** They go to the planner with the next phase.
+
+1. (H1) For a moment during pairing, the offer is marked used but the phone is not stored yet. A `DELETE` in that moment answers `expired`, and the editor's single reload of the list could miss the phone until the list is loaded again.
+2. (H2) If "New code" itself fails, the editor hides the old code without ending it, and a later change of the choice sends nothing. The old code could then work for the rest of its two minutes. The request goes to this Mac only, so it fails when the program is not running, and then no code works either.
+3. (H2) In the own-certificate step views the pairing section is hidden, so a line set there by the `DELETE` is not visible until those views end, and the automatic new code after a switch clears the error line.
+4. (H2) The mock answers 404 for an unknown offer where the program answers `expired`, and its pretend phone counts as having used a code 5 s after it was made.
+5. (H3) A view-only phone's Approvals key is read aloud as "Approvals, nothing waiting, not allowed", although a session tile may say "Approve?". While a key shows a temporary label, such as a failed macro's text, its spoken name has no "not allowed". The new CSS rule greys image icons only; a colour emoji used as a key's text would probably keep its colour.
+6. (G6) "A session operation" in `TestViewOnly` is `stop` on a background session. "The next write" in `TestOldDevices` is the phone's first stream after the restart, which records when it was last seen; a press does not write the file.
