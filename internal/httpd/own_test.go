@@ -4,12 +4,14 @@ package httpd
 // ports. Every certificate and key here is made by the running test, in memory.
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -18,10 +20,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"deck/internal/brand"
@@ -56,8 +60,12 @@ type fakeOwn struct {
 	open    bool  // the setup page
 	dos     []string
 	seen    []string
+	opened  []opening
 	views   int
 }
+
+// opening is one call of Opened.
+type opening struct{ id, system string }
 
 // newOwn is the mode, off, with a certificate for the network around addr.
 func newOwn(t *testing.T, addr string) *fakeOwn {
@@ -121,6 +129,21 @@ func (f *fakeOwn) Seen(id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.seen = append(f.seen, id)
+}
+
+func (f *fakeOwn) Opened(id, system string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opened = append(f.opened, opening{id, system})
+}
+
+// takeOpened returns the calls of Opened since it was last asked.
+func (f *fakeOwn) takeOpened() []opening {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	opened := f.opened
+	f.opened = nil
+	return opened
 }
 
 func (f *fakeOwn) seenIDs() []string {
@@ -1183,5 +1206,247 @@ func TestPlainServerStaysPlain(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 || resp.TLS != nil || resp.ProtoMajor != 1 {
 		t.Errorf("%d %s", resp.StatusCode, resp.Proto)
+	}
+}
+
+// secretForms is a secret as an answer could hold it.
+func secretForms(secret []byte) []string {
+	return []string{
+		string(secret), hex.EncodeToString(secret), strings.ToUpper(hex.EncodeToString(secret)),
+		base64.RawStdEncoding.EncodeToString(secret), base64.RawURLEncoding.EncodeToString(secret),
+	}
+}
+
+// Rule 33: a phone is paired only with the secret of a code shown on this
+// computer's screen. No phone or setup route gives out a pairing secret or
+// device key, or pairs a phone that has none.
+func TestRule33(t *testing.T) {
+	for name, current := range map[string]string{"before the switch": "", "after the switch": ownTag} {
+		t.Run(name, func(t *testing.T) {
+			// The clock stands still, so the code cannot run out under way.
+			synctest.Test(t, func(t *testing.T) { rule33(t, current) })
+		})
+	}
+}
+
+func rule33(t *testing.T, current string) {
+	own := newOwn(t, lanIP)
+	own.set(current)
+	own.open = true
+	r := newRig(t, withOwn(own), func(d *Deps) { d.Static = web.FS })
+	page := r.setupPage()
+	id, secret := r.offer() // the code on the screen
+	another := bytes.Clone(secret)
+	another[0] ^= 1
+
+	// Every route: the files of both servers, the phone API, what only the
+	// editor's port serves, and the rest.
+	paths := []string{
+		"/", "/nope", "/ping", "/ping?setup=" + windowID, "/about", "/about?system=android", "/" + certFile,
+		"/icon/0123456789abcdef.png",
+	}
+	for _, files := range []static{r.phone.files, page.files} {
+		for path := range files {
+			paths = append(paths, path)
+		}
+	}
+	bodies := map[string]string{}
+	for _, route := range phoneAPI {
+		paths, bodies[route.path] = append(paths, route.path), route.body
+	}
+	for _, route := range adminAndHooks() {
+		paths = append(paths, route.path)
+	}
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
+	bodies["/api/pair"] = pairBody(id, "Intruder") // it names the live code
+
+	now := time.Now
+	signers := map[string]func(method, path, body string) string{
+		"unsigned":        func(_, _, _ string) string { return "" },
+		"not a signature": func(_, _, _ string) string { return "v1 " + id },
+		"the code, another secret": func(m, p, b string) string {
+			return signature(id, another, m, p, b, now())
+		},
+		"another code, the secret": func(m, p, b string) string {
+			return signature("p_nothing", secret, m, p, b, now())
+		},
+		"no device's key": func(m, p, b string) string {
+			return signature("d_nothing", another, m, p, b, now())
+		},
+		"the secret, another method": func(m, p, b string) string {
+			return signature(id, secret, "X"+m, p, b, now())
+		},
+		"the secret, another path": func(m, p, b string) string {
+			return signature(id, secret, m, p+"x", b, now())
+		},
+		"the secret, another body": func(m, p, b string) string {
+			return signature(id, secret, m, p, b+" ", now())
+		},
+		"the secret, an old time": func(m, p, b string) string {
+			return signature(id, secret, m, p, b, now().Add(-time.Hour))
+		},
+	}
+
+	ports := []struct {
+		name      string
+		h         http.Handler
+		host      string
+		encrypted bool
+	}{
+		{"plain", r.phone, phoneHost, false},
+		{"certificate", r.phone, ownHost, true},
+		{"setup", page, setupHost, false},
+	}
+	// The phone port that pairs now.
+	open := ports[0]
+	if current != "" {
+		open = ports[1]
+	}
+
+	absent := secretForms(secret)
+	asked := 0
+	for _, port := range ports {
+		for _, path := range paths {
+			for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+				for signer, sign := range signers {
+					// Each from its own address, so that none is turned away
+					// for the failures before it.
+					asked++
+					from := netip.AddrFrom4([4]byte{10, byte(asked >> 16), byte(asked >> 8), byte(asked)})
+					req := request(method, path, bodies[path], netip.AddrPortFrom(from, 50000).String(), port.host)
+					if port.encrypted {
+						req = overTLS(req)
+					}
+					if header := sign(method, path, bodies[path]); header != "" {
+						req.Header.Set("X-Deck-Auth", header)
+					}
+					w := serve(port.h, req)
+					name := port.name + " port, " + method + " " + path + ", " + signer
+					if w.Code == http.StatusTooManyRequests {
+						t.Fatalf("%s: turned away before the route", name)
+					}
+					// The pairing itself must have looked at the signature.
+					if port.name == open.name && method == "POST" && path == "/api/pair" &&
+						w.Code != http.StatusUnauthorized {
+						t.Fatalf("%s: status %d", name, w.Code)
+					}
+					answer := w.Body.String() + fmt.Sprint(w.Header())
+					for i, form := range absent {
+						if strings.Contains(answer, form) {
+							t.Fatalf("%s: the answer holds the secret, form %d", name, i)
+						}
+					}
+				}
+			}
+		}
+	}
+	if n := len(r.store.Devices()); n != 0 {
+		t.Fatalf("%d devices stored", n)
+	}
+	r.notRun()
+
+	// The code was live all along: with its secret a phone is paired now, and
+	// the answer gives out neither it nor the phone's key.
+	body := pairBody(id, "Pixel")
+	req := request("POST", "/api/pair", body, phoneAddr, open.host)
+	if open.encrypted {
+		req = overTLS(req)
+	}
+	req.Header.Set("X-Deck-Auth", signature(id, secret, "POST", "/api/pair", body, now()))
+	w := serve(r.phone, req)
+	wantOK(t, w)
+	devices := r.store.Devices()
+	if len(devices) != 1 {
+		t.Fatalf("%d devices stored", len(devices))
+	}
+	key, ok := r.store.DeviceKey(devices[0].ID)
+	if !ok {
+		t.Fatal("the phone has no key")
+	}
+	answer := w.Body.String() + fmt.Sprint(w.Header())
+	for i, form := range append(absent, secretForms(key)...) {
+		if strings.Contains(answer, form) {
+			t.Errorf("the pairing answer holds a secret, form %d", i)
+		}
+	}
+}
+
+// Rule 34, as far as the setup port goes: only the words "android" and
+// "iphone", named once in GET /about, are passed on, and no answer differs for
+// what is named.
+func TestRule34(t *testing.T) {
+	own := newOwn(t, lanIP)
+	own.open = true
+	r := newRig(t, withOwn(own), func(d *Deps) { d.Static = web.FS })
+	captureLog(t, r.log)
+	page := r.setupPage()
+	answer := func(req *http.Request) string {
+		w := serve(page, req)
+		return fmt.Sprintf("%d %v %q", w.Code, w.Header(), w.Body)
+	}
+	// ask sends target and, beside it, the same without a query: the two answers
+	// must be the same. want is what has been passed on.
+	ask := func(method, target string, edit func(*http.Request), want ...opening) {
+		t.Helper()
+		path, _, _ := strings.Cut(target, "?")
+		named, bare := setupRequest(method, target), setupRequest(method, path)
+		if edit != nil {
+			edit(named)
+			edit(bare)
+		}
+		short := target[:min(len(target), 80)]
+		if got, plain := answer(named), answer(bare); got != plain {
+			t.Errorf("%s %s: the answer differs: %.300s, without: %.300s", method, short, got, plain)
+		}
+		if got := own.takeOpened(); !slices.Equal(got, want) {
+			t.Errorf("%s %s: opened %.100q, want %q", method, short, got, want)
+		}
+	}
+	wantOK(t, serve(page, setupRequest("GET", "/about")))
+
+	for _, system := range []string{"android", "iphone", "android"} {
+		ask("GET", "/about?system="+system, nil, opening{windowID, system})
+	}
+	ask("GET", "/about?other=1&system=iphone", nil, opening{windowID, "iphone"})
+
+	for _, value := range []string{
+		"", "Android", "ANDROID", "iPhone", "IPHONE", "ios", "iOS", "windows", "androi", "androids",
+		" android", "android ", "android\n", "android\x00", "android,iphone", "iphone/",
+		strings.Repeat("a", 1<<16), "android" + strings.Repeat(" ", 1<<16),
+	} {
+		ask("GET", "/about?system="+url.QueryEscape(value), nil)
+	}
+	for _, query := range []string{
+		"system", "System=android", "SYSTEM=iphone", "os=android", "system[]=android",
+		"system=android&system=iphone", "system=iphone&system=android", "system=android&system=android",
+		"system=&system=android", "system=iphone&system=", "system=ios&system=android",
+	} {
+		ask("GET", "/about?"+query, nil)
+	}
+	for _, path := range []string{
+		"/", "/about/", "/About", "/nope", "/ping", "/" + certFile, "/s/setup/setup.js", "/s/shared/tokens.css",
+	} {
+		ask("GET", path+"?system=android", nil)
+	}
+	for _, method := range []string{"HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+		ask(method, "/about?system=iphone", nil)
+	}
+	// What is refused passes nothing on either.
+	for _, edit := range []func(*http.Request){
+		func(req *http.Request) { req.Host = "evil.example:47804" },
+		func(req *http.Request) { req.Header.Set("Origin", "http://evil.example") },
+		func(req *http.Request) { req.Header.Set(funnelHeader, "?1") },
+		func(req *http.Request) { req.RemoteAddr = "8.8.8.8:1" },
+	} {
+		ask("GET", "/about?system=android", edit)
+	}
+	own.open = false
+	ask("GET", "/about?system=android", nil)
+
+	for _, word := range []string{"android", "iphone"} {
+		if strings.Contains(strings.ToLower(r.log.String()), word) {
+			t.Errorf("the log names the system: %s", r.log.String())
+		}
 	}
 }

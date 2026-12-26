@@ -20,6 +20,19 @@ const (
 	certType  = "application/x-x509-ca-cert"
 )
 
+// CertFile is the name of the file of the certificate with the tag.
+func CertFile(tag string) string { return brand.ID + "-" + tag + ".crt" }
+
+// phoneSystem is the system that the setup page says its phone has: "android" or
+// "iphone", named once in a GET. Anything else is none. It is never logged.
+func phoneSystem(r *http.Request) (string, bool) {
+	named := r.URL.Query()["system"]
+	if r.Method != http.MethodGet || len(named) != 1 || named[0] != "android" && named[0] != "iphone" {
+		return "", false
+	}
+	return named[0], true
+}
+
 type setupPage struct {
 	d     Deps
 	hosts hosts
@@ -69,9 +82,12 @@ func (s *setupPage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !open || r.Method != http.MethodGet && r.Method != http.MethodHead:
 		writeError(w, model.ErrNotFound, msgNotFound)
 	default:
-		file := brand.ID + "-" + tag + ".crt"
+		file := CertFile(tag)
 		switch r.URL.Path {
 		case aboutPath:
+			if system, ok := phoneSystem(r); ok {
+				s.d.Own.Opened(id, system)
+			}
 			writeJSON(w, http.StatusOK, model.SetupInfo{
 				Tag:   tag,
 				File:  file,

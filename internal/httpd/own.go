@@ -23,7 +23,8 @@ type Own interface {
 	// Setup is what the setup page serves. ok is false unless the page is open,
 	// by the wall clock. id names this opening of it.
 	Setup() (tag string, authority []byte, id string, tlsPort int, ok bool)
-	Seen(id string) // a device that trusts the certificate has asked, naming this opening
+	Seen(id string)           // a device that trusts the certificate has asked, naming this opening
+	Opened(id, system string) // the setup page was opened, in this window, by "android" or "iphone"
 }
 
 // The states of an own certificate that is on and cannot be used.
