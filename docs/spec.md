@@ -2659,3 +2659,108 @@ Confirmed. Keep the guard.
 3. `whenSaved` has no caller until U5, so U5 tests it: change a step and press Test at once → the `PUT` finishes before the run request. An empty script → the message appears and no run starts. After a 409, Test shows the conflict message and does not hang.
 
 After F1-fix, the coordinator checks the Claude page with `-policy managed` and `-policy blocked`.
+
+---
+
+## 14. Follow-ups 3
+
+This section wins over sections 1–13. The planner read `internal/sessions/table.go` and its tests; the changes below have not been run.
+
+| Task | Files | Items | When |
+|---|---|---|---|
+| **S-fix** | `internal/claude/{broker,hook}.go`, `internal/sessions/table.go`, tests of both | 1, 2, 3, 5, 6, 7 | after C1-fix is committed, before H1 |
+| **F1-fix**, extended | `internal/model/testdata/events/state.json`, `cmd/mockdeck/{state,phone}.go` | 8 | with the rest of F1-fix |
+| **I1**, extra text | none now | 10 | with I1 |
+
+### Rulings
+
+**1. Clearing `Stopping`: keep the mirror, one fix.** Section 12 item 7 made the broker ignore events with an `agent_id`. The table must do the same: move the `stopUntil` reset below the `if e.AgentID != "" { return }` line.
+For H1: call `SetStopping(id, true)` only when `RequestStop` returned `false`. If it returned `true`, the prompt was denied and nothing is left to stop.
+
+**2. Waiting after a release: change.** The broker reports it.
+- `internal/claude`: add `const EvReleased = "Released"`. This is not a Claude hook name, and `HandleHook` still refuses it as one.
+- When a permission request goes back to the computer, call `OnEvent` with the request's own `Event`, `Name` set to `EvReleased` and `Detail` empty.
+
+| Case | Released? |
+|---|---|
+| Hold timed out | yes |
+| Phone grace ended | yes |
+| `ReleaseAll` | yes |
+| `Decide` with `release` | yes |
+| Empty reply at once: no phone, list full, unreadable question, `AnswerQuestions` false | yes |
+| Connection closed, or a hook event showed it was answered | no |
+| Allowed, denied or answered on the phone | no |
+
+- Code: `pending` gets `handed bool`, set before `done` is closed. `resolve` gets a parameter `handed bool`. `permission` sends the event after `<-p.done` when `p.handed`, and before each early empty return.
+
+**3. How long "waiting" lasts: change.** Today a long command approved on the phone would read "At computer" until it ends. New rules in the table:
+- `waiting` has two marks: `notified` (Notification) and `handed` (`EvReleased`, also with an `agent_id`). `markedAt` holds the time of the latest.
+- The next event of the session without `agent_id` clears both, as today.
+- When a session's last pending approval disappears in `SetApprovals`, clear `notified` only. `handed` stays, so the order of the two calls does not matter.
+- A roster entry with status `busy` or `idle`, taken in at least 5 s after `markedAt`, clears both. This covers a prompt answered at the computer.
+
+**4. Ten minutes of silence: confirmed.**
+
+**5. Finished background sessions: small change.** Keep counting 30 minutes from first sight, with one exception. If the **first** entry seen for a session is already `done` or `failed`, has no `pid`, and has a `startedAt` 12 hours or more ago, treat its 30 minutes as over. An entry without `startedAt` counts as recent.
+
+**6. Background `state`: change.** Without hooks, background sessions would otherwise never show "Done".
+- Roster `state` `blocked` gives `waiting`, like `status` `waiting`. The docs define it as needing the user.
+- Add `workingAt`: the time the roster state became `working` or `blocked` from anything else, or was first seen so.
+- When the state changes from `working` or `blocked` to `done`, and `stoppedAt` is before `workingAt`, set `stoppedAt = now` and `acked = false`. If a Stop event already arrived for that turn, nothing changes.
+- A session first seen as `done` stays `idle`.
+
+**7. Stale roster: change.** A newer event beats an older roster.
+- Add `statusSeq`. It is set to the current `seq` by UserPromptSubmit, PreToolUse, Stop, StopFailure, Interrupt, Notification and `EvReleased`; by any event that clears a mark of item 3; and when the last pending approval disappears (increase `seq` there).
+- `status()` uses the roster's `Status` and `State` only when `entrySeq > statusSeq`. Name, folder, kind and presence are always used.
+- PostToolUse alone does not set it, so joining a session in the middle of a turn still shows the roster's `busy`.
+- A roster read just before an event but delivered after it can be wrong until the next poll. Accepted.
+
+**8. `canStop`: 11.11 is right; the fixture is wrong.** U1 does not read the field, so nothing breaks.
+- `state.json`: set `canStop` to `false` for `s_4`, `s_5` and `s_6`.
+- mockdeck: compute it whenever a status changes: background, or status `busy`, `approval` or `question`.
+
+**9. Smaller readings: all five confirmed.**
+
+**10. Who notices what: I1, no code change in N1.** I1 has one function `publishSessions()`, which calls `hub.Update` with `Sessions = table.View()` and `Claude.Roster = table.RosterState()`. The hub drops unchanged states, so extra calls are free. It runs:
+- from the table's `onChange`
+- after **every** roster poll, successful or not
+- when the number of phones goes from 0 to more
+
+The poll loop calls `SetRoster` on every tick while a phone is connected, also when it failed or Claude was not found (`SetRoster(nil, err)`). Time-based changes therefore appear within one poll: 10 s with hooks, 4 s without. With no phone connected nobody sees the table, so no timer is needed. `EvReleased` counts as a hook event for the "1 s after a burst" poll.
+
+### S-fix: code points in `table.go`
+
+- `record`: add `handed bool`, `markedAt time.Time`, `statusSeq uint64`, `workingAt time.Time`.
+- `apply`, after the pid, folder and `takeOver` code, in this order:
+  1. `EvReleased`: set `handed`, `markedAt`, `statusSeq`; return.
+  2. `AgentID` not empty: return.
+  3. Reset `stopUntil` on the four events.
+  4. If `handed` or `notified` was set, set `statusSeq`; clear both.
+  5. Notification: set `notified`, `markedAt`.
+  6. The existing `switch`, plus `statusSeq` for the events listed in item 7.
+- `SetApprovals`: compare the old and new session IDs, then apply item 3 and item 7 to those that disappeared.
+- `setRoster`: read the previous `entry.State` before overwriting it, then apply items 3, 5 and 6.
+- `status`: apply items 6 and 7. The order of the cases does not change.
+
+### Tests
+
+*`internal/claude`*
+- `TestReleasedEvent`: one case per row of the table in item 2, checking exactly one or no `EvReleased`, with session and agent IDs.
+- `TestReleasedIsNotAHook`: posting it as an event gives 400.
+
+*`internal/sessions`*
+- `TestReleasedWaits`: waiting after `EvReleased`, with and without an `agent_id`, and with `SetApprovals(nil)` before or after it.
+- `TestAnswerClearsNotification`: PreToolUse, Notification, approval, approval gone → `busy`.
+- `TestRosterEndsWaiting`: `busy` at 4 s keeps waiting, at 5 s ends it; `waiting` keeps it.
+- `TestEventBeatsOlderRoster`: roster `busy` then Stop → `done`; roster `waiting` then the approval gone → `busy`; roster `busy` then PostToolUse → `busy`.
+- `TestBlockedWaits`.
+- `TestBackgroundDone`: `working` → `done` gives `done`; first seen `done` gives `idle`; after Stop and Ack the later roster `done` stays `idle`; a second `working` → `done` gives `done` again.
+- `TestOldFinishedHidden`: 12 hours ago is hidden, 11 hours is listed, no start time is listed.
+- `TestStoppingIgnoresSubagents`.
+
+Existing tests should keep passing. If one contradicts a rule above, change the test and name it in the report.
+
+### Acceptance
+
+- S-fix: `go test -race ./internal/claude ./internal/sessions && make check`
+- F1-fix: `go test -race ./internal/model ./cmd/mockdeck`
