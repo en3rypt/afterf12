@@ -5188,3 +5188,56 @@ This section wins over sections 1–33. It rules on the readings the coders of C
 4. **Server:** build it with `httpd.NewServer`, add the certificate to its `TLSConfig`, and call `ServeTLS(l, "", "")`. C2's version already sets TLS 1.3, HTTP/1 only and the silent error log.
 
 *Extra tests for C4:* `TestBothFiles` (Tailscale wins; after turning it off, 47800 is closed and the certificate mode shows) and `TestDoneAfterWindow` (`done` and `cancel` after the time is over).
+
+---
+
+## 35. Follow-ups 21
+
+This section wins over sections 1–34. It rules on the readings C2 took and on its notes for C4. One reading gets a small addition (3), and one unsteady test gets a task.
+
+### C2's readings
+
+1. Encrypted port while the mode is off (a setup is under way): only `GET /ping` is served; every other request gets 403 "This address isn't allowed". Confirmed.
+2. Setup port: rules 4, 5 and 19 apply on it as on the plain phone port. Confirmed.
+3. The TLS settings live in `httpd.NewServer`, whose error log is silent for a server holding a certificate and for the setup handler. Confirmed, with an **addition (C2b)**. The silent log would also hide a crash in a handler, because Go reports those there too. Refused handshakes and all other lines stay silent.
+   - In `errorLog.Write` (`internal/httpd/server.go`), for a silent server: if the line starts with `http: panic serving`, log the fixed text `request handler crashed` with the part from `\ngoroutine ` onwards.
+   - The part before it is dropped, as it holds the phone's address and perhaps content. If `\ngoroutine ` is not found, log only the fixed text.
+4. `/ping` over TLS gives `local` only if the certificate covers the name. Confirmed.
+5. If drawing the QR fails in `/admin/own`, the view is returned with an empty `QR`, and the message "The code couldn't be drawn" if it had none. Confirmed.
+6. `certificate.json`: `network` as "192.168.1.0/24", `ends` as RFC 3339, the three byte fields as standard base64; `store.Certificate` has the fields of `cert.Made`. Confirmed.
+7. "Usable" means strict version-1 fields, a tag, an IPv4 /24 and `cert.Made.Check` as of `Ends`; `Open` removes a stray `certificate.json.bak`. Confirmed, the stray backup included, because it could hold a key.
+8. Plain port while this mode is on: every request gets 403. Encrypted port while Tailscale is on: 403. Confirmed.
+9. While this mode is on, the `PhoneURL` error text is not logged. Confirmed.
+
+### Notes passed to C4
+
+C2's notes on how the server package expects to be used are all confirmed. Three additions, none of which changes a note:
+
+- **Closing:** `off`, `cancel`, `done`, `switch` and the end of the window use `Close()`, not `Shutdown`, on 47803 and 47804, so open connections end at once. Only quitting the program uses `Shutdown`, together with the other servers. For both, the lock rule in the notes holds.
+- **`Current`:** the authority's fingerprint, or the fixed text `broken`. It is never logged.
+- **Log lines for the two new ports:** `certificate port open`, `setup page open`, and `... not opened`, with the port number and whether it is taken. No address and no error text. The switch logs `own certificate on` and `own certificate off`.
+
+### `TestAdminMacro`: a small task
+
+The test failed once under load. The cause can be seen in the code:
+
+- Cancelling answers before the run has ended, which is correct.
+- If the cancelled `m_start` still counts as running, the fourth extra macro is refused. The test ignores that error (`i < 3`).
+- `m_start` then ends, only three macros are left, and the last check gets a started run instead of "Too many macros running".
+
+The product is right; only the test changes.
+
+**Change** in `internal/httpd/admin_test.go`:
+1. After the successful cancel, wait until the run is no longer `running`, with a limit of 60 s. `phone_test.go` already does this after its own cancel; use the same loop.
+2. In the loop that starts the four extra macros, every error is fatal. Remove `&& i < 3`.
+
+The rest of the test stays. With this, no result depends on speed, as section 25 asks.
+
+### Task C2b
+
+| | |
+|---|---|
+| **Files** | `internal/httpd/{server,own_test,admin_test}.go` |
+| **When** | Beside C4. No file in common |
+| **Test for 3** | Over real TLS on loopback, a handler that panics with a marker text: the log has `request handler crashed` and a stack, but neither the marker nor `127.0.0.1`. A refused handshake writes nothing. The marker goes in at run time, so it isn't in the stack |
+| **Accept** | `go test -race -count=20 -run 'TestAdminMacro' ./internal/httpd`, then `make check` |
