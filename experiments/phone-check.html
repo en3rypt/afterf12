@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src http:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone check</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: break-word; -webkit-text-size-adjust: 100%; }
+main { max-width: 36em; margin: 0 auto; padding: 16px; }
+h1 { margin: 0 0 8px; font-size: 22px; }
+h2 { margin: 0 0 12px; font-size: 18px; }
+p { margin: 8px 0; }
+section { margin-top: 24px; padding-top: 16px; border-top: 1px solid GrayText; }
+.field { display: block; margin: 12px 0; }
+.field input { display: block; width: 100%; margin-top: 4px; }
+fieldset { min-width: 0; margin: 16px 0; padding: 0; border: 0; }
+legend { padding: 0; font-weight: 600; }
+.choice { display: flex; gap: 12px; align-items: center; min-height: 44px; }
+.choice input { flex: none; width: 20px; height: 20px; margin: 0; }
+.field input, button, .link { min-height: 44px; padding: 10px 12px; font: inherit; border: 1px solid GrayText; border-radius: 6px; }
+button, .link { display: block; width: 100%; margin: 12px 0; font-weight: 600; text-align: center; }
+button { color: ButtonText; background: ButtonFace; }
+.link { color: LinkText; }
+ul { margin: 8px 0; padding-left: 20px; }
+pre { margin: 0; padding: 12px; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid GrayText; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Phone check</h1>
+<p>This page tests what your phone's browser allows. It sends your results to nobody.</p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<p id="unsaved" hidden>This browser doesn't keep the results. Copy them before you close the page.</p>
+
+<section>
+<h2>About</h2>
+<label class="field">Phone model <input id="model" autocomplete="off"></label>
+<label class="field">Android or iOS version <input id="os" autocomplete="off"></label>
+<fieldset>
+<legend>This visit</legend>
+<label class="choice"><input type="radio" name="visit" value="First visit"> First visit</label>
+<label class="choice"><input type="radio" name="visit" value="After closing Chrome"> After closing Chrome</label>
+<label class="choice"><input type="radio" name="visit" value="After restarting the phone"> After restarting the phone</label>
+</fieldset>
+</section>
+
+<section>
+<h2>1. Ask the Mac</h2>
+<label class="field">The Mac's address <input id="addr" inputmode="url" placeholder="192.168.1.20" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+<button type="button" id="ask">Ask the Mac</button>
+<p id="answer" role="status"></p>
+<fieldset id="asked" hidden>
+<legend>Did the browser ask for permission?</legend>
+<label class="choice"><input type="radio" name="asked" value="Yes"> Yes</label>
+<label class="choice"><input type="radio" name="asked" value="No"> No</label>
+</fieldset>
+</section>
+
+<section>
+<h2>2. Does it last?</h2>
+<p>Close Chrome, open this page again and repeat part 1. Then do the same after restarting the phone.</p>
+<ul id="rounds"></ul>
+</section>
+
+<section>
+<h2>3. Download</h2>
+<button type="button" id="download">Download the test file</button>
+<fieldset>
+<legend>What happened?</legend>
+<label class="choice"><input type="radio" name="happened" value="Saved at once"> Saved at once</label>
+<label class="choice"><input type="radio" name="happened" value="Asked first"> Asked first</label>
+<label class="choice"><input type="radio" name="happened" value="Blocked"> Blocked</label>
+</fieldset>
+<fieldset>
+<legend>Could you choose it under CA certificate in Settings?</legend>
+<label class="choice"><input type="radio" name="chosen" value="Yes"> Yes</label>
+<label class="choice"><input type="radio" name="chosen" value="Shown but not selectable"> Shown but not selectable</label>
+<label class="choice"><input type="radio" name="chosen" value="Not shown"> Not shown</label>
+</fieldset>
+</section>
+
+<section>
+<h2>4. Settings (Android only)</h2>
+<a class="link" id="security">Open security settings</a>
+<fieldset>
+<legend>What did “Open security settings” open?</legend>
+<label class="choice"><input type="radio" name="security" value="The right page"> The right page</label>
+<label class="choice"><input type="radio" name="security" value="Another page"> Another page</label>
+<label class="choice"><input type="radio" name="security" value="Nothing"> Nothing</label>
+</fieldset>
+<a class="link" id="settings">Open settings</a>
+<fieldset>
+<legend>What did “Open settings” open?</legend>
+<label class="choice"><input type="radio" name="settings" value="The right page"> The right page</label>
+<label class="choice"><input type="radio" name="settings" value="Another page"> Another page</label>
+<label class="choice"><input type="radio" name="settings" value="Nothing"> Nothing</label>
+</fieldset>
+</section>
+
+<section>
+<h2>Results</h2>
+<pre id="results"></pre>
+<button type="button" id="copy">Copy results</button>
+<p id="copied" role="status"></p>
+<button type="button" id="clear">Clear everything</button>
+</section>
+</main>
+<script>
+'use strict';
+const KEY = 'phone-check';
+const $ = (id) => document.getElementById(id);
+const radios = document.querySelectorAll('input[type=radio]');
+
+function load() {
+  const empty = {
+    model: '', os: '', visit: 'First visit', addr: '', tries: [],
+    happened: '', chosen: '', security: '', settings: '', tapped: '', fallback: {},
+  };
+  try {
+    return Object.assign(empty, JSON.parse(localStorage.getItem(KEY)));
+  } catch {
+    return empty;
+  }
+}
+
+let state = load();
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    $('unsaved').hidden = false;
+  }
+}
+
+// One line for one try of part 1. It never holds the address.
+function line(t) {
+  return t.visit + ': ' + t.outcome + ', ' + t.ms + ' ms, permission before ' + t.before +
+    ', after ' + t.after + ', asked: ' + (t.asked || 'not answered');
+}
+
+function results() {
+  const or = (value) => value || 'not answered';
+  const used = (name) => state.fallback[name] ? 'fallback used' : 'fallback not used';
+  const out = [
+    'Phone check',
+    'Phone model: ' + or(state.model),
+    'Android or iOS version: ' + or(state.os),
+    'Visit chosen now: ' + state.visit,
+    'User agent: ' + navigator.userAgent,
+    'Secure context: ' + (window.isSecureContext ? 'yes' : 'no'),
+    '',
+    'Parts 1 and 2, asking the Mac:',
+    ...(state.tries.length ? state.tries.map(line) : ['not tried']),
+    '',
+    'Part 3, download:',
+    'What happened: ' + or(state.happened),
+    'Could choose it under CA certificate: ' + or(state.chosen),
+    '',
+    'Part 4, settings:',
+    'Open security settings: ' + or(state.security) + ', ' + used('security'),
+    'Open settings: ' + or(state.settings) + ', ' + used('settings'),
+  ];
+  if (state.fallback.unknown) out.push('Fallback used, link not known');
+  return out.join('\n');
+}
+
+// Shows everything that is not typed or chosen by hand.
+function render() {
+  $('rounds').replaceChildren(...state.tries.map((t) => {
+    const item = document.createElement('li');
+    item.textContent = line(t);
+    return item;
+  }));
+  const last = state.tries.at(-1);
+  $('asked').hidden = !last;
+  for (const radio of radios) {
+    if (radio.name === 'asked') radio.checked = !!last && last.asked === radio.value;
+  }
+  $('results').textContent = results();
+}
+
+// Puts what is stored into the fields.
+function fill() {
+  for (const id of ['model', 'os', 'addr']) $(id).value = state[id];
+  for (const radio of radios) radio.checked = state[radio.name] === radio.value;
+  render();
+}
+
+for (const id of ['model', 'os', 'addr']) {
+  $(id).addEventListener('input', () => {
+    state[id] = $(id).value;
+    save();
+    render();
+  });
+}
+
+for (const radio of radios) {
+  radio.addEventListener('change', () => {
+    if (radio.name === 'asked') state.tries.at(-1).asked = radio.value;
+    else state[radio.name] = radio.value;
+    save();
+    render();
+  });
+}
+
+// Returns "address:port" for an address of a private network or of this
+// device, else null. A leading zero is refused: a browser reads it as octal.
+function target(text) {
+  const match = /^((?:(?:0|[1-9]\d{0,2})\.){3}(?:0|[1-9]\d{0,2}))(?::([1-9]\d{0,4}))?$/.exec(text.trim());
+  if (!match) return null;
+  const n = match[1].split('.').map(Number);
+  const port = Number(match[2] || 47800);
+  if (n.some((part) => part > 255) || port > 65535) return null;
+  const local = n[0] === 10 || n[0] === 127 ||
+    (n[0] === 172 && n[1] >= 16 && n[1] <= 31) || (n[0] === 192 && n[1] === 168);
+  return local ? match[1] + ':' + port : null;
+}
+
+// Asks by the new name only: the older one can crash older versions.
+async function permission() {
+  try {
+    return (await navigator.permissions.query({ name: 'local-network' })).state;
+  } catch {
+    return 'not known';
+  }
+}
+
+const SAID = {
+  'answer read': 'The Mac answered, and the page could read it',
+  'no answer': 'No answer within 60 seconds',
+};
+
+$('ask').addEventListener('click', async () => {
+  const to = target($('addr').value);
+  if (!to) {
+    $('answer').textContent = 'Not asked. Type the address of a home network, such as 192.168.1.20.';
+    return;
+  }
+  const visit = state.visit;
+  $('ask').disabled = true;
+  $('answer').textContent = 'Asking… If the browser asks for permission, answer it.';
+  const before = await permission();
+  const start = performance.now();
+  let outcome;
+  try {
+    const response = await fetch('http://' + to + '/ping', {
+      // A browser counts 127.* as this device and refuses it as "local".
+      targetAddressSpace: to.startsWith('127.') ? 'loopback' : 'local',
+      cache: 'no-store',
+      credentials: 'omit',
+      signal: AbortSignal.timeout(60000),
+    });
+    // Only "ok" is looked at. The rest of the answer is neither shown nor kept.
+    const ok = (await response.json()).ok === true;
+    outcome = ok ? 'answer read' : 'failed (unexpected answer)';
+  } catch (error) {
+    // The name only: a message could hold the address.
+    outcome = error.name === 'TimeoutError' ? 'no answer' : 'failed (' + error.name + ')';
+  }
+  const ms = Math.round(performance.now() - start);
+  const after = await permission();
+  state.tries.push({ visit, outcome, ms, before, after, asked: '' });
+  save();
+  render();
+  $('answer').textContent = SAID[outcome] || 'The request ' + outcome;
+  $('ask').disabled = false;
+});
+
+// Not a certificate: enough to see the browser's warning and whether the file
+// chooser offers it.
+$('download').addEventListener('click', () => {
+  const file = new Blob(['This is a test file, not a certificate.'], { type: 'application/x-x509-ca-cert' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = 'sidekey-test.crt';
+  document.body.append(link);
+  link.click();
+  link.remove();
+});
+
+const here = location.href.split('#')[0];
+for (const [id, action] of [['security', 'SECURITY_SETTINGS'], ['settings', 'SETTINGS']]) {
+  $(id).href = 'intent:#Intent;action=android.settings.' + action +
+    ';S.browser_fallback_url=' + encodeURIComponent(here) + '%23fallback;end';
+  $(id).addEventListener('click', () => {
+    state.tapped = id;
+    save();
+  });
+}
+
+// The browser opens this page with #fallback if it could not open the link.
+function noteFallback() {
+  if (location.hash !== '#fallback') return;
+  state.fallback[state.tapped || 'unknown'] = true;
+  history.replaceState(null, '', location.pathname + location.search);
+  save();
+  render();
+}
+
+$('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('results').textContent);
+    $('copied').textContent = 'Copied';
+  } catch {
+    getSelection().selectAllChildren($('results'));
+    $('copied').textContent = 'Not copied. The text is selected: copy it by hand.';
+  }
+});
+
+$('clear').addEventListener('click', () => {
+  if (!confirm('Clear everything?')) return;
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    $('unsaved').hidden = false;
+  }
+  state = load();
+  $('answer').textContent = '';
+  $('copied').textContent = '';
+  fill();
+});
+
+// Another tab of this page may have written, for example the fallback.
+window.addEventListener('storage', () => {
+  state = load();
+  fill();
+});
+window.addEventListener('hashchange', noteFallback);
+
+fill();
+noteFallback();
+</script>
+</body>
+</html>
