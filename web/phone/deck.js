@@ -230,7 +230,8 @@ export function createDeck(root, {
       attr(node, 'aria-hidden', session ? null : 'true');
       text(name, session?.name ?? '');
       text(status, word);
-      text(project, session?.project ?? '');
+      attr(project, 'data-bad', session?.note ? '' : null);
+      text(project, session?.note ?? session?.project ?? '');
       return;
     }
     const view = look(key);

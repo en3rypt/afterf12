@@ -33,20 +33,40 @@ func main() {
 		"own-certificate connection shown by the editor: "+
 			"off, setup, seen, closed, android, iphone, on, moved, ended or broken")
 	may := flag.String("may", "full",
-		"what the mock's paired phone may do: full, view or some of keys,macros,approve,sessions")
+		"what the mock's paired phone may do: full, view or some of keys,macros,approve,sessions,read")
 	codex := flag.String("codex", "off", "Codex as the mock has it: missing, blocked, managed, off, waiting or on")
+	git := flag.String("git", "busy", "Git status of the mock's sessions: none, clean, busy or failed")
+	github := flag.String("github", "ok",
+		"GitHub as the editor shows it while asked: ok, waiting, missing, signedout, failed or nogit (no git)")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex); err != nil {
+	err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex,
+		withGit(*git, *github))
+	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, private, own, may, codex string) error {
+// withGit sets -git and -github.
+func withGit(git, github string) func(*mock) error {
+	return func(m *mock) error {
+		if !slices.Contains(gitStates, git) {
+			return fmt.Errorf("-git must be none, clean, busy or failed, not %q", git)
+		}
+		if !slices.Contains(githubStates, github) {
+			return fmt.Errorf("-github must be ok, waiting, missing, signedout, failed or nogit, not %q", github)
+		}
+		m.gitStart, m.githubStart = git, github
+		return nil
+	}
+}
+
+func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, private, own, may, codex string,
+	options ...func(*mock) error) error {
 	if !slices.Contains([]string{"ok", "managed", "blocked"}, policy) {
 		return fmt.Errorf("-policy must be ok, managed or blocked, not %q", policy)
 	}
@@ -75,6 +95,11 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 	m.ownStart = own
 	m.mayStart = rights
 	m.codexStart = codex
+	for _, option := range options {
+		if err := option(m); err != nil {
+			return err
+		}
+	}
 	m.reset()
 
 	phone, err := net.Listen("tcp", phoneAddr)

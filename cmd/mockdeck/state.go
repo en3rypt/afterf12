@@ -79,6 +79,8 @@ type mock struct {
 	ownStart     string                   // the -own flag; a reset returns to it
 	mayStart     model.List[string]       // the -may flag; a reset returns to it
 	codexStart   string                   // the -codex flag; a reset returns to it
+	gitStart     string                   // the -git flag; a reset returns to it
+	githubStart  string                   // the -github flag
 	seenAfter    time.Duration            // a setup is seen this long after it opens; tests shorten it
 
 	mu          sync.Mutex
@@ -98,6 +100,7 @@ type mock struct {
 	switching   bool   // the private connection is being switched
 	own         ownMock
 	codex       codexMock
+	repos       map[string]gitSession // by session ID
 	failNext    bool
 	downUntil   time.Time
 	subscribers map[*subscriber]struct{}
@@ -121,6 +124,7 @@ type subscriber struct {
 func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
+		gitStart: "busy", githubStart: "ok",
 		keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}, layoutRev: fx.layout.Rev}
 	for _, profile := range fx.layout.Profiles {
 		for _, page := range profile.Pages {
@@ -164,6 +168,10 @@ func (m *mock) reset() {
 	m.toolNext, m.askNext = 0, 0
 	look := m.config.Config.Settings.Look
 	m.config = model.ConfigEnvelope{Rev: 1, Config: clone(m.fx.config)}
+	// Pull requests are shown only with GitHub asked, so -git turns that on.
+	if m.gitStart != "none" {
+		m.config.Config.Settings.Git.GitHub = true
+	}
 	if m.gen > 1 {
 		m.lookChanged(look)
 	}
@@ -178,6 +186,7 @@ func (m *mock) reset() {
 	m.private, m.switching = m.privateStart, false
 	m.resetOwn()
 	m.resetCodex()
+	m.repos = gitSessions(m.gitStart, now)
 	m.downUntil = time.Time{}
 }
 
@@ -248,6 +257,7 @@ func (m *mock) snapshot() (model.State, model.Approvals) {
 	state.Running = slices.Clone(m.state.Running)
 	state.Sessions = slices.Clone(m.state.Sessions)
 	state.Runs = slices.Clone(m.state.Runs)
+	m.fillGit(state.Sessions)
 	for i, s := range state.Sessions {
 		for _, a := range m.approvals.Items {
 			if a.SessionID != s.ID {

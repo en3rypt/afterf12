@@ -42,6 +42,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("GET /ping", m.ping)
 	mux.HandleFunc("GET /api/events", m.events)
 	mux.HandleFunc("GET /api/run", m.run)
+	mux.HandleFunc("GET /api/repo", m.repoDetail)
 	mux.HandleFunc("POST /api/pair", action(maxPhoneBody, m.pair))
 	mux.HandleFunc("POST /api/press", phoneAction(m, m.press))
 	mux.HandleFunc("POST /api/approval", phoneAction(m, m.approval))
@@ -296,6 +297,10 @@ func (m *mock) sessionOp(r *http.Request, req model.SessionRequest) reply {
 	case "prompt":
 		return ok(model.ActionResponse{Status: "ok", Message: "Copied. Paste it in the session."})
 	case "jump":
+	case "pr": // the mock opens nothing
+		if m.pullRequest(req.SessionID) == nil {
+			return fail(model.ErrNotFound, "No pull request")
+		}
 	default:
 		return fail(model.ErrInvalid, "Unknown operation")
 	}

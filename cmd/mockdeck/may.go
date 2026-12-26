@@ -10,7 +10,7 @@ import (
 
 // The right each session operation needs.
 var sessionNeeds = map[string]string{
-	"jump": model.MayKeys, "stop": model.MaySessions, "prompt": model.MaySessions, "ack": model.MaySessions,
+	"jump": model.MayKeys, "pr": model.MayKeys, "stop": model.MaySessions, "prompt": model.MaySessions, "ack": model.MaySessions,
 }
 
 var notAllowed = fail(model.ErrForbidden, "Not allowed on this phone")
@@ -26,7 +26,7 @@ func parseMay(value string) (model.List[string], error) {
 	may := model.List[string](strings.Split(value, ","))
 	if !model.ValidMay(may) {
 		return nil, fmt.Errorf("-may must be full, view or some of %s with commas, not %q",
-			strings.Join(model.FullControl(), ", "), value)
+			strings.Join(model.Rights(), ", "), value)
 	}
 	return may, nil
 }

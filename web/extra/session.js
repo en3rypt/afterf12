@@ -2,10 +2,13 @@
 
 import { el } from '/s/shared/dom.js';
 import { attachPress } from '/s/shared/press.js';
+import { mountGit } from '/s/extra/git.js';
 
 const WORDS = { approval: 'Approve?', question: 'Question', waiting: 'At computer', busy: 'Working', done: 'Done', failed: 'Error' };
 
-export function mountSession(root, { session, prompts, act, buzz, can }) {
+export function mountSession(root, {
+  session, prompts, act, get, now, buzz, can,
+}) {
   let current = session;
   const offs = []; // detaches and timers to drop
   const send = (body) => act('/api/session', { sessionId: current.id, held: false, ...body });
@@ -47,6 +50,9 @@ export function mountSession(root, { session, prompts, act, buzz, can }) {
   }
 
   const jump = row('Bring to front', { onTap: () => jump.run({ op: 'jump' }, 'Brought to front') });
+  const pull = row('Open pull request on the Mac', { onTap: () => pull.run({ op: 'pr' }) });
+  const git = mountGit({ get, now, can });
+  offs.push(git.destroy);
   const list = el('div', { hidden: true },
     el('p', { class: 'note' }, prompts.length
       ? 'Copies the prompt. Paste it in the session.' : 'Add prompts in the editor.'),
@@ -73,7 +79,7 @@ export function mountSession(root, { session, prompts, act, buzz, can }) {
   const status = el('p', { class: 'dim' });
   const none = el('p', { class: 'note' }, 'This phone can\'t change anything here.');
   const node = el('div', { class: 'panel' },
-    el('div', { class: 'head' }, name, status), none, jump.node, ask, list, stop.node);
+    el('div', { class: 'head' }, name, status), git.node, none, jump.node, pull.node, ask, list, stop.node);
 
   function render() {
     name.textContent = current.name;
@@ -81,6 +87,8 @@ export function mountSession(root, { session, prompts, act, buzz, can }) {
     const manage = can('sessions');
     none.hidden = manage || can('keys');
     jump.node.hidden = !can('keys');
+    pull.node.hidden = !can('keys') || !current.repo?.pr;
+    git.update(current);
     ask.hidden = !manage;
     if (!manage) {
       list.hidden = true;

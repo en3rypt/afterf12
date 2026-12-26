@@ -156,7 +156,7 @@ function start(device) {
     const opened = sessionById(id); // later states reach the sheet through update
     session = { id };
     session.layer = openLayer('sheet', lazy('session', (module, box, close) => module.mountSession(box, {
-      session: opened, prompts: data.layout.prompts, act: net.act, close, buzz, can,
+      session: opened, prompts: data.layout.prompts, act: net.act, get: net.get, now: net.now, close, buzz, can,
     })));
   }
 

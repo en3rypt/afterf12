@@ -3,6 +3,34 @@
 import { el, clear } from '/s/shared/dom.js';
 
 const SENT_FOR = 1500; // ms the button says that it has worked
+const GIT_POLL = 5000; // ms between two questions about Git and GitHub
+
+const gitHubAsks = (name) => 'The command gh then asks GitHub about the pull request of each session\'s branch, '
+  + 'with your own sign-in. GitHub learns the repository, the branch and when you work there. '
+  + `Nothing else is sent, and ${name} never sees your sign-in.`;
+
+// What to say when GitHub can't be asked, or isn't yet.
+const GIT_STATES = {
+  missing: 'The command gh isn\'t installed.',
+  signedout: 'gh isn\'t signed in. In a terminal, run: gh auth login',
+  failed: 'GitHub couldn\'t be asked. It is tried again by itself.',
+  waiting: 'Nothing asked yet. It starts when a phone is connected.',
+};
+
+function ago(ms) {
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+// The state line. Nothing is said while GitHub is off.
+function gitLine({ git, github, at }) {
+  if (!git) return 'Git wasn\'t found on this computer.';
+  if (github === 'ok') return `Last answer from GitHub: ${ago(at)}`;
+  return GIT_STATES[github] ?? '';
+}
 
 export function mount(root, { api, config, save }) {
   const name = document.documentElement.dataset.name;
@@ -10,6 +38,7 @@ export function mount(root, { api, config, save }) {
   let current = config;
   let armed = false; // "Quit" has been clicked once
   let sentTimer = 0;
+  let gitTimer = 0;
 
   const check = (label, onChange) => {
     const input = el('input', { type: 'checkbox' });
@@ -24,6 +53,13 @@ export function mount(root, { api, config, save }) {
   const login = check('Start at login', setLogin);
   const follow = check('Follow the front app', setting('followApp'));
   const awake = check('Keep the phone awake', setting('keepAwake'));
+  const gitSetting = (name) => (on) => {
+    current.settings.git[name] = on;
+    save(current);
+  };
+  const gitShow = check('Show the Git status of sessions\' folders', gitSetting('show'));
+  const gitHub = check('Ask GitHub about pull requests', gitSetting('github'));
+  const gitState = el('p', { role: 'status' });
   const addresses = el('ul', {});
   const version = el('p', {});
   const error = el('p', { class: 'error', role: 'alert' });
@@ -33,6 +69,11 @@ export function mount(root, { api, config, save }) {
 
   const box = el('div', { class: 'settings stack' },
     el('div', {}, login.row, follow.row, awake.row),
+    el('div', { class: 'field' },
+      el('label', {}, 'Git'),
+      el('div', {}, gitShow.row, gitHub.row),
+      el('p', { class: 'dim' }, gitHubAsks(name)),
+      gitState),
     el('div', { class: 'field' }, el('label', {}, 'Addresses'), addresses),
     el('div', { class: 'field' }, el('label', {}, 'Version'), version),
     el('div', { class: 'field' },
@@ -46,6 +87,8 @@ export function mount(root, { api, config, save }) {
   function fill() {
     follow.input.checked = current.settings.followApp;
     awake.input.checked = current.settings.keepAwake;
+    gitShow.input.checked = current.settings.git.show;
+    gitHub.input.checked = current.settings.git.github;
   }
 
   function showSystem(system) {
@@ -111,8 +154,19 @@ export function mount(root, { api, config, save }) {
     }
   }
 
+  // Asked again and again, because the answer comes when the Mac gets to it.
+  async function askGit() {
+    try {
+      const line = gitLine(await api.get('/admin/git'));
+      // Left alone while it is the same, so that it is not announced again.
+      if (alive && gitState.textContent !== line) gitState.textContent = line;
+    } catch { /* the line stays until the next answer */ }
+    if (alive) gitTimer = setTimeout(askGit, GIT_POLL);
+  }
+
   fill();
   load();
+  askGit();
 
   return {
     update(next) {
@@ -122,6 +176,7 @@ export function mount(root, { api, config, save }) {
     destroy() {
       alive = false;
       clearTimeout(sentTimer);
+      clearTimeout(gitTimer);
       box.remove();
     },
   };

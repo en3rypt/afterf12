@@ -38,13 +38,19 @@ const RIGHTS = [
   ['approve', 'Answer requests', 'answer requests',
     'See and answer Claude\'s and Codex\'s requests, with the commands and changes in them'],
   ['sessions', 'Manage sessions', 'manage sessions', 'Start and stop sessions, send prompts'],
+  ['read', 'Read titles and names', 'read titles',
+    'Titles of pull requests and names of checks. Only over an encrypted connection.'],
 ];
+// "Full control" is every right but the last, which is only given by itself.
+const FULL = RIGHTS.slice(0, -1).map(([id]) => id);
 const EVERY_PHONE = 'Every phone sees the deck, which apps run, and the names and states of sessions.';
 
 // The line under a phone's name.
 function summary(may) {
   const names = RIGHTS.filter(([id]) => may.includes(id)).map(([, , short]) => short);
-  if (names.length === RIGHTS.length) return 'Full control';
+  if (FULL.every((id) => may.includes(id))) {
+    return ['Full control', ...names.slice(FULL.length)].join(', ');
+  }
   if (!names.length) return 'View only';
   const text = names.join(', ');
   return text[0].toUpperCase() + text.slice(1);
@@ -352,7 +358,7 @@ export function mount(root, { api }) {
     again.disabled = true;
     pending = true;
     try {
-      const may = choice.value === 'full' ? RIGHTS.map(([id]) => id) : [];
+      const may = choice.value === 'full' ? FULL : [];
       const next = await api.post('/admin/pair', { may });
       if (!alive || mine !== asked) {
         endCode(next.pairId).catch(() => {}); // never shown, so nothing to say
@@ -428,8 +434,8 @@ export function mount(root, { api }) {
   // The tick boxes of one phone, with its present rights ticked.
   function rightsBox(device, path) {
     const ticks = RIGHTS.map(([id]) => el('input', { type: 'checkbox', value: id, checked: device.may.includes(id) }));
-    const tickAll = (on) => () => {
-      for (const tick of ticks) tick.checked = on;
+    const tickAll = (on, some = ticks) => () => {
+      for (const tick of some) tick.checked = on;
     };
     const error = el('p', { class: 'error', role: 'alert' });
     const save = button('Save', async () => {
@@ -453,7 +459,7 @@ export function mount(root, { api }) {
       el('div', { class: 'row' },
         save,
         button('Cancel', closeBox),
-        button('Tick all', tickAll(true), { class: 'plain' }),
+        button('Tick all', tickAll(true, ticks.slice(0, FULL.length)), { class: 'plain' }),
         button('Untick all', tickAll(false), { class: 'plain' })),
       error);
     return node;

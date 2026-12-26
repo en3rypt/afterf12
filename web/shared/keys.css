@@ -243,6 +243,12 @@
   color: var(--dim);
 }
 
+/* A problem, in the project's place; "Checks failed" needs the right margin. */
+.key [data-bad] {
+  right: 0;
+  color: var(--bad);
+}
+
 .key[data-lamp="call"] .word {
   color: var(--accent);
 }
@@ -261,4 +267,9 @@
 
 .key[data-fill="call"] :is(.word, .project) {
   color: inherit;
+}
+
+/* The session sheet's lines; a branch or a check can be one long word. */
+.head {
+  overflow-wrap: anywhere;
 }
