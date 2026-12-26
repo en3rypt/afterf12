@@ -45,6 +45,15 @@
   text-overflow: ellipsis;
 }
 
+/* g: the page tabs stay on one row */
+.layout .l-bar { max-width: 100%; }
+.layout .l-bar:has(.l-tabs) { flex-wrap: nowrap; }
+.layout .l-tabs {
+  flex-wrap: nowrap; justify-content: safe center;
+  min-width: 0; overflow-x: auto; scrollbar-width: thin;
+}
+.layout .l-tab { flex: none; max-width: 120px; }
+
 /* The lamp of the current page and of the chosen symbol, and the red one of a
    refused field. z-index keeps it above the outline of a selected key. */
 .layout :is(.l-tab, .l-symbols button)[data-on]::before,

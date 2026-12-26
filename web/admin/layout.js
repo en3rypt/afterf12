@@ -99,6 +99,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let other = null; // where a message without a field goes
   let shown = ''; // which panel is on screen
   let options = ''; // what the profile list was built from
+  let inView = ''; // the page whose tab was last scrolled into view
 
   const picker = el('select', { class: 'l-profile', 'aria-label': 'Profile' });
   const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
@@ -157,10 +158,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     typing = null;
   }
 
+  // Returns the step that fell out of a full history.
   function remember() {
     past.push(snapshot());
-    if (past.length > MAX_UNDO) past.shift();
     future = [];
+    return past.length > MAX_UNDO ? past.shift() : null;
   }
 
   function commit() {
@@ -178,6 +180,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   // Every change goes through here. Typing in one field is one step until blur.
   function change(apply, field = null) {
+    notice = '';
+    inUse = '';
     if (draft) {
       apply(); // it edits the draft, which is not in config
       typing = field;
@@ -191,7 +195,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
     const redo = future;
     const first = !field || field !== typing;
-    if (first) remember();
+    const lost = first ? remember() : null;
     typing = field;
     apply();
     const key = selectedKey();
@@ -199,6 +203,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       // Config goes back to before this edit; the key waits outside it.
       draft = { key, page: pageId };
       Object.assign(config, past.pop());
+      if (lost) past.unshift(lost);
       future = redo;
       if (!first) save(config); // earlier letters of this edit may have been saved
       return;
@@ -351,14 +356,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function removeKey(on, id) {
-    // A draft is not in the configuration, so closing it is all there is to do.
-    if (draft?.key.id === id) {
-      dropDraft();
-      selection = null;
-      render();
-      return;
-    }
-    change(() => { on.keys = on.keys.filter((k) => k.id !== id); });
+    // A draft is closed first. The key it was made from is still in the configuration.
+    if (draft?.key.id === id) dropDraft();
+    if (on.keys.some((k) => k.id === id)) change(() => { on.keys = on.keys.filter((k) => k.id !== id); });
     if (selection?.id === id) selection = null;
     render();
   }
@@ -492,6 +492,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     });
     newPage.disabled = pages.length >= MAX_PAGES;
     markLamps();
+    if (current !== inView) {
+      inView = current;
+      tabs.querySelector('[data-on]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   // The red lamps: where a refused field is, also when it is off screen.
@@ -506,9 +510,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         || !!its?.keys.some((k) => k.id === key));
     }
     // Also when what was refused is in a profile that is not shown.
-    const here = !!invalid && profile().pages.some((p) => p.id === invalid.id
-      || p.keys.some((k) => k.id === invalid.id));
-    pick.toggleAttribute('data-bad', !!invalid && !here);
+    const owner = invalid && config.profiles.find((p) => p.id === invalid.id
+      || p.pages.some((g) => g.id === invalid.id || g.keys.some((k) => k.id === invalid.id)));
+    pick.toggleAttribute('data-bad', !!owner && (invalid.type === 'profile' || owner !== profile()));
   }
 
   // The line under the grid.
@@ -1008,6 +1012,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     hover = {
       id,
       timer: setTimeout(() => {
+        dropDraft();
         pageId = id;
         renderBar();
         renderGrid();
