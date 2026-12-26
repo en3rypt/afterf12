@@ -1,8 +1,6 @@
 // Boot, state and layers.
 
 import { el } from '/s/shared/dom.js';
-import { attachPress } from '/s/shared/press.js';
-import { symbol } from '/s/shared/symbols.js';
 import { mountApproval } from './approval.js';
 import { startAwake } from './awake.js';
 import { createDeck } from './deck.js';
@@ -24,18 +22,6 @@ const root = document.getElementById('layers');
 for (const type of ['contextmenu', 'gesturestart']) {
   document.addEventListener(type, (e) => e.preventDefault());
 }
-
-// A tap that changes the screen must not also click what appears under it.
-let pressed = null;
-let lifted = -Infinity;
-addEventListener('pointerdown', (e) => { pressed = e.target.closest('button'); }, true);
-addEventListener('pointerup', () => { lifted = performance.now(); }, true);
-addEventListener('click', (e) => {
-  const target = e.target.closest('button');
-  if (e.detail && target && target !== pressed && performance.now() - lifted < 700) {
-    e.stopImmediatePropagation();
-  }
-}, true);
 
 function start(device) {
   const { hostname } = location;
@@ -219,22 +205,6 @@ function start(device) {
     startAwake(video).then((ok) => { awake = ok; });
   };
   addEventListener('pointerup', wake, true);
-
-  // On iOS, one line about the home screen until it is dismissed.
-  if (isIOS && !navigator.standalone && store.get('deck.tip') !== '1') {
-    const open = el('button', { type: 'button', class: 'tip-open' }, 'Add to your home screen for full screen');
-    const tip = el('div', { class: 'tip' }, open, el('button', {
-      type: 'button',
-      class: 'tip-close',
-      'aria-label': 'Dismiss',
-      onClick: () => {
-        store.set('deck.tip', '1');
-        tip.remove();
-      },
-    }, symbol('cross', 16)));
-    attachPress(open, { onTap: () => openPanel('home') });
-    app.append(tip);
-  }
 
   history.replaceState({ depth: 0 }, '');
   app.hidden = false;

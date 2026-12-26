@@ -4,7 +4,10 @@ import { el } from '/s/shared/dom.js';
 import { attachPress } from '/s/shared/press.js';
 import { symbol } from '/s/shared/symbols.js';
 import { canFull, goFull, isFull } from './feel.js';
-import { store } from './pair.js';
+import { isIOS, store } from './pair.js';
+
+// iPhones have no full screen API; there the home screen icon does it.
+const needsHome = () => isIOS && !navigator.standalone && !canFull();
 
 // status: fill, lamp, word on the key, words read aloud
 const SESSION = {
@@ -204,7 +207,7 @@ export function createDeck(root, {
     } else if (key.kind === 'claude.approvals') {
       const n = items().length;
       if (n) set({ fill: 'call', art: { count: n }, label: 'Approvals', words: `${n} waiting` });
-      else set({ label: 'Nothing waiting' });
+      else set({ label: 'Approvals', words: 'nothing waiting' });
     }
     return view;
   }
@@ -343,9 +346,11 @@ export function createDeck(root, {
     attr(strip, 'data-mode', alert ? 'alert' : 'normal');
     main.hidden = !alert && !profile;
     text(main.firstChild, alert ? `${n} waiting for you` : profile?.name ?? '');
-    let label = canFull() && !isFull() ? 'Full screen' : '';
-    if (data.link === 'trying') label = 'Reconnecting';
-    if (data.link === 'lost') label = `Can't reach ${data.host}`;
+    let label = '';
+    if (alert) label = profile?.name ?? '';
+    else if (data.link === 'trying') label = 'Reconnecting';
+    else if (data.link === 'lost') label = `Can't reach ${data.host}`;
+    else if ((canFull() && !isFull()) || needsHome()) label = 'Full screen';
     side.hidden = !label;
     text(side, label);
     attr(side, 'data-tone', data.link === 'lost' ? 'bad' : null);
@@ -373,8 +378,11 @@ export function createDeck(root, {
   });
   attachPress(side, {
     onTap: () => {
-      if (data.link === 'lost') openPanel('help');
-      else if (data.link !== 'trying') goFull();
+      if (strip.dataset.mode === 'alert') openPanel('profiles');
+      else if (data.link === 'lost') openPanel('help');
+      else if (data.link === 'trying') return;
+      else if (canFull()) goFull();
+      else openPanel('home');
     },
   });
   document.addEventListener('fullscreenchange', paintStrip);

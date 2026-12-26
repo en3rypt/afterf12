@@ -1,6 +1,7 @@
 BIN       := bin/deck
 MAX_BIN   := 10485760
-MAX_PHONE := 51200
+MAX_PHONE     := 32768
+MAX_PHONE_SRC := 81920
 SRC       := cmd internal web test
 
 .PHONY: build test check fmt vet windows lint-web size-web mock app e2e clean
@@ -29,7 +30,12 @@ lint-web:
 	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/admin --include='*.css'
 
 size-web:
-	@n=$$(cat web/phone/* web/shared/* | wc -c); echo "phone page: $$n bytes"; test $$n -le $(MAX_PHONE)
+	@n=0; for f in web/phone/* web/shared/*; do \
+	  case $$f in *.mp4) s=$$(wc -c < $$f);; *) s=$$(gzip -9 -c $$f | wc -c);; esac; \
+	  n=$$((n+s)); done; \
+	r=$$(cat web/phone/* web/shared/* | wc -c); \
+	echo "phone page: $$n bytes to download, $$r bytes of source"; \
+	test $$n -le $(MAX_PHONE) && test $$r -le $(MAX_PHONE_SRC)
 
 check: fmt vet test windows lint-web size-web
 

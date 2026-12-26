@@ -4,10 +4,16 @@ const SLOP = 10; // px of movement that ends a press
 const POINTER_QUIET = 700; // ms after pointer input in which a click is not from the keyboard
 const CONFIRM = 3000; // ms in which a second keyboard click counts as a hold
 
+// Any pointer input on the page: a click right after it is never from the keyboard,
+// even on an element that has only just appeared under the finger.
+let lastPointer = -Infinity;
+for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
+  addEventListener(type, () => { lastPointer = performance.now(); }, true);
+}
+
 export function attachPress(node, { onTap, onHold, onEarly, enabled = () => true, holdMs = 600 }) {
   const doc = node.ownerDocument;
   let press = null; // the pointer that is down: {id, x, y, live, timer}
-  let lastPointer = -Infinity;
   let armedAt = -Infinity;
 
   // Ends the press without calling anything; the pointer may still be down.
@@ -35,7 +41,6 @@ export function attachPress(node, { onTap, onHold, onEarly, enabled = () => true
 
   const up = (e) => {
     if (e.pointerId !== press.id) return;
-    lastPointer = performance.now();
     const tapped = press.live && !moved(e);
     end();
     if (tapped) (onTap ?? onEarly)?.();
@@ -43,12 +48,10 @@ export function attachPress(node, { onTap, onHold, onEarly, enabled = () => true
 
   const abort = (e) => {
     if (e.pointerId !== press.id) return;
-    lastPointer = performance.now();
     end();
   };
 
   const down = (e) => {
-    lastPointer = performance.now();
     // A second finger is ignored while the first is still pressing.
     if ((press?.live && press.id !== e.pointerId) || e.button !== 0 || !enabled()) return;
     end();
@@ -67,7 +70,6 @@ export function attachPress(node, { onTap, onHold, onEarly, enabled = () => true
 
   const lost = (e) => {
     if (e.pointerId !== press?.id) return;
-    lastPointer = performance.now();
     cancel();
   };
 
