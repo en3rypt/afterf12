@@ -34,6 +34,8 @@ const (
 	idleAfter    = 5 * time.Second  // without events, before a roster "idle" ends busy
 	stopTTL      = 10 * time.Minute // the life of the broker's stop flag
 	staleRoster  = 5 * time.Second  // a roster read before a session ended may still list it
+	answerAfter  = 5 * time.Second  // after a mark, before a roster "busy" or "idle" ends the wait
+	oldAge       = 12 * time.Hour   // age at which a session first seen finished is not shown
 	maxMisses    = 2                // rosters in a row without a session
 	noSlot       = -1
 )
@@ -58,15 +60,19 @@ type record struct {
 	entrySeq  uint64    // when entry was taken in
 	misses    int       // good rosters in a row without this session
 	doneSince time.Time // when the roster first said done or failed
+	workingAt time.Time // when the roster state last became working or blocked
 
-	seenAt   time.Time // last event or roster listing
-	eventAt  time.Time // last event
-	eventSeq uint64    // orders events against rosters
+	seenAt    time.Time // last event or roster listing
+	eventAt   time.Time // last event
+	eventSeq  uint64    // orders events against rosters
+	statusSeq uint64    // the roster's status and state count only if entrySeq is later
 
 	busy      bool      // a prompt or tool started and has not ended
-	notified  bool      // the last event was a Notification
+	notified  bool      // waiting at the computer, from a Notification
+	handed    bool      // waiting at the computer, for a released permission request
+	markedAt  time.Time // when the latest of notified and handed was set
 	failed    bool      // the last turn ended in StopFailure
-	stoppedAt time.Time // the last Stop since the last prompt
+	stoppedAt time.Time // the last Stop since the last prompt, or background turn end
 	acked     bool      // that Stop was acknowledged
 	stopUntil time.Time // end of the stop flag
 }
@@ -135,16 +141,26 @@ func (t *Table) apply(e claude.Event, now time.Time) {
 		t.takeOver(r, nil, now)
 	}
 
-	// These end the broker's stop flag.
-	switch e.Name {
-	case "UserPromptSubmit", "Stop", "StopFailure", "Interrupt":
-		r.stopUntil = time.Time{}
+	// A subagent's released prompt waits at the computer like any other.
+	if e.Name == claude.EvReleased {
+		r.handed, r.markedAt, r.statusSeq = true, now, t.seq
+		return
 	}
 	if e.AgentID != "" {
 		return
 	}
 
-	r.notified = e.Name == "Notification"
+	// These end the broker's stop flag.
+	switch e.Name {
+	case "UserPromptSubmit", "Stop", "StopFailure", "Interrupt":
+		r.stopUntil = time.Time{}
+	}
+	if r.handed || r.notified {
+		r.handed, r.notified, r.statusSeq = false, false, t.seq
+	}
+	if e.Name == "Notification" {
+		r.notified, r.markedAt = true, now
+	}
 	switch e.Name {
 	case "UserPromptSubmit":
 		r.busy, r.failed, r.stoppedAt = true, false, time.Time{}
@@ -156,6 +172,10 @@ func (t *Table) apply(e claude.Event, now time.Time) {
 		r.busy, r.failed = false, true
 	case "Interrupt":
 		r.busy = false
+	}
+	switch e.Name {
+	case "UserPromptSubmit", "PreToolUse", "Stop", "StopFailure", "Interrupt", "Notification":
+		r.statusSeq = t.seq
 	}
 }
 
@@ -203,6 +223,7 @@ func (t *Table) setRoster(entries []claudecli.Entry, err error, now time.Time) {
 		if !known {
 			r = t.add(id, now)
 		}
+		first, was := !r.hasEntry, r.entry.State
 		r.entry, r.hasEntry, r.present, r.entrySeq = e, true, true, t.seq
 		r.misses, r.seenAt = 0, now
 		if e.PID > 0 {
@@ -217,8 +238,22 @@ func (t *Table) setRoster(entries []claudecli.Entry, err error, now time.Time) {
 		switch {
 		case e.State != "done" && e.State != "failed":
 			r.doneSince = time.Time{}
+		case first && e.PID <= 0 && e.StartedAt > 0 && now.Sub(time.UnixMilli(e.StartedAt)) >= oldAge:
+			// Finished long before it was first seen.
+			r.doneSince = now.Add(-doneLimit)
 		case r.doneSince.IsZero():
 			r.doneSince = now
+		}
+		// Without hooks, the roster state is all that shows the end of a turn.
+		switch {
+		case active(e.State) && !active(was):
+			r.workingAt = now
+		case e.State == "done" && active(was) && r.stoppedAt.Before(r.workingAt):
+			r.stoppedAt, r.acked = now, false
+		}
+		// The prompt was answered at the computer.
+		if (e.Status == "busy" || e.Status == "idle") && now.Sub(r.markedAt) >= answerAfter {
+			r.handed, r.notified = false, false
 		}
 		if !known && e.PID > 0 {
 			t.takeOver(r, listed, now)
@@ -241,6 +276,7 @@ func (t *Table) setRoster(entries []claudecli.Entry, err error, now time.Time) {
 // SetApprovals takes in the whole list of pending approvals.
 func (t *Table) SetApprovals(items []model.Approval) {
 	t.change(func(time.Time) {
+		old := t.pending
 		t.pending = map[string]waiting{}
 		for _, a := range items {
 			w := t.pending[a.SessionID]
@@ -251,6 +287,18 @@ func (t *Table) SetApprovals(items []model.Approval) {
 				w.ask = true
 			}
 			t.pending[a.SessionID] = w
+		}
+		// A session whose last prompt is gone no longer waits for a
+		// Notification, and an older roster says nothing about it. A released
+		// prompt still waits: handed stays.
+		for id := range old {
+			if _, ok := t.pending[id]; ok {
+				continue
+			}
+			if r, ok := t.records[id]; ok {
+				t.seq++
+				r.notified, r.statusSeq = false, t.seq
+			}
 		}
 	})
 }
@@ -511,9 +559,10 @@ func (t *Table) view(now time.Time) []model.Session {
 
 // status returns the status of r; the first match wins.
 func (t *Table) status(r *record, now time.Time) string {
-	// What the roster says counts only while it is good and lists the session.
+	// What the roster says counts only while it is good, lists the session and
+	// is newer than the last event that says something about the status.
 	var roster claudecli.Entry
-	if t.roster == rosterOK && r.present {
+	if t.roster == rosterOK && r.present && r.entrySeq > r.statusSeq {
 		roster = r.entry
 	}
 	switch w := t.pending[r.id]; {
@@ -521,7 +570,7 @@ func (t *Table) status(r *record, now time.Time) string {
 		return model.StApproval
 	case w.ask:
 		return model.StQuestion
-	case roster.Status == "waiting" || r.notified:
+	case roster.Status == "waiting" || roster.State == "blocked" || r.notified || r.handed:
 		return model.StWaiting
 	case roster.Status == "busy" || roster.State == "working" || r.busy:
 		return model.StBusy
@@ -544,6 +593,9 @@ func (r *record) kind() string {
 	}
 	return kindInteractive
 }
+
+// active reports whether a roster state is that of an unfinished turn.
+func active(state string) bool { return state == "working" || state == "blocked" }
 
 // folder is the base name of cwd, or "" without one.
 func folder(cwd string) string {

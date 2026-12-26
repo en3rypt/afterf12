@@ -111,7 +111,7 @@ func (b *Broker) apply(in model.HookInput) []byte {
 		hash := inputHash(in.ToolName, in.ToolInput)
 		b.resolve(func(p *pending) bool {
 			return sameSession(p) && p.tool == in.ToolName && p.hash == hash
-		}, nil)
+		}, nil, false)
 		if b.Stopping(in.SessionID) {
 			return stopAfterReply()
 		}
@@ -120,11 +120,11 @@ func (b *Broker) apply(in model.HookInput) []byte {
 			b.ClearStop(in.SessionID)
 		}
 		// Each agent's event says something about its own prompts only.
-		b.resolve(func(p *pending) bool { return sameSession(p) && p.agent == in.AgentID }, nil)
+		b.resolve(func(p *pending) bool { return sameSession(p) && p.agent == in.AgentID }, nil, false)
 	case evSessionEnd:
 		if in.AgentID == "" {
 			b.ClearStop(in.SessionID)
-			b.resolve(sameSession, nil)
+			b.resolve(sameSession, nil, false)
 		}
 	}
 	return nil
@@ -137,12 +137,14 @@ func (b *Broker) permission(ctx context.Context, in model.HookInput, ev Event) [
 	if question && !AnswerQuestions {
 		ev.Detail = "question"
 		b.o.OnEvent(ev)
+		b.released(ev)
 		return nil
 	}
 	b.o.OnEvent(ev)
 
 	handoff := b.o.Hold() != model.HoldRace && !RaceEntries[ev.Entry]
 	if handoff && b.o.Phones() == 0 {
+		b.released(ev)
 		return nil
 	}
 	wait := RaceHold
@@ -153,6 +155,7 @@ func (b *Broker) permission(ctx context.Context, in model.HookInput, ev Event) [
 	name, project := b.o.Describe(in.SessionID, in.Cwd)
 	p, ok := newPending(in, name, project)
 	if !ok {
+		b.released(ev)
 		return nil
 	}
 	p.handoff = handoff
@@ -160,6 +163,7 @@ func (b *Broker) permission(ctx context.Context, in model.HookInput, ev Event) [
 	p.approval.CreatedAt = model.Ms(now)
 	p.approval.ExpiresAt = model.Ms(now.Add(wait))
 	if !b.add(p) {
+		b.released(ev)
 		return nil
 	}
 	if b.o.Notify != nil {
@@ -168,14 +172,24 @@ func (b *Broker) permission(ctx context.Context, in model.HookInput, ev Event) [
 
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
-	release := func() { b.resolve(func(q *pending) bool { return q == p }, nil) }
+	// handed is true when the wait ran out, false when the connection closed.
+	release := func(handed bool) { b.resolve(func(q *pending) bool { return q == p }, nil, handed) }
 	select {
 	case <-p.done:
 	case <-ctx.Done():
-		release()
+		release(false)
 	case <-timer.C:
-		release()
+		release(true)
 	}
 	<-p.done
+	if p.handed {
+		b.released(ev)
+	}
 	return p.reply
+}
+
+// released reports that the permission request of ev goes back to the computer.
+func (b *Broker) released(ev Event) {
+	ev.Name, ev.Detail = EvReleased, ""
+	b.o.OnEvent(ev)
 }

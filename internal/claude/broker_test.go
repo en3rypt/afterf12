@@ -366,7 +366,8 @@ func TestHandoffNoPhone(t *testing.T) {
 		if body := h.send(evPermissionRequest, fixture(t, "permission-bash")); body != "" {
 			t.Errorf("body %q", body)
 		}
-		if h.pending() != nil || len(h.events) != 1 {
+		// The request itself and its release.
+		if h.pending() != nil || len(h.events) != 2 {
 			t.Errorf("pending %v, events %d", h.pending(), len(h.events))
 		}
 		// Race mode holds without a phone.
@@ -1075,7 +1076,8 @@ func TestNonDecisionBodiesEmpty(t *testing.T) {
 				t.Errorf("%s: %q", event, body)
 			}
 		}
-		if len(h.events) != len(fixtures) {
+		// With no phone, the permission request is also released at once.
+		if len(h.events) != len(fixtures)+1 {
 			t.Errorf("%d events for %d calls", len(h.events), len(fixtures))
 		}
 	})
@@ -1206,5 +1208,140 @@ func TestMinimalOptions(t *testing.T) {
 		h.b.ReleaseAll()
 		c.reply(t)
 		h.send(evStop, fixture(t, "stop"))
+	})
+}
+
+// released returns the EvReleased events so far.
+func (h *harness) released() []Event {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []Event
+	for _, e := range h.events {
+		if e.Name == EvReleased {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func TestReleasedEvent(t *testing.T) {
+	// The request of a subagent, so that the agent ID can be checked.
+	const agent = "ag_1"
+	bash := func(t *testing.T) []byte { return fixture(t, "permission-subagent") }
+	header := []string{"X-Deck-Ppid", "4321", "X-Deck-Entry", "cli"}
+
+	// held holds a subagent's request, ends it with end and returns its reply.
+	held := func(end func(h *harness, c *call, a model.Approval)) func(*testing.T, *harness) {
+		return func(t *testing.T, h *harness) {
+			c, a := h.holdRequest(bash(t), header...)
+			if got := h.released(); len(got) != 0 {
+				t.Fatalf("released while held: %+v", got)
+			}
+			end(h, c, a)
+			c.reply(t)
+		}
+	}
+	event := func(name, fixture string, fields map[string]any) func(*testing.T, *harness) {
+		return func(t *testing.T, h *harness) {
+			held(func(h *harness, _ *call, _ model.Approval) { h.send(name, with(t, fixture, fields)) })(t, h)
+		}
+	}
+	// atOnce sends a request that gets an empty reply at once.
+	atOnce := func(t *testing.T, h *harness, body []byte) {
+		if reply := h.send(evPermissionRequest, body, header...); reply != "" {
+			t.Errorf("reply %q", reply)
+		}
+	}
+
+	cases := []struct {
+		name     string
+		released bool
+		do       func(*testing.T, *harness)
+	}{
+		{"hold timed out", true, held(func(*harness, *call, model.Approval) { time.Sleep(HandoffHold) })},
+		{"phone grace ended", true, held(func(h *harness, _ *call, _ model.Approval) {
+			h.b.PhonesChanged(0)
+			time.Sleep(phoneGrace)
+		})},
+		{"release all", true, held(func(h *harness, _ *call, _ model.Approval) { h.b.ReleaseAll() })},
+		{"decide release", true, held(func(h *harness, _ *call, a model.Approval) {
+			h.decide(a.ID, model.Decision{Choice: "release"})
+		})},
+		{"no phone", true, func(t *testing.T, h *harness) {
+			h.set(model.HoldHandoff, 0)
+			atOnce(t, h, bash(t))
+		}},
+		{"list full", true, func(t *testing.T, h *harness) {
+			var calls []*call
+			for range maxPending {
+				c, _ := h.holdRequest(fixture(t, "permission-bash"))
+				calls = append(calls, c)
+			}
+			atOnce(t, h, bash(t))
+			// A closed connection adds no event, unlike ReleaseAll.
+			for _, c := range calls {
+				c.cancel()
+			}
+		}},
+		{"unreadable question", true, func(t *testing.T, h *harness) {
+			atOnce(t, h, with(t, "permission-subagent", map[string]any{
+				"tool_name": toolQuestion, "tool_input": map[string]any{},
+			}))
+		}},
+
+		{"connection closed", false, held(func(_ *harness, c *call, _ model.Approval) { c.cancel() })},
+		{"post tool", false, event(evPostToolUse, "post-tool-bash", map[string]any{"agent_id": agent})},
+		{"post tool failure", false, event(evPostToolUseFailure, "post-tool-failure", map[string]any{"agent_id": agent})},
+		{"prompt", false, event(evUserPromptSubmit, "prompt-submit", map[string]any{"agent_id": agent})},
+		{"stop", false, event(evStop, "stop", map[string]any{"agent_id": agent})},
+		{"stop failure", false, event(evStopFailure, "stop-failure", map[string]any{"agent_id": agent})},
+		{"interrupt", false, event(evInterrupt, "interrupt", map[string]any{"agent_id": agent})},
+		{"session end", false, event(evSessionEnd, "session-end", nil)},
+		{"allowed", false, held(func(h *harness, _ *call, a model.Approval) {
+			h.decide(a.ID, model.Decision{Choice: "allow", Held: true})
+		})},
+		{"denied", false, held(func(h *harness, _ *call, a model.Approval) {
+			h.decide(a.ID, model.Decision{Choice: "deny"})
+		})},
+		{"denied by stop", false, held(func(h *harness, _ *call, _ model.Approval) { h.b.RequestStop(session) })},
+		{"answered", false, func(t *testing.T, h *harness) {
+			c, a := h.holdRequest(with(t, "permission-question", map[string]any{"agent_id": agent}), header...)
+			h.decide(a.ID, model.Decision{Choice: "answer", Answers: map[string]string{"Which framework?": "React"}})
+			c.reply(t)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				tc.do(t, h)
+				synctest.Wait()
+				var want []Event
+				if tc.released {
+					want = []Event{{
+						SessionID: session, Cwd: "/Users/me/Work/web", Name: EvReleased,
+						AgentID: agent, Entry: "cli", Pid: 4321,
+					}}
+				}
+				if got := h.released(); !reflect.DeepEqual(got, want) {
+					t.Errorf("released\n got %+v\nwant %+v", got, want)
+				}
+			})
+		})
+	}
+}
+
+func TestReleasedIsNotAHook(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		c := h.start(EvReleased, with(t, "stop", map[string]any{"hook_event_name": EvReleased}))
+		synctest.Wait()
+		c.cancel()
+		if c.rec.Code != http.StatusBadRequest || c.rec.Body.Len() != 0 {
+			t.Errorf("%d %q", c.rec.Code, c.rec.Body)
+		}
+		if len(h.events) != 0 {
+			t.Errorf("events %+v", h.events)
+		}
 	})
 }

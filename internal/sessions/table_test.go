@@ -639,3 +639,236 @@ func TestConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestReleasedWaits(t *testing.T) {
+	released := map[string]claude.Event{
+		"main agent": ev("a", claude.EvReleased),
+		"subagent":   sub("a", claude.EvReleased),
+	}
+	for name, e := range released {
+		for _, goneFirst := range []bool{true, false} {
+			order := "released first"
+			if goneFirst {
+				order = "approval gone first"
+			}
+			t.Run(name+", "+order, func(t *testing.T) {
+				tb := New(nil)
+				tb.Apply(ev("a", "PreToolUse"))
+				tb.SetApprovals([]model.Approval{approval("a", model.KindTool)})
+				if goneFirst {
+					tb.SetApprovals(nil)
+					tb.Apply(e)
+				} else {
+					tb.Apply(e)
+					wantStatus(t, tb, "a", model.StApproval)
+					tb.SetApprovals(nil)
+				}
+				wantStatus(t, tb, "a", model.StWaiting)
+
+				// A subagent's event keeps it; the main agent's ends it.
+				tb.Apply(sub("a", "PostToolUse"))
+				wantStatus(t, tb, "a", model.StWaiting)
+				tb.Apply(ev("a", "PostToolUse"))
+				wantStatus(t, tb, "a", model.StBusy)
+			})
+		}
+	}
+}
+
+func TestAnswerClearsNotification(t *testing.T) {
+	tb := New(nil)
+	tb.Apply(ev("a", "PreToolUse"))
+	tb.Apply(ev("a", "Notification"))
+	tb.SetApprovals([]model.Approval{approval("a", model.KindTool)})
+	wantStatus(t, tb, "a", model.StApproval)
+	// Another prompt of the session is still pending, so nothing is cleared.
+	tb.SetApprovals([]model.Approval{approval("a", model.KindQuestion)})
+	wantStatus(t, tb, "a", model.StQuestion)
+	tb.SetApprovals(nil)
+	wantStatus(t, tb, "a", model.StBusy)
+}
+
+func TestRosterEndsWaiting(t *testing.T) {
+	// status is the roster entry of "a" with this status.
+	status := func(status string) claudecli.Entry {
+		e := live("a", 1, 1)
+		e.Status = status
+		return e
+	}
+	for _, mark := range []string{"Notification", claude.EvReleased} {
+		for after, done := range map[string]string{"busy": model.StBusy, "idle": model.StIdle} {
+			t.Run(mark+", "+after, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					tb := New(nil)
+					tb.Apply(ev("a", "PreToolUse"))
+					tb.Apply(ev("a", mark))
+					time.Sleep(4 * time.Second)
+					roster(tb, status(after))
+					wantStatus(t, tb, "a", model.StWaiting)
+					time.Sleep(time.Second)
+					roster(tb, status(after))
+					wantStatus(t, tb, "a", done)
+				})
+			})
+		}
+		t.Run(mark+", waiting", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tb := New(nil)
+				tb.Apply(ev("a", mark))
+				time.Sleep(time.Minute)
+				roster(tb, status("waiting"))
+				wantStatus(t, tb, "a", model.StWaiting)
+				// The mark is still there without the roster.
+				tb.SetRoster(nil, errRoster)
+				wantStatus(t, tb, "a", model.StWaiting)
+			})
+		})
+	}
+	t.Run("the latest mark counts", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			tb := New(nil)
+			tb.Apply(ev("a", "Notification"))
+			time.Sleep(time.Minute)
+			tb.Apply(sub("a", claude.EvReleased))
+			time.Sleep(4 * time.Second)
+			roster(tb, status("busy"))
+			wantStatus(t, tb, "a", model.StWaiting)
+		})
+	})
+}
+
+func TestEventBeatsOlderRoster(t *testing.T) {
+	entry := func(status string) claudecli.Entry {
+		e := live("a", 1, 1)
+		e.Status, e.Name = status, "API refactor"
+		return e
+	}
+	t.Run("stop", func(t *testing.T) {
+		tb := New(nil)
+		roster(tb, entry("busy"))
+		tb.Apply(ev("a", "Stop"))
+		wantStatus(t, tb, "a", model.StDone)
+		// The rest of the older roster still counts.
+		if got := want(t, tb, "a").Name; got != "API refactor" {
+			t.Errorf("name = %q", got)
+		}
+		// A newer roster counts again.
+		roster(tb, entry("busy"))
+		wantStatus(t, tb, "a", model.StBusy)
+	})
+	t.Run("approval gone", func(t *testing.T) {
+		tb := New(nil)
+		tb.Apply(ev("a", "PreToolUse"))
+		tb.SetApprovals([]model.Approval{approval("a", model.KindTool)})
+		roster(tb, entry("waiting"))
+		tb.SetApprovals(nil)
+		wantStatus(t, tb, "a", model.StBusy)
+	})
+	t.Run("post tool", func(t *testing.T) {
+		tb := New(nil)
+		roster(tb, entry("busy"))
+		tb.Apply(ev("a", "PostToolUse"))
+		wantStatus(t, tb, "a", model.StBusy)
+	})
+}
+
+func TestBlockedWaits(t *testing.T) {
+	tb := New(nil)
+	roster(tb, background("a", "blocked"))
+	wantStatus(t, tb, "a", model.StWaiting)
+	roster(tb, background("a", "working"))
+	wantStatus(t, tb, "a", model.StBusy)
+	roster(tb, background("a", "blocked"))
+	wantStatus(t, tb, "a", model.StWaiting)
+}
+
+func TestBackgroundDone(t *testing.T) {
+	step := func(tb *Table, state string) {
+		time.Sleep(time.Second)
+		roster(tb, background("a", state))
+	}
+	for _, from := range []string{"working", "blocked"} {
+		t.Run(from+" to done", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tb := New(nil)
+				step(tb, from)
+				step(tb, "done")
+				wantStatus(t, tb, "a", model.StDone)
+				tb.Ack("a")
+				step(tb, "done")
+				wantStatus(t, tb, "a", model.StIdle)
+			})
+		})
+	}
+	t.Run("first seen done", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			tb := New(nil)
+			step(tb, "done")
+			wantStatus(t, tb, "a", model.StIdle)
+			step(tb, "done")
+			wantStatus(t, tb, "a", model.StIdle)
+		})
+	})
+	t.Run("after a Stop", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			tb := New(nil)
+			step(tb, "working")
+			time.Sleep(time.Second)
+			tb.Apply(ev("a", "Stop"))
+			tb.Ack("a")
+			step(tb, "done")
+			wantStatus(t, tb, "a", model.StIdle)
+
+			// The next turn is a new one.
+			step(tb, "working")
+			step(tb, "done")
+			wantStatus(t, tb, "a", model.StDone)
+		})
+	})
+}
+
+func TestOldFinishedHidden(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tb := New(nil)
+		finished := func(id, state string, age time.Duration) claudecli.Entry {
+			e := background(id, state)
+			e.StartedAt = model.Ms(time.Now().Add(-age))
+			return e
+		}
+		entries := []claudecli.Entry{
+			finished("olddone", "done", 12*time.Hour),
+			finished("oldfailed", "failed", 13*time.Hour),
+			finished("recent", "done", 11*time.Hour),
+			background("nostart", "done"),
+		}
+		roster(tb, entries...)
+		listed := map[string]int{"recent": 0, "nostart": 1}
+		wantSlots(t, tb, listed)
+		roster(tb, entries...)
+		wantSlots(t, tb, listed)
+
+		// Only the first entry is judged by its age: a turn that ends later
+		// counts from then.
+		roster(tb, append(entries, finished("long", "working", 24*time.Hour))...)
+		roster(tb, append(entries, finished("long", "done", 24*time.Hour))...)
+		if _, ok := find(t, tb, "long"); !ok {
+			t.Errorf("a session that just finished is hidden: %+v", tb.View())
+		}
+	})
+}
+
+func TestStoppingIgnoresSubagents(t *testing.T) {
+	tb := New(nil)
+	tb.Apply(ev("a", "UserPromptSubmit"))
+	tb.SetStopping("a", true)
+	for _, name := range []string{"UserPromptSubmit", "Stop", "StopFailure", "Interrupt", claude.EvReleased} {
+		tb.Apply(sub("a", name))
+		if !want(t, tb, "a").Stopping {
+			t.Fatalf("%s from a subagent cleared stopping", name)
+		}
+	}
+	tb.Apply(ev("a", "Stop"))
+	if want(t, tb, "a").Stopping {
+		t.Error("the main agent's Stop left stopping")
+	}
+}

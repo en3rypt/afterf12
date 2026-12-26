@@ -33,9 +33,13 @@ const (
 // Notifier tells the user about a new approval.
 type Notifier interface{ Notify(model.Approval) }
 
+// EvReleased is the name of the Event sent when a permission request goes back
+// to the computer. It is not a Claude hook.
+const EvReleased = "Released"
+
 // Event is one hook event.
 type Event struct {
-	SessionID, Cwd, Name, AgentID, Entry string // Name = hook event name
+	SessionID, Cwd, Name, AgentID, Entry string // Name = hook event name or EvReleased
 	Pid                                  int
 	Detail                               string // notification type, error or reason
 	Background                           bool
@@ -65,6 +69,7 @@ type pending struct {
 	rules    map[int]model.PermissionUpdate // offered "always" rules by index
 	done     chan struct{}                  // closed once, when answered
 	reply    []byte                         // set before done is closed
+	handed   bool                           // given back to the computer; set before done is closed
 }
 
 // Broker holds the permission prompts that wait for an answer.
@@ -119,6 +124,7 @@ func (b *Broker) Decide(id string, d model.Decision) error {
 		return err
 	}
 	p.reply = reply
+	p.handed = d.Choice == "release"
 	close(p.done)
 	b.items = slices.Delete(b.items, i, i+1)
 	b.mu.Unlock()
@@ -232,7 +238,7 @@ func splitChoices(labels []string, value string, from int) ([]int, bool) {
 func (b *Broker) RequestStop(sessionID string) (immediate bool) {
 	denied := b.resolve(
 		func(p *pending) bool { return p.session == sessionID },
-		func(p *pending) []byte { return denyReply(p.denyMessage(""), true) })
+		func(p *pending) []byte { return denyReply(p.denyMessage(""), true) }, false)
 	if denied {
 		return true
 	}
@@ -289,17 +295,18 @@ func (b *Broker) graceOver(gen int) {
 	}
 	b.mu.Unlock()
 	// The match runs under b.mu, so a phone that has returned is seen.
-	b.resolve(func(p *pending) bool { return p.handoff && gen == b.graceGen }, nil)
+	b.resolve(func(p *pending) bool { return p.handoff && gen == b.graceGen }, nil, true)
 }
 
 // ReleaseAll gives every pending prompt back to the computer.
 func (b *Broker) ReleaseAll() {
-	b.resolve(func(*pending) bool { return true }, nil)
+	b.resolve(func(*pending) bool { return true }, nil, true)
 }
 
 // resolve answers every pending prompt that match selects, with reply or with
-// an empty body if reply is nil. It reports whether there was any.
-func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte) bool {
+// an empty body if reply is nil. handed says that the prompts go back to the
+// computer. It reports whether there was any.
+func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte, handed bool) bool {
 	b.mu.Lock()
 	before := len(b.items)
 	b.items = slices.DeleteFunc(b.items, func(p *pending) bool {
@@ -309,6 +316,7 @@ func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte)
 		if reply != nil {
 			p.reply = reply(p)
 		}
+		p.handed = handed
 		close(p.done)
 		return true
 	})
