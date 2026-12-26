@@ -3703,3 +3703,64 @@ One addition for the "Pause" step: its field is in milliseconds, while "Time lim
 6. Two projects and "Commit and push": the form asks, and the macro gets the chosen project.
 7. Pause 2.5 is saved as `"ms": 2500`.
 8. New screenshots: an empty new step, the project form with the list, and the starter menu.
+
+---
+
+## 24. Follow-ups 13
+
+This section wins over sections 1–23. The changes below have not been run.
+
+### 1. Line numbers of 1000 and above: fix in both places
+
+**CSS alone is not enough.** 64 KiB can hold up to 65,537 lines, so numbers could reach five digits and run into the text. The phone would also have to draw that many rows. Nobody can judge a command of that length on a phone, so the server limits the lines and the CSS makes sure no number can wrap.
+
+*`web/phone/sheets.css`:* in the `.ln::before` rule for commands, change `width: 26px` to `width: 28px` and add `white-space: nowrap`:
+```css
+[data-body="command"] .ln::before {
+  content: counter(ln); position: absolute; top: 0; left: 0; width: 28px;
+  color: var(--faint); font-size: 11px; text-align: right; white-space: nowrap;
+}
+```
+Four digits need 26.5 px, which leaves more than 4 px before the text. This adds about 21 bytes of source.
+
+*`internal/claude/approval.go`:* a body of more than 2,000 lines counts as cut, like one of more than 64 KiB. It then needs a hold, offers no "Always", and cannot be approved on the phone. The phone already shows "Too long to show in full. Answer at the computer."
+
+```go
+const maxLines = 2000 // lines of a shown body
+
+// showBody is show for a body, which is also cut after maxLines lines.
+func (s *shower) showBody(v string) string {
+	v = s.show(v)
+	at := 0
+	for range maxLines {
+		i := strings.IndexByte(v[at:], '\n')
+		if i < 0 {
+			return v
+		}
+		at += i + 1
+	}
+	s.cut = true
+	return v[:at-1]
+}
+```
+Use it only for `a.Body = s.showBody(body)`. It applies to every kind of body, diffs and plans included. Lines are counted as the phone counts them: a final newline starts one more, empty line.
+
+### Who does it
+
+Added to **U5-fix**, as a separate part with its own commit. It touches none of the same files as the rest of U5-fix.
+
+### Checks
+
+*Go, `internal/claude`:* `TestBodyLineLimit`
+- 2,000 lines without a final newline: complete, and not truncated.
+- 2,001 lines, and 2,000 lines with a final newline: cut to exactly 2,000 lines, `Truncated` true, tier `hold`, no "Always", and `Decide` with `allow` gives `ErrInvalid`.
+- The same for a `Write` diff.
+
+*Chrome, under mockdeck at 360×640 and 640×360:* show `command-long`, then run this in the console, so its lines count from 996:
+```js
+document.querySelector('[data-body="command"]').style.counterReset = 'ln 995'
+```
+- 999 and 1000 are each on one row, right-aligned, with a visible gap before the text.
+- With `'ln 1940'` the last line shows 2000, and there is no number on an empty row below it.
+
+**Accept:** `go test -race ./internal/claude && make lint-web size-web`.
