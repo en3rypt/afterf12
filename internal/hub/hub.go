@@ -158,6 +158,18 @@ func (h *Hub) Phones() int {
 	return len(h.subs)
 }
 
+// Devices returns the device of each open stream: a device appears once for
+// every stream it has.
+func (h *Hub) Devices() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	devices := make([]string, len(h.subs))
+	for i, s := range h.subs {
+		devices[i] = s.device
+	}
+	return devices
+}
+
 // Online reports whether the device has an open stream.
 func (h *Hub) Online(deviceID string) bool {
 	h.mu.Lock()

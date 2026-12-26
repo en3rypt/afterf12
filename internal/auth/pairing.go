@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"slices"
 	"sync"
 	"time"
 
@@ -28,7 +29,8 @@ type offer struct {
 	secret []byte // nil once used
 	exp    time.Time
 	used   bool
-	device string // the device that used it
+	device string             // the device that used it
+	may    model.List[string] // what the device that uses it may do
 }
 
 func (o *offer) live(now time.Time) bool {
@@ -48,8 +50,9 @@ func NewPairing(clock func() time.Time) *Pairing {
 	return &Pairing{clock: clockOrNow(clock)}
 }
 
-// New makes an offer and ends the previous unused one.
-func (p *Pairing) New() (id, secretB64 string, exp time.Time) {
+// New makes an offer for a phone with the rights may and ends the previous
+// unused one.
+func (p *Pairing) New(may model.List[string]) (id, secretB64 string, exp time.Time) {
 	secret := make([]byte, secretBytes)
 	rand.Read(secret)
 
@@ -61,7 +64,7 @@ func (p *Pairing) New() (id, secretB64 string, exp time.Time) {
 			o.secret = nil
 		}
 	}
-	o := &offer{id: model.NewID("p"), secret: secret, exp: p.clock().Add(pairLife)}
+	o := &offer{id: model.NewID("p"), secret: secret, exp: p.clock().Add(pairLife), may: slices.Clone(may)}
 	p.offers = append(p.offers, o)
 	if len(p.offers) > pairsKept {
 		p.offers = p.offers[1:]
@@ -81,18 +84,19 @@ func (p *Pairing) Secret(id string) ([]byte, bool) {
 	return bytes.Clone(o.secret), true
 }
 
-// Complete uses an offer for a device and returns the device key. It succeeds
-// once per offer and returns ErrGone otherwise.
-func (p *Pairing) Complete(id, deviceID string) ([]byte, error) {
+// Complete uses an offer for a device and returns the device key and the rights
+// the offer was made with. It succeeds once per offer and returns ErrGone
+// otherwise.
+func (p *Pairing) Complete(id, deviceID string) (key []byte, may model.List[string], err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	o := p.find(id)
 	if o == nil || !o.live(p.clock()) {
-		return nil, ErrGone
+		return nil, nil, ErrGone
 	}
-	key := DeviceKey(o.secret, deviceID)
+	key = DeviceKey(o.secret, deviceID)
 	o.used, o.device, o.secret = true, deviceID, nil
-	return key, nil
+	return key, slices.Clone(o.may), nil
 }
 
 // Status returns waiting, paired or expired, and for paired the device.

@@ -42,7 +42,7 @@ const (
 
 	hookPrefix     = "X-Deck-Hook: "
 	tokenBytes     = 32
-	devicesVersion = 1
+	devicesVersion = 2
 	privateVersion = 1
 	touchInterval  = 10 * time.Minute
 )
@@ -211,7 +211,8 @@ func parseConfig(data []byte) (model.Config, error) {
 }
 
 // parseDevices never puts the content of the file into an error, because the
-// file holds device keys.
+// file holds device keys. Version 1 had no rights: its phones could do
+// everything, and keep doing so. The next write saves the current version.
 func parseDevices(data []byte) (devicesFile, error) {
 	var d devicesFile
 	version, err := readVersion(data)
@@ -221,8 +222,14 @@ func parseDevices(data []byte) (devicesFile, error) {
 	if version > devicesVersion {
 		return d, ErrNewer
 	}
-	if model.DecodeStrict(bytes.NewReader(data), &d) != nil || d.Version != devicesVersion || d.Inst == "" {
+	if model.DecodeStrict(bytes.NewReader(data), &d) != nil || (d.Version != 1 && d.Version != devicesVersion) || d.Inst == "" {
 		return d, errors.New("not a device list")
+	}
+	for i := range d.Devices {
+		if d.Version == 1 {
+			d.Devices[i].May = model.FullControl()
+		}
+		d.Devices[i].May = cloneMay(d.Devices[i].May)
 	}
 	return d, nil
 }
@@ -363,7 +370,38 @@ func (s *Store) Inst() string {
 func (s *Store) Devices() []model.Device {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]model.Device{}, s.devices.Devices...)
+	devices := append([]model.Device{}, s.devices.Devices...)
+	for i := range devices {
+		devices[i].May = cloneMay(devices[i].May)
+	}
+	return devices
+}
+
+// May returns what the device may do: the known rights it has, in the order of
+// model.FullControl. An unknown phone has none.
+func (s *Store) May(id string) model.List[string] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.deviceIndex(id)
+	if i < 0 {
+		return nil
+	}
+	var may model.List[string]
+	for _, right := range model.FullControl() {
+		if model.Allows(s.devices.Devices[i].May, right) {
+			may = append(may, right)
+		}
+	}
+	return may
+}
+
+// cloneMay returns a copy of may as it is held: nil if it is empty, so that a
+// phone without rights reads back as it was put.
+func cloneMay(may model.List[string]) model.List[string] {
+	if len(may) == 0 {
+		return nil
+	}
+	return slices.Clone(may)
 }
 
 // DeviceKey returns the key of a paired device.
@@ -385,6 +423,7 @@ func (s *Store) DeviceKey(id string) ([]byte, bool) {
 func (s *Store) PutDevice(d model.Device) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	d.May = cloneMay(d.May)
 	next := s.devices
 	next.Devices = slices.Clone(next.Devices)
 	if i := s.deviceIndex(d.ID); i >= 0 {
@@ -407,6 +446,21 @@ func (s *Store) RenameDevice(id, name string) (bool, error) {
 	next := s.devices
 	next.Devices = slices.Clone(next.Devices)
 	next.Devices[i].Name = name
+	return true, s.writeDevices(next)
+}
+
+// SetDeviceMay replaces the rights of a paired device. It reports whether there
+// is one with this ID. Nothing changes if the file cannot be written.
+func (s *Store) SetDeviceMay(id string, may model.List[string]) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.deviceIndex(id)
+	if i < 0 {
+		return false, nil
+	}
+	next := s.devices
+	next.Devices = slices.Clone(next.Devices)
+	next.Devices[i].May = cloneMay(may)
 	return true, s.writeDevices(next)
 }
 
@@ -514,6 +568,7 @@ func (s *Store) deviceIndex(id string) int {
 // writeDevices writes next and then makes it current. It must be called with
 // s.mu held, or before the Store is shared.
 func (s *Store) writeDevices(next devicesFile) error {
+	next.Version = devicesVersion
 	if err := writeJSON(s.dir, devicesName, next, false); err != nil {
 		return err
 	}

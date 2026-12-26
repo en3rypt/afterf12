@@ -537,3 +537,38 @@ func TestRace(t *testing.T) {
 		}
 	})
 }
+
+func TestDevices(t *testing.T) {
+	h := New()
+	defer h.Close()
+	want := func(devices ...string) {
+		t.Helper()
+		got := h.Devices()
+		slices.Sort(got)
+		if !slices.Equal(got, devices) {
+			t.Errorf("Devices = %v, want %v", got, devices)
+		}
+	}
+	want()
+	a := subscribe(t, h, "d1")
+	b := subscribe(t, h, "d2")
+	subscribe(t, h, "d1")
+	want("d1", "d1", "d2")
+	h.Devices()[0] = "changed"
+	want("d1", "d1", "d2")
+	a.Close()
+	want("d1", "d2")
+	b.Close()
+	b.Close()
+	want("d1")
+	h.Kick("d1")
+	want()
+
+	// A replaced stream has ended.
+	for range maxPerDevice + 1 {
+		subscribe(t, h, "d3")
+	}
+	want("d3", "d3", "d3")
+	h.Close()
+	want()
+}

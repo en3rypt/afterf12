@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -27,7 +28,7 @@ func wantDead(t *testing.T, p *Pairing, id string) {
 	if _, ok := p.Secret(id); ok {
 		t.Error("Secret still returns the secret")
 	}
-	if key, err := p.Complete(id, "d_late"); key != nil || !errors.Is(err, ErrGone) {
+	if key, may, err := p.Complete(id, "d_late"); key != nil || may != nil || !errors.Is(err, ErrGone) {
 		t.Errorf("Complete: %v, want ErrGone and no key", err)
 	}
 }
@@ -35,7 +36,7 @@ func wantDead(t *testing.T, p *Pairing, id string) {
 func TestPairOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := NewPairing(nil)
-		id, secretB64, exp := p.New()
+		id, secretB64, exp := p.New(model.FullControl())
 		if !model.ValidID(id) || !strings.HasPrefix(id, "p_") || len(id) != len("p_")+16 {
 			t.Errorf("pair ID %q has the wrong form", id)
 		}
@@ -52,7 +53,7 @@ func TestPairOnce(t *testing.T) {
 			t.Fatal("Secret does not return the offered secret")
 		}
 
-		key, err := p.Complete(id, testDevice)
+		key, _, err := p.Complete(id, testDevice)
 		if err != nil || !bytes.Equal(key, DeviceKey(secret, testDevice)) {
 			t.Fatalf("Complete does not return the device key: %v", err)
 		}
@@ -68,7 +69,7 @@ func TestPairOnce(t *testing.T) {
 func TestPairExpires(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := NewPairing(nil)
-		id, _, _ := p.New()
+		id, _, _ := p.New(model.FullControl())
 		time.Sleep(2*time.Minute - time.Millisecond)
 		if _, ok := p.Secret(id); !ok {
 			t.Error("the offer died before 2 minutes")
@@ -79,8 +80,8 @@ func TestPairExpires(t *testing.T) {
 		wantDead(t, p, id)
 
 		// A used offer stays paired after its life ends.
-		used, _, _ := p.New()
-		if _, err := p.Complete(used, testDevice); err != nil {
+		used, _, _ := p.New(model.FullControl())
+		if _, _, err := p.Complete(used, testDevice); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Hour)
@@ -91,8 +92,8 @@ func TestPairExpires(t *testing.T) {
 func TestNewOfferEndsOld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := NewPairing(nil)
-		first, firstSecret, _ := p.New()
-		second, secondSecret, _ := p.New()
+		first, firstSecret, _ := p.New(model.FullControl())
+		second, secondSecret, _ := p.New(model.FullControl())
 		if first == second || firstSecret == secondSecret {
 			t.Fatal("two offers share an ID or a secret")
 		}
@@ -101,21 +102,37 @@ func TestNewOfferEndsOld(t *testing.T) {
 		wantStatus(t, p, second, "waiting", "")
 
 		// A new offer does not end a used one.
-		if _, err := p.Complete(second, testDevice); err != nil {
+		if _, _, err := p.Complete(second, testDevice); err != nil {
 			t.Fatal(err)
 		}
-		p.New()
+		p.New(model.FullControl())
 		wantStatus(t, p, second, "paired", testDevice)
 
 		// The last 8 offers are remembered.
 		for range 6 {
-			p.New()
+			p.New(model.FullControl())
 		}
 		wantStatus(t, p, second, "paired", testDevice)
-		p.New()
+		p.New(model.FullControl())
 		wantStatus(t, p, second, "expired", "")
 		if len(p.offers) != 8 {
 			t.Errorf("%d offers are kept, want 8", len(p.offers))
 		}
 	})
+}
+
+func TestCompleteReturnsRights(t *testing.T) {
+	p := NewPairing(nil)
+	for _, rights := range []model.List[string]{model.FullControl(), {model.MayKeys}, {}, nil} {
+		given := slices.Clone(rights)
+		id, _, _ := p.New(given)
+		// The offer keeps its own copy.
+		if len(given) > 0 {
+			given[0] = model.MaySessions
+		}
+		key, may, err := p.Complete(id, testDevice)
+		if err != nil || key == nil || !slices.Equal(may, rights) {
+			t.Errorf("offer with %v: may %v, key %v, %v", rights, may, key != nil, err)
+		}
+	}
 }
