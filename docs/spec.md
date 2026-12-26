@@ -1553,3 +1553,817 @@ clean:
 14. **F1 is done when** all of these hold: `make check` passes; `make build` passes; `make mock` serves both pages; `curl -X POST 127.0.0.1:47900/mock/1` produces an `approvals` event on an open stream; the vector page title is `PASS`; `go list -m all` prints only `deck`.
 
 **Not verified by running:** none of this code or the Makefile was executed. I tested only the HTML and script-ban grep patterns on sample lines with this Mac's `grep`, and confirmed Make is 3.81.
+---
+
+## 11. Task details
+
+Where this section conflicts with sections 1–10, this section wins.
+
+### Note for the user (please pass on)
+
+> Your company controls Claude Code's settings on this Mac. A company hook stops Claude agents from editing those settings files, and another company hook watches for changes to them. Our **Turn on** button would make exactly that kind of change, because connecting the deck to Claude means adding hook entries to a Claude settings file.
+> - The company rule we hit applies to Claude's own tool calls. We don't know whether it, or CrowdStrike, also reacts to a program you click yourself.
+> - The watching hook can silently cancel a change for sessions already running. New sessions may still pick it up, or IT may be alerted.
+> - A click that works is not the same as permission. **Please ask IT before using Turn on here.** The button stays off until you press it, and everything except Claude control works without it.
+
+### 11.0 Corrections
+
+| # | Correction |
+|---|---|
+| A | **S1 and all real-session checks are done by the user by hand** (11.1). Nothing waits for them. The default stays `handoff` |
+| B | New task **N1** and package `internal/sessions` (session table), after C1 and C2 and before H1. I1 no longer builds sessions |
+| C | `hub.Subscribe(deviceID) (*Sub, error)` |
+| D | `macro.New(env Env, onChange func([]model.Run)) *Engine`; `Start(m model.Macro, projects []model.Project) (string, error)` |
+| E | `claude.Options` is replaced by the struct in 11.9 |
+| F | Tier `tap` is stricter than 3.9; the rules in 11.9 replace it |
+| G | App names are what Finder shows (`displayNameAtPath`). My remark that the Dock's "Grok Build" label is wrong was itself wrong: macOS reports that name for `/Applications/Cursor.app` today |
+| H | D3 generates the LaunchAgent plist in code. `packaging/` has no LaunchAgent template |
+| I | U1 also owns `web/phone/feel.js` and `web/phone/panels.js` |
+| J | `mountApproval` options gain `now()` (server time in ms) and `buzz(kind)`; `mountSession` gains `buzz`. The F1 stubs ignore them |
+| K | `ClaudeStatus.policy` is `ok`, `managed` or `blocked` |
+| L | `config → Layout` conversion lives in `internal/actions`; the icon cache lives in `internal/httpd` |
+| M | Import rule additions: `sessions` may import `claude` and `claudecli`; `actions` may import `store`, `macro`, `claude`, `claudecli`, `sessions` |
+| N | Android Chrome is the first target (11.1) |
+
+### 11.1 Rules and decisions for all tasks
+
+**Blocked calls.** If any tool call is denied by a policy or permission, **stop and report the exact message**. Do not rephrase, encode, split, rename or reroute it, and do not use another tool for the same effect. Write Claude settings paths as one plain literal, such as `filepath.Join(home, ".claude/settings.json")`; never break the text up. No agent may press **Turn on** or **Turn off** in the real product, including through browser automation. In mockdeck it is fine, because no file is written.
+
+**Hand checks by the user (replaces S1 and "Claude, real" in section 7).** Only after IT agrees. Possible once I1 is done:
+1. Make an empty folder, for example `~/deck-sandbox`. Run `make build`, then `./bin/deck -dev -data /tmp/deck-try -lan=off`.
+2. In the editor's Claude page choose "One project", enter the folder, press "Show what will be added", then "Turn on". If that fails, press "Copy" and paste the JSON by hand.
+3. In a terminal: `cd ~/deck-sandbox && claude --permission-mode manual --model haiku`. Ask: "Run `touch a.txt`".
+4. With the deck open on the phone or at the printed address, note: (a) is the terminal question visible and answerable while the phone shows it; (b) after answering in the terminal, does the phone item vanish; (c) after approving on the phone, does the terminal continue at once.
+5. Ask: "Ask me a multiple-choice question", and answer on the phone (d). Start a long task and hold Stop on the phone (e).
+6. Quit the deck and run another command: no hook error should appear (f).
+7. Repeat step 3 with the folder open in Cursor (h). The agent's log prints `entry=` for each session (g).
+8. Press "Turn off" and delete the folder.
+
+| Result | Change |
+|---|---|
+| a = yes | `store.DefaultConfig`: hold `race` |
+| h = yes and `entry` is distinct for Cursor | add that value to `claude.RaceEntries` |
+| d = no | `claude.AnswerQuestions = false` |
+| e = no | `claude.InteractiveStop = false` |
+| b = no, c = no, f = no | report; no constant exists |
+
+**Android decisions**
+
+| Topic | Decision |
+|---|---|
+| Vibration | Works on plain HTTP. `navigator.vibrate`: `down` 8 ms, `hold` 20 ms, `fail` [30,60,30], `call` [40,80,40]. On by default, toggle on the phone. Skipped when missing (iPhone) |
+| Screen awake | Chrome keeps the screen on for a **muted** playing video only if it is visible and large. So the video is `position:fixed; inset:0; width:100%; height:100%; object-fit:fill`, behind the UI, black, no audio track. No audio track also means it never interrupts phone music |
+| Full screen | `requestFullscreen()` from a tap. The strip shows "Full screen" when supported and not active. This replaces installing on Android |
+| Back gesture | Closes the open sheet or screen first, using the History API |
+| Home screen | On HTTP Android only makes a shortcut and shares storage with Chrome, so the URL carries **no key**. The `#d=` form is used on iOS only |
+| `.local` | Tried on both. It must answer **twice in a row** within 1.5 s each, else stay on the IP |
+| Test order | Android Chrome first, then iPhone |
+
+**Logitech.** Leave it untouched. If found, the Claude page says: "Logi Options+ also has Claude hooks here. You can leave them. If phone answers arrive late, remove them in Logi Options+."
+
+**Common Go rules.** Errors are package variables named `Err…`. No package-level mutable state except in cgo packages. Every goroutine ends with its owner's `Close`, `Stop` or context. Tests need no network beyond loopback.
+
+---
+
+### 11.2 D1 Apps
+
+**Files:** `doc.go`, `apps_darwin.go`, `apps_darwin.h`, `apps_darwin.m`, `apps_darwin_test.go`.
+cgo flags: `-x objective-c -fobjc-arc`, `-framework AppKit -framework Foundation -framework SystemConfiguration`.
+
+```go
+var ErrNotFound = errors.New("app not found")
+func Installed() ([]platform.App, error)
+func Pinned() ([]platform.App, error)
+func Running() []platform.App
+func Front() (platform.App, bool)
+func IconPNG(path string, px int) ([]byte, error)
+func Open(ctx context.Context, id string) error
+func OpenPath(ctx context.Context, path, appID string) error
+func OpenURL(ctx context.Context, url string) error
+func Owner(pid int, cwd string) (platform.App, bool, error)
+func Hostname() string
+func Observe(fn func(platform.EventKind))   // call once
+```
+
+- **Data across cgo:** Objective-C returns UTF-8 JSON (`NSJSONSerialization`) or PNG bytes in a `malloc` buffer with a length; Go copies and calls `C.free`. Every C function body is inside `@autoreleasepool`. C never keeps Go pointers.
+- **App record:** ID is the bundle identifier; skip bundles without one. Name is `displayNameAtPath:` without a trailing `.app`. Path is the bundle path.
+- **Installed:** roots in order `/Applications`, `/System/Applications`, `~/Applications`, plus `/System/Library/CoreServices/Finder.app`. Look for `*.app` in each root and one folder deeper; never inside a bundle. Skip `LSBackgroundOnly`. Keep the first per ID. Sort by name, case-insensitive. Cache for 60 s.
+- **Pinned:** `NSUserDefaults initWithSuiteName:@"com.apple.dock"`, `persistent-apps`, in order; use `tile-data.file-data._CFURLString`; keep entries whose path exists and has an ID.
+- **Running:** `activationPolicy == Regular`, sorted by name.
+- **Icon:** `iconForFile:` drawn into an sRGB `NSBitmapImageRep` of exactly px×px, PNG. px 16–512, else error. Missing path → `ErrNotFound`.
+- **Open:** `URLForApplicationWithBundleIdentifier:` (nil → `ErrNotFound`), then `openApplicationAtURL:configuration:completionHandler:` with `activates=YES`. The completion block calls an exported Go function with a `cgo.Handle` to a buffered channel. Wait for it, `ctx`, or 10 s ("Timed out opening the app"). The callback deletes the handle, also after a timeout.
+- **OpenPath:** path must exist, else error "File not found". With `appID` use `openURLs:withApplicationAtURL:`; else `openURL:configuration:`. **OpenURL** the same with the string; nil URL → "Not a valid address".
+- **Owner:** algorithm of 3.2 on the output of `/bin/ps -axo pid=,ppid=,command=`, in a pure function `ownerFrom(psOutput string, pid int, cwd string) (appPath string, openCwd bool, ok bool)`; at most 20 parents. Then read ID and name from the bundle.
+- **Hostname:** `SCDynamicStoreCopyLocalHostName`, lower case, plus `.local`; `""` if null.
+- **Observe:** blocks on `NSWorkspace.sharedWorkspace.notificationCenter`, queue nil: didLaunch and didTerminate → `AppsChanged`; didActivate → `FrontChanged`; didWake → `Woke`. They fire only while D3's main loop runs.
+- Safe from any goroutine; no function requires the main thread.
+
+**Tests:** `TestInstalledHasNotes`; `TestInstalledUniqueIDs`; `TestPinnedNotEmpty` (paths exist); `TestIconIs180PNG`; `TestIconMissing`; `TestOpenUnknown`; `TestOwnerFrom` (table with the two chains of 3.2, a loop, and an unknown pid); `TestHostname`; `TestOpenNotes`, skipped unless `DECK_UI_TESTS=1` (opens Notes twice, front is Notes within 5 s, then reopens the previous front app).
+**Accept:** `go vet ./internal/osx/apps && go test -race ./internal/osx/apps && DECK_UI_TESTS=1 go test -run TestOpenNotes ./internal/osx/apps`.
+
+### 11.3 D2 Audio
+
+**Files:** `doc.go`, `audio_darwin.go`, `audio_darwin.h`, `audio_darwin.m`, `audio_darwin_test.go`. Frameworks CoreAudio, AudioToolbox, Foundation.
+
+```go
+var ErrNoVolume = errors.New("This output has no volume control")
+var ErrNoMic    = errors.New("No microphone found")
+func Get() (platform.Audio, error)
+func SetVolume(pct int) error
+func SetMuted(on bool) error
+func SetMicMuted(on bool) error
+func Observe(fn func())   // call once
+```
+
+- Use `AudioObjectGet/Set/HasProperty/IsPropertySettable` on the default output and input device; element `kAudioObjectPropertyElementMain`.
+- Volume: `kAudioHardwareServiceDeviceProperty_VirtualMainVolume`, output scope. 0–100 rounded to the nearest integer; clamp input. Property missing → `Get` reports 100, `SetVolume` returns `ErrNoVolume`.
+- `SetVolume` above 0 also unmutes.
+- Mute: `kAudioDevicePropertyMute`, output scope. If missing or not settable: remember the volume, set 0; unmute restores it (50 if unknown).
+- Mic: the same with input scope and the virtual main volume of the input; unknown restore value 75. `MicMuted` is mute = 1, or no mute property and volume 0. No input device → `HasMic` false and `ErrNoMic`.
+- Remembered values are keyed by device ID in memory.
+- **Observe:** `AudioObjectAddPropertyListenerBlock` on one serial dispatch queue for default-output and default-input changes on the system object, and volume and mute on both devices. When a default device changes, remove the old device's listeners and add the new ones. The block calls an exported Go function; Go merges calls within 100 ms into one `fn()`.
+- Never open an audio stream or use AVFoundation.
+
+**Tests** (restore everything with `t.Cleanup`; skip when the property is missing): `TestVolumeRoundTrip` (set 30, read 29–31, compare with `osascript -e 'output volume of (get volume settings)'`); `TestMuteRoundTrip`; `TestMicRoundTrip`; `TestObserveFires` (within 2 s); `TestClamp`.
+**Accept:** `go test -race ./internal/osx/audio`. No permission dialog may appear; if one does, stop and report.
+
+### 11.4 D3 Shell
+
+**Files:** `doc.go`, `shell_darwin.go`, `shell_darwin.h`, `shell_darwin.m`, `login_darwin.go`, `shell_darwin_test.go`, `login_darwin_test.go`. Frameworks AppKit, CoreImage.
+
+```go
+func Run(ctx context.Context, ready func(platform.UI), onMenu func(id string)) error
+func SetClipboard(text string) error
+func Lock() error
+func QRMatrix(text string) ([][]bool, error)
+func KeepResponsive(on bool)
+func LoginItem() bool
+func SetLoginItem(on bool) error
+```
+
+- **Run:** if `pthread_main_np() == 0` return error "Run must be called on the main thread". The caller has locked the OS thread in `init`. Create `NSApplication`, policy accessory, status item, call `ready` in a goroutine, then `[NSApp run]`. On `ctx` end: dispatch to main `[NSApp stop:nil]` and post one dummy `NSEventTypeApplicationDefined` event so the loop returns. Only one `Run` per process.
+- **UI:** `SetMenu` sends JSON to C, which rebuilds the `NSMenu` on the main queue with `dispatch_async`. Item clicks call an exported function with the item ID; Go calls `onMenu` in a new goroutine. Disabled items have no action. `autoenablesItems = NO`.
+- **Icon:** 18×18 template image drawn in code: 2×2 squares of 6 pt with a 2 pt gap, centred. Normal is 1.5 pt outlines; `SetAttention(true)` is filled.
+- **SetClipboard:** general pasteboard, `clearContents`, `setString:forType:NSPasteboardTypeString`, on the main queue synchronously when the loop runs, else directly.
+- **Lock:** `dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY)`, `dlsym("SACLockScreenImmediate")`, `int (*)(void)`. Missing or non-zero → run `/usr/bin/pmset displaysleepnow`.
+- **QRMatrix:** filter `CIQRCodeGenerator`, message as UTF-8, correction `M`. Render with a software `CIContext` to 8-bit grey; dark is below 128. CoreImage adds a 1-module light border (measured: 39 px for a 37-module code), so trim outer all-light rows and columns. Result is square, `[row][column]`, true is dark. Empty text → error.
+- **KeepResponsive:** one `beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep` token; repeated calls with the same value do nothing.
+- **Login item:** file `~/Library/LaunchAgents/<brand.LaunchAgent>.plist`, mode 0644, written atomically, `RunAtLoad` true, `ProcessType` Interactive. Arguments: if the executable is inside `X.app`, `["/usr/bin/open","-g","<X.app>"]`, else `["<executable>"]`. XML-escape paths. Off deletes the file; missing is not an error. No `launchctl`. The directory is a package variable so tests can replace it. Not in tests: the real folder.
+
+**Tests:** `TestQRRoundTrip` (20 URLs of 20–200 bytes, drawn at 8 px per module with a 4-module border and decoded with `CIDetector`); `TestQRSquare`; `TestClipboard` (restores the old text); `TestLoginItemFile` (temp dir: on, content, off, off again); `TestKeepResponsiveTwice`; `TestMenuManual`, skipped unless `DECK_UI_TESTS=1` (a helper started from `TestMain` runs the loop for 5 s with two items). `Lock` has no test; say so in its comment.
+**Accept:** `go test -race ./internal/osx/shell`.
+
+### 11.5 A1 Auth
+
+**Files:** `auth.go` (errors, device key), `verify.go`, `pairing.go`, `admin.go`, `limiter.go`, and one test file each.
+
+```go
+var ErrAuth  = errors.New("not signed in")
+var ErrClock = errors.New("clock differs")
+var ErrGone  = errors.New("code expired")
+
+func DeviceKey(secret []byte, deviceID string) []byte
+func NewVerifier(lookup func(id string) ([]byte, bool), clock func() time.Time) *Verifier
+func (v *Verifier) Verify(r *http.Request, body []byte) (string, error)
+
+func NewPairing(clock func() time.Time) *Pairing
+func (p *Pairing) New() (id, secretB64 string, exp time.Time)
+func (p *Pairing) Secret(id string) ([]byte, bool)         // live and unused only; use as Verifier lookup
+func (p *Pairing) Complete(id, deviceID string) ([]byte, error) // once; returns the device key; else ErrGone
+func (p *Pairing) Status(id string) (status, deviceID string)   // waiting | paired | expired
+
+func NewAdmin(clock func() time.Time) *Admin
+func (a *Admin) NewCode() string
+func (a *Admin) Login(code string) (token string, ok bool)
+func (a *Admin) Check(token string) bool
+
+func NewLimiter(clock func() time.Time) *Limiter
+func (l *Limiter) Fail(ip string)
+func (l *Limiter) Blocked(ip string) bool
+```
+
+- `clock` nil → `time.Now`.
+- **Verify:** split `X-Deck-Auth` on single spaces into exactly 5 parts, first `v1`. Nonce must decode to 12 bytes, signature must be 64 lower-case hex. Path is `r.RequestURI`. Order: key lookup, signature with `hmac.Equal`, then time (`ErrClock` when more than 60 s off), then nonce. A wrong signature is always `ErrAuth`, so clock details go only to a real device.
+- **Nonces:** per device, stored until `ts + 61 s`; expired ones are dropped at each call; more than 4096 live → `ErrAuth`.
+- **Pairing:** `pairId` is `model.NewID("p")`. A new offer expires the previous unused one. Life is 2 minutes. Keep the last 8 for `Status`; unknown → `expired`.
+- **Admin:** code `NewToken(16)`, 60 s, once, at most 5 live (oldest dropped). Token `NewToken(32)`, 12 h, stored as SHA-256; at most 10 live.
+- **Limiter:** 10 `Fail` calls within 60 s block that IP for 60 s from the tenth. At most 1024 IPs; drop the oldest.
+
+**Tests:** `TestVectors`; `TestVerifyRejects` (each header part broken, changed body, path, method, query); `TestReplay`; `TestClockWindow` (59 s passes, 61 s is `ErrClock`, bad signature with bad time is `ErrAuth`); `TestPairOnce`; `TestPairExpires`; `TestNewOfferEndsOld`; `TestAdminCodeOnce`; `TestAdminExpiry`; `TestLimiter`; `TestConcurrentReplay` (one success from 50 goroutines).
+**Accept:** `go test -race ./internal/auth`.
+
+### 11.6 A2 Store
+
+**Files:** `store.go`, `files.go`, `validate.go`, `defaults.go`, `migrate.go`, tests alongside.
+
+```go
+var ErrConflict = errors.New("changed in another window")
+var ErrNewer    = errors.New("settings were made by a newer version")
+type ValidationError struct{ Path, Message string }       // Error() = Path + ": " + Message
+
+func Open(dir string) (*Store, error)
+func (s *Store) Fresh() bool                 // true until config.json exists
+func (s *Store) Config() (model.Config, int)
+func (s *Store) SaveConfig(c model.Config, rev int) (int, error)
+func (s *Store) OnConfig(fn func(model.Config, int))   // after each save, outside the lock
+func (s *Store) Inst() string
+func (s *Store) Devices() []model.Device
+func (s *Store) DeviceKey(id string) ([]byte, bool)    // Verifier lookup
+func (s *Store) PutDevice(d model.Device) error
+func (s *Store) DeleteDevice(id string) error          // unknown is nil
+func (s *Store) Touch(id string, t time.Time)          // memory; written at most every 10 min and on Close
+func (s *Store) HookToken() string
+func (s *Store) HookHeaderPath() string
+func (s *Store) ControlToken() string
+func (s *Store) LogDir() string
+func (s *Store) Close() error
+func DefaultConfig(pinned []platform.App, hasClaude bool) model.Config
+func Validate(c model.Config) *ValidationError
+```
+
+- Directory 0700, files 0600. `devices.json` is `{"version":1,"inst":"i_…","devices":[]}`. Tokens are 32 random bytes, created once. `hook.hdr` is `X-Deck-Hook: <token>\n`.
+- Returned configs are deep copies (marshal and unmarshal).
+- **Revision** is in memory and starts at 1. Order in `SaveConfig`: validate, compare revision, write, increment, notify.
+- **Atomic write:** temp file `.<name>.tmp-<random>` in the same folder, write, `Sync`, close; copy the current file to `<name>.bak` the same way; rename; sync the folder. On open, delete leftover temp files.
+- **Loading:** read `version` leniently first. Higher → `ErrNewer`. Lower → `migrate`. Then `DecodeStrict` and `Validate`. If that fails: move the file to `config.json.broken-<unix seconds>`, try `.bak`; if that fails too, behave as fresh and log a warning. `devices.json` broken → same, ending with no devices.
+- `migrations` is a `map[int]func(map[string]any) error`, empty now.
+- **DefaultConfig:** settings of 3.7; empty projects, prompts, macros; profile `main` "Main"; page `apps` "Apps" with `k_app0…` (label = app name, icon auto, up to 20); then slot 20 `k_mic` "Mic", 21 `k_voldn` "Quieter", 22 `k_volup` "Louder", 23 `k_lock` "Lock", icons `symbol` `mic`, `vol-down`, `vol-up`, `lock`, no hold; page `claude` "Claude" when found. If F1's `config/default.json` differs, report it; do not edit it.
+
+**Validation**, first error wins, walking in file order:
+
+| Path | Rule | Message |
+|---|---|---|
+| any `id` | `ValidID`, unique in its list; key IDs unique in the whole config | "Not a valid ID" / "Used twice" |
+| any `name` | 1–40 characters after trimming | "Enter a name" / "Use at most 40 characters" |
+| `settings.port`, `adminPort` | 1024–65535, different | "Choose a port from 1024 to 65535" / "Ports must differ" |
+| `settings.claude.hold` | known value | "Unknown value" |
+| `settings.extraHosts[i]` | host name or IP without port, at most 10 | "Not a valid host name" |
+| `projects[i].path`, `path`, `cwd` | starts with `/`, `~/` or `${project.path}` | "Enter a full path" |
+| `prompts[i].text`, `claude.new` prompt | at most 5000 characters, not starting with `-`; prompt text not empty | "Enter the prompt" / "Too long" / "Can't start with a dash" |
+| lists | limits of 3.7, at least one profile and one page each | "Too many" / "Add at least one page" |
+| `keys[j].slot` | 0–23, unique on the page; no keys on `sessions` pages | "Slot is taken" / "Not a valid slot" / "This page fills itself" |
+| `label` | at most 40 | "Use at most 40 characters" |
+| `icon` | known type; symbol in `model.Symbols`; text 1–3 characters; app not empty; auto has no value | "Unknown icon" |
+| `action.type` | known; `input.*` | "Unknown action" / "Not available in this version" |
+| action and step fields | exactly those of 3.7 and 3.8; required ones present | "Missing" / "Not used here" |
+| references | macro, project, prompt, page (same profile), profile exist | "No longer exists" |
+| `url` | parses, has a scheme; not `file`, `javascript`, `data`; `wait.http` only http or https | "Enter a full address" / "This kind of address isn't allowed" |
+| `script` | 1–10000 characters | "Enter a script" |
+| ports in steps | 1–65535 | "Not a valid port" |
+| `ms`, `timeoutMs` | 0–60000 (delay 1–60000), timeout 0–3600000 | "Too long" |
+| `${…}` | only the two known names, and only if the macro has a project | "Choose a project for this macro" / "Unknown placeholder" |
+| `clipboard` text | 1–100000 | "Enter the text" |
+
+**Tests:** `TestFreshThenSave`; `TestDefaultMatchesFixture`; `TestFullFixtureValid`; `TestValidateTable` (one case per row); `TestConflict`; `TestLeftoverTemp` (a half-written temp file never harms the config); `TestBrokenUsesBackup`; `TestBothBroken`; `TestNewerRefused`; `TestModes`; `TestCopyIsolated`; `TestTouchBatched`; `TestDeleteDevice`.
+**Accept:** `go test -race ./internal/store`.
+
+### 11.7 A3 Hub
+
+**Files:** `hub.go`, `hub_test.go`.
+
+```go
+var ErrFull   = errors.New("too many phones connected")
+var ErrClosed = errors.New("stream closed")
+func New() *Hub
+func (h *Hub) SetLayout(l model.Layout)
+func (h *Hub) Update(fn func(*model.State))
+func (h *Hub) State() model.State                 // deep copy
+func (h *Hub) SetApprovals(items []model.Approval)
+func (h *Hub) Subscribe(deviceID string) (*Sub, error)
+func (h *Hub) Phones() int                        // open streams
+func (h *Hub) Online(deviceID string) bool
+func (h *Hub) OnPhones(fn func(n int))            // call once; runs outside the lock, in order
+func (h *Hub) Kick(deviceID string)
+func (h *Hub) Close()
+func (s *Sub) Next(ctx context.Context) (event string, data []byte, err error)
+func (s *Sub) Close()
+```
+
+- The hub stores one marshalled JSON per section. A `Sub` holds three dirty flags and a 1-slot wake channel, never a queue.
+- `Next` returns dirty sections in the order layout, state, approvals; a new `Sub` starts with all dirty. `hello` and heartbeats are written by `httpd`, not here.
+- `Update` applies `fn` at once and schedules a send 50 ms later if none is pending. If the JSON apart from `rev` is unchanged, nothing is sent and `rev` stays. Revisions start at 1 per section. `SetLayout` and `SetApprovals` mark dirty immediately, also only on change.
+- More than 3 streams of one device: the **oldest is closed**, so a reconnecting phone is never refused. More than 8 in total: `ErrFull`.
+- `Close`, `Kick` and hub `Close` make `Next` return `ErrClosed`.
+
+**Tests:** `TestInitialOrder`; `TestCoalesce` (100 updates, one event, `synctest`); `TestUnchangedSilent`; `TestSlowClientLatestOnly`; `TestFourthReplacesFirst`; `TestFull`; `TestKick`; `TestPhonesCallback`; `TestRace`.
+**Accept:** `go test -race ./internal/hub`.
+
+### 11.8 M1 Macro engine
+
+**Files:** `engine.go`, `steps.go`, `shell.go`, `proc_darwin.go`, `proc_other.go`, `system.go`, `tail.go`, tests.
+
+```go
+var ErrBusy    = errors.New("already running")
+var ErrTooMany = errors.New("Too many macros running")
+type ClaudeRunner interface { NewSession(ctx context.Context, mode, cwd, prompt string) error }
+type Env struct { Platform platform.Platform; Path, Home, LogDir string; Claude ClaudeRunner; Log *slog.Logger }
+func New(env Env, onChange func([]model.Run)) *Engine
+func (e *Engine) Start(m model.Macro, projects []model.Project) (string, error)
+func (e *Engine) Cancel(runID string) bool
+func (e *Engine) CancelMacro(macroID string) bool
+func (e *Engine) Runs() []model.Run
+func (e *Engine) Tail(runID string) (model.RunDetail, bool)
+func (e *Engine) Stop()                                   // cancel all, wait at most 4 s
+func System(p platform.Platform, op string, value *bool) error
+```
+
+- `onChange` gets the full list, sorted by macro ID, after every change, one call at a time, outside locks. A finished run stays until the next run of that macro or 10 minutes, then disappears with an `onChange`.
+- Zero steps → ends `ok` at once. `onError: continue` logs the error and goes on; the final status is `ok`.
+- **System:** volume up and down are ±6 from the current value; mutes toggle when `value` is nil; `volume.*` ignores `value`; `lock` calls `Lock`.
+- **Labels** when `Step.Label` is empty: "Opening app", "Opening file", "Opening page", "Running command", "Waiting for port N", "Waiting for page", "Waiting for app", "Waiting", "Copying", "Running shortcut", "System", "Starting Claude".
+- **Errors** (`Run.Error`): "App not found", "File not found", "Exit code N", "Timed out", "Port N didn't open", "Page didn't answer", "App didn't start", "App didn't come forward", "Shortcut failed", "No project chosen", "Cancelled"; anything else "Didn't work" with the detail in the tail.
+- **Waits:** try at once, then every 250 ms. Port: dial `127.0.0.1` and `::1`, 200 ms each. HTTP: GET, 2 s per try, status below 500, certificate checks off for `localhost` and loopback only.
+- **Paths:** substitute variables, then `~/` with `Env.Home`. `cwd` default: project path, else home; missing folder → "File not found".
+- **Shell:** `exec.CommandContext("/bin/zsh","-c",script)`, own process group, `Cancel` sends SIGTERM to the group; a timer sends SIGKILL 3 s later; `WaitDelay` 4 s; `ErrWaitDelay` after exit 0 counts as success. Stdin is `/dev/null`. Environment: parent's without `CLAUDE*`, `PATH` from `Env.Path`, plus `NO_COLOR=1`, `TERM=dumb` and the two `DECK_*` variables when a project exists.
+- **Output:** stdout and stderr merged; strip ANSI escapes and control characters except tab; lines cut at 500 characters; ring of 200; `Tail` gives the last 20.
+- **Detach:** new session (`Setsid`), output to `LogDir/<macroID>-<step>.log` truncated at start, 0600. If it exits non-zero within 300 ms the step fails; else success. It is reaped in the background and not stopped by cancel or `Stop`.
+- `proc_other.go` (`//go:build !darwin`): no process groups; `Kill` on cancel. The shell is still `/bin/zsh`, so the step fails cleanly on Windows.
+- `claude.new`: `cwd` is that project's path; `Env.Claude` nil → "Claude isn't available".
+
+**Tests:** one per step type on the fake; `TestOnErrorContinue`; `TestBusy`; `TestFifthRefused`; `TestCancelKillsChildren` (`sleep 60 & wait`, no survivors); `TestTimeout`; `TestInjection` (project path containing `"; touch x`, no file created); `TestEnvClean`; `TestTailLimits`; `TestDetachSurvivesCancel` (cleaned up by the test); `TestUnlessPort`; `TestPrune`; `TestSystemToggle`.
+**Accept:** `go test -race ./internal/macro && GOOS=windows CGO_ENABLED=0 go build ./internal/macro`.
+
+### 11.9 C1 Approvals
+
+**Files:** `broker.go`, `hook.go`, `approval.go` (payload to `Approval`), `visible.go`, `tier.go`, `reply.go`, `flags.go`, tests, `testdata/replies/*.json`.
+
+```go
+// flags.go: changed only after the user's hand checks (11.1)
+var RaceEntries = map[string]bool{}
+const AnswerQuestions = true
+const InteractiveStop = true
+const RaceHold, HandoffHold = 580 * time.Second, 45 * time.Second
+
+var ErrGone, ErrHold, ErrInvalid
+type Notifier interface { Notify(model.Approval) }      // called in a goroutine
+type Event struct {
+	SessionID, Cwd, Name, AgentID, Entry string          // Name = hook event name
+	Pid int; Detail string; Background bool               // Detail: notification type, error or reason
+}
+type Options struct {
+	Hold     func() string
+	Phones   func() int
+	Describe func(sessionID, cwd string) (name, project string)
+	Notify   Notifier                                      // may be nil
+	OnChange func([]model.Approval)                        // full list, oldest first
+	OnEvent  func(Event)
+	Log      *slog.Logger
+}
+func NewBroker(o Options) *Broker
+func (b *Broker) HandleHook(w http.ResponseWriter, r *http.Request, event string)
+func (b *Broker) Decide(id string, d model.Decision) error
+func (b *Broker) RequestStop(sessionID string) (immediate bool)
+func (b *Broker) ClearStop(sessionID string)
+func (b *Broker) Stopping(sessionID string) bool
+func (b *Broker) PhonesChanged(n int)
+func (b *Broker) ReleaseAll()
+```
+
+- `httpd` has already checked the token. `HandleHook` reads the **whole body first** (8 MB limit, else 413), so a closed connection is noticed. Unknown event, or a name differing from the body → 400. Pid from `X-Deck-Ppid`, entry from `X-Deck-Entry`; bad values are ignored.
+- Call `OnEvent` for every event before replying. Log only event, session ID, tool name and entry.
+- **Hold:** `race` if the setting says so or `RaceEntries[entry]`; else `handoff`. In handoff with no phone, reply empty at once. When the phone count drops to 0, release handoff items after a 5 s grace unless a phone returns. More than 20 pending → reply empty.
+- `Decide` checks in order: exists (`ErrGone`), valid for the kind (`ErrInvalid`), hold (`ErrHold`). `tool`: allow, always, deny, release. `question`: answer, deny, release. `plan`: allow, deny, release. Truncated: deny and release only.
+- `answer`: every question answered; single = one option label; multi = labels in option order joined by `", "`. Reply uses the original `questions` value unchanged.
+- Deny message default "Denied from phone"; plan deny default "Keep planning". Cut to 500 characters.
+- `RequestStop`: if that session has pending items, deny all with `interrupt:true` and return true; else set the flag. The flag answers PreToolUse, PostToolUse and PostToolUseFailure with the stop replies, and clears on Stop, StopFailure, Interrupt, UserPromptSubmit, SessionEnd or after 10 minutes.
+- **Input hash:** SHA-256 of tool name + `\n` + `json.Compact` of the input.
+- If `AnswerQuestions` is false, questions get an empty reply and an `OnEvent` with `Detail:"question"`.
+
+**Building the approval**
+
+| Tool | Title | Body, kind |
+|---|---|---|
+| any with a string `command` | Run a command | command; reason = `description` |
+| Edit | Edit a file | diff: `@ <path relative to cwd, else full>`, common leading and trailing lines as context (at most 3 each side), then old as `-`, new as `+` |
+| Write | Create a file, or Replace a file if it exists | `@ path` and `+` lines |
+| NotebookEdit | Edit a notebook | `@ path`, `+` lines of `new_source` |
+| Read | Read a file | path, text |
+| Glob, Grep | Search files | indented JSON |
+| WebFetch | Open a web page | `url`, text |
+| WebSearch | Search the web | `query`, text |
+| `mcp__s__t` | Use s: t | indented JSON |
+| AskUserQuestion | Question | empty |
+| ExitPlanMode | Approve this plan | `plan`, text |
+| other | Use `<tool>` | indented JSON |
+
+- **Visible:** all shown strings pass `visible()`: keep `\n` and `\t`; every other rune of categories Cc, Cf, Zl, Zp, and every Zs except the normal space, becomes `\uXXXX` or `\UXXXXXXXX`; invalid UTF-8 becomes `\uFFFD`.
+- **Truncate** after that at 64 KB on a rune boundary; truncated means tier `hold`.
+- **Always:** `index` is the position in the original `permission_suggestions`. Label: rule contents joined by ", "; without content "Every <tool> call"; `setMode` "Allow edits in this session". Drop a suggestion if any rule allows all of Bash, PowerShell or Monitor (no content or `*`).
+
+**Tier `tap`** only if all conditions hold; else `hold`:
+- *Path is safe:* inside `cwd` after cleaning and resolving links of the parent folder, and no segment starts with `.`.
+- `Read`, `Glob`, `Grep` with a safe path or none; `WebSearch`; `Edit`, `Write` with a safe path; questions; plans.
+- `Bash`: split on spaces; every token matches `^[A-Za-z0-9_./:@=,+%-]+$`; no token starts with `/`, contains `..`, or has a segment starting with `.` other than `.` or `./x`. Then:
+
+| Command | Allowed arguments |
+|---|---|
+| `pwd`; `ls`, `cat`, `head`, `tail`, `wc` | plain names; flags `-l -a -la -n` and numbers |
+| `git status`, `diff`, `log`, `show` | plain names; `--stat --cached --staged --oneline --name-only --name-status --short -s -b -p` and `-<number>` |
+| `git branch` | none, `-a`, `-v`, `-vv`, `--show-current` |
+| `npm`, `pnpm`, `yarn`, `bun` + `test`, or `run` + `test`, `lint`, `build`, `typecheck` | none |
+| `go test`, `vet`, `build` | plain names; for `test` also `-v -race -short` and `-run=`, `-count=` |
+| `cargo test`, `check`, `build`; `pytest`; `make test` | plain names, except none for `make test` |
+
+**Tests:** `TestReplies` (golden, byte-exact); `TestPermissionFixtures` (each hook fixture gives the expected `Approval`); `TestHandoffNoPhone`; `TestHandoffTimeout`; `TestRaceTimeout`; `TestPhoneGrace`; `TestGoneByDisconnect`; `TestGoneByEvents` (table); `TestSubagentEventKeepsPending`; `TestSecondDecisionGone`; `TestHoldRequired`; `TestTruncated`; `TestAnswerValidation`; `TestAlwaysRewrite`; `TestAlwaysDropsWholeBash`; `TestStopFlow`; `TestStopWithPending`; `TestNonDecisionBodiesEmpty` (every event); `TestVisible`; `TestTier` (at least 60 cases, including `git branch -D x`, `git diff --output=x`, `cat ../x`, `cat .env`, `go test -exec x`, `FOO=1 npm test`, a trailing newline). Use `httptest.NewRecorder` with a cancellable context, inside `synctest` where time matters.
+**Accept:** `go test -race ./internal/claude`.
+
+### 11.10 C2 Claude CLI
+
+**Files:** `cli.go`, `deeplink.go`, `jsonspan.go`, `install.go`, `policy.go`, tests; `cmd/fakehook/main.go`.
+
+This task writes code that edits a settings file **the caller names**. Its tests use only `t.TempDir()`; those files are never loaded by a Claude session. If any tool call is blocked, stop and report it (11.1).
+
+```go
+var ErrNotFound    = errors.New("Claude Code not found")
+var ErrUntrusted   = errors.New("Open Claude once in this folder first")
+var ErrPrompt      = errors.New("The prompt can't start with a dash")
+var ErrInvalidJSON = errors.New("This settings file isn't valid JSON")
+var ErrShape       = errors.New("This settings file has an unexpected hooks section")
+var ErrChanged     = errors.New("The settings file changed. Show the plan again")
+
+type Entry struct {
+	PID int `json:"pid"`; ID string `json:"id"`; Cwd string `json:"cwd"`; Kind string `json:"kind"`
+	StartedAt int64 `json:"startedAt"`; SessionID string `json:"sessionId"`; Name string `json:"name"`
+	Status string `json:"status"`; State string `json:"state"`; WaitingFor string `json:"waitingFor"`
+}
+type Plan struct { Path string; Before, After []byte; Added, Foreign []string }
+
+func Find(path, home string) string                 // on PATH, then <home>/.local/bin/claude; "" if none
+func New(bin, path string, clock func() time.Time) *CLI
+func (c *CLI) Bin() string
+func (c *CLI) Version(ctx context.Context) (string, error)   // first word of `claude --version`
+func (c *CLI) Roster(ctx context.Context) ([]Entry, error)
+func (c *CLI) Stop(ctx context.Context, shortID string) error
+func (c *CLI) StartBackground(ctx context.Context, cwd, name, prompt string) (string, error)
+func DeepLink(cwd, prompt string) string
+func AttachCommandFile(dir, bin, id string) (string, error)
+func HookCommand(event, hdrPath string, port int) string
+func Events() []string                              // the 11 names, order of the table in 3.9
+func PlanInstall(settingsPath, hdrPath string, port int) (Plan, error)
+func Install(p Plan) (backup string, err error)
+func Uninstall(settingsPath string, port int) (removed int, err error)
+func Status(settingsPath string, port int) (installed bool, foreign []string, err error)
+func Policy(ctx context.Context, settingsPath string) string  // ok | managed | blocked
+```
+
+- **Running claude:** limits: roster 5 s, version 5 s, stop 15 s, background 30 s. Environment without `CLAUDE*`, with the given PATH. Folder: temp dir, except `StartBackground` (cwd). `bin` empty → `ErrNotFound`.
+- **Roster:** output must be a JSON array, else error. Decode elements one by one; skip those that fail or have no `sessionId`.
+- **Stop:** ID must match `^[a-z0-9]{4,16}$`. **StartBackground:** arguments `--bg --name <name> <prompt>`; prompt starting with `-` → `ErrPrompt`; ID from `backgrounded · ([a-z0-9]+)`; output containing "not trusted" → `ErrUntrusted`.
+- **DeepLink:** `claude-cli://open?cwd=…&q=…`, query-escaped with `%20` for spaces; `q` left out when empty.
+- **AttachCommandFile:** `<dir>/attach-<id>.command`, 0700: `#!/bin/zsh`, `clear`, `exec '<bin>' attach <id>`.
+- **HookCommand:** exactly 3.9; single-quote paths, with `'` written as `'\''`.
+- **Editing by byte ranges, never re-encoding.** `jsonspan.go` checks `json.Valid`, then finds the start and end of members and elements. Root must be an object, `hooks` an object, each event an array; otherwise `ErrShape`.
+  - Install first removes our old handlers, then appends one group per event **at the end** of its array. Missing arrays are appended at the end of `hooks`; a missing `hooks` at the end of the root.
+  - Remove: delete from the end of the previous sibling to the end of ours; with no previous sibling, up to the start of the next; with none, the container becomes `[]` or `{}`. Then remove an empty event array or `hooks` object that our removal emptied. If others added handlers to our group, delete only our handler.
+  - Indentation copies the file's first indented line (default 2 spaces); a one-line file gets compact text. A missing or empty file is treated as `{}` and written with a final newline.
+  - Our handlers are recognised by `127.0.0.1:<port>/hook/v1/`.
+- **Install:** follow a symlink to its target; the current bytes must equal `Before`, else `ErrChanged`; back up to `<file>.deck-backup-20060102-150405` if it existed; temp file, same mode (0600 if new), rename; create a missing parent folder 0700. `Uninstall` writes the same way.
+- **Foreign:** other handlers on `PermissionRequest` only. Text contains `logi-` → "Logi Options+"; `http` type → the URL's host; else the base name of the command's first word. Never return the full command.
+- **Policy:** `blocked` if managed settings have `allowManagedHooksOnly` true, or `disableAllHooks` is true there or in the given file; `managed` if a managed source exists; else `ok`. Sources: `/Library/Application Support/ClaudeCode/managed-settings.json` and `/Library/Managed Preferences/com.anthropic.claudecode.plist` (convert with `/usr/bin/plutil -convert json -o - <file>`; if that fails, treat as managed). Paths are package variables for tests. Read only; never log contents.
+- **fakehook:** flags `-command <string>` or `-settings <file> -event <name>`, and `-payload <file>`. Runs `/bin/sh -c <command>` with the payload on stdin, prints its stdout, exits with its code.
+
+**Tests:** with a small shell script as a fake `claude`: `TestRoster`, `TestRosterOddShapes`, `TestRosterNotArray`, `TestStopRejectsBadID`, `TestStartBackground`, `TestUntrusted`; `TestDeepLink`; `TestHookCommandQuoting`; `TestInstallIntoEmpty`, `…Missing`, `…NoHooks`, `…WithForeignHooks` (ten handlers shaped like the Logitech ones); `TestRoundTripBytes` (install then uninstall equals the original, for 2 spaces, 4 spaces, tabs, one line, no final newline); `TestReinstallOnce`; `TestUninstallKeepsNeighbours`; `TestInvalidJSON`; `TestShape`; `TestSymlink`; `TestChanged`; `TestMode`; `TestForeignNames`; `TestPolicy`.
+**Accept:** `go test -race ./internal/claudecli && go vet ./cmd/fakehook`.
+
+### 11.11 N1 Session table
+
+**Owns** `internal/sessions`. **Depends on** C1, C2.
+
+```go
+type Info struct { ID, ShortID, Cwd, Name, Kind string; PID int; Slot int }
+func New(onChange func()) *Table
+func (t *Table) Apply(e claude.Event)
+func (t *Table) SetRoster(entries []claudecli.Entry, err error)
+func (t *Table) SetApprovals(items []model.Approval)
+func (t *Table) SetStopping(id string, on bool)
+func (t *Table) Ack(id string)
+func (t *Table) Get(id string) (Info, bool)
+func (t *Table) Describe(id, cwd string) (name, project string)
+func (t *Table) View() []model.Session              // by slot
+func (t *Table) RosterState() string                // ok | unavailable | off (never polled)
+```
+
+- Name: roster name, else base name of `cwd`. Project: base name of `cwd`.
+- **Slots:** a new session takes the lowest free slot. The first roster fills slots by `startedAt`. A freed slot stays empty until reused; others never move. A new ID with the same known `pid` inherits the slot (after `/clear`).
+- Listed: live sessions (with `pid`), and background sessions with `state` `working`, `blocked`, or `done`/`failed` for 30 minutes. With a good roster, sessions missing from **two** rosters in a row are removed. Without one, 10 minutes after the last event. `SessionEnd` removes at once.
+- Status order as in 3.9. UserPromptSubmit and PreToolUse → busy until Stop, StopFailure or Interrupt; a newer roster `idle` also ends busy after 5 s without events.
+- Events with an `AgentID` never change status.
+- `canStop`: background true; interactive `claude.InteractiveStop` and status busy, approval or question.
+- `onChange` runs outside the lock and only when `View()` differs.
+
+**Tests:** `TestStatusOrder` (table), `TestSlotStable`, `TestClearKeepsSlot`, `TestRosterLoss`, `TestTwoMissesRemove`, `TestDoneExpires`, `TestAck`, `TestSubagentIgnored`, `TestCanStop`.
+**Accept:** `go test -race ./internal/sessions`.
+
+### 11.12 U1 Phone deck
+
+**Files:** `index.html`, `app.css`, `app.js` (boot, state, layers), `net.js`, `pair.js`, `deck.js` (grid), `panels.js` (profile list, session chooser, output, help), `feel.js` (vibration, full screen), `awake.js`, `awake.mp4`. Budget for these: 28 KB.
+
+**`net.js`**
+```js
+export function createNet({ device, onEvent, onLink, onAuthLost })
+// → { act(path, body), get(path), start(), stop(), retry(), now() }
+```
+- Link states: `on` after `hello`; `trying` 1 s after a loss; `lost` after 10 s; `off` when hidden.
+- Stream: `fetch('/api/events', {headers, cache:'no-store', signal})`; decode with a streaming `TextDecoder`, split on `\n\n`, read `event:` and `data:`. A watchdog aborts after 35 s without bytes. Reconnect waits 0.5, 1, 2, 4, 8 s (then 8), reset after `hello`.
+- `visibilitychange` hidden → abort. Visible, `pageshow`, `online` → abort any old stream and connect at once.
+- Clock: `now()` = `Date.now()` + offset from `/ping` at start and from each `hello`. Error `clock` → set the offset from its `now`, retry once.
+- `act`: rejects at once with `{code:'offline', message:'Not connected'}` unless `on`. Adds `rid = newId('r')`, 10 s limit. On a network error retry once after 500 ms with the **same rid** and a new signature.
+- 401 `auth` → `onAuthLost()`.
+
+**`pair.js`** `export async function loadDevice()` → device or `null`, painting its own screen while busy.
+1. `#d=<id>.<key>`: store, strip the fragment.
+2. `#p=<pairId>.<secret>`: GET `/ping`; if `local` is set and the page is not already on it, test `http://<local>:<port>/ping` twice (1.5 s each); if both return the same `inst`, `location.replace` there with the fragment. Else pair, derive the key, store, strip.
+3. Else read `localStorage['deck.device']` = `{id, key, inst, name}`.
+
+Device name sent: "Android phone", "iPhone", "iPad", else "Phone". Texts: "Connecting to MacBook" (host from `local`, else "your computer"); 410 "This code has expired. Click New code on the computer and scan again."; network "Can't reach the computer. Check that both are on the same Wi-Fi."; unpaired "Open Sidekey on your computer and choose Connect a phone."; removed "This phone was removed. Choose Connect a phone on the computer."
+
+**Local storage:** `deck.device`, `deck.pin` (profile ID or absent), `deck.page.<profileId>` (page ID), `deck.buzz` (`0` = off), `deck.tip` (`1` = dismissed). Wrap access in try/catch.
+
+**DOM**
+```html
+<video class="awake" muted playsinline loop aria-hidden="true"></video>
+<main id="app" data-link="on">
+  <header class="strip" data-mode="normal|alert">
+    <button class="strip-main">Main <svg/></button>
+    <span class="strip-marks"></span>
+    <button class="strip-side">Full screen</button>
+  </header>
+  <div class="pager">
+    <section class="page" data-page="apps"><button class="key">…</button>×24</section>
+  </div>
+  <div class="marks"><i data-on></i><i></i></div>
+</main>
+<div id="layers"></div>
+
+<button class="key" data-id="k1" data-fill="normal|on|call|well" data-lamp="none|short|full|dim|ok|bad|busy|call" data-holdable data-compact>
+  <span class="lamp"></span><span class="fill"></span>
+  <span class="art"></span><span class="label"></span>
+</button>
+```
+`.lamp` contains one `<i>` per step while a macro runs, `data-on` for finished ones. `.fill` is the hold lamp, shown only with `data-holdable`. Session keys use `.name`, `.word`, `.project` instead of art and label. `data-compact` is set by a `ResizeObserver` when a key is under 76 px tall. The awake video sits at `z-index:-1`, `#app` has a transparent background; `body` is black.
+
+**`deck.js`**
+```js
+export function createDeck(root, { press, cancel, openApproval, openSession, openPanel, setProfile, buzz })
+// → { update({layout, state, approvals, link}), showPage(id) }
+```
+- Rebuild DOM only when the profile or `layout.rev` changes. `state` changes only patch attributes and text that differ.
+- **Profile choice** as in 3.5. A change waits while a finger is down or a layer is open.
+- Session pages: a page of kind `sessions` becomes `max(1, ceil((highest slot + 1)/24))` pages. Empty: centred text "No Claude sessions", or "Turn on Claude in the editor on your computer." when not installed and roster is not `ok`.
+- **View by kind:** `app`: `full` if `ref` is front, `short` if running. `system` `mic.mute`: fill `on` and symbol `mic-off` when muted; disabled (`well`, `--faint`) without a mic. `volume.mute`: fill `on` when muted. `macro`: from its run. `claude.approvals`: fill `call`, count as art, when above 0; label "Approvals", else label "Nothing waiting".
+- **Local overrides** per key (lamp, label, end time) win over state, except that `call` always wins.
+- **Press flow:** vibrate `down` on touch-down. Send on release. After 150 ms without reply lamp `dim`. `ok` → lamp `ok` 600 ms. `started` → nothing. `busy` → label "Hold to stop" 1.2 s. Error → lamp `bad`, label = message for 3 s, vibrate `fail`.
+- **Handlers** for `attachPress`:
+
+| Key | onTap | onHold | onEarly |
+|---|---|---|---|
+| plain | press | | |
+| macro, no hold | failed → output panel; running → "Hold to stop"; else press | running → cancel; else press | |
+| hold key | | running → cancel; else press with `held:true`; vibrate `hold` | failed → output panel; running → "Hold to stop"; else "Hold to run" |
+| `page`, `profile` | go there (no request) | | |
+| `claude.approvals` | first approval, if any | | |
+| `claude.prompt` | session chooser | | |
+| session key | its pending approval, else session sheet | | |
+
+  `enabled` is `link === 'on'`. `data-holdable` is set for hold keys and running macros.
+- `aria-label`: label plus state words, such as "Notes, running", "Start web, step 2 of 5", "API refactor, needs approval".
+
+**`app.js` layers:** `openLayer(kind, mountFn)`: `kind` `screen` (covers everything) or `sheet` (from the bottom, `--key`, 1 px `--line` on top, at most 80% high, tapping outside closes). Adds a history entry; `popstate` closes the top layer; `close()` calls `history.back()`. Only one approval layer at a time. New approvals are passed with `update(items)`; the item the user chose is placed first when opening.
+- **On connecting after being hidden or at start:** if approvals exist and no layer is open, open the approval screen. When one arrives while the deck is in view, do **not** open it: strip turns to alert and vibrates `call`.
+- `strip-side` shows, first match: "Can't reach MacBook" (`--bad`, opens help), "Reconnecting" (`--dim`), "Full screen" (`--dim`), nothing.
+- Alert strip: "1 waiting for you" / "2 waiting for you", whole strip is the button.
+
+**`panels.js`:** `mountProfiles`, `mountChooser`, `mountOutput`, `mountHelp`, `mountHome`, each `(root, opts) → {destroy()}`.
+- Profiles: rows "Follow the front app", each profile, then "Vibration" on/off (only if supported), "Full screen" (if supported), "Add to home screen", "Disconnect this phone" (hold). The current choice shows `check`.
+- Output: macro name, "Exit code 1", the lines in `--well`, buttons "Run again" (hold if the key needs it) and "Close".
+- Help: "Check that the computer is awake, Sidekey is running, and both are on the same Wi-Fi." with "Try again". If the page is on an IP: "If your network changed, scan a new code."
+- Home, Android: "1. Open the Chrome menu. 2. Tap Add to home screen." iOS: "1. Tap Share. 2. Tap Add to Home Screen." with `#d=` in the URL only while open. The tip line of 4.6 appears on iOS only.
+
+**`awake.js`:** `export function startAwake(video)`: on the first `pointerup`, if `keepAwake`: use `navigator.wakeLock` when present and re-request on visible; else set `src="/s/phone/awake.mp4"` and `play()`; replay on visible. On rejection return `false`, and the profile panel shows "Set the screen timeout to its longest while using the deck."
+`awake.mp4`, made once: `ffmpeg -f lavfi -i color=c=black:s=16x16:r=1:d=10 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -an -movflags +faststart web/phone/awake.mp4` (about 2 KB).
+
+**Not in U1:** approval and session content (U2). U1 only imports them, links `/s/phone/sheets.css`, and provides the layer root.
+**Accept:** `make lint-web size-web`, then under `make mock` in Chrome at 360×640, 412×785, 393×852, 852×343: no page scrollbars; every row of 4.3 seen; `/mock/3` shows Reconnecting and recovers; Back closes a sheet; a swipe never fires a key; no console errors. Report with one screenshot per size.
+
+### 11.13 U2 Phone sheets
+
+**Files:** `approval.js`, `session.js`, `sheets.css`. Budget 12 KB. Imports only from `/s/shared/`.
+
+**Approval DOM**
+```html
+<article class="ap" data-kind="tool" data-tier="hold" data-guard>
+  <header class="ap-top"><button class="ap-back" aria-label="Back"></button><span class="ap-name"></span><span class="ap-count">1 of 3</span></header>
+  <h1></h1><p class="ap-where"></p><p class="ap-reason"></p>
+  <div class="ap-body" tabindex="0"><div class="ln" data-t="ctx|add|del|path"></div></div>
+  <div class="ap-more">14 more lines</div>
+  <div class="ap-extra"><button class="ap-always"></button><button class="ap-desk"></button></div>
+  <footer><button class="ap-no">Deny</button><button class="ap-yes"><span class="fill"></span>Approve</button></footer>
+</article>
+```
+- Where: "web · ~/Work/web" (home shown as `~`: replace `/Users/<name>`); with an agent add "Asked by the Explore agent".
+- **State per item:** `seen` becomes true when the body has no overflow or is scrolled within 4 px of the end. Until then Approve is disabled and `.ap-more` shows `ceil(hidden px / 20)`; tapping it scrolls one page.
+- **Guard:** `data-guard` for 400 ms after showing an item; `enabled` returns false.
+- **Approve:** tier `tap`: tap. Tier `hold`: text "Hold to approve"; early release shows "Keep holding" 1.2 s; sends `held:true`. **Deny:** tap denies; hold 600 ms denies with `interrupt:true`, text changes to "Deny and stop" at 300 ms.
+- **Always:** one button per choice, "Always allow in this session: npm test", hold. **Desk:** "Answer at computer", sends `release`.
+- While sending, buttons are disabled. Results, centred for 500 ms: "Approved", "Denied", "Denied and stopped", "Sent to the computer". Then the next item or `close()`.
+- Errors: `gone` → as below; `offline` → "Not connected. Answer at the computer."; others → the message, buttons active again.
+- **`update(items)`:** the shown item vanished without our answer → "Answered at the computer", or "Time is up. Answer at the computer." when `now() ≥ expiresAt`; 1.5 s, then next or close. New items only change the count.
+- Truncated: no Approve; text "Too long to show in full. Answer at the computer."; Deny stays.
+- **Question:** header text, question 20 px, options as `<button class="opt" role="radio|checkbox" aria-checked>`. One single-choice question: tap sends. Otherwise one question per view with "Next" and finally "Send answers". Answers joined with `", "` in option order. Footer: "Deny" becomes "Skip".
+- **Plan:** body text; buttons "Keep planning" and "Approve plan"; the scroll-to-end rule applies.
+- Diff lines render the leading character as text; colours by `data-t`.
+- Landscape: body left, 60%; buttons right, stacked, Deny above Approve with a 24 px gap.
+- Vibrate `hold` when a hold completes.
+
+**Session sheet:** name, "web · Working"; rows "Bring to front", "Send a prompt" (expands the list, note "Copies the prompt. Paste it in the session."), "Stop" (hold; hidden when `canStop` is false; "Stops at the next step" while `stopping`). On opening a `done` session send `ack`. No prompts: "Add prompts in the editor." Success text of an action replaces its label for 1.2 s ("Copied", "Brought to front").
+
+**Accept:** `make lint-web size-web`; with `/mock/1`, `/mock/2`, `/mock/6` step through every fixture in portrait and landscape at 360×640; `command-long` cannot be approved before the end; a double tap at the Approve position never approves two items; an expired item leaves by itself.
+
+### 11.14 U3 Editor shell
+
+**Files:** `index.html`, `admin.css`, `admin.js`, `api.js`, `phones.js`, `claude.js`, `settings.js`.
+
+**`api.js`** `createApi({ onSignedOut })` → `get, post, put, patch, del`; Bearer token from `sessionStorage['deck.token']`; 15 s limit; rejects `{code, message, path}`; 401 → `onSignedOut`.
+
+**DOM:** `<nav class="rail">` with five `<button data-page data-on>`; `<header class="bar"><h1/><span class="saved"/></header>`; `<section class="view">`.
+- Start: `#c=<code>` → login, `history.replaceState` to remove it. Then `GET /admin/config`. Page kept in `location.hash` (`#layout`).
+- Signed out: "Open the editor from the menu bar icon."
+- `save(config)`: 400 ms after the last call, one `PUT` at a time; changes during a request are sent after it. Bar: "Saving", "Saved", or the error in `--bad`. 409: "Changed in another window." with a "Reload" button. 422: pass the error to the page through `document.dispatchEvent(new CustomEvent('deck:invalid', {detail:{path, message}}))`; the pages mark the field.
+- Shared classes for U4 and U5, defined in `admin.css`: `.btn`, `.btn[data-main]` (accent), `.btn[data-danger]`, `.field` (label, control, `.hint`, `.error`), `.row`, `.list`, `.panel` (320 px), `.empty`. Controls 32 px high, `--key` fill, no border, focus outline.
+- Below 960 px: "Make this window wider to edit."
+
+**Phones:** `POST /admin/pair` on opening; QR as an `<img>` 240 px in a white square with 4 modules of space; address; "Expires in 1:42"; "New code". Poll status every 1 s while visible. Paired: "Android phone is connected." Expired: dimmed QR and "New code". List rows: name (editable), "Online" or "Last seen 3 days ago", "Remove" with a second click "Remove this phone?". Note: "The first time, macOS asks whether to accept incoming connections. Choose Allow." and "Use this only on a Wi-Fi network you trust. Commands are sent unencrypted."
+
+**Claude:**
+
+| Situation | Text |
+|---|---|
+| Not found | "Claude Code wasn't found on this computer." |
+| Off | "Claude isn't connected. Sessions are listed, but you can't approve from the phone." |
+| On | "Claude is connected. Approvals appear on your phone while the deck is open." |
+| policy `managed` | "Your company manages Claude settings on this computer. Check with IT before turning this on." (above the button) |
+| policy `blocked` | "Your company's Claude settings don't allow added hooks." and no Turn on button |
+| Logitech | text of 11.1. Other tools: "<name> also answers permission prompts." |
+
+Controls: scope "All projects" or "One project" with a path field; "Show what will be added" → path, events and the JSON in a scrolling code area, with "Copy", "Cancel", "Turn on". After success: "Added. A backup is at <path>. Restart open Claude sessions if they don't appear." "Turn off" removes. Hold policy, two radio rows: "Phone first: the phone has 45 seconds, then the computer asks" (`handoff`), "Both at once: the first answer counts" (`race`).
+
+**Settings:** "Start at login", "Follow the front app", "Keep the phone awake", addresses (read only), version. Port fields are not shown.
+**Accept:** `make lint-web`; under mockdeck: all flows above, session end by deleting the token, 409 through a second window.
+
+### 11.15 U4 Layout editor
+
+**Files:** `layout.js`, `layout.css`.
+
+- **Layout:** toolbar (profile `<select>`, "New profile", page tabs with "+"), centre grid, right `.panel`.
+- Grid: 24 `<button class="cell" data-slot draggable>` in 4×6, cell 88×92 px, gap 6; art and label as on the phone; app icons from `/admin/apps`. A `sessions` page shows "This page fills itself with your Claude sessions."
+- **Undo:** snapshots of `config.profiles` and `config.macros` before each change, 50 deep; Cmd/Ctrl+Z, Shift to redo. Typing in one field is one step until blur.
+- **Panel, nothing selected:** search field, then groups Apps, Actions, Macros, Starters; each item draggable, and a click puts it in the first free slot ("This page is full" otherwise).
+  - Actions: Mic mute, Quieter, Louder, Mute sound, Lock, Open address, Copy text, Run shortcut, Go to page, Switch profile, Approvals, New Claude session, Send prompt.
+- **Panel, key selected:** Label; Icon (Automatic, App, Symbol grid of 26, Text); Action type and its fields; "Hold to run"; "Remove key". New keys: `newId('k')`. Hold turns on by itself for macros with a `shell` step.
+- **Panel, page or profile name clicked:** name; pages: "Move left", "Move right", "Delete page"; profiles: apps that activate it ("When these apps are in front"), "Delete profile". The last page or profile can't be deleted.
+- **Drag:** HTML drag events with a module variable for the payload (not the clipboard). Library → empty slot places; → used slot replaces; key → key swaps; key → outside the grid removes; key dragged over a page tab for 600 ms switches the page.
+- **Keyboard:** as 4.10; Enter opens the panel's first field; Escape clears the selection.
+- **Starters** come from `STARTERS` (U5): `build()` result adds the macro or prompt and the key in one undo step. If `needsProject` and there is none, ask for name and folder in the panel first (checked with `/admin/path`; "Folder not found").
+- Projects are managed in Macros, not here.
+
+**Accept:** `make lint-web`; under mockdeck: place, replace, swap, remove, undo, redo, keyboard move, page and profile add, rename, delete; one `PUT` per burst; `deck:invalid` marks the right field.
+
+### 11.16 U5 Macro editor
+
+**Files:** `macros.js`, `macros.css`, `starters.js`.
+
+- **Left column, 240 px:** macros, "New macro", "New from starter"; below, tabs "Projects" and "Prompts" with simple lists (name and folder; name and text). Deleting something in use: "Used by Start web. Remove it there first."
+- **Editor:** name, project (`None` or one), icon; numbered steps; "Add step"; "Test"; "Delete macro".
+- Step row: number, type name, summary (first line of the main field); click expands. Types shown as: Open app, Open file or folder, Open address, Run command, Wait for port, Wait for page, Wait for app, Pause, Copy text, Run shortcut, System, New Claude session. Fields as in 3.8; "More" holds Label, Time limit (seconds), "Keep going if this fails", and for commands "Leave running" (`detach`) and "Skip if port is open".
+- Script field: monospace textarea; hint "`$DECK_PROJECT_PATH` is the project folder."
+- Reorder by dragging the number or Alt+Up/Down. Undo as in U4, for `config.macros`, `projects`, `prompts`.
+- **Test:** waits for a pending save, `POST /admin/macro/run`, polls every 500 ms; each row's left lamp shows busy, ok or bad; output below; "Stop" while running.
+
+**`starters.js`** `STARTERS = [{ id, name, note, icon, needsProject, build({ projectId, apps, newId }) }]`; `build` returns `{ label, hold, action, macro?, prompt? }`. `editor(apps)` = first installed of Cursor `com.todesktop.230313mzl4w4u92`, `com.microsoft.VSCode`, `dev.zed.Zed`, `com.apple.dt.Xcode`; `terminal(apps)` = iTerm, Ghostty, Terminal.
+
+| ID, name | Contents | Hold |
+|---|---|---|
+| `start` Start project | path.open project in editor; path.open project in terminal; shell `npm run dev` detach, unlessPort 3000; wait.port 3000 (60 s); url.open `http://localhost:3000` | yes |
+| `tests` Run tests | shell `npm test` | no |
+| `build` Build | shell `npm run build` | no |
+| `gitstatus` Git status | shell `git status --short --branch` | no |
+| `gitpull` Git pull | shell `git pull --ff-only` | yes |
+| `gitpush` Commit and push | shell `git add -A && git commit -m "Work in progress" && git push` | yes |
+| `day` Start of day | app.open for Slack, Calendar, Mail if installed | no |
+| `meeting` Meeting mode | system mic.mute true; app.open Zoom if installed | no |
+| `snippet` Snippet | no macro; clipboard "Your text" | no |
+| `newclaude` New Claude session | no macro; claude.new, terminal, empty prompt | no |
+| `prompt` Send a prompt | adds prompt "Run tests" / "Run the test suite and fix failures."; claude.prompt | no |
+
+`needsProject` is true for the first six and `newclaude`. Icons: run, test, terminal, branch, branch, branch, day, meet, clip, plus, terminal.
+**Accept:** `make lint-web`; every starter saves without a 422; reorder, undo, test run with `m_fail` shows the failing row.
+
+### 11.17 H1 HTTP servers and actions
+
+**`internal/actions`** files: `actions.go`, `layout.go`, `claude.go`, tests.
+```go
+type Error struct{ Code, Message string }
+type Deps struct {
+	Store *store.Store; Platform platform.Platform; Macros *macro.Engine
+	Broker *claude.Broker; CLI func() *claudecli.CLI; Sessions *sessions.Table
+	RunDir string; Refresh func()                      // Refresh asks for a roster poll
+}
+func New(d Deps) *Actions
+func (a *Actions) Press(ctx context.Context, keyID string, held bool) (model.ActionResponse, error)
+func (a *Actions) Session(ctx context.Context, r model.SessionRequest) (model.ActionResponse, error)
+func NewRunner(p platform.Platform, cli func() *claudecli.CLI) macro.ClaudeRunner
+func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.Layout
+```
+- Press: unknown → `notfound` "This key no longer exists"; hold without `held` → `hold` "Hold to run"; phone-side kinds → `invalid`. 10 s limit. Error text: app missing "App not found"; no volume "No volume control"; no mic "No microphone"; other "Didn't work".
+- **Automatic icons:** app → icon URL, else the first two letters; macro → its icon (`auto` = `run`); url `link`; clipboard `clip`; shortcut `run`; page `grid`; profile `adjust`; approvals `ask`; claude.new `plus`; claude.prompt `terminal`; system by op `vol-up`, `vol-down`, `vol-mute`, `mic`, `lock`.
+- Session `jump`: background → attach file opened in Terminal; else `OwnerApp`, `OpenApp`, then `OpenPath(cwd, app.ID)` when `openCwd`. `stop`: needs `held`; background → `CLI.Stop`; else `Broker.RequestStop` and `SetStopping`; message "Stops at the next step" unless immediate. `prompt`: clipboard, then jump; "Copied. Paste it in the session." `ack`: `Sessions.Ack`.
+- Runner: `background` → `StartBackground` with name = folder name (empty prompt → error "Enter the prompt"); `terminal` → `OpenURL(DeepLink)`.
+
+**`internal/httpd`** files: `phone.go`, `admin.go`, `middleware.go`, `static.go`, `icons.go`, `addrs.go`, `stream.go`, `dedupe.go`, `qr.go`, `server.go`, tests.
+```go
+type Deps struct {
+	Store *store.Store; Hub *hub.Hub; Actions *actions.Actions; Macros *macro.Engine
+	Broker *claude.Broker; Pairing *auth.Pairing; Admin *auth.Admin
+	Platform platform.Platform; CLI func() *claudecli.CLI
+	Icons *Icons; Static fs.FS; Dev bool
+	SettingsPath func(scope, dir string) (string, error)
+	EnsureLAN func() error; OpenEditor func(); Log *slog.Logger
+}
+func NewPhone(d Deps) http.Handler
+func NewAdmin(d Deps) http.Handler
+func NewIcons(p platform.Platform, dir string) *Icons     // URL(appID) string; ServeHTTP
+func Addrs() []netip.Addr
+func NewServer(h http.Handler) *http.Server
+```
+- **Order of checks, phone:** address (rule 6), Host, Origin, headers, limiter (429), size limit, signature, action rate (30 per second per device → 429), dedupe, strict decode, handler. `auth` failures count for the limiter; `ErrClock` does not.
+- **Dedupe:** per device, `rid` → status and body for 2 minutes, at most 256; a duplicate waits for the first to finish. `rid` must be 1–40 characters.
+- **Pair:** `Verify` with `Pairing.Secret`; header ID must equal `pairId`; name trimmed, 1–40 characters, a number added if taken ("Android phone 2"); `deviceId = NewID("d")`; `Complete`; `PutDevice`.
+- **Stream:** `Subscribe` (`ErrFull` → 429), write `hello`, loop `Next` with a 15 s heartbeat; write deadline 10 s per write through `http.ResponseController`; `Store.Touch` at start and end.
+- **Approval errors:** `ErrGone` 410 "Already answered", `ErrHold` 409 "Hold to approve", `ErrInvalid` 400.
+- **Addrs:** up interfaces, IPv4, private only; skip loopback and names starting `utun`, `bridge`, `awdl`, `llw`, `vmnet`, `anpi`; `en*` first. Refreshed at most every 5 s. Pair URL uses the first; without one, 422 "Connect this computer to Wi-Fi first".
+- **Icons:** URL is `/icon/<first 16 hex of SHA-256>.png`; files in `<cache>/icons`, `index.json` maps `path|mtime` to hash; only names matching `^[0-9a-f]{16}\.png$` are served.
+- **Unpair and device delete:** `DeleteDevice`, then `Hub.Kick`.
+- **Admin:** hooks at `POST /hook/v1/{event}` check `X-Deck-Hook` in constant time and refuse any `Origin`. Plans are kept in memory, last 5, by `NewID("pl")`. `SettingsPath` errors → 409 with their text. Config `PUT` → 422 from `ValidationError`.
+- **Server:** `ReadHeaderTimeout` 5 s, `IdleTimeout` 120 s, no write timeout, `MaxHeaderBytes` 16 KB.
+
+**Tests:** `TestRule01`…`TestRule16`; `TestStreamOrder`; `TestHeartbeat`; `TestDedupe`; `TestRange` for the video; `TestETag`; `TestNamePlaceholder`; `TestIconNames`; `TestLayoutHidesSecrets` (no path, URL, script or clipboard text from `config/full.json` appears in the layout JSON); `TestPressTable`; `TestSessionOps`; `TestAdminConfigFlow`; `TestPairNameTaken`.
+**Accept:** `go test -race ./internal/actions ./internal/httpd && make check`.
+
+### 11.18 I1 Assembly
+
+**Files:** `cmd/deck/main.go`, `run.go`, `menu.go`, `path.go`, `single.go`, `claude.go`, tests; `internal/native/native_darwin.go`.
+
+- **`native.New(dataDir)`** on macOS joins D1–D3 into `platform.Platform`. `Observe` calls are made once; events fan out to subscribers. `RunShortcut` runs `/usr/bin/shortcuts run <name>` (names starting with `-` refused).
+- **Flags:** `-dev`, `-data <dir>`, `-lan=on|off` (default on), `-fake`, `-version`, `-port`, `-admin-port` (override config), `-claude <path>`, `-claude-settings <path>` (needs `-dev`), `-no-open`. With `-dev`, print `Editor: http://127.0.0.1:<port>/#c=<code>` and never open a browser.
+- **Start order:** flags; data folder; single instance (POST `/admin/open` with the control token to the configured port; 2xx → exit 0); store; first run → `DefaultConfig`; platform; PATH (issue 16; on failure use `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`); hub, sessions, broker, macros, actions, servers; admin listener; phone listener on `127.0.0.1`, or on all addresses if LAN is on and a device exists; `Platform.Run` on the main goroutine.
+- `EnsureLAN` rebinds the phone listener from loopback to `0.0.0.0` (tcp4). With `-lan=off` it does nothing and pair URLs use `127.0.0.1`.
+- A port in use → menu status "Port 47800 is in use" and a log line; the admin port in use by another program → exit 1 with that text.
+- **Settings paths:** user scope `filepath.Join(home, ".claude/settings.json")`; project scope `<dir>/.claude/settings.local.json`, folder must exist. With `-dev`: user scope → "Not available in developer mode"; any resolved path inside `~/.claude` refused; `-claude-settings` replaces both.
+- **Wiring:** broker `OnChange` → hub approvals, `sessions.SetApprovals`, menu attention; broker `OnEvent` → `sessions.Apply`, roster soon; hub `OnPhones` → `Broker.PhonesChanged`, `KeepResponsive`, start or stop polling; platform events → hub state; `Woke` → refresh addresses and roster; config saved → `BuildLayout`, hub layout; macros → hub runs. One goroutine owns roster polling with the timing of 3.9.
+- **Menu:** status line (disabled): "No phone connected", "1 phone connected" or "2 approvals waiting"; "Connect a phone…" (editor at `#phones`), "Open editor", separator, "Answer Claude at the computer" (enabled only with pending items), "Start at login", separator, "Quit <Name>".
+- **Stop:** on Quit, SIGINT or SIGTERM: `ReleaseAll`, `Macros.Stop`, servers `Shutdown` with 1 s, hub and store `Close`.
+- Log to stderr and `logs/deck.log`, cut to the newest half at 2 MB.
+- `-fake` uses `fake.New()` and never touches the system.
+
+**Tests:** `TestDevRefusesUserSettings`, `TestSettingsPathInsideClaude` (also through a symlink), `TestPathResolve` (parser), `TestSingleInstance`, `TestMenuText`.
+**Accept:** `make build`; the I1 checks of section 5; then `./bin/deck -dev -data "$(mktemp -d)" -lan=off`: Dock apps shown in the editor, a phone page paired in Chrome, launching Notes works. Do not use Turn on.
+
+### 11.19 B1 Packaging
+
+**Files:** `packaging/build.sh`, `packaging/Info.plist.in`.
+- `build.sh <binary> <outdir>`: `set -eu`; read names from `go run ./cmd/brandinfo`; make `<outdir>/<Name>.app/Contents/{MacOS,Resources}` fresh; copy the binary to `MacOS/<ID>`; fill `@NAME@ @ID@ @BUNDLE_ID@ @VERSION@` with `sed`; `plutil -lint`; `codesign --force --sign - --identifier <BUNDLE_ID> <app>`; `codesign --verify --strict <app>`; print the path.
+- Plist keys: `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundleIdentifier`, `CFBundleVersion`, `CFBundleShortVersionString`, `CFBundlePackageType` APPL, `LSUIElement` true, `LSMinimumSystemVersion` 13.0, `NSHighResolutionCapable` true. No app icon in this version. No installer; the user moves the app.
+
+**Accept:** `make app`; opening it shows the menu icon and no Dock icon; Quit ends the process. A firewall dialog appears only after "Connect a phone…".
+
+### 11.20 T1 End-to-end tests
+
+**Files:** `test/e2e/e2e_test.go`, `client_test.go` (phone client: pairing, signing, stream), `claude_test.go`, `helpers_test.go`, all `//go:build e2e`.
+
+- Start `bin/deck -dev -fake -lan=off -no-open -port <free> -admin-port <free> -data <temp> -claude <temp script> -claude-settings <temp file>`; read the `Editor:` line; stop with SIGINT and fail if it lives 3 s later. The script prints roster JSON from a file the test edits.
+- The settings file is in the test's temp folder and no Claude session ever reads it. If a tool call for this is blocked, stop and report.
+- Hook calls go through `go run ./cmd/fakehook -settings <temp file> -event <E> -payload <fixture>`, so the exact installed text is executed.
+
+**Tests:** `TestPairPressUnpair`; `TestPairCodeOnce`; `TestStreamResync` (drop and reconnect, full state again); `TestSameRidOnce`; `TestApproveFromPhone` (hook output equals the golden allow reply); `TestDeny`; `TestAnsweredAtComputer` (kill curl, item vanishes within 2 s); `TestNoPhoneNoWait` (hook returns empty within 1 s); `TestAgentKilledMidHold` (hook ends with code 0 and empty output); `TestAgentNotRunning` (same, within 1 s); `TestRevoke` (stream ends within 1 s, next call 401); `TestInstallUninstallBytes`; `TestMacroRun`; `TestSecondInstance`; `TestSessionsAppear`; `TestNoSecretsInLog` (fixture commands and tokens are absent from the log).
+**Accept:** `make e2e`, three times in a row.
+
+### 11.21 Order and limits
+
+Order: (D1, D2, D3, A1, A2, A3, M1, C1, C2) and (U1, U3) → U2, U4, U5 → N1 → H1 → I1 and B1 → T1 → the coordinator's checks → the user's hand checks when allowed.
+
+If C2 is stopped by the policy, leave out plan, install and uninstall: the Claude page then shows only the JSON with "Copy", `installed` still comes from reading the file, and T1's hook tests take the command from `HookCommand`. Everything else is unaffected.
+
+**Checked for this section:**
+- the CoreImage QR border, by generating a code
+- the Dock list through AppKit (17 apps) and the display-name behaviour
+- Chromium's source for when a playing video keeps the screen on
+- the size of the awake clip (about 1.7 KB in a similar container)
+- the documented effect of a ConfigChange block
+
+**Not checked:**
+- anything on a real phone, including whether Android's battery saver overrides the video
+- mic mute on this Mac's input device
+- the private lock call
+- whether `continue:false` stops an interactive session
+- whether the company policy scans file contents
+- none of the code above has been compiled
