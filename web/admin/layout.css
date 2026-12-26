@@ -23,6 +23,11 @@
   gap: var(--s2);
 }
 
+.layout .l-pick {
+  display: flex;
+  position: relative;
+}
+
 .layout .l-profile {
   max-width: 200px;
 }
@@ -36,15 +41,22 @@
   text-overflow: ellipsis;
 }
 
-/* The lamp of the current page and of the chosen symbol */
-.layout :is(.l-tab, .l-symbols button)[data-on]::before {
+/* The lamp of the current page and of the chosen symbol, and the red one of a
+   refused field. z-index keeps it above the outline of a selected key. */
+.layout :is(.l-tab, .l-symbols button)[data-on]::before,
+.layout :is(.l-tab, .l-pick, .cell)[data-bad]::before {
   content: "";
   position: absolute;
+  z-index: 1;
   top: 0;
   right: 8px;
   left: 8px;
   height: var(--lamp);
   background: var(--text);
+}
+
+.layout .l-main :is(.l-tab, .l-pick, .cell)[data-bad]::before {
+  background: var(--bad);
 }
 
 /* The page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart */
@@ -94,16 +106,21 @@
   line-height: 28px;
 }
 
+/* Two lines, as the phone shows them on keys of this size */
 .layout .cell .label {
   position: absolute;
-  right: 8px;
+  right: 3px;
   bottom: 7px;
-  left: 8px;
+  left: 3px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: anywhere;
   font: var(--t-key);
   text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: balance;
+  white-space: normal;
 }
 
 /* The selected key and the drop target */
@@ -152,6 +169,27 @@
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Apps: the icon before the name */
+.layout .l-item[data-app] {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.layout .l-item img {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.layout .l-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .layout .l-symbols {

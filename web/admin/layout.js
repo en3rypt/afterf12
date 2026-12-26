@@ -12,6 +12,7 @@ const MAX_PAGES = 10;
 const MAX_MACROS = 64;
 const MAX_UNDO = 50;
 const HOVER = 600; // ms a dragged key stays over a tab before its page shows
+const SAVED_AFTER = 600; // ms after a change before asking whether it was saved
 
 // operation: name, automatic symbol
 const SYSTEM = {
@@ -68,20 +69,27 @@ const short = (text, n) => Array.from(text).slice(0, n).join('');
 const covers = (name, path) => path === name
   || path.startsWith(`${name}.`) || path.startsWith(`${name}[`);
 
-export function mount(root, { api, config: given, save }) {
+// The profile and page shown last, so that the next mount opens on them.
+let last = {};
+
+export function mount(root, { api, config: given, save, whenSaved }) {
   let config = given;
   let alive = true;
   let apps = null; // null until /admin/apps has answered
   let appsError = '';
-  let profileId = null;
-  let pageId = null;
+  let profileId = last.profile;
+  let pageId = last.page;
   // null shows the library. Else {type: 'key'|'page'|'profile', id}, or
   // {type: 'project', starter, slot, name, path} while a starter asks for one.
   let selection = null;
   let past = [];
   let future = [];
   let typing = null; // the field whose typing is the newest undo step
+  let draft = null; // {id, before, depth}: a new key that still lacks its value
   let invalid = null; // {type, id, field, message} of the last refused save
+  let newest = 0; // counts the changes
+  let waiting = 0; // the timer that asks whether the newest change was saved
+  let removing = false; // a dragged key is where a drop removes it
   let query = '';
   let notice = ''; // why nothing was placed
   let inUse = ''; // why nothing was deleted
@@ -93,6 +101,7 @@ export function mount(root, { api, config: given, save }) {
   let options = ''; // what the profile list was built from
 
   const picker = el('select', { class: 'l-profile', 'aria-label': 'Profile' });
+  const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
   const newProfile = el('button', { type: 'button', class: 'btn', onClick: addProfile }, 'New profile');
   const tabs = el('div', { class: 'l-tabs' });
   const newPage = el('button', { type: 'button', class: 'btn', 'aria-label': 'New page', onClick: addPage }, '+');
@@ -104,7 +113,8 @@ export function mount(root, { api, config: given, save }) {
   const panel = el('aside', { class: 'panel' });
   const box = el('div', { class: 'layout' },
     el('div', { class: 'l-main' },
-      el('div', { class: 'l-bar' }, picker, newProfile, tabs, newPage),
+      el('div', { class: 'l-bar' }, pick, newProfile),
+      el('div', { class: 'l-bar' }, tabs, newPage),
       board,
       full),
     panel);
@@ -134,7 +144,8 @@ export function mount(root, { api, config: given, save }) {
 
   // Every change goes through here. Typing in one field is one step until blur.
   function change(apply, field = null) {
-    if (!field || field !== typing) {
+    // A draft that lacks its value cannot be saved, so it is no undo step either.
+    if (!unfinished() && (!field || field !== typing)) {
       past.push(snapshot());
       if (past.length > MAX_UNDO) past.shift();
       future = [];
@@ -143,7 +154,15 @@ export function mount(root, { api, config: given, save }) {
     apply();
     notice = '';
     inUse = '';
+    clearTimeout(waiting);
+    const mine = ++newest;
+    if (unfinished()) return;
     save(config);
+    // A save that succeeds takes the red lamp away. whenSaved sends at once,
+    // so the autosave goes first.
+    waiting = setTimeout(() => whenSaved().then(() => {
+      if (mine === newest) clearMark();
+    }, () => {}), SAVED_AFTER);
   }
 
   function travel(from, to) {
@@ -151,11 +170,35 @@ export function mount(root, { api, config: given, save }) {
     to.push(snapshot());
     Object.assign(config, from.pop());
     typing = null;
+    draft = null;
     invalid = null;
     notice = '';
     inUse = '';
     save(config);
     render();
+  }
+
+  // --- Drafts ---
+
+  const lacks = (key) => NEEDS[key.action.type] && !key.action[NEEDS[key.action.type]];
+  const draftKey = () => draft && config.profiles.flatMap((p) => p.pages)
+    .flatMap((p) => p.keys).find((k) => k.id === draft.id);
+  const unfinished = () => {
+    const key = draftKey();
+    return !!key && !!lacks(key);
+  };
+
+  // Takes back a draft that was left empty.
+  function dropDraft(keepId) {
+    if (!draft || draft.id === keepId) return;
+    const { before, depth } = draft;
+    const key = draftKey();
+    draft = null;
+    if (!key || !lacks(key)) return;
+    Object.assign(config, before);
+    past.length = Math.min(past.length, depth);
+    typing = null;
+    save(config); // a save that was waiting may have included the draft
   }
 
   // --- Keys ---
@@ -209,11 +252,12 @@ export function mount(root, { api, config: given, save }) {
 
   // Puts a library item into a slot, or into the first free one.
   function place(item, slot) {
+    dropDraft();
     const on = page();
     const target = slot ?? freeSlot(on);
     if (target === null) {
       notice = 'This page is full';
-      renderGrid();
+      render();
       return;
     }
     if (item.kind === 'starter') {
@@ -221,18 +265,28 @@ export function mount(root, { api, config: given, save }) {
       return;
     }
     const key = newKey(item, target);
+    // These two have nothing that could be typed into the panel.
+    if (lacks(key) && (key.action.type === 'claude.new' || key.action.type === 'claude.prompt')) {
+      notice = key.action.type === 'claude.new'
+        ? 'Add a project on the Macros page first' : 'Add a prompt on the Macros page first';
+      render();
+      return;
+    }
+    if (lacks(key)) draft = { id: key.id, before: snapshot(), depth: past.length };
     change(() => put(on, key));
     // A key that cannot be saved yet opens, so that its field can be filled.
-    const needed = NEEDS[key.action.type];
-    if (needed && !key.action[needed]) selection = { type: 'key', id: key.id };
+    if (lacks(key)) selection = { type: 'key', id: key.id };
     render();
   }
 
   function placeStarter(id, slot) {
+    dropDraft();
     const starter = STARTERS.find((s) => s.id === id);
-    if (starter.needsProject && !config.projects.length) {
-      select({ type: 'project', starter: id, slot, name: '', path: '' });
-      panel.querySelector('input')?.focus();
+    if (starter.needsProject && config.projects.length !== 1) {
+      select({
+        type: 'project', starter: id, slot, name: '', path: '', project: config.projects[0]?.id,
+      });
+      panel.querySelector('input, select')?.focus();
       return;
     }
     addStarter(starter, slot, starter.needsProject ? config.projects[0].id : undefined);
@@ -282,6 +336,7 @@ export function mount(root, { api, config: given, save }) {
   const emptyPage = () => ({ id: newId('pg'), name: 'New page', kind: 'keys', keys: [] });
 
   function addPage() {
+    dropDraft(); // first, or taking the draft back would take the new page too
     const owner = profile();
     if (owner.pages.length >= MAX_PAGES) return;
     const added = emptyPage();
@@ -290,6 +345,7 @@ export function mount(root, { api, config: given, save }) {
   }
 
   function addProfile() {
+    dropDraft(); // first, or taking the draft back would take the new profile too
     if (config.profiles.length >= MAX_PROFILES) return;
     const added = { id: newId('pf'), name: 'New profile', apps: [], pages: [emptyPage()] };
     change(() => config.profiles.push(added));
@@ -340,6 +396,7 @@ export function mount(root, { api, config: given, save }) {
   // --- Selection ---
 
   function select(next) {
+    dropDraft(next?.id);
     selection = next;
     typing = null;
     notice = '';
@@ -356,6 +413,7 @@ export function mount(root, { api, config: given, save }) {
   function normalize() {
     profileId = profile().id;
     pageId = page().id;
+    last = { profile: profileId, page: pageId };
     if (!selection) return;
     const { type, id } = selection;
     const there = (type === 'key' && page().keys.some((k) => k.id === id))
@@ -400,6 +458,27 @@ export function mount(root, { api, config: given, save }) {
       else tab.removeAttribute('aria-current');
     });
     newPage.disabled = pages.length >= MAX_PAGES;
+    markLamps();
+  }
+
+  // The red lamps: where a refused field is, also when it is off screen.
+  function markLamps() {
+    const key = invalid?.type === 'key' ? invalid.id : null;
+    cells.forEach((cell, slot) => {
+      cell.toggleAttribute('data-bad', key !== null && keyAt(slot)?.id === key);
+    });
+    for (const tab of tabs.children) {
+      const its = profile().pages.find((p) => p.id === tab.dataset.id);
+      tab.toggleAttribute('data-bad', (invalid?.type === 'page' && invalid.id === tab.dataset.id)
+        || !!its?.keys.some((k) => k.id === key));
+    }
+    pick.toggleAttribute('data-bad', invalid?.type === 'profile');
+  }
+
+  // The line under the grid.
+  function say() {
+    const text = removing ? 'Release to remove' : notice;
+    if (full.textContent !== text) full.textContent = text;
   }
 
   // The art of a key, as the phone gets it.
@@ -462,7 +541,7 @@ export function mount(root, { api, config: given, save }) {
     const keys = page().kind === 'keys';
     grid.hidden = !keys;
     sessions.hidden = keys;
-    full.textContent = notice;
+    say();
     cells.forEach((cell, slot) => {
       const key = keyAt(slot);
       const selected = !!key && selection?.type === 'key' && selection.id === key.id;
@@ -480,6 +559,7 @@ export function mount(root, { api, config: given, save }) {
         cell.append(el('span', { class: 'art' }, drawArt(view.art)), el('span', { class: 'label' }, view.label));
       }
     });
+    markLamps();
   }
 
   // --- Panel controls ---
@@ -534,6 +614,7 @@ export function mount(root, { api, config: given, save }) {
   }
 
   function markInvalid() {
+    markLamps();
     for (const { error } of fields) error.textContent = '';
     if (other) other.textContent = inUse;
     if (!invalid || invalid.type !== selection?.type || invalid.id !== selection.id) return;
@@ -546,6 +627,12 @@ export function mount(root, { api, config: given, save }) {
   function clearInvalid(name) {
     if (invalid && invalid.type === selection?.type && invalid.id === selection.id
       && (covers(name, invalid.field) || covers(invalid.field, name))) invalid = null;
+    markInvalid();
+  }
+
+  function clearMark() {
+    if (!alive || !invalid) return;
+    invalid = null;
     markInvalid();
   }
 
@@ -653,12 +740,21 @@ export function mount(root, { api, config: given, save }) {
     return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, 'Hold to run')), error);
   }
 
+  // False for an action that has nothing to choose from yet.
+  function hasChoice(type) {
+    if (type === 'macro') return config.macros.length > 0;
+    if (type === 'claude.new') return config.projects.length > 0;
+    if (type === 'claude.prompt') return config.prompts.length > 0;
+    return true;
+  }
+
   function keyPanel(key) {
     return [
       textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 }),
       ...iconFields(key),
       selectField('action.type', 'Action', key.action.type,
-        Object.entries(TYPES).map(([type, [name]]) => [type, name]),
+        Object.entries(TYPES).filter(([type]) => type === key.action.type || hasChoice(type))
+          .map(([type, [name]]) => [type, name]),
         (type) => {
           key.action = newAction(type);
           autoHold(key);
@@ -716,22 +812,24 @@ export function mount(root, { api, config: given, save }) {
 
   // --- The library ---
 
-  function entry(item, name) {
+  function entry(item, name, { icon, note } = {}) {
     return el('li', {}, el('button', {
       type: 'button',
       class: 'l-item',
       draggable: 'true',
+      title: note || undefined,
+      'data-app': !!icon,
       'data-focus': `${item.kind}:${item.id ?? item.name}`,
       onClick: () => place(item, null),
       onDragstart: (e) => startDrag(e, { type: 'item', item }),
-    }, name));
+    }, icon ? [el('img', { src: icon, alt: '', draggable: 'false' }), el('span', {}, name)] : name));
   }
 
   const group = (title, ...rest) => el('section', {}, el('h2', {}, title), ...rest);
 
   function library() {
     const search = el('input', {
-      type: 'search', placeholder: 'Search', 'aria-label': 'Search apps', 'data-focus': 'search', 'data-local': true,
+      type: 'search', placeholder: 'Search apps', 'aria-label': 'Search apps', 'data-focus': 'search', 'data-local': true,
     });
     search.value = query;
     const found = el('ul', { class: 'list' });
@@ -739,7 +837,7 @@ export function mount(root, { api, config: given, save }) {
       const wanted = query.trim().toLowerCase();
       clear(found).append(...(apps ?? [])
         .filter((a) => a.name.toLowerCase().includes(wanted))
-        .map((a) => entry({ kind: 'app', id: a.id }, a.name)));
+        .map((a) => entry({ kind: 'app', id: a.id }, a.name, { icon: a.icon })));
     };
     search.addEventListener('input', () => {
       query = search.value;
@@ -753,17 +851,33 @@ export function mount(root, { api, config: given, save }) {
       group('Macros', el('ul', { class: 'list' },
         config.macros.map((m) => entry({ kind: 'macro', id: m.id }, m.name)))),
       group('Starters', el('ul', { class: 'list' },
-        STARTERS.map((s) => entry({ kind: 'starter', id: s.id }, s.name)))),
+        STARTERS.map((s) => entry({ kind: 'starter', id: s.id }, s.name, { note: s.note })))),
     ];
   }
 
-  // Asks for the folder a starter works in, when there is no project yet.
+  // Asks which project a starter works in, or for the folder of the first one.
   function projectForm() {
-    const draft = selection;
+    const asked = selection;
+    const starter = STARTERS.find((s) => s.id === asked.starter);
+    const add = el('button', { type: 'submit', class: 'btn', 'data-main': true, 'data-focus': 'add' }, 'Add');
+    const buttons = el('div', { class: 'row' }, add, button('cancel', 'Cancel', () => select(null)));
+    const formOf = (...kids) => el('form', { class: 'l-form', novalidate: true }, ...kids, buttons);
+    if (config.projects.length) {
+      const list = el('select', { 'data-local': true },
+        config.projects.map((p) => el('option', { value: p.id }, p.name)));
+      list.value = asked.project;
+      list.addEventListener('change', () => { asked.project = list.value; });
+      const form = formOf(field('project', 'Project', list));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        addStarter(starter, asked.slot, asked.project);
+      });
+      return [form];
+    }
     const input = (name) => {
       const node = el('input', { type: 'text', autocomplete: 'off', 'data-local': true });
-      node.value = draft[name];
-      node.addEventListener('input', () => { draft[name] = node.value; });
+      node.value = asked[name];
+      node.addEventListener('input', () => { asked[name] = node.value; });
       return node;
     };
     const name = input('name');
@@ -772,33 +886,33 @@ export function mount(root, { api, config: given, save }) {
     const nameField = field('project.name', 'Name', name);
     const folderField = field('project.path', 'Folder', folder);
     const [nameError, folderError] = fields.slice(-2).map((f) => f.error);
-    const add = el('button', { type: 'submit', class: 'btn', 'data-main': true, 'data-focus': 'add' }, 'Add');
-    const form = el('form', { class: 'l-form', novalidate: true },
-      nameField,
-      folderField,
-      el('div', { class: 'row' }, add, button('cancel', 'Cancel', () => select(null))));
+    const form = formOf(nameField, folderField);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const project = { id: newId('pj'), name: draft.name.trim(), path: draft.path.trim() };
+      const project = { id: newId('pj'), name: asked.name.trim(), path: asked.path.trim() };
       nameError.textContent = project.name ? '' : 'Enter a name';
       folderError.textContent = '';
       if (!project.name) return;
+      if (!/^~?\//.test(project.path)) {
+        folderError.textContent = 'Enter a full path';
+        return;
+      }
       add.disabled = true;
-      let info = { exists: false, dir: false };
+      let info;
       try {
-        if (/^~?\//.test(project.path)) info = await api.get(`/admin/path?p=${encodeURIComponent(project.path)}`);
+        info = await api.get(`/admin/path?p=${encodeURIComponent(project.path)}`);
       } catch (err) {
         folderError.textContent = err.message;
         add.disabled = false;
         return;
       }
-      if (!alive || selection !== draft) return;
+      if (!alive || selection !== asked) return;
       add.disabled = false;
       if (!info.exists || !info.dir) {
         folderError.textContent = 'Folder not found';
         return;
       }
-      addStarter(STARTERS.find((s) => s.id === draft.starter), draft.slot, project.id, project);
+      addStarter(starter, asked.slot, project.id, project);
     });
     return [form];
   }
@@ -871,6 +985,8 @@ export function mount(root, { api, config: given, save }) {
 
   function endDrag() {
     drag = null;
+    removing = false;
+    say();
     leaveTab();
     markDrop(null);
     box.removeAttribute('data-dragging');
@@ -881,6 +997,7 @@ export function mount(root, { api, config: given, save }) {
     e.preventDefault();
     const dropped = drag;
     endDrag();
+    dropDraft(dropped.id);
     if (dropped.type === 'item') {
       place(dropped.item, slot);
       return;
@@ -892,23 +1009,53 @@ export function mount(root, { api, config: given, save }) {
     render();
   }
 
-  // A key dropped anywhere outside the grid is removed.
+  // A dragged key moves to a tab's page, or is removed on the panel and in the
+  // free space around the grid. Cells handle their own drops.
+  const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+  const tabAt = (node) => elementOf(node)?.closest('.l-tab');
+  const removes = (node) => box.contains(node) && !board.contains(node)
+    && !elementOf(node).closest('.l-bar');
+
   function onDragover(e) {
     if (drag?.type !== 'key') return;
-    if (!e.target.closest?.('.l-tab')) leaveTab();
-    if (board.contains(e.target)) return;
+    const tab = tabAt(e.target);
+    if (!tab) leaveTab();
+    removing = removes(e.target);
+    say();
+    if (!tab && !removing) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+  }
+
+  // The drag has left the window.
+  function onDragleave(e) {
+    if (e.relatedTarget) return;
+    removing = false;
+    say();
   }
 
   function onDrop(e) {
     if (drag?.type !== 'key') return;
     e.preventDefault();
-    if (board.contains(e.target)) return;
+    const tab = tabAt(e.target);
+    if (!tab && !removes(e.target)) return;
     const { id, from } = drag;
     endDrag();
+    dropDraft(id);
     const source = profile().pages.find((p) => p.id === from);
-    if (source) removeKey(source, id);
+    const key = source?.keys.find((k) => k.id === id);
+    if (key && !tab) {
+      removeKey(source, id);
+      return;
+    }
+    const to = profile().pages.find((p) => p.id === tab?.dataset.id);
+    if (key && to && to !== source) {
+      const slot = freeSlot(to);
+      if (to.kind !== 'keys') notice = 'That page fills itself';
+      else if (slot === null) notice = 'That page is full';
+      else change(() => moveKey(source, key, to, slot));
+    }
+    render();
   }
 
   // A drag that was given up.
@@ -961,14 +1108,17 @@ export function mount(root, { api, config: given, save }) {
         const there = keyAt(next);
         select(there ? { type: 'key', id: there.id } : null);
       } else if (key && next !== at) {
+        dropDraft(key.id);
         const on = page();
-        change(() => moveKey(on, key, on, next));
+        const moved = keyAt(at);
+        change(() => moveKey(on, moved, on, next));
         selection = { type: 'key', id: key.id };
         cells[next].focus();
         render();
       }
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && key) {
       e.preventDefault();
+      dropDraft(key.id);
       removeKey(page(), key.id);
     } else if (e.key === 'Enter' && cell) {
       e.preventDefault();
@@ -1005,6 +1155,7 @@ export function mount(root, { api, config: given, save }) {
   const listeners = {
     keydown: onKeydown,
     dragover: onDragover,
+    dragleave: onDragleave,
     drop: onDrop,
     dragend: onDragend,
     'deck:invalid': onInvalid,
@@ -1031,11 +1182,14 @@ export function mount(root, { api, config: given, save }) {
       past = [];
       future = [];
       typing = null;
+      draft = null;
       invalid = null;
       render();
     },
     destroy() {
+      dropDraft();
       alive = false;
+      clearTimeout(waiting);
       leaveTab();
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);
       box.remove();
