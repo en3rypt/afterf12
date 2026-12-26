@@ -1,0 +1,1 @@
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"questions":[{"question":"Which checks?","header":"Checks","options":[{"label":"Lint","description":""},{"label":"Types","description":""},{"label":"Tests","description":""}],"multiSelect":true}],"answers":{"Which checks?":"Lint, Tests"}}}}}
