@@ -189,7 +189,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       if (lacks(draft.key)) return;
       const { key, page: id } = draft;
       draft = null;
-      remember();
+      lost = remember();
       put(profile().pages.find((p) => p.id === id), key);
       commit();
       return;
@@ -1031,6 +1031,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function endDrag() {
     drag = null;
     removing = false;
+    inView = null; // the next render brings the current tab into view
     say();
     leaveTab();
     markDrop(null);
