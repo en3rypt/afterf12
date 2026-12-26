@@ -111,20 +111,27 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	hello.Device.May = m.mayOf(sub.device)
 	m.mu.Unlock()
-	if !send(model.EvHello, hello) || !send(model.EvLayout, m.fx.layout) {
+	if !send(model.EvHello, hello) {
 		return
 	}
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
-	stateRev, approvalsRev := 0, 0
+	layoutRev, stateRev, approvalsRev := 0, 0, 0
 	for {
 		m.mu.Lock()
+		layout := m.layout()
 		state, approvals := m.snapshot()
 		// The rights are read for each event. Without the right, no request is named.
 		if !model.Allows(m.mayOf(sub.device), model.MayApprove) {
 			approvals.Items = nil
 		}
 		m.mu.Unlock()
+		if layout.Rev != layoutRev {
+			if !send(model.EvLayout, layout) {
+				return
+			}
+			layoutRev = layout.Rev
+		}
 		if state.Rev != stateRev {
 			if !send(model.EvState, state) {
 				return
@@ -317,6 +324,7 @@ func (m *mock) pageRoutes(mux *http.ServeMux, page string) {
 		serveFile(w, r, filepath.Join(m.web, page, "index.html"))
 	})
 	mux.HandleFunc("GET /s/shared/{file}", m.static("shared"))
+	mux.HandleFunc("GET /s/extra/{file}", m.static("extra"))
 	mux.HandleFunc("GET /s/"+page+"/{file}", m.static(page))
 	mux.HandleFunc("GET /icon/{name}", icon)
 	mux.HandleFunc("POST /mock/{digit}", func(w http.ResponseWriter, r *http.Request) {

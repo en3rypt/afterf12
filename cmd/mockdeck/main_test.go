@@ -298,3 +298,82 @@ func TestUnknownPrivateState(t *testing.T) {
 		t.Errorf("run = %v", err)
 	}
 }
+
+// Both ports serve the files that are loaded when needed, and a saved look
+// reaches an open stream as a new layout.
+func TestLook(t *testing.T) {
+	fx, err := loadFixtures(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newMock(fx, webDir)
+	phone := httptest.NewServer(m.phoneHandler())
+	admin := httptest.NewServer(m.adminHandler())
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	// The stream ends with ctx, so that the servers can close.
+	t.Cleanup(func() { cancel(); phone.Close(); admin.Close() })
+
+	for _, s := range []*httptest.Server{phone, admin} {
+		resp := request(t, ctx, "GET", s.URL+"/s/extra/look.css", "")
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/css; charset=utf-8" {
+			t.Errorf("look.css: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+	}
+
+	resp := request(t, ctx, "GET", phone.URL+"/api/events", "")
+	lines := bufio.NewScanner(resp.Body)
+	lines.Buffer(nil, 1<<20)
+	layout := func() model.Layout {
+		t.Helper()
+		var found bool
+		for lines.Scan() {
+			if lines.Text() == "event: layout" {
+				found = true
+			} else if data, ok := strings.CutPrefix(lines.Text(), "data: "); ok && found {
+				var l model.Layout
+				if err := json.Unmarshal([]byte(data), &l); err != nil {
+					t.Fatal(err)
+				}
+				return l
+			}
+		}
+		t.Fatalf("no layout event: %v", lines.Err())
+		return model.Layout{}
+	}
+	first := layout()
+	if want := (model.LookSettings{Style: model.StyleMatte, Theme: model.ThemeGraphite}); first.Look != want {
+		t.Errorf("first look = %+v, want %+v", first.Look, want)
+	}
+
+	config := clone(fx.config)
+	want := model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss}
+	config.Settings.Look = want
+	body, err := json.Marshal(model.ConfigEnvelope{Rev: 1, Config: config})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(ctx, "PUT", admin.URL+"/admin/config", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer mock")
+	saved, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved.Body.Close()
+	if saved.StatusCode != http.StatusOK {
+		t.Fatalf("save: status %d", saved.StatusCode)
+	}
+	next := layout()
+	if next.Look != want || next.Rev == first.Rev {
+		t.Errorf("after the save: look %+v rev %d, want %+v and a new rev (was %d)", next.Look, next.Rev, want, first.Rev)
+	}
+
+	if !m.trigger("0") {
+		t.Fatal("no reset trigger")
+	}
+	if reset := layout(); reset.Look != first.Look {
+		t.Errorf("after a reset: look %+v, want %+v", reset.Look, first.Look)
+	}
+}

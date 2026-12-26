@@ -3,6 +3,7 @@
 import { el, clear } from '/s/shared/dom.js';
 import { createApi } from './api.js';
 import * as layout from './layout.js';
+import * as look from './look.js';
 import * as macros from './macros.js';
 import * as phones from './phones.js';
 import * as claude from './claude.js';
@@ -11,6 +12,7 @@ import * as settings from './settings.js';
 
 const PAGES = [
   ['layout', 'Layout', layout],
+  ['look', 'Look', look],
   ['macros', 'Macros', macros],
   ['phones', 'Phones', phones],
   ['claude', 'Claude', claude],

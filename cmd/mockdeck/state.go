@@ -83,6 +83,7 @@ type mock struct {
 
 	mu          sync.Mutex
 	gen         int         // changes on reset, so that older timers do nothing
+	layoutRev   int         // changes with the look, the one part of the layout that does
 	state       model.State // session statuses here leave approvals out
 	approvals   model.Approvals
 	toolNext    int
@@ -120,7 +121,7 @@ type subscriber struct {
 func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
-		keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}}
+		keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}, layoutRev: fx.layout.Rev}
 	for _, profile := range fx.layout.Profiles {
 		for _, page := range profile.Pages {
 			for _, key := range page.Keys {
@@ -161,7 +162,11 @@ func (m *mock) reset() {
 		}
 	}
 	m.toolNext, m.askNext = 0, 0
+	look := m.config.Config.Settings.Look
 	m.config = model.ConfigEnvelope{Rev: 1, Config: clone(m.fx.config)}
+	if m.gen > 1 {
+		m.lookChanged(look)
+	}
 	now := time.Now()
 	m.devices = []model.DeviceView{
 		{ID: pairedPhone, Name: "iPhone", CreatedAt: model.Ms(now.Add(-24 * time.Hour)), LastSeen: model.Ms(now), Online: true, May: m.mayStart},
@@ -174,6 +179,23 @@ func (m *mock) reset() {
 	m.resetOwn()
 	m.resetCodex()
 	m.downUntil = time.Time{}
+}
+
+// layout is the fixture's layout with the look of the configuration. The caller
+// holds the lock.
+func (m *mock) layout() model.Layout {
+	layout := m.fx.layout
+	layout.Rev, layout.Look = m.layoutRev, m.config.Config.Settings.Look
+	return layout
+}
+
+// lookChanged sends the layout again if the look is no longer was. The caller
+// holds the lock.
+func (m *mock) lookChanged(was model.LookSettings) {
+	if m.config.Config.Settings.Look != was {
+		m.layoutRev++
+		m.publish(false, false)
+	}
 }
 
 // publish bumps the revision of each changed section and wakes the streams.

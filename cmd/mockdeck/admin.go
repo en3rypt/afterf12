@@ -230,7 +230,9 @@ func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
 			}
 		}
 	}
+	look := m.config.Config.Settings.Look
 	m.config = model.ConfigEnvelope{Rev: req.Rev + 1, Config: req.Config}
+	m.lookChanged(look)
 	return ok(model.RevResponse{Rev: m.config.Rev})
 }
 

@@ -1,0 +1,88 @@
+/* The layout of the Look page. The keys and their looks come from
+   shared/keys.css and extra/look.css. */
+
+.look {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s5);
+}
+
+.look .deck {
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Twelve keys as on a phone 360 px wide: 4 across, 6 px apart. */
+.look .look-preview {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 92px;
+  gap: 6px;
+  width: 360px;
+  /* On a phone the top line and the page marks give the keys this room. */
+  padding: 12px;
+}
+
+.look .look-side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+
+.look .look-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 112px);
+  gap: var(--s4);
+  padding: var(--s1); /* room for the outline of the chosen one */
+}
+
+.look .look-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  cursor: pointer;
+}
+
+.look .look-frame {
+  position: relative;
+  border-radius: var(--radius);
+}
+
+.look .look-box {
+  display: grid;
+  width: 112px;
+  height: 104px;
+  padding: 12px;
+  border-radius: inherit;
+}
+
+/* The radio button lies unseen over its box. */
+.look .look-frame input {
+  position: absolute;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* The chosen one, in the editor's own text colour. */
+.look .look-frame:has(input:checked) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* The usual focus outline, on the box itself, so that it shows in its theme. */
+.look .look-frame input:focus-visible + .look-box {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.look .look-choice > .dim {
+  width: 112px;
+  font: var(--t-small);
+}
