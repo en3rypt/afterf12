@@ -3441,3 +3441,92 @@ It changes only the name, under the store's lock, so it can never add an entry. 
 
 **Accept:** `go test -race ./internal/httpd ./internal/actions ./internal/store ./internal/macro && make check`
 All 16 rule tests must still pass unchanged, apart from the setup that used `EnsureLAN` or `Dev`.
+
+---
+
+## 21. Follow-ups 10
+
+This section wins over sections 1–20. The Makefile and code changes below have not been run.
+
+| Task | Files | Items | When |
+|---|---|---|---|
+| **U3-fix2**, extended | `web/admin/phones.js`, in addition to its other files | 1 | before the first real launch |
+| **B1-fix** | `Makefile` (two variables and `export`), `packaging/build.sh` | 2 | after the task that is editing the `Makefile` now; before I1 is accepted |
+| **D3-fix** | `internal/osx/shell/login_darwin.go` and its test | 4 | before I1 |
+| **I1**, extra text | `internal/native/native_darwin.go` | 4 | with I1 |
+
+### 1. Firewall dialog: the Phones page asks only on a click
+
+The network port must never open because a page was loaded. This replaces "`POST /admin/pair` on opening" in 11.14 and step 2 of issue 2 in section 2.
+
+*`phones.js`:*
+- Remove the `newCode()` call at the end of `mount`. Loading, reloading or returning to the page makes no code.
+- The button starts as the main button "Show code" (`data-main`). After the first code it is a normal button, "New code".
+- Put the two notes about macOS and Wi-Fi **above** the button, so they are read before the click. The order in the box is: notes, button, code, "is connected" text, error, list, list error.
+- Create the button with the text "Show code" and `'data-main': true`. In `newCode`, right after `code.hidden = false`:
+```js
+      again.textContent = 'New code';
+      again.removeAttribute('data-main');
+```
+
+Everything else stays: the first run and "Connect a phone…" open `&p=phones`, and `PhoneURL` opens the port. If a phone is already paired, I1 opens the port at start, as 11.18 says. The user has agreed to that by pairing.
+
+*Check:* under mockdeck, opening Phones sends no `POST /admin/pair`; one click sends exactly one.
+*Check on the real first launch:* no dialog, and `lsof -nP -iTCP:47800 -sTCP:LISTEN` shows `127.0.0.1` until "Show code" is clicked.
+
+### 2. Minimum macOS: 13.0, set in the `Makefile`
+
+13.0 is also the oldest version this Go release targets. **No code needs an availability check:** the planner compiled the Objective-C of D1, D2 and D3 against 13.0 with the availability warnings on and got none.
+
+The setting must reach every cgo package, including Go's own `runtime/cgo`. `#cgo` lines in our packages would miss that one. `MACOSX_DEPLOYMENT_TARGET` is not part of Go's build cache key, so old objects could be reused. Therefore, at the top of the `Makefile`:
+
+```make
+MACOS_MIN   := 13.0
+CGO_CFLAGS  := -O2 -g -mmacosx-version-min=$(MACOS_MIN)
+CGO_LDFLAGS := -O2 -g -mmacosx-version-min=$(MACOS_MIN)
+export CGO_CFLAGS CGO_LDFLAGS
+```
+(`-O2 -g` are Go's defaults, which setting the variables would otherwise drop.) The Windows target is unaffected, because it builds without cgo. A plain `go build` or `go run` outside `make` still targets this Mac's version; that is fine for development.
+
+*`packaging/build.sh`* refuses a mismatch, after `plutil -lint`:
+```sh
+want=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+have=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ {f=1} f && /minos/ {print $2; exit}')
+if [ "$have" != "$want" ]; then
+	echo "The binary needs macOS $have, but Info.plist says $want" >&2
+	exit 1
+fi
+```
+
+*Check once I1 links the packages:* `make build && otool -l bin/deck | grep -A4 LC_BUILD_VERSION` shows `minos 13.0`, and the linker prints no "built for newer macOS version" warning. If `minos` is still higher, stop and report; do not raise the plist value.
+
+What may be claimed: "built for macOS 13 or later, tested on macOS 26.7 only".
+
+### 3. `build.sh`
+
+Confirmed: the two-step form, and running from the project root.
+
+### 4. A moved app: the product repairs the login item
+
+A login item that silently stops working is hard to notice, and the fix is small. Never overwrite a working entry, so a development build cannot take over from the installed app.
+
+*D3-fix, `login_darwin.go`:*
+```go
+// RepairLoginItem points the login item at this app if the app it names is
+// gone, as after moving it. Otherwise it changes nothing.
+func RepairLoginItem() error
+```
+It rewrites the file through `SetLoginItem(true)` only if **all** of these hold:
+1. The login item file exists and can be read.
+2. The path it starts no longer exists. The path is the last string of `ProgramArguments`, read with `encoding/xml`.
+3. This program runs from inside an `.app` bundle, and its path does not contain `/AppTranslocation/`, a temporary location macOS uses for downloaded apps.
+
+Also, `SetLoginItem(true)` writes nothing if the file already has the same content, so macOS does not announce a new background item without reason.
+
+*I1:* `native.New` on macOS calls `shell.RepairLoginItem()` once and only logs an error.
+
+*Tests* (temp folder and replaced `executable`, as today): `TestRepairMovedApp`; `TestRepairKeepsWorkingEntry`; `TestRepairOutsideBundle`; `TestRepairTranslocated`; `TestRepairWithoutLoginItem`; `TestSetLoginItemUnchanged` (modification time stays the same).
+
+*Text for the user's hand check:* "Move Sidekey to its final folder, then turn on Start at login. If you move it later, open it once from the new place and the login item is corrected. A normal start keeps its data in `~/Library/Application Support/Sidekey`; delete that folder to start over."
+
+**Accept:** `go test -race ./internal/osx/shell && make lint-web && make app`. Until I1 is done, `make app` packages the placeholder, whose `minos` is already 13.0.
