@@ -299,6 +299,8 @@ func TestEnvClean(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
 	t.Setenv("DECK_KEPT", "yes")
+	t.Setenv("DECK_PROJECT_PATH", "/old/project")
+	t.Setenv("DECK_PROJECT_NAME", "Old")
 	t.Setenv("TERM", "xterm-256color")
 	environment := func(project string) []string {
 		d := r.finish(r.startMacro(model.Macro{ID: "e", Project: project, Steps: []model.Step{shell("/usr/bin/env > env.txt")}}))
@@ -314,6 +316,9 @@ func TestEnvClean(t *testing.T) {
 		for _, v := range env {
 			if strings.HasPrefix(v, "CLAUDE") {
 				t.Errorf("kept %s", strings.SplitN(v, "=", 2)[0])
+			}
+			if v == "DECK_PROJECT_PATH=/old/project" || v == "DECK_PROJECT_NAME=Old" {
+				t.Errorf("project %q: kept the inherited %s", project, v)
 			}
 		}
 		want := []string{"PATH=/usr/bin:/bin", "NO_COLOR=1", "TERM=dumb", "DECK_KEPT=yes"}
@@ -407,14 +412,46 @@ func TestDetachResult(t *testing.T) {
 	s.Label = "Server"
 	d := r.run(s)
 	wantFailed(t, d, "Exit code 7")
-	if d.ExitCode == nil || *d.ExitCode != 7 || len(d.Tail) != 0 {
+	if d.ExitCode == nil || *d.ExitCode != 7 || !slices.Equal(d.Tail, []string{"broken"}) {
 		t.Errorf("detail = %+v", d)
 	}
 	if got := read(t, filepath.Join(r.logs, "m-1.log")); got != "broken\n" {
 		t.Errorf("log = %q", got)
 	}
+	// The copy is cleaned like any output.
+	s.Script = `printf '\033[31mred\033[0m\a\n'; exit 1`
+	if d = r.run(s); !slices.Equal(d.Tail, []string{"red"}) {
+		t.Errorf("tail = %q", d.Tail)
+	}
+
+	// Only the last 64 KB of a long log: 65 lines of 1000 bytes and a part of one.
+	s.Script = `printf '%0999d\n' {1..200}; exit 1`
+	id := r.start(s)
+	wantFailed(t, r.finish(id), "Exit code 1")
+	r.e.mu.Lock()
+	out := r.e.findLocked(id).out
+	r.e.mu.Unlock()
+	if lines := out.last(1000); len(lines) != 66 {
+		t.Errorf("%d lines copied, want 66", len(lines))
+	}
+
 	s.Script = "true"
 	wantOK(t, r.run(s))
+}
+
+// A macro whose project is not in the list does not run somewhere else.
+func TestMissingProject(t *testing.T) {
+	r := newRig(t)
+	d := r.finish(r.startMacro(model.Macro{ID: "p", Project: "gone", Steps: []model.Step{
+		shell("touch ran"),
+		{Type: model.StepSystem, Op: model.OpLock},
+	}}))
+	wantFailed(t, d, "No project chosen")
+	r.e.Stop() // whatever had been started is over now
+	if calls := r.f.Calls(); len(calls) != 0 {
+		t.Errorf("calls = %v", calls)
+	}
+	noFile(t, r.root, "ran")
 }
 
 func TestCancelWhileDetaching(t *testing.T) {

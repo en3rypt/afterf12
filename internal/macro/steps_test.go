@@ -2,6 +2,7 @@ package macro
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -104,8 +105,10 @@ func TestStepPathOpen(t *testing.T) {
 			t.Errorf("calls = %v", r.f.Calls())
 		}
 
-		r.f.Fail("OpenPath", errors.New("app not found"))
+		r.f.Fail("OpenPath", platform.ErrAppNotFound)
 		wantFailed(t, r.run(model.Step{Type: model.StepPathOpen, Path: file, App: "x"}), "App not found")
+		r.f.Fail("OpenPath", fmt.Errorf("open: %w", platform.ErrFileNotFound))
+		wantFailed(t, r.run(model.Step{Type: model.StepPathOpen, Path: file}), "File not found")
 
 		wantFailed(t, r.finish(r.startMacro(model.Macro{ID: "n", Steps: []model.Step{
 			{Type: model.StepPathOpen, Path: "${project.path}"},
@@ -123,8 +126,8 @@ func TestStepURLOpen(t *testing.T) {
 		}
 		r.f.Fail("OpenURL", platform.ErrUnsupported)
 		d := r.run(model.Step{Type: model.StepURLOpen, URL: "http://localhost"})
-		wantFailed(t, d, "Didn't work")
-		if !slices.Equal(d.Tail, []string{platform.ErrUnsupported.Error()}) {
+		wantFailed(t, d, "Not available here")
+		if len(d.Tail) != 0 {
 			t.Errorf("tail = %q", d.Tail)
 		}
 	})
@@ -273,33 +276,47 @@ func TestStepWaitApp(t *testing.T) {
 func TestStepDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
-		id := r.start(delay(1234))
-		start := time.Now()
-		time.Sleep(1233 * time.Millisecond)
-		synctest.Wait()
-		if r.view(id).Status != model.RunRunning {
-			t.Fatal("ended early")
-		}
-		wantOK(t, r.finish(id))
-		if took := time.Since(start); took > 1250*time.Millisecond {
-			t.Errorf("took %v", took)
+		// Longer than the default limit of a step, and with a limit of its own:
+		// neither applies.
+		limited := delay(45000)
+		limited.TimeoutMs = 1000
+		for _, step := range []model.Step{delay(1234), delay(45000), limited} {
+			length := time.Duration(step.Ms) * time.Millisecond
+			id := r.start(step)
+			start := time.Now()
+			time.Sleep(length - time.Millisecond)
+			synctest.Wait()
+			if r.view(id).Status != model.RunRunning {
+				t.Fatalf("%v, limit %d: ended early", length, step.TimeoutMs)
+			}
+			wantOK(t, r.finish(id))
+			if took := time.Since(start); took > length+16*time.Millisecond {
+				t.Errorf("%v, limit %d: took %v", length, step.TimeoutMs, took)
+			}
 		}
 	})
 }
 
-func TestStepTimeout(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r := newRig(t)
-		step := delay(5000)
-		step.TimeoutMs = 1000
-		wantFailed(t, r.run(step), "Timed out")
-		// The default limit of 30 s also holds for a long pause.
-		start := time.Now()
-		wantFailed(t, r.run(delay(45000)), "Timed out")
-		if took := time.Since(start); took < 30*time.Second || took > 31*time.Second {
-			t.Errorf("took %v", took)
+func TestErrorText(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{platform.ErrAppNotFound, "App not found"},
+		{platform.ErrFileNotFound, "File not found"},
+		{platform.ErrNoVolume, "No volume control"},
+		{platform.ErrNoMic, "No microphone"},
+		{platform.ErrUnsupported, "Not available here"},
+		{errors.New("boom"), "Didn't work"},
+		// Only the error values count, not their texts.
+		{errors.New("app not found"), "Didn't work"},
+	} {
+		for _, err := range []error{c.err, fmt.Errorf("outer: %w", fmt.Errorf("inner: %w", c.err))} {
+			if got := ErrorText(err); got != c.want {
+				t.Errorf("%v: %q, want %q", err, got, c.want)
+			}
 		}
-	})
+	}
 }
 
 func TestStepClipboard(t *testing.T) {
@@ -346,6 +363,11 @@ func TestStepSystem(t *testing.T) {
 		}
 		r.f.Fail("Lock", errors.New("cannot lock"))
 		wantFailed(t, r.run(model.Step{Type: model.StepSystem, Op: model.OpLock}), "Didn't work")
+
+		r.f.Fail("SetVolume", platform.ErrNoVolume)
+		wantFailed(t, r.run(model.Step{Type: model.StepSystem, Op: model.OpVolumeUp}), "No volume control")
+		r.f.Fail("SetMicMuted", platform.ErrNoMic)
+		wantFailed(t, r.run(model.Step{Type: model.StepSystem, Op: model.OpMicMute}), "No microphone")
 	})
 }
 

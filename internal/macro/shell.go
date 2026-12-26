@@ -3,6 +3,7 @@ package macro
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ const (
 	killAfter  = 3 * time.Second // from SIGTERM to SIGKILL
 	waitDelay  = 4 * time.Second
 	detachWait = 300 * time.Millisecond
+	logTail    = 64 << 10 // how much of a failed detached command's log is shown
 )
 
 // shell runs the script of a shell step. The script is passed on exactly as
@@ -116,6 +118,9 @@ func (e *Engine) detach(ctx context.Context, r *run, n int, script, dir string) 
 		if code >= 0 {
 			e.setExitCode(r, code)
 		}
+		if err != nil {
+			e.copyLog(path, r.out)
+		}
 		if code > 0 {
 			return exitFailure(code)
 		}
@@ -127,14 +132,32 @@ func (e *Engine) detach(ctx context.Context, r *run, n int, script, dir string) 
 	}
 }
 
+// copyLog puts the end of a log file into the output of a run.
+func (e *Engine) copyLog(path string, out *ring) {
+	f, err := os.Open(path)
+	if err == nil {
+		defer f.Close()
+		var info os.FileInfo
+		if info, err = f.Stat(); err == nil {
+			start := max(info.Size()-logTail, 0)
+			c := &cleaner{out: out}
+			_, err = io.Copy(c, io.NewSectionReader(f, start, info.Size()-start))
+			c.flush()
+		}
+	}
+	if err != nil {
+		e.env.Log.Warn("cannot read the log of a detached command", "error", err)
+	}
+}
+
 func exitFailure(code int) *failure { return fail("Exit code " + strconv.Itoa(code)) }
 
-// environ is this program's environment without CLAUDE*, with the resolved
-// PATH and, if the macro has a project, the project.
+// environ is this program's environment without CLAUDE* and DECK_PROJECT_*,
+// with the resolved PATH and, if the macro has a project, the project.
 func (e *Engine) environ(r *run) []string {
 	var env []string
 	for _, v := range os.Environ() {
-		if strings.HasPrefix(v, "CLAUDE") || strings.HasPrefix(v, "PATH=") {
+		if strings.HasPrefix(v, "CLAUDE") || strings.HasPrefix(v, "DECK_PROJECT_") || strings.HasPrefix(v, "PATH=") {
 			continue
 		}
 		env = append(env, v)

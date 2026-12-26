@@ -376,7 +376,7 @@ func (f *Fake) IconPNG(appPath string, px int) ([]byte, error) {
 			return IconPNG(a.Name, px), nil
 		}
 	}
-	return nil, errors.New("app not found")
+	return nil, platform.ErrAppNotFound
 }
 
 // OpenApp starts the app, or brings it to the front.
@@ -389,7 +389,7 @@ func (f *Fake) OpenApp(_ context.Context, id string) error {
 		return err
 	}
 	if _, ok := lookup(id); !ok {
-		return errors.New("app not found")
+		return platform.ErrAppNotFound
 	}
 	if delay > 0 {
 		time.AfterFunc(delay, func() { f.launch(id) })

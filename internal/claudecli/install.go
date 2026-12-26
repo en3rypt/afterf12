@@ -17,7 +17,7 @@ import (
 )
 
 // ErrChanged means the file is no longer the one the plan was made from.
-var ErrChanged = errors.New("The settings file changed. Show the plan again")
+var ErrChanged = errors.New("The settings file changed. Show the plan again.")
 
 const permissionEvent = "PermissionRequest"
 

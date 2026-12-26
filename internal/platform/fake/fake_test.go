@@ -28,8 +28,11 @@ func TestOpenAppEmitsEvents(t *testing.T) {
 	if !slices.ContainsFunc(f.RunningApps(), func(a platform.App) bool { return a.ID == "com.apple.Safari" }) {
 		t.Error("Safari is not running")
 	}
-	if err := f.OpenApp(context.Background(), "no.such.app"); err == nil || err.Error() != "app not found" {
+	if err := f.OpenApp(context.Background(), "no.such.app"); !errors.Is(err, platform.ErrAppNotFound) {
 		t.Errorf("unknown app: err = %v", err)
+	}
+	if _, err := f.IconPNG("/Applications/None.app", 16); !errors.Is(err, platform.ErrAppNotFound) {
+		t.Errorf("unknown icon: err = %v", err)
 	}
 	if got := len(f.CallsTo("OpenApp")); got != 2 {
 		t.Errorf("recorded %d calls, want 2", got)

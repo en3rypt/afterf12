@@ -30,6 +30,9 @@ const (
 	msgNoProject    = "No project chosen"
 	msgCancelled    = "Cancelled"
 	msgNoClaude     = "Claude isn't available"
+	msgNoVolume     = "No volume control"
+	msgNoMic        = "No microphone"
+	msgUnavailable  = "Not available here"
 	msgOther        = "Didn't work"
 )
 
@@ -66,13 +69,31 @@ func fail(short string) *failure { return &failure{short: short} }
 
 func other(err error) *failure { return &failure{short: msgOther, detail: err} }
 
-// openFailure names the two errors the platform has a text for.
-func openFailure(err error) *failure {
+// ErrorText is the short text for a failed platform call.
+func ErrorText(err error) string {
 	switch {
-	case strings.EqualFold(err.Error(), msgAppNotFound):
-		return fail(msgAppNotFound)
-	case strings.EqualFold(err.Error(), msgFileNotFound):
-		return fail(msgFileNotFound)
+	case errors.Is(err, platform.ErrAppNotFound):
+		return msgAppNotFound
+	case errors.Is(err, platform.ErrFileNotFound):
+		return msgFileNotFound
+	case errors.Is(err, platform.ErrNoVolume):
+		return msgNoVolume
+	case errors.Is(err, platform.ErrNoMic):
+		return msgNoMic
+	case errors.Is(err, platform.ErrUnsupported):
+		return msgUnavailable
+	}
+	return msgOther
+}
+
+// called is the outcome of a platform call. An error without a text of its own
+// keeps its detail; one after the step's time is up is left to step.
+func called(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	if short := ErrorText(err); short != msgOther {
+		return fail(short)
 	}
 	return other(err)
 }
@@ -111,17 +132,22 @@ func label(s model.Step) string {
 	return ""
 }
 
-// step runs step number n of r within its time limit.
+// step runs step number n of r within its time limit. A delay has none: its
+// length is the limit.
 func (e *Engine) step(r *run, n int, s model.Step) *failure {
-	limit := stepTimeout
-	if s.Type == model.StepShell {
-		limit = shellTimeout
+	ctx := r.ctx
+	if s.Type != model.StepDelay {
+		limit := stepTimeout
+		if s.Type == model.StepShell {
+			limit = shellTimeout
+		}
+		if s.TimeoutMs > 0 {
+			limit = time.Duration(s.TimeoutMs) * time.Millisecond
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
 	}
-	if s.TimeoutMs > 0 {
-		limit = time.Duration(s.TimeoutMs) * time.Millisecond
-	}
-	ctx, cancel := context.WithTimeout(r.ctx, limit)
-	defer cancel()
 
 	err := e.do(ctx, r, n, s)
 	if err == nil {
@@ -154,20 +180,14 @@ func (e *Engine) do(ctx context.Context, r *run, n int, s model.Step) error {
 		} else if err != nil {
 			return other(err)
 		}
-		if err := p.OpenPath(ctx, path, s.App); err != nil {
-			if ctx.Err() != nil {
-				return err
-			}
-			return openFailure(err)
-		}
-		return nil
+		return called(ctx, p.OpenPath(ctx, path, s.App))
 
 	case model.StepURLOpen:
 		u, err := e.expand(r, s.URL)
 		if err != nil {
 			return err
 		}
-		return p.OpenURL(ctx, u)
+		return called(ctx, p.OpenURL(ctx, u))
 
 	case model.StepShell:
 		return e.shell(ctx, r, n, s)
@@ -204,7 +224,7 @@ func (e *Engine) do(ctx context.Context, r *run, n int, s model.Step) error {
 		if err != nil {
 			return err
 		}
-		return p.SetClipboard(text)
+		return called(ctx, p.SetClipboard(text))
 
 	case model.StepShortcut:
 		if err := p.RunShortcut(ctx, s.Name); err != nil {
@@ -216,7 +236,7 @@ func (e *Engine) do(ctx context.Context, r *run, n int, s model.Step) error {
 		return nil
 
 	case model.StepSystem:
-		return System(p, s.Op, s.Value)
+		return called(ctx, System(p, s.Op, s.Value))
 
 	case model.StepClaudeNew:
 		return e.newSession(ctx, r, s)
@@ -226,11 +246,8 @@ func (e *Engine) do(ctx context.Context, r *run, n int, s model.Step) error {
 
 func (e *Engine) openApp(ctx context.Context, s model.Step) error {
 	p := e.env.Platform
-	if err := p.OpenApp(ctx, s.App); err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
-		return openFailure(err)
+	if err := called(ctx, p.OpenApp(ctx, s.App)); err != nil {
+		return err
 	}
 	switch s.Wait {
 	case model.WaitRunning:

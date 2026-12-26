@@ -10,6 +10,14 @@ import (
 // ErrUnsupported is returned for anything this system cannot do.
 var ErrUnsupported = errors.New("unsupported on this system")
 
+// Errors that have a text of their own on a key. Compare them with errors.Is.
+var (
+	ErrAppNotFound  = errors.New("app not found")
+	ErrFileNotFound = errors.New("file not found")
+	ErrNoVolume     = errors.New("no volume control")
+	ErrNoMic        = errors.New("no microphone")
+)
+
 // App is an application.
 type App struct{ ID, Name, Path string }
 

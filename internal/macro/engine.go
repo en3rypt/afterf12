@@ -114,6 +114,11 @@ func (e *Engine) Start(m model.Macro, projects []model.Project) (string, error) 
 	r.view = model.Run{ID: model.NewID("r"), MacroID: m.ID, Status: model.RunRunning, Steps: len(r.steps)}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	e.runs[m.ID] = r
+	// Running without the project would act on the wrong folder.
+	if m.Project != "" && r.project == nil {
+		e.finishLocked(r, model.RunFailed, msgNoProject)
+		return r.view.ID, nil
+	}
 	if len(r.steps) == 0 {
 		e.finishLocked(r, model.RunOK, "")
 		return r.view.ID, nil
