@@ -35,8 +35,8 @@ const RIGHTS = [
     'Open apps and links, sound, lock, copy text, bring a session to the front'],
   ['macros', 'Run macros and shortcuts', 'run macros',
     'They can run commands on this Mac. Includes stopping them and seeing their output'],
-  ['approve', 'Answer Claude', 'answer Claude',
-    'See and answer Claude\'s requests, with the commands and changes in them'],
+  ['approve', 'Answer requests', 'answer requests',
+    'See and answer Claude\'s and Codex\'s requests, with the commands and changes in them'],
   ['sessions', 'Manage sessions', 'manage sessions', 'Start and stop sessions, send prompts'],
 ];
 const EVERY_PHONE = 'Every phone sees the deck, which apps run, and the names and states of sessions.';

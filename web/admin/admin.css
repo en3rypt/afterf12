@@ -1,5 +1,5 @@
-/* The editor shell, the classes shared by every page, and the Phones, Claude
-   and Settings pages. */
+/* The editor shell, the classes shared by every page, and the Phones, Claude,
+   Codex and Settings pages. */
 
 /* Shell */
 
@@ -200,7 +200,7 @@ input:where([type="checkbox"], [type="radio"]) {
   color: var(--dim);
 }
 
-/* Phones, Claude and Settings */
+/* Phones, Claude, Codex and Settings */
 
 .stack {
   display: flex;
@@ -320,14 +320,14 @@ input:where([type="checkbox"], [type="radio"]) {
   color: var(--dim);
 }
 
-.claude .plan {
+:is(.claude, .codex) .plan {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--s3);
 }
 
-.claude .code {
+:is(.claude, .codex) .code {
   max-height: 320px;
   margin: 0;
   overflow: auto;
@@ -337,7 +337,7 @@ input:where([type="checkbox"], [type="radio"]) {
   font: var(--t-code);
 }
 
-.claude .path {
+:is(.claude, .codex) .path {
   overflow-wrap: anywhere;
 }
 

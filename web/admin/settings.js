@@ -28,7 +28,7 @@ export function mount(root, { api, config, save }) {
   const version = el('p', {});
   const error = el('p', { class: 'error', role: 'alert' });
   login.input.disabled = true; // until its state is known
-  const answer = el('button', { type: 'button', class: 'btn', onClick: release }, 'Answer Claude at the computer');
+  const answer = el('button', { type: 'button', class: 'btn', onClick: release }, 'Answer at the computer');
   const quit = el('button', { type: 'button', class: 'btn', 'data-danger': true, onClick: quitApp }, `Quit ${name}`);
 
   const box = el('div', { class: 'settings stack' },
@@ -76,7 +76,7 @@ export function mount(root, { api, config, save }) {
       if (!alive) return;
       clearTimeout(sentTimer);
       answer.textContent = 'Sent to the computer';
-      sentTimer = setTimeout(() => { answer.textContent = 'Answer Claude at the computer'; }, SENT_FOR);
+      sentTimer = setTimeout(() => { answer.textContent = 'Answer at the computer'; }, SENT_FOR);
     } catch (err) {
       if (alive) error.textContent = err.message;
     }

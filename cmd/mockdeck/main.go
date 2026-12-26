@@ -34,18 +34,19 @@ func main() {
 			"off, setup, seen, closed, android, iphone, on, moved, ended or broken")
 	may := flag.String("may", "full",
 		"what the mock's paired phone may do: full, view or some of keys,macros,approve,sessions")
+	codex := flag.String("codex", "off", "Codex as the mock has it: missing, blocked, managed, off, waiting or on")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may); err != nil {
+	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex); err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, private, own, may string) error {
+func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, private, own, may, codex string) error {
 	if !slices.Contains([]string{"ok", "managed", "blocked"}, policy) {
 		return fmt.Errorf("-policy must be ok, managed or blocked, not %q", policy)
 	}
@@ -56,6 +57,9 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 	if !slices.Contains(ownStates, own) {
 		return fmt.Errorf("-own must be off, setup, seen, closed, android, iphone, on, moved, ended or broken, not %q",
 			own)
+	}
+	if !slices.Contains(codexStates, codex) {
+		return fmt.Errorf("-codex must be missing, blocked, managed, off, waiting or on, not %q", codex)
 	}
 	rights, err := parseMay(may)
 	if err != nil {
@@ -70,6 +74,7 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 	m.privateStart, m.private = private, private
 	m.ownStart = own
 	m.mayStart = rights
+	m.codexStart = codex
 	m.reset()
 
 	phone, err := net.Listen("tcp", phoneAddr)

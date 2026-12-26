@@ -78,6 +78,7 @@ type mock struct {
 	switchTime   time.Duration            // of the private connection; tests shorten it
 	ownStart     string                   // the -own flag; a reset returns to it
 	mayStart     model.List[string]       // the -may flag; a reset returns to it
+	codexStart   string                   // the -codex flag; a reset returns to it
 	seenAfter    time.Duration            // a setup is seen this long after it opens; tests shorten it
 
 	mu          sync.Mutex
@@ -95,6 +96,7 @@ type mock struct {
 	private     string // state of the private connection
 	switching   bool   // the private connection is being switched
 	own         ownMock
+	codex       codexMock
 	failNext    bool
 	downUntil   time.Time
 	subscribers map[*subscriber]struct{}
@@ -117,7 +119,7 @@ type subscriber struct {
 
 func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
-		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(),
+		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}}
 	for _, profile := range fx.layout.Profiles {
 		for _, page := range profile.Pages {
@@ -170,6 +172,7 @@ func (m *mock) reset() {
 	m.installed, m.login, m.failNext = false, false, false
 	m.private, m.switching = m.privateStart, false
 	m.resetOwn()
+	m.resetCodex()
 	m.downUntil = time.Time{}
 }
 
@@ -237,7 +240,8 @@ func (m *mock) snapshot() (model.State, model.Approvals) {
 	}
 	// Every status is final here, so canStop always follows it.
 	for i, s := range state.Sessions {
-		state.Sessions[i].CanStop = canStop(s.Kind, s.Status)
+		// The program can't stop a Codex session.
+		state.Sessions[i].CanStop = s.Source != model.SourceCodex && canStop(s.Kind, s.Status)
 	}
 	approvals := m.approvals
 	approvals.Items = slices.Clone(m.approvals.Items)
@@ -288,12 +292,17 @@ func (m *mock) inject(cycle []model.Approval, next *int, sessionID string) {
 	}
 	m.approvals.Items = append(m.approvals.Items, a)
 	m.publish(true, true)
+	m.expireLater(a.ID)
+}
 
+// expireLater hands a request back to the computer when its time is up. The
+// caller holds the lock.
+func (m *mock) expireLater(id string) {
 	gen := m.gen
 	time.AfterFunc(approvalLife, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if i := m.findApproval(a.ID); i >= 0 && gen == m.gen {
+		if i := m.findApproval(id); i >= 0 && gen == m.gen {
 			m.removeApproval(i, model.StWaiting)
 		}
 	})

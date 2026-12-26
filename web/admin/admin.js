@@ -6,6 +6,7 @@ import * as layout from './layout.js';
 import * as macros from './macros.js';
 import * as phones from './phones.js';
 import * as claude from './claude.js';
+import * as codex from './codex.js';
 import * as settings from './settings.js';
 
 const PAGES = [
@@ -13,6 +14,7 @@ const PAGES = [
   ['macros', 'Macros', macros],
   ['phones', 'Phones', phones],
   ['claude', 'Claude', claude],
+  ['codex', 'Codex', codex],
   ['settings', 'Settings', settings],
 ];
 const SAVE_DELAY = 400; // ms after the last change

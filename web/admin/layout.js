@@ -109,7 +109,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const newPage = el('button', { type: 'button', class: 'btn', 'aria-label': 'New page', onClick: addPage }, '+');
   const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
   const grid = el('div', { class: 'l-grid' }, cells);
-  const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your Claude sessions.');
+  const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
   const board = el('div', { class: 'l-board' }, grid, sessions);
   const full = el('p', { class: 'error l-say', role: 'alert' });
   const panel = el('aside', { class: 'panel' });

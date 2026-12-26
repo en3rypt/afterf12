@@ -28,7 +28,7 @@ func TestParseMay(t *testing.T) {
 			t.Errorf("-may %q was taken", value)
 		}
 	}
-	err := run(context.Background(), "127.0.0.1:0", "127.0.0.1:0", webDir, dataDir, "ok", "missing", "off", "all")
+	err := run(context.Background(), "127.0.0.1:0", "127.0.0.1:0", webDir, dataDir, "ok", "missing", "off", "all", "off")
 	if err == nil || !strings.Contains(err.Error(), "-may must be") {
 		t.Errorf("run = %v", err)
 	}
