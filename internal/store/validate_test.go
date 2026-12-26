@@ -148,8 +148,9 @@ func TestValidateTable(t *testing.T) {
 	cases := []testCase{
 		// version
 		{"version 0", func(c *model.Config) { c.Version = 0 }, "version", unknown},
-		{"version 2", func(c *model.Config) { c.Version = 2 }, "version", unknown},
-		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 2, 1 }, "version", unknown},
+		{"version 1", func(c *model.Config) { c.Version = 1 }, "version", unknown},
+		{"version 3", func(c *model.Config) { c.Version = 3 }, "version", unknown},
+		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 3, 1 }, "version", unknown},
 
 		// any id
 		{"bad id", func(c *model.Config) { c.Projects[0].ID = "Web" }, "projects[0].id", "Not a valid ID"},

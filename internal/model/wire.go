@@ -11,6 +11,12 @@ const (
 	StIdle     = "idle"
 )
 
+// The agents a session or an approval can come from.
+const (
+	SourceClaude = "claude"
+	SourceCodex  = "codex"
+)
+
 // Macro run status.
 const (
 	RunRunning   = "running"
@@ -143,10 +149,11 @@ type ClaudeState struct {
 	Roster    string `json:"roster"` // ok | unavailable | off
 }
 
-// Session is one Claude session.
+// Session is one session of an agent.
 type Session struct {
 	ID        string `json:"id"`
-	Slot      int    `json:"slot"` // global, from 0; page index = slot / 24
+	Source    string `json:"source"` // Source* above
+	Slot      int    `json:"slot"`   // global, from 0; page index = slot / 24
 	Name      string `json:"name"`
 	Project   string `json:"project"`
 	Kind      string `json:"kind"`   // interactive | background
@@ -188,6 +195,7 @@ type Approvals struct {
 type Approval struct {
 	ID        string             `json:"id"`
 	SessionID string             `json:"sessionId"`
+	Source    string             `json:"source"` // Source* above
 	Session   string             `json:"session"`
 	Project   string             `json:"project"`
 	Kind      string             `json:"kind"` // tool | question | plan
@@ -199,6 +207,7 @@ type Approval struct {
 	Reason    string             `json:"reason"`
 	Tier      string             `json:"tier"` // tap | hold
 	Truncated bool               `json:"truncated"`
+	Stop      bool               `json:"stop"` // "deny and stop" is possible
 	Always    List[AlwaysChoice] `json:"always"`
 	Questions List[Question]     `json:"questions,omitempty"`
 	Agent     string             `json:"agent,omitempty"`

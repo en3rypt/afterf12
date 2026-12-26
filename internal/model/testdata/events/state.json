@@ -20,6 +20,7 @@
   "sessions": [
     {
       "id": "s_0",
+      "source": "claude",
       "slot": 0,
       "name": "API refactor",
       "project": "web",
@@ -31,6 +32,7 @@
     },
     {
       "id": "s_1",
+      "source": "claude",
       "slot": 1,
       "name": "Pick a framework",
       "project": "web",
@@ -42,6 +44,7 @@
     },
     {
       "id": "s_2",
+      "source": "claude",
       "slot": 2,
       "name": "Database migration",
       "project": "backend",
@@ -53,6 +56,7 @@
     },
     {
       "id": "s_3",
+      "source": "claude",
       "slot": 3,
       "name": "Flaky test hunt",
       "project": "backend",
@@ -64,6 +68,7 @@
     },
     {
       "id": "s_4",
+      "source": "claude",
       "slot": 4,
       "name": "Docs update",
       "project": "site",
@@ -75,6 +80,7 @@
     },
     {
       "id": "s_5",
+      "source": "claude",
       "slot": 5,
       "name": "Deploy script",
       "project": "infra",
@@ -86,6 +92,7 @@
     },
     {
       "id": "s_6",
+      "source": "claude",
       "slot": 6,
       "name": "Namespace allocation preview component",
       "project": "typescript",
@@ -97,6 +104,7 @@
     },
     {
       "id": "s_7",
+      "source": "claude",
       "slot": 7,
       "name": "typescript-66",
       "project": "typescript",

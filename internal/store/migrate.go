@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"deck/internal/model"
@@ -10,7 +11,17 @@ import (
 
 // migrations changes a configuration from the version of its key to the next
 // one.
-var migrations = map[int]func(map[string]any) error{}
+var migrations = map[int]func(map[string]any) error{
+	// Version 2 added Codex. The phone is asked unless the user says otherwise.
+	1: func(doc map[string]any) error {
+		settings, ok := doc["settings"].(map[string]any)
+		if !ok {
+			return errors.New("no settings")
+		}
+		settings["codex"] = map[string]any{"ask": true}
+		return nil
+	},
+}
 
 // migrate brings data from the version from to the current one.
 func migrate(data []byte, from int) ([]byte, error) {

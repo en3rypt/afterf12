@@ -1,6 +1,7 @@
 {
   "id": "a_command-tap",
   "sessionId": "s_0",
+  "source": "claude",
   "session": "API refactor",
   "project": "web",
   "kind": "tool",
@@ -12,6 +13,7 @@
   "reason": "Run test suite",
   "tier": "tap",
   "truncated": false,
+  "stop": true,
   "always": [
     {
       "index": 0,

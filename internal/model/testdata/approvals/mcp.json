@@ -1,6 +1,7 @@
 {
   "id": "a_mcp",
   "sessionId": "s_0",
+  "source": "claude",
   "session": "API refactor",
   "project": "web",
   "kind": "tool",
@@ -12,6 +13,7 @@
   "reason": "",
   "tier": "hold",
   "truncated": false,
+  "stop": true,
   "always": [],
   "agent": "Explore",
   "createdAt": 1798200000000,

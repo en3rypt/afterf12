@@ -52,6 +52,7 @@ func DefaultConfig(pinned []platform.App, hasClaude bool) model.Config {
 			KeepAwake:  true,
 			ExtraHosts: model.List[string]{},
 			Claude:     model.ClaudeSettings{Hold: model.HoldHandoff},
+			Codex:      model.CodexSettings{Ask: true},
 		},
 		Projects: model.List[model.Project]{},
 		Prompts:  model.List[model.Prompt]{},

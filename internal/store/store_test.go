@@ -368,7 +368,7 @@ func TestMigrate(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	save(t, s, defaults(t))
-	old := strings.Replace(read(t, dir, "config.json"), `"version": 1,`, `"version": 0, "old": 1,`, 1)
+	old := strings.Replace(read(t, dir, "config.json"), `"version": 2,`, `"version": 0, "old": 1,`, 1)
 	write(t, dir, "config.json", old)
 
 	c, _ := open(t, dir).Config()
@@ -639,7 +639,7 @@ func TestSaveRefusesVersion(t *testing.T) {
 	before := read(t, dir, "config.json")
 
 	c, rev := s.Config()
-	c.Version = 2
+	c.Version = 3
 	_, err := s.SaveConfig(c, rev)
 	var verr *ValidationError
 	if !errors.As(err, &verr) || verr.Error() != "version: Unknown value" {

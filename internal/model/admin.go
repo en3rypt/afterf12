@@ -103,6 +103,15 @@ type ClaudeStatus struct {
 	Hold      string       `json:"hold"`
 }
 
+// CodexStatus describes the Codex installation.
+type CodexStatus struct {
+	Found     bool   `json:"found"` // the Codex folder exists
+	Installed bool   `json:"installed"`
+	Seen      bool   `json:"seen"`   // a hook has called since the program started
+	Policy    string `json:"policy"` // ok | managed | blocked
+	Both      bool   `json:"both"`   // config.toml has hooks too
+}
+
 // ClaudePlan is the change that would turn Claude on.
 type ClaudePlan struct {
 	ID    string       `json:"id"`

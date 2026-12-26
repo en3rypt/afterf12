@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 1
+	ConfigVersion = 2
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
@@ -109,12 +109,18 @@ type Settings struct {
 	KeepAwake  bool           `json:"keepAwake"`
 	ExtraHosts List[string]   `json:"extraHosts"`
 	Claude     ClaudeSettings `json:"claude"`
+	Codex      CodexSettings  `json:"codex"`
 }
 
 // ClaudeSettings holds the Claude options.
 type ClaudeSettings struct {
 	Hold       string `json:"hold"`       // HoldRace | HoldHandoff
 	ClaudePath string `json:"claudePath"` // "" = find on PATH
+}
+
+// CodexSettings holds the Codex options.
+type CodexSettings struct {
+	Ask bool `json:"ask"` // ask the phone; false: sessions only
 }
 
 // Project is a folder that macros and sessions can refer to.

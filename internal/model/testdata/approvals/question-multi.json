@@ -1,6 +1,7 @@
 {
   "id": "a_question-multi",
   "sessionId": "s_0",
+  "source": "claude",
   "session": "API refactor",
   "project": "web",
   "kind": "question",
@@ -12,6 +13,7 @@
   "reason": "",
   "tier": "tap",
   "truncated": false,
+  "stop": true,
   "always": [],
   "questions": [
     {

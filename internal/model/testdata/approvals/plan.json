@@ -1,6 +1,7 @@
 {
   "id": "a_plan",
   "sessionId": "s_0",
+  "source": "claude",
   "session": "API refactor",
   "project": "web",
   "kind": "plan",
@@ -12,6 +13,7 @@
   "reason": "",
   "tier": "tap",
   "truncated": false,
+  "stop": true,
   "always": [],
   "createdAt": 1798200000000,
   "expiresAt": 1798200045000

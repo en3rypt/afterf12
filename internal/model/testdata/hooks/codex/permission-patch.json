@@ -1,0 +1,13 @@
+{
+  "session_id": "22222222-2222-4222-8222-222222222222",
+  "transcript_path": "/tmp/t.jsonl",
+  "cwd": "/Users/me/Work/web",
+  "hook_event_name": "PermissionRequest",
+  "model": "test-model",
+  "permission_mode": "default",
+  "turn_id": "turn_1",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: docs/notes.md\n+# Notes\n+The port can be set with PORT.\n*** Update File: src/server.ts\n*** Move to: src/http/server.ts\n@@ import { router } from \"./router\";\n \n-const port = 3000;\n+const port = Number(process.env.PORT ?? 3000);\n createServer(router).listen(port);\n*** End of File\n*** Delete File: src/old.ts\n*** End Patch"
+  }
+}
