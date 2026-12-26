@@ -16,6 +16,7 @@ const PAGES = [
   ['settings', 'Settings', settings],
 ];
 const SAVE_DELAY = 400; // ms after the last change
+const SIGNED_OUT = { code: 'auth', message: 'Open the editor from the menu bar icon', path: '' };
 
 const root = document.getElementById('app');
 const api = createApi({ onSignedOut });
@@ -41,9 +42,7 @@ let failure = null; // why the last save failed
 let waiters = [];   // callers of whenSaved
 
 function whenSaved() {
-  if (signedOut) {
-    return Promise.reject({ code: 'auth', message: 'Open the editor from the menu bar icon.', path: '' });
-  }
+  if (signedOut) return Promise.reject(SIGNED_OUT);
   if (conflict) return Promise.reject(failure);
   if (!sending && !unsent) return failure ? Promise.reject(failure) : Promise.resolve();
   const done = new Promise((resolve, reject) => { waiters.push({ resolve, reject }); });
@@ -55,8 +54,9 @@ function whenSaved() {
 function settle() {
   const list = waiters;
   waiters = [];
+  const why = failure ?? (signedOut ? SIGNED_OUT : null);
   for (const w of list) {
-    if (failure) w.reject(failure);
+    if (why) w.reject(why);
     else w.resolve();
   }
 }
@@ -100,7 +100,7 @@ async function flush() {
     if (err.code === 'conflict') {
       conflict = true;
       clearTimeout(timer);
-      status('Changed in another window.', true);
+      status('Changed in another window', true);
       reload.hidden = false;
     } else {
       status(err.message, true);
@@ -132,6 +132,7 @@ function unmount() {
 function show() {
   const wanted = location.hash.slice(1);
   const [id, name, module] = PAGES.find(([key]) => key === wanted) ?? PAGES[0];
+  if (wanted && wanted !== id) history.replaceState(null, '', '#' + id);
   if (page?.id === id) return;
   unmount();
   for (const button of buttons) button.toggleAttribute('data-on', button.dataset.page === id);
@@ -163,10 +164,11 @@ function build() {
 }
 
 async function start() {
-  const link = /^#c=([^&]*)(?:&p=([a-z]+))?$/.exec(location.hash);
+  const link = /^#c=([^&]*)(?:&p=(.*))?$/.exec(location.hash);
   if (link) {
     // The code works once, so it leaves the address bar at once.
-    const target = link[2] ? `#${link[2]}` : '';
+    const known = PAGES.some(([id]) => id === link[2]);
+    const target = known ? `#${link[2]}` : '';
     history.replaceState(null, '', location.pathname + location.search + target);
     const { token } = await api.post('/admin/login', { code: link[1] });
     sessionStorage.setItem('deck.token', token);

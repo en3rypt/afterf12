@@ -28,20 +28,20 @@ export function mount(root, { api }) {
   const countdown = el('p', { class: 'dim' });
   const code = el('div', { class: 'stack fill', hidden: true }, qr, address, countdown);
   const paired = el('p', { role: 'status', hidden: true });
-  const again = el('button', { type: 'button', class: 'btn', onClick: newCode }, 'New code');
+  const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: newCode }, 'Show code');
   const codeError = el('p', { class: 'error', role: 'alert' });
   const list = el('ul', { class: 'list' });
   const listError = el('p', { class: 'error', role: 'alert' });
 
   const box = el('div', { class: 'phones stack' },
+    el('p', { class: 'dim' }, 'The first time, macOS asks whether to accept incoming connections. Choose Allow.'),
+    el('p', { class: 'dim' }, 'Use this only on a Wi-Fi network you trust. Commands are sent unencrypted.'),
+    again,
     code,
     paired,
-    again,
     codeError,
     list,
     listError,
-    el('p', { class: 'dim' }, 'The first time, macOS asks whether to accept incoming connections. Choose Allow.'),
-    el('p', { class: 'dim' }, 'Use this only on a Wi-Fi network you trust. Commands are sent unencrypted.'),
   );
   root.append(box);
 
@@ -64,6 +64,8 @@ export function mount(root, { api }) {
       address.textContent = offer.url;
       countdown.hidden = false;
       code.hidden = false;
+      again.textContent = 'New code';
+      again.removeAttribute('data-main');
       paired.hidden = true;
       tickTimer = setInterval(tick, TICK);
       tick();
@@ -168,7 +170,6 @@ export function mount(root, { api }) {
   }
 
   loadDevices();
-  newCode();
 
   return {
     update() {},
