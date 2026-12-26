@@ -1,0 +1,454 @@
+package macro
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"deck/internal/model"
+)
+
+func shell(script string) model.Step { return model.Step{Type: model.StepShell, Script: script} }
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// pidFrom waits for a command to write a process ID to path. The process is
+// killed at the end of the test if it is still there.
+func pidFrom(t *testing.T, path string) int {
+	t.Helper()
+	for range 500 {
+		data, err := os.ReadFile(path)
+		if err == nil && strings.HasSuffix(string(data), "\n") {
+			pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+			if err != nil || pid <= 1 {
+				t.Fatalf("not a process ID: %q", data)
+			}
+			t.Cleanup(func() {
+				if alive(pid) {
+					syscall.Kill(pid, syscall.SIGKILL)
+					waitGone(t, pid)
+				}
+			})
+			return pid
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no process ID was written")
+	return 0
+}
+
+func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+func waitGone(t *testing.T, pid int) {
+	t.Helper()
+	for range 200 {
+		if !alive(pid) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("process %d survived", pid)
+}
+
+func TestStepShell(t *testing.T) {
+	r := newRig(t)
+	d := r.run(shell("echo out; echo err >&2; read line; echo \"read $?\"; pwd -P"))
+	wantOK(t, d)
+	web, err := filepath.EvalSymlinks(r.web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Standard input is empty, and the folder is the project's.
+	if want := []string{"out", "err", "read 1", web}; !slices.Equal(d.Tail, want) {
+		t.Errorf("tail = %q, want %q", d.Tail, want)
+	}
+	if d.ExitCode == nil || *d.ExitCode != 0 {
+		t.Errorf("exit code = %v", d.ExitCode)
+	}
+
+	d = r.run(shell("echo why; exit 3"), shell("echo not reached"))
+	wantFailed(t, d, "Exit code 3")
+	if d.ExitCode == nil || *d.ExitCode != 3 || !slices.Equal(d.Tail, []string{"why"}) {
+		t.Errorf("detail = %+v", d)
+	}
+
+	going := shell("exit 2")
+	going.OnError = model.OnErrorContinue
+	d = r.run(going, shell("echo reached"))
+	wantOK(t, d)
+	if d.ExitCode == nil || *d.ExitCode != 0 || !slices.Equal(d.Tail, []string{"reached"}) {
+		t.Errorf("detail = %+v", d)
+	}
+
+	d = r.run(shell("kill -KILL $$"))
+	wantFailed(t, d, "Didn't work")
+	if d.ExitCode != nil || len(d.Tail) != 1 {
+		t.Errorf("detail = %+v", d)
+	}
+}
+
+func TestShellFolder(t *testing.T) {
+	r := newRig(t)
+	sub := filepath.Join(r.web, "Web")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(r.web, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pwd := func(project, cwd string) model.RunDetail {
+		s := shell("pwd -P")
+		s.Cwd = cwd
+		return r.finish(r.startMacro(model.Macro{ID: "f", Project: project, Steps: []model.Step{s}}))
+	}
+	real := func(dir string) []string {
+		dir, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []string{dir}
+	}
+	for _, c := range []struct{ project, cwd, want string }{
+		{"", "", r.home},
+		{"web", "", r.web},
+		{"web", "~/web/Web", sub},
+		{"web", "${project.path}/${project.name}", sub},
+		{"web", r.root, r.root},
+	} {
+		d := pwd(c.project, c.cwd)
+		wantOK(t, d)
+		if !slices.Equal(d.Tail, real(c.want)) {
+			t.Errorf("project %q, cwd %q ran in %q", c.project, c.cwd, d.Tail)
+		}
+	}
+	wantFailed(t, pwd("web", "~/nothing"), "File not found")
+	wantFailed(t, pwd("web", file), "File not found")
+	wantFailed(t, pwd("", "${project.path}"), "No project chosen")
+	r.projects[0].Path = "~/nothing"
+	wantFailed(t, pwd("web", ""), "File not found")
+}
+
+func TestCancelKillsChildren(t *testing.T) {
+	r := newRig(t)
+	id := r.start(shell("sleep 60 & echo $! > pid; wait"), shell("touch after"))
+	pid := pidFrom(t, filepath.Join(r.web, "pid"))
+	start := time.Now()
+	if !r.e.Cancel(id) {
+		t.Fatal("Cancel = false")
+	}
+	d := r.finish(id)
+	if d.Status != model.RunCancelled || d.Error != "Cancelled" {
+		t.Errorf("detail = %+v", d)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("took %v", took)
+	}
+	waitGone(t, pid)
+	if _, err := os.Stat(filepath.Join(r.web, "after")); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("a step ran after the cancel")
+	}
+}
+
+// A child that ignores SIGTERM is killed 3 s later.
+func TestCancelKillsStubbornChildren(t *testing.T) {
+	for name, script := range map[string]string{
+		"shell and child":      "trap '' TERM; (trap '' TERM; exec sleep 60) & echo $! > pid; wait",
+		"child without output": "(trap '' TERM; exec sleep 60) >/dev/null 2>&1 & echo $! > pid; wait",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			id := r.start(shell(script))
+			pid := pidFrom(t, filepath.Join(r.web, "pid"))
+			start := time.Now()
+			r.e.Cancel(id)
+			if d := r.finish(id); d.Status != model.RunCancelled {
+				t.Errorf("detail = %+v", d)
+			}
+			if took := time.Since(start); took < 2900*time.Millisecond || took > 5*time.Second {
+				t.Errorf("took %v, want about 3s", took)
+			}
+			waitGone(t, pid)
+		})
+	}
+}
+
+// The shell has ended, but what it left behind still holds the output open.
+func TestCancelAfterTheShellExited(t *testing.T) {
+	r := newRig(t)
+	id := r.start(shell("sleep 60 & echo $! > pid"))
+	pid := pidFrom(t, filepath.Join(r.web, "pid"))
+	time.Sleep(300 * time.Millisecond)
+	start := time.Now()
+	r.e.Cancel(id)
+	if d := r.finish(id); d.Status != model.RunCancelled {
+		t.Errorf("detail = %+v", d)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("took %v", took)
+	}
+	waitGone(t, pid)
+}
+
+func TestOpenOutputAfterSuccess(t *testing.T) {
+	r := newRig(t)
+	start := time.Now()
+	id := r.start(shell("sleep 30 & echo $! > pid; echo done"))
+	pidFrom(t, filepath.Join(r.web, "pid")) // killed by the test's cleanup
+	d := r.finish(id)
+	wantOK(t, d)
+	if took := time.Since(start); took < 3900*time.Millisecond || took > 6*time.Second {
+		t.Errorf("took %v, want about 4s", took)
+	}
+	if !slices.Equal(d.Tail, []string{"done"}) {
+		t.Errorf("tail = %q", d.Tail)
+	}
+}
+
+func TestStopKillsCommands(t *testing.T) {
+	r := newRig(t)
+	id := r.start(shell("sleep 60 & echo $! > pid; wait"))
+	pid := pidFrom(t, filepath.Join(r.web, "pid"))
+	r.e.Stop()
+	if v := r.view(id); v.Status != model.RunCancelled {
+		t.Errorf("run = %+v", v)
+	}
+	waitGone(t, pid)
+}
+
+func TestTimeout(t *testing.T) {
+	r := newRig(t)
+	s := shell("sleep 60 & echo $! > pid; wait")
+	s.TimeoutMs = 500
+	id := r.start(s)
+	pid := pidFrom(t, filepath.Join(r.web, "pid"))
+	wantFailed(t, r.finish(id), "Timed out")
+	waitGone(t, pid)
+
+	// A command that exits with 0 when told to stop still ran out of time.
+	s = shell("trap 'exit 0' TERM; sleep 60 & wait")
+	s.TimeoutMs = 500
+	wantFailed(t, r.run(s), "Timed out")
+}
+
+// noFile fails if any of the names exists below dir.
+func noFile(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && slices.Contains(names, d.Name()) {
+			t.Errorf("%s was created", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInjection(t *testing.T) {
+	r := newRig(t)
+	const (
+		folderName = `a"; touch x; echo "$(touch x2)` + "`touch x3`" + `';touch x4;'`
+		name       = `"; touch x5; $(touch x6)`
+	)
+	dir := filepath.Join(r.root, folderName)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.projects = []model.Project{{ID: "web", Name: name, Path: dir}}
+
+	detached := shell(`echo "$DECK_PROJECT_PATH" > detached; echo $DECK_PROJECT_NAME >> detached`)
+	detached.Detach = true
+	d := r.run(
+		shell(`echo "$DECK_PROJECT_PATH"; echo "$DECK_PROJECT_NAME"`),
+		shell(`echo $DECK_PROJECT_PATH; echo $DECK_PROJECT_NAME`),
+		// The script itself is never changed.
+		shell(`echo '${project.path} ${project.name}'`),
+		detached,
+		model.Step{Type: model.StepPathOpen, Path: "${project.path}"},
+		model.Step{Type: model.StepURLOpen, URL: "http://localhost/?n=${project.name}"},
+		model.Step{Type: model.StepClipboard, Text: "${project.name}"},
+	)
+	wantOK(t, d)
+	want := []string{dir, name, dir, name, "${project.path} ${project.name}"}
+	if !slices.Equal(d.Tail, want) {
+		t.Errorf("tail = %q, want %q", d.Tail, want)
+	}
+	if got := read(t, filepath.Join(dir, "detached")); got != dir+"\n"+name+"\n" {
+		t.Errorf("detached command got %q", got)
+	}
+	noFile(t, r.root, "x", "x2", "x3", "x4", "x5", "x6")
+}
+
+func TestEnvClean(t *testing.T) {
+	r := newRig(t)
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+	t.Setenv("DECK_KEPT", "yes")
+	t.Setenv("TERM", "xterm-256color")
+	environment := func(project string) []string {
+		d := r.finish(r.startMacro(model.Macro{ID: "e", Project: project, Steps: []model.Step{shell("/usr/bin/env > env.txt")}}))
+		wantOK(t, d)
+		dir := r.home
+		if project != "" {
+			dir = r.web
+		}
+		return strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "env.txt"))), "\n")
+	}
+	for _, project := range []string{"web", ""} {
+		env := environment(project)
+		for _, v := range env {
+			if strings.HasPrefix(v, "CLAUDE") {
+				t.Errorf("kept %s", strings.SplitN(v, "=", 2)[0])
+			}
+		}
+		want := []string{"PATH=/usr/bin:/bin", "NO_COLOR=1", "TERM=dumb", "DECK_KEPT=yes"}
+		if project != "" {
+			want = append(want, "DECK_PROJECT_PATH="+r.web, "DECK_PROJECT_NAME=Web")
+		}
+		for _, v := range want {
+			if !slices.Contains(env, v) {
+				t.Errorf("project %q: %q is missing", project, v)
+			}
+		}
+		if project == "" && slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "DECK_PROJECT_") }) {
+			t.Error("a project variable without a project")
+		}
+	}
+}
+
+func TestTailLimits(t *testing.T) {
+	r := newRig(t)
+	id := r.start(shell(`i=0; while (( i++ < 300 )); do echo line$i; done
+printf 'x%.0s' {1..600}; echo
+printf 'é%.0s' {1..600}; echo
+printf '\033[1;31mred\033[0m\a\tand\r\n\033]0;title\aafter\n'
+printf 'no line break'`))
+	d := r.finish(id)
+	wantOK(t, d)
+	if len(d.Tail) != 20 {
+		t.Fatalf("%d lines, want 20", len(d.Tail))
+	}
+	want := []string{strings.Repeat("x", 500), strings.Repeat("é", 500), "red\tand", "after", "no line break"}
+	if !slices.Equal(d.Tail[15:], want) {
+		t.Errorf("last lines = %q", d.Tail[15:])
+	}
+	if d.Tail[0] != "line286" || d.Tail[14] != "line300" {
+		t.Errorf("tail runs from %q to %q", d.Tail[0], d.Tail[14])
+	}
+	r.e.mu.Lock()
+	out := r.e.findLocked(id).out
+	r.e.mu.Unlock()
+	if lines := out.last(1000); len(lines) != 200 || lines[0] != "line106" {
+		t.Errorf("ring has %d lines from %q", len(lines), lines[0])
+	}
+}
+
+func TestDetachSurvivesCancel(t *testing.T) {
+	r := newRig(t)
+	if err := os.MkdirAll(r.logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(r.logs, "m-1.log")
+	if err := os.WriteFile(log, []byte("from an earlier run, much longer than the new output\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := shell(`echo started; echo problem >&2; echo $$ > pid; exec sleep 30`)
+	s.Detach = true
+	id := r.start(s, delay(20000))
+	pid := pidFrom(t, filepath.Join(r.web, "pid"))
+	time.Sleep(500 * time.Millisecond)
+	if v := r.view(id); v.Step != 2 {
+		t.Fatalf("run = %+v", v)
+	}
+	r.e.Cancel(id)
+	if d := r.finish(id); d.Status != model.RunCancelled {
+		t.Errorf("detail = %+v", d)
+	}
+	r.e.Stop()
+	time.Sleep(100 * time.Millisecond)
+	if !alive(pid) {
+		t.Fatal("the detached command was stopped")
+	}
+	// It leads a session of its own.
+	if group, err := syscall.Getpgid(pid); err != nil || group != pid {
+		t.Errorf("group %d, %v", group, err)
+	}
+	if got := read(t, log); got != "started\nproblem\n" {
+		t.Errorf("log = %q", got)
+	}
+	info, err := os.Stat(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("mode = %o", mode)
+	}
+}
+
+func TestDetachResult(t *testing.T) {
+	r := newRig(t)
+	s := shell("echo broken; exit 7")
+	s.Detach = true
+	s.Label = "Server"
+	d := r.run(s)
+	wantFailed(t, d, "Exit code 7")
+	if d.ExitCode == nil || *d.ExitCode != 7 || len(d.Tail) != 0 {
+		t.Errorf("detail = %+v", d)
+	}
+	if got := read(t, filepath.Join(r.logs, "m-1.log")); got != "broken\n" {
+		t.Errorf("log = %q", got)
+	}
+	s.Script = "true"
+	wantOK(t, r.run(s))
+}
+
+func TestCancelWhileDetaching(t *testing.T) {
+	r := newRig(t)
+	s := shell("echo $$ > pid; exec sleep 30")
+	s.Detach, s.TimeoutMs = true, 100
+	id := r.start(s)
+	pid := pidFrom(t, filepath.Join(r.web, "pid"))
+	wantFailed(t, r.finish(id), "Timed out")
+	if !alive(pid) {
+		t.Error("the detached command was stopped")
+	}
+}
+
+func TestUnlessPort(t *testing.T) {
+	for _, detach := range []bool{false, true} {
+		t.Run("detach "+strconv.FormatBool(detach), func(t *testing.T) {
+			r := newRig(t)
+			s := shell("touch ran")
+			s.Detach = detach
+			ran := filepath.Join(r.web, "ran")
+
+			s.UnlessPort = listen(t, "127.0.0.1:0")
+			s.Cwd = "~/nothing" // a skipped step does not look at its folder
+			wantOK(t, r.run(s))
+			if _, err := os.Stat(ran); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal("ran although the port answers")
+			}
+
+			s.UnlessPort, s.Cwd = freePort(t), ""
+			wantOK(t, r.run(s))
+			if _, err := os.Stat(ran); err != nil {
+				t.Fatal("did not run although nothing listens")
+			}
+		})
+	}
+}
