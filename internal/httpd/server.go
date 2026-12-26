@@ -1,6 +1,6 @@
 // Package httpd holds the three servers: the one for phones on the local network,
-// plain or with the program's own certificate, the one for the editor and
-// Claude's hooks on this computer only, and the one for the setup page of that
+// plain or with the program's own certificate, the one for the editor and the
+// agents' hooks on this computer only, and the one for the setup page of that
 // certificate.
 package httpd
 
@@ -43,6 +43,16 @@ type Deps struct {
 	Icons        *Icons
 	Static       fs.FS
 	SettingsPath func(scope, dir string) (string, error)
+	// CodexDir is the Codex folder as a full path: with Dev the folder of
+	// -codex-home, and "" without that flag; else $CODEX_HOME or ~/.codex. With
+	// "" or a path that isn't full, Codex is not found.
+	CodexDir string
+	// CodexRequirements and CodexPreferences are the files with company rules,
+	// codex.RequirementsFile and codex.PreferencesFile. They are only read.
+	CodexRequirements, CodexPreferences string
+	// Dev is developer mode. The Codex routes then refuse to work without
+	// CodexDir, and with anything in the user's own ~/.codex.
+	Dev bool
 	// PhoneURL makes the phone port reachable and returns its address without a
 	// final slash, such as "http://192.168.0.10:47800". It returns ErrNoNetwork
 	// if this computer has no address a phone could reach.

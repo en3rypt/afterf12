@@ -6,6 +6,7 @@ approvals sent: []
 sessions sent: [
   {
     "id": "11111111-1111-4111-8111-111111111111",
+    "source": "claude",
     "slot": 0,
     "name": "web",
     "project": "web",
@@ -27,6 +28,7 @@ approvals sent: []
 sessions sent: [
   {
     "id": "11111111-1111-4111-8111-111111111111",
+    "source": "claude",
     "slot": 0,
     "name": "web",
     "project": "web",
@@ -58,6 +60,7 @@ approvals sent: []
 sessions sent: [
   {
     "id": "11111111-1111-4111-8111-111111111111",
+    "source": "claude",
     "slot": 0,
     "name": "web",
     "project": "web",
@@ -87,6 +90,7 @@ approvals sent: [
   {
     "id": "APPROVAL-1",
     "sessionId": "11111111-1111-4111-8111-111111111111",
+    "source": "claude",
     "session": "web",
     "project": "web",
     "kind": "tool",
@@ -98,6 +102,7 @@ approvals sent: [
     "reason": "Run test suite",
     "tier": "tap",
     "truncated": false,
+    "stop": true,
     "always": [
       {
         "index": 0,
@@ -111,6 +116,7 @@ approvals sent: [
 sessions sent: [
   {
     "id": "11111111-1111-4111-8111-111111111111",
+    "source": "claude",
     "slot": 0,
     "name": "web",
     "project": "web",
@@ -165,6 +171,7 @@ approvals sent: [
   {
     "id": "APPROVAL-1",
     "sessionId": "11111111-1111-4111-8111-111111111111",
+    "source": "claude",
     "session": "web",
     "project": "web",
     "kind": "tool",
@@ -176,6 +183,7 @@ approvals sent: [
     "reason": "Run test suite",
     "tier": "tap",
     "truncated": false,
+    "stop": true,
     "always": [
       {
         "index": 0,
@@ -246,6 +254,7 @@ approvals sent: []
 sessions sent: [
   {
     "id": "11111111-1111-4111-8111-111111111111",
+    "source": "claude",
     "slot": 0,
     "name": "web",
     "project": "web",
@@ -263,6 +272,7 @@ approvals sent: []
 sessions sent: [
   {
     "id": "11111111-1111-4111-8111-111111111111",
+    "source": "claude",
     "slot": 0,
     "name": "web",
     "project": "web",

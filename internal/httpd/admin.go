@@ -14,10 +14,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"deck/internal/brand"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
+	"deck/internal/codex"
+	"deck/internal/hookfile"
 	"deck/internal/macro"
 	"deck/internal/model"
 	"deck/internal/store"
@@ -36,11 +39,12 @@ const (
 const ControlHeader = "X-Deck-Control"
 
 type plan struct {
-	id string
-	p  claudecli.Plan
+	id     string
+	source string // the agent it was made for
+	p      hookfile.Plan
 }
 
-// admin is the server for the editor, Claude's hooks and a second launch. It
+// admin is the server for the editor, the agents' hooks and a second launch. It
 // listens on this computer only.
 type admin struct {
 	d      Deps
@@ -51,6 +55,9 @@ type admin struct {
 
 	// policy reads the managed settings of this computer.
 	policy func(ctx context.Context, settingsPath string) string
+
+	// codexSeen says that a hook of Codex's has called since the start.
+	codexSeen atomic.Bool
 
 	mu        sync.Mutex // guards what follows
 	plans     []plan     // oldest first
@@ -84,6 +91,10 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/claude/plan":      a.claudePlan,
 		"POST /admin/claude/install":   a.claudeInstall,
 		"POST /admin/claude/uninstall": a.claudeUninstall,
+		"GET /admin/codex":             a.codexStatus,
+		"POST /admin/codex/plan":       a.codexPlan,
+		"POST /admin/codex/install":    a.codexInstall,
+		"POST /admin/codex/uninstall":  a.codexUninstall,
 		"GET /admin/system":            a.getSystem,
 		"PUT /admin/system":            a.putSystem,
 		"POST /admin/release":          a.release,
@@ -158,8 +169,18 @@ func (a *admin) hook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.ErrNotFound, msgNotFound)
 		return
 	}
-	// The broker writes the reply itself; Claude reads every byte of it.
-	a.d.Broker.HandleHook(w, r, claude.Source, event)
+	// The address alone says which agent this is. Claude's names none.
+	source := claude.Source
+	if name, rest, named := strings.Cut(event, "/"); named {
+		if name != codex.Source {
+			writeError(w, model.ErrNotFound, msgNotFound)
+			return
+		}
+		source, event = codex.Source, rest
+		a.codexSeen.Store(true) // before the call, which may be held
+	}
+	// The broker writes the reply itself; the agent reads every byte of it.
+	a.d.Broker.HandleHook(w, r, source, event)
 }
 
 func (a *admin) login(w http.ResponseWriter, r *http.Request) {
@@ -604,14 +625,33 @@ func (a *admin) claudePlan(w http.ResponseWriter, r *http.Request) {
 		a.answer(w, nil, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, a.keep(claude.Source, p))
+}
+
+// keep remembers a plan for the agent source and returns what the editor shows
+// of it.
+func (a *admin) keep(source string, p hookfile.Plan) model.ClaudePlan {
 	id := model.NewID("pl")
 	a.mu.Lock()
-	a.plans = append(a.plans, plan{id, p})
+	defer a.mu.Unlock()
+	a.plans = append(a.plans, plan{id, source, p})
 	if len(a.plans) > maxPlans {
 		a.plans = slices.Delete(a.plans, 0, len(a.plans)-maxPlans)
 	}
-	a.mu.Unlock()
-	writeJSON(w, http.StatusOK, model.ClaudePlan{ID: id, Path: p.Path, Added: model.List[string](p.Added), After: string(p.After)})
+	return model.ClaudePlan{ID: id, Path: p.Path, Added: model.List[string](p.Added), After: string(p.After)}
+}
+
+// planned returns the plan that was shown under id for the agent source. It
+// answers 409 itself if there is none.
+func (a *admin) planned(w http.ResponseWriter, source, id string) (hookfile.Plan, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	i := slices.IndexFunc(a.plans, func(p plan) bool { return p.id == id && p.source == source })
+	if i < 0 {
+		writeError(w, model.ErrConflict, "Show what will be added again")
+		return hookfile.Plan{}, false
+	}
+	return a.plans[i].p, true
 }
 
 func (a *admin) claudeInstall(w http.ResponseWriter, r *http.Request) {
@@ -619,15 +659,8 @@ func (a *admin) claudeInstall(w http.ResponseWriter, r *http.Request) {
 	if !a.read(w, r, &req) {
 		return
 	}
-	a.mu.Lock()
-	i := slices.IndexFunc(a.plans, func(p plan) bool { return p.id == req.PlanID })
-	var p claudecli.Plan
-	if i >= 0 {
-		p = a.plans[i].p
-	}
-	a.mu.Unlock()
-	if i < 0 {
-		writeError(w, model.ErrConflict, "Show what will be added again")
+	p, ok := a.planned(w, claude.Source, req.PlanID)
+	if !ok {
 		return
 	}
 	backup, err := claudecli.Install(p)
