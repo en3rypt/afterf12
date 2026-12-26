@@ -41,6 +41,8 @@ function start(device) {
   let net;
 
   const refresh = () => deck.update(data);
+  // The Mac checks every request; this only says how things look.
+  const can = (need) => !need || data.hello.device.may.includes(need);
 
   // Layers: a screen covers everything, a sheet rises from the bottom.
   function openLayer(kind, mountFn) {
@@ -96,7 +98,7 @@ function start(device) {
   function openSession(id) {
     session = { id };
     session.layer = openLayer('sheet', (box, close) => mountSession(box, {
-      session: sessionById(id), prompts: data.layout.prompts, act: net.act, close, buzz,
+      session: sessionById(id), prompts: data.layout.prompts, act: net.act, close, buzz, can,
     }));
   }
 
@@ -217,6 +219,7 @@ function start(device) {
     openPanel,
     setProfile,
     buzz,
+    can,
   });
 
   const video = document.querySelector('.awake');

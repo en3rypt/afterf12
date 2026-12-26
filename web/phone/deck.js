@@ -36,7 +36,7 @@ function draw(art) {
 }
 
 export function createDeck(root, {
-  press, cancel, openApproval, openSession, openPanel, setProfile, buzz,
+  press, cancel, openApproval, openSession, openPanel, setProfile, buzz, can,
 }) {
   const $ = (selector) => root.querySelector(selector);
   const strip = $('.strip');
@@ -209,6 +209,7 @@ export function createDeck(root, {
       if (n) set({ fill: 'call', art: { count: n }, label: 'Approvals', words: `${n} waiting` });
       else set({ label: 'Approvals', words: 'nothing waiting' });
     }
+    if (!can(key.need)) set({ fill: 'well', lamp: 'none', words: 'not allowed' });
     return view;
   }
 

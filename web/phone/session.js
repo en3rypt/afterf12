@@ -5,7 +5,7 @@ import { attachPress } from '/s/shared/press.js';
 
 const WORDS = { approval: 'Approve?', question: 'Question', waiting: 'At computer', busy: 'Working', done: 'Done', failed: 'Error' };
 
-export function mountSession(root, { session, prompts, act, buzz }) {
+export function mountSession(root, { session, prompts, act, buzz, can }) {
   let current = session;
   const offs = []; // detaches and timers to drop
   const send = (body) => act('/api/session', { sessionId: current.id, held: false, ...body });
@@ -71,20 +71,29 @@ export function mountSession(root, { session, prompts, act, buzz }) {
 
   const name = el('h2');
   const status = el('p', { class: 'dim' });
+  const none = el('p', { class: 'note' }, 'This phone can only view.');
   const node = el('div', { class: 'panel' },
-    el('div', { class: 'head' }, name, status), jump.node, ask, list, stop.node);
+    el('div', { class: 'head' }, name, status), none, jump.node, ask, list, stop.node);
 
   function render() {
     name.textContent = current.name;
     status.textContent = `${current.project} · ${WORDS[current.status] ?? 'Idle'}`;
-    stop.node.hidden = !current.canStop;
+    const manage = can('sessions');
+    none.hidden = manage || can('keys');
+    jump.node.hidden = !can('keys');
+    ask.hidden = !manage;
+    if (!manage) {
+      list.hidden = true;
+      ask.setAttribute('aria-expanded', 'false');
+    }
+    stop.node.hidden = !manage || !current.canStop;
     stop.node.disabled = current.stopping;
     if (!stop.saying) stop.text.textContent = current.stopping ? 'Stops at the next step' : 'Stop';
   }
 
   render();
   root.append(node);
-  if (session.status === 'done') send({ op: 'ack' }).catch(() => {});
+  if (session.status === 'done' && can('sessions')) send({ op: 'ack' }).catch(() => {});
 
   return {
     update(value) {
