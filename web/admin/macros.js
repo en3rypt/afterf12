@@ -1,13 +1,961 @@
-// Placeholder for the macro editor.
+// The Macros page: the macros, the steps of one and its test run, and the
+// projects and prompts that macros and keys use.
 
-import { el } from '/s/shared/dom.js';
+import { el, clamp, newId } from '/s/shared/dom.js';
+import { symbol, SYMBOLS } from '/s/shared/symbols.js';
+import { STARTERS } from './starters.js';
 
-export function mount(root, { api, config, save }) {
-  const box = el('p', {}, 'Macros');
+const MAX_MACROS = 64;
+const MAX_STEPS = 30;
+const MAX_UNDO = 50;
+const POLL = 500; // ms between two looks at a test run
+
+// step type: name, main field
+const TYPES = {
+  'app.open': ['Open app', 'app'],
+  'path.open': ['Open file or folder', 'path'],
+  'url.open': ['Open address', 'url'],
+  shell: ['Run command', 'script'],
+  'wait.port': ['Wait for port', 'port'],
+  'wait.http': ['Wait for page', 'url'],
+  'wait.app': ['Wait for app', 'app'],
+  delay: ['Pause', 'ms'],
+  'clipboard.set': ['Copy text', 'text'],
+  'shortcut.run': ['Run shortcut', 'name'],
+  system: ['System', 'op'],
+  'claude.new': ['New Claude session', 'prompt'],
+};
+
+const SYSTEM = {
+  'mic.mute': 'Mic mute',
+  'volume.down': 'Quieter',
+  'volume.up': 'Louder',
+  'volume.mute': 'Mute sound',
+  lock: 'Lock',
+};
+
+// The fields of a step that are under "More".
+const MORE = ['label', 'timeoutMs', 'onError', 'detach', 'unlessPort'];
+
+// What a key without a label is called.
+const KEY_NAMES = { macro: 'Macro', 'claude.new': 'New Claude session', 'claude.prompt': 'Send prompt' };
+
+// Numbers for the things on screen. A step keeps its number through undo, so
+// that its row stays open and keeps its lamp.
+const uids = new WeakMap();
+let lastUid = 0;
+function uid(item) {
+  if (!uids.has(item)) uids.set(item, ++lastUid);
+  return uids.get(item);
+}
+
+// Test runs by macro ID. They outlive the page, so that a run can still be
+// followed and stopped after a look at another page.
+const tests = new Map();
+let repaint = null; // shows the test run, while the page is on screen
+
+const pause = () => new Promise((resolve) => { setTimeout(resolve, POLL); });
+
+// Looks at a run until it has ended. Nothing is asked while the page is away.
+async function follow(api, macroId, test) {
+  while (test.running && tests.get(macroId) === test) {
+    if (repaint) {
+      try {
+        const { run, detail } = await api.get(`/admin/macro/run?id=${encodeURIComponent(test.runId)}`);
+        test.run = run;
+        test.tail = detail.tail;
+        test.running = run.status === 'running';
+        test.message = run.status === 'failed' ? run.error : '';
+      } catch (err) {
+        test.running = false;
+        test.message = err.message;
+      }
+      repaint?.();
+    }
+    if (test.running) await pause();
+  }
+}
+
+// The lamp of the step that has this number: busy, ok, bad or none.
+function lampOf(test, id) {
+  const run = test?.run;
+  const n = run ? test.steps.indexOf(id) + 1 : 0;
+  if (!n) return '';
+  if (run.status === 'ok') return 'ok';
+  if (n < run.step) return 'ok';
+  if (n > run.step) return '';
+  if (run.status === 'running') return 'busy';
+  return run.status === 'failed' ? 'bad' : '';
+}
+
+const firstLine = (text) => String(text ?? '').split('\n')[0];
+const short = (text, n) => Array.from(text).slice(0, n).join('');
+
+// What a number field holds, as the whole number that is saved. 0 is "not set".
+function whole(text, scale = 1) {
+  const n = Math.round(Number(text) * scale);
+  return Number.isNaN(n) ? 0 : clamp(n, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+}
+
+// An optional field that is empty is left out.
+function set(item, name, value) {
+  if (value) item[name] = value;
+  else delete item[name];
+}
+
+export function mount(root, { api, config: given, save, whenSaved }) {
+  let config = given;
+  let alive = true;
+  let apps = null; // null until /admin/apps has answered
+  let appsError = '';
+  let selected = null; // ID of the macro on the right
+  let tab = 'projects';
+  let asking = null; // {starter, name, path} while a starter asks for a project
+  let past = [];
+  let future = [];
+  let typing = null; // the field whose typing is the newest undo step
+  let invalid = null; // {id, field, message} of the last refused save
+  let revealed = ''; // the refusal whose field was last brought into view
+  let refused = null; // {id, message} of the last refused delete
+  let full = ''; // why a starter added nothing
+  let dragged = null; // number of the step being dragged
+  const open = new Set(); // numbers of the expanded steps
+  const more = new Set(); // and of those with "More" open
+
+  const side = el('aside', { class: 'm-side' });
+  const editor = el('div', { class: 'm-editor' });
+  const box = el('div', { class: 'macros' }, side, editor);
+
+  // --- The configuration ---
+
+  const current = () => config.macros.find((m) => m.id === selected) ?? config.macros[0];
+  const keys = () => config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys);
+  const appName = (id) => apps?.find((a) => a.id === id)?.name ?? id;
+  const scripted = () => new Set(config.macros
+    .filter((m) => m.steps.some((s) => s.type === 'shell'))
+    .map((m) => m.id));
+
+  // Hold turns on by itself for the keys of a macro that now runs a script.
+  function holdKeys(before) {
+    const now = scripted();
+    for (const key of keys()) {
+      const { type, macro } = key.action;
+      if (type === 'macro' && now.has(macro) && !before.has(macro)) key.hold = true;
+    }
+  }
+
+  // --- Undo ---
+
+  const snapshot = () => ({
+    data: structuredClone({ macros: config.macros, projects: config.projects, prompts: config.prompts }),
+    steps: config.macros.map((m) => m.steps.map(uid)),
+    items: [...config.macros, ...config.projects, ...config.prompts].map(uid),
+  });
+
+  // Every change goes through here. Typing in one field is one step until blur.
+  function change(apply, field = null) {
+    if (!field || field !== typing) {
+      past.push(snapshot());
+      if (past.length > MAX_UNDO) past.shift();
+      future = [];
+    }
+    typing = field;
+    const before = scripted();
+    apply();
+    holdKeys(before);
+    // The server judges the whole configuration again, so old marks go.
+    invalid = null;
+    refused = null;
+    full = '';
+    save(config);
+  }
+
+  function travel(from, to) {
+    if (!from.length) return;
+    to.push(snapshot());
+    const before = scripted();
+    const { data, steps, items } = from.pop();
+    [...data.macros, ...data.projects, ...data.prompts].forEach((item, i) => uids.set(item, items[i]));
+    data.macros.forEach((m, i) => m.steps.forEach((step, j) => uids.set(step, steps[i][j])));
+    Object.assign(config, data);
+    holdKeys(before);
+    typing = null;
+    invalid = null;
+    refused = null;
+    full = '';
+    save(config);
+    render();
+  }
+
+  // --- Refused saves ---
+
+  function markInvalid() {
+    const nodes = [...box.querySelectorAll('[data-mark]')];
+    for (const node of nodes) node.textContent = '';
+    if (!invalid) return;
+    const marked = (field) => nodes.find((n) => n.dataset.mark === `${invalid.id}:${field}`);
+    const node = marked(invalid.field) ?? marked('*');
+    if (node) node.textContent = invalid.message;
+  }
+
+  // Marks the field that the server refused. A field that is out of sight is
+  // brought into view once, or whenever a test asks for it.
+  function mark(path, message, asked) {
+    const match = /^(macros|projects|prompts)\[(\d+)\](?:\.steps\[(\d+)\])?(?:\.(\w+))?/.exec(path);
+    if (!match) return;
+    const [, list, i, j, field = ''] = match;
+    let item = config[list][i];
+    if (j !== undefined) item = item?.steps[j];
+    if (!item) return;
+    const id = uid(item);
+    invalid = { id, field, message };
+    let hidden = false;
+    if (asked || revealed !== `${path} ${message}`) {
+      revealed = `${path} ${message}`;
+      if (j !== undefined) {
+        const under = MORE.includes(field);
+        hidden = !open.has(id) || (under && !more.has(id));
+        open.add(id);
+        if (under) more.add(id);
+      } else if (list !== 'macros' && tab !== list) {
+        hidden = true;
+        tab = list;
+      }
+    }
+    if (hidden) render();
+    else markInvalid();
+  }
+
+  const onInvalid = ({ detail: { path, message } }) => mark(path, message, false);
+
+  const errorFor = (item, field) => el('p', { class: 'error', role: 'alert', 'data-mark': `${uid(item)}:${field}` });
+
+  // --- Controls ---
+
+  // A labelled control with room for the message of a refused save.
+  function field(item, name, label, control) {
+    const id = `${uid(item)}.${name}`;
+    control.id = `m-${id}`;
+    control.dataset.focus = id;
+    return el('div', { class: 'field' }, el('label', { for: control.id }, label), control, errorFor(item, name));
+  }
+
+  const line = (attrs = {}) => el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attrs });
+  const area = (attrs = {}) => el('textarea', { rows: 3, ...attrs });
+  const number = () => el('input', { type: 'number', min: 0, class: 'm-number' });
+
+  // A control that is typed in. then() shows the change elsewhere.
+  function typed(item, name, label, control, value, apply, then) {
+    control.value = value;
+    control.addEventListener('input', () => {
+      change(() => apply(control.value), control.dataset.focus);
+      markInvalid();
+      then?.();
+    });
+    control.addEventListener('blur', () => { typing = null; });
+    return field(item, name, label, control);
+  }
+
+  // list holds [value, text] pairs.
+  function choice(item, name, label, value, list, apply) {
+    const control = el('select', {}, list.map(([v, text]) => el('option', { value: v }, text)));
+    if (value && !list.some(([v]) => v === value)) control.append(el('option', { value }, value));
+    control.value = value;
+    control.addEventListener('change', () => {
+      change(() => apply(control.value));
+      render();
+    });
+    return field(item, name, label, control);
+  }
+
+  function check(item, name, label, checked, apply) {
+    const input = el('input', { type: 'checkbox', checked, 'data-focus': `${uid(item)}.${name}` });
+    input.addEventListener('change', () => {
+      change(() => apply(input.checked));
+      markInvalid();
+    });
+    return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, label)), errorFor(item, name));
+  }
+
+  const button = (focus, text, onClick, attrs = {}) => el('button', {
+    type: 'button', class: 'btn', 'data-focus': focus, onClick, ...attrs,
+  }, text);
+
+  // A button that opens a list. entries holds [text, pick] pairs.
+  function menu(focus, text, entries, attrs = {}) {
+    const list = el('ul', { class: 'm-menu', hidden: true }, entries.map(([name, pick]) => el('li', {},
+      el('button', { type: 'button', onClick: pick }, name))));
+    const toggle = button(focus, text, () => {
+      const opening = list.hidden;
+      closeMenus();
+      if (!opening) return;
+      list.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
+      list.querySelector('button').focus({ preventScroll: true });
+      list.scrollIntoView({ block: 'nearest' });
+    }, { 'aria-expanded': 'false', ...attrs });
+    return el('div', { class: 'm-add' }, toggle, list);
+  }
+
+  // Closes any open list and returns the button that opened it.
+  function closeMenus() {
+    let opener = null;
+    for (const list of box.querySelectorAll('.m-menu:not([hidden])')) {
+      list.hidden = true;
+      opener = list.previousElementSibling;
+      opener.setAttribute('aria-expanded', 'false');
+    }
+    return opener;
+  }
+
+  // --- The left column ---
+
+  function pick(id) {
+    selected = id;
+    typing = null;
+    refused = null;
+    render();
+    editor.scrollTop = 0;
+  }
+
+  function addMacro() {
+    const added = { id: newId('m'), name: 'New macro', icon: { type: 'auto' }, steps: [] };
+    change(() => config.macros.push(added));
+    pick(added.id);
+    editor.querySelector('input')?.select();
+  }
+
+  function useStarter(starter) {
+    if (starter.needsProject && !config.projects.length) {
+      asking = { starter, name: '', path: '' };
+      render();
+      side.querySelector('.m-form input').focus();
+      return;
+    }
+    addStarter(starter, starter.needsProject ? config.projects[0].id : undefined);
+  }
+
+  function addStarter(starter, projectId, project) {
+    const made = starter.build({ projectId, apps: apps ?? [], newId });
+    asking = null;
+    if (made.macro && config.macros.length >= MAX_MACROS) {
+      full = 'Too many macros';
+      render();
+      return;
+    }
+    change(() => {
+      if (project) config.projects.push(project);
+      if (made.macro) config.macros.push(made.macro);
+      if (made.prompt) config.prompts.push(made.prompt);
+    });
+    if (made.macro) {
+      pick(made.macro.id);
+    } else {
+      tab = 'prompts';
+      render();
+      side.querySelector('.m-items li:last-child input')?.focus();
+    }
+  }
+
+  // Asks for the folder a starter works in, when there is no project yet.
+  function projectForm() {
+    const draft = asking;
+    const input = (name, label) => {
+      const id = `m-new-${name}`;
+      const control = line({ id, 'data-focus': id, 'data-local': true, maxlength: name === 'name' ? 40 : null });
+      control.value = draft[name];
+      control.addEventListener('input', () => { draft[name] = control.value; });
+      const error = el('p', { class: 'error', role: 'alert' });
+      return { error, node: el('div', { class: 'field' }, el('label', { for: id }, label), control, error) };
+    };
+    const name = input('name', 'Name');
+    const folder = input('path', 'Folder');
+    const add = el('button', { type: 'submit', class: 'btn', 'data-main': true }, 'Add');
+    const form = el('form', { class: 'm-form', novalidate: true },
+      name.node,
+      folder.node,
+      el('div', { class: 'row' }, add, button('m-cancel', 'Cancel', () => {
+        asking = null;
+        render();
+      })));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const project = { id: newId('pj'), name: draft.name.trim(), path: draft.path.trim() };
+      name.error.textContent = project.name ? '' : 'Enter a name';
+      folder.error.textContent = '';
+      if (!project.name) return;
+      add.disabled = true;
+      let info = { exists: false, dir: false };
+      try {
+        if (/^~?\//.test(project.path)) info = await api.get(`/admin/path?p=${encodeURIComponent(project.path)}`);
+      } catch (err) {
+        folder.error.textContent = err.message;
+        add.disabled = false;
+        return;
+      }
+      if (!alive || asking !== draft) return;
+      add.disabled = false;
+      if (!info.exists || !info.dir) {
+        folder.error.textContent = 'Folder not found';
+        return;
+      }
+      addStarter(draft.starter, project.id, project);
+    });
+    return form;
+  }
+
+  // What still needs the item, in the words of the message, or nothing.
+  function userOf(list, item) {
+    const keyName = (key) => key && (key.label || KEY_NAMES[key.action.type]);
+    if (list === 'macros') {
+      return keyName(keys().find((k) => k.action.type === 'macro' && k.action.macro === item.id));
+    }
+    if (list === 'prompts') {
+      return keyName(keys().find((k) => k.action.type === 'claude.prompt' && k.action.prompt === item.id));
+    }
+    const macro = config.macros.find((m) => m.project === item.id || m.steps.some((s) => s.project === item.id));
+    return macro?.name ?? keyName(keys().find((k) => k.action.project === item.id));
+  }
+
+  function remove(list, item) {
+    const user = userOf(list, item);
+    if (user !== undefined) {
+      refused = { id: uid(item), message: `Used by ${user}. Remove it there first.` };
+      render();
+      return;
+    }
+    const at = config[list].indexOf(item);
+    change(() => config[list].splice(at, 1));
+    if (list === 'macros') {
+      tests.delete(item.id);
+      selected = config.macros[Math.min(at, config.macros.length - 1)]?.id ?? null;
+    }
+    render();
+  }
+
+  const refusal = (item) => (refused?.id === uid(item)
+    ? el('p', { class: 'error', role: 'alert' }, refused.message) : null);
+
+  function addItem(list, item) {
+    change(() => config[list].push(item));
+    render();
+    side.querySelector(`[data-focus="${uid(item)}.name"]`).select();
+  }
+
+  function projectItem(project) {
+    return el('li', {},
+      typed(project, 'name', 'Name', line({ maxlength: 40 }), project.name,
+        (value) => { project.name = value; }, rebuildEditor),
+      typed(project, 'path', 'Folder', line(), project.path, (value) => { project.path = value; }),
+      el('div', {}, button(`${uid(project)}.delete`, 'Delete project', () => remove('projects', project),
+        { 'data-danger': true })),
+      refusal(project),
+      errorFor(project, '*'));
+  }
+
+  function promptItem(prompt) {
+    return el('li', {},
+      typed(prompt, 'name', 'Name', line({ maxlength: 40 }), prompt.name, (value) => { prompt.name = value; }),
+      typed(prompt, 'text', 'Text', area(), prompt.text, (value) => { prompt.text = value; }),
+      el('div', {}, button(`${uid(prompt)}.delete`, 'Delete prompt', () => remove('prompts', prompt),
+        { 'data-danger': true })),
+      refusal(prompt),
+      errorFor(prompt, '*'));
+  }
+
+  function renderSide() {
+    const shown = current();
+    const tabButton = (id, text) => button(`tab-${id}`, text, () => {
+      tab = id;
+      refused = null;
+      render();
+    }, { 'data-on': tab === id, 'aria-pressed': String(tab === id) });
+    // A starter is listed if it leaves something here; the others only make a key.
+    const starters = STARTERS.filter((s) => {
+      const made = s.build({ apps: [], newId });
+      return made.macro || made.prompt;
+    });
+    side.replaceChildren(
+      el('ul', { class: 'm-list' }, config.macros.map((m) => el('li', {}, el('button', {
+        type: 'button',
+        'data-focus': `macro-${m.id}`,
+        'data-id': m.id,
+        'data-on': m === shown,
+        'aria-current': m === shown ? 'true' : null,
+        onClick: () => pick(m.id),
+      }, m.name)))),
+      el('div', { class: 'm-new' },
+        button('new-macro', 'New macro', addMacro, { disabled: config.macros.length >= MAX_MACROS }),
+        menu('starters', 'New from starter', starters.map((s) => [s.name, () => useStarter(s)]),
+          { disabled: apps === null })),
+      el('p', { class: 'error', role: 'alert' }, full),
+      ...(asking ? [projectForm()] : []),
+      el('div', { class: 'm-tabs' }, tabButton('projects', 'Projects'), tabButton('prompts', 'Prompts')),
+      el('ul', { class: 'list m-items' }, tab === 'projects'
+        ? config.projects.map(projectItem) : config.prompts.map(promptItem)),
+      el('div', {}, tab === 'projects'
+        ? button('new-project', 'New project',
+          () => addItem('projects', { id: newId('pj'), name: 'New project', path: '' }))
+        : button('new-prompt', 'New prompt',
+          () => addItem('prompts', { id: newId('pr'), name: 'New prompt', text: '' }))),
+    );
+  }
+
+  // --- Steps ---
+
+  function summary(step) {
+    const value = step[TYPES[step.type]?.[1]];
+    if (!value) return '';
+    if (step.type === 'app.open' || step.type === 'wait.app') return appName(value);
+    if (step.type === 'system') return SYSTEM[value] ?? value;
+    if (step.type === 'delay') return `${value} ms`;
+    return firstLine(value);
+  }
+
+  function showSummary(step) {
+    const node = editor.querySelector(`.m-step[data-uid="${uid(step)}"] .m-summary`);
+    if (node) node.textContent = summary(step);
+  }
+
+  function newStep(macro, type) {
+    switch (type) {
+      case 'app.open':
+      case 'wait.app':
+        return { type, ...(apps?.length && { app: apps[0].id }) };
+      case 'system':
+        return { type, op: 'mic.mute' };
+      case 'claude.new': {
+        const project = macro.project || config.projects[0]?.id;
+        return { type, ...(project && { project }), mode: 'terminal' };
+      }
+      default:
+        return { type };
+    }
+  }
+
+  function addStep(macro, type) {
+    if (macro.steps.length >= MAX_STEPS) return;
+    const step = newStep(macro, type);
+    change(() => macro.steps.push(step));
+    open.add(uid(step));
+    render();
+    const body = editor.querySelector(`.m-step[data-uid="${uid(step)}"] .m-body`);
+    body.querySelector('input, select, textarea').focus({ preventScroll: true });
+    body.scrollIntoView({ block: 'nearest' });
+  }
+
+  function moveStep(macro, from, to) {
+    if (from < 0 || to < 0 || to >= macro.steps.length || from === to) return;
+    change(() => macro.steps.splice(to, 0, ...macro.steps.splice(from, 1)));
+    render();
+  }
+
+  function stepFields(step) {
+    const text = (name, label, control) => typed(step, name, label, control, step[name] ?? '',
+      (value) => set(step, name, value), () => showSummary(step));
+    const count = (name, label) => typed(step, name, label, number(), step[name] ?? '',
+      (value) => set(step, name, whole(value)), () => showSummary(step));
+    const appList = () => (apps ?? []).map((a) => [a.id, a.name]);
+    const appChoice = () => choice(step, 'app', 'App', step.app ?? '', appList(),
+      (value) => set(step, 'app', value));
+
+    switch (step.type) {
+      case 'app.open':
+        return [
+          appChoice(),
+          choice(step, 'wait', 'Wait', step.wait ?? 'none',
+            [['none', 'None'], ['running', 'Running'], ['front', 'In front']],
+            (value) => set(step, 'wait', value === 'none' ? '' : value)),
+        ];
+      case 'path.open':
+        return [
+          text('path', 'Path', line()),
+          choice(step, 'app', 'Open with', step.app ?? '', [['', 'None'], ...appList()],
+            (value) => set(step, 'app', value)),
+        ];
+      case 'url.open':
+      case 'wait.http':
+        return [text('url', 'Address', line())];
+      case 'shell': {
+        const script = text('script', 'Script',
+          area({ rows: 5, class: 'm-script', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }));
+        // Label, control, hint, message: the hint goes before the message.
+        script.lastChild.before(el('p', { class: 'hint' }, el('code', {}, '$DECK_PROJECT_PATH'), ' is the project folder.'));
+        return [script, text('cwd', 'Folder', line())];
+      }
+      case 'wait.port':
+        return [count('port', 'Port')];
+      case 'wait.app':
+        return [appChoice()];
+      case 'delay':
+        return [count('ms', 'Milliseconds')];
+      case 'clipboard.set':
+        return [text('text', 'Text', area())];
+      case 'shortcut.run':
+        return [text('name', 'Shortcut name', line({ maxlength: 200 }))];
+      case 'system':
+        return [
+          choice(step, 'op', 'Control', step.op ?? '', Object.entries(SYSTEM), (value) => {
+            step.op = value;
+            if (value !== 'mic.mute') delete step.value;
+          }),
+          step.op === 'mic.mute' && choice(step, 'value', 'Mic', String(step.value ?? ''),
+            [['', 'Toggle'], ['true', 'Mute'], ['false', 'Unmute']], (value) => {
+              if (value) step.value = value === 'true';
+              else delete step.value;
+            }),
+        ];
+      case 'claude.new':
+        return [
+          choice(step, 'project', 'Project', step.project ?? '', config.projects.map((p) => [p.id, p.name]),
+            (value) => set(step, 'project', value)),
+          text('prompt', 'Prompt', area()),
+          choice(step, 'mode', 'Open in', step.mode ?? '',
+            [['terminal', 'Terminal'], ['background', 'Background']], (value) => set(step, 'mode', value)),
+        ];
+      default:
+        return [];
+    }
+  }
+
+  function moreFields(step) {
+    const id = uid(step);
+    const details = el('details', { class: 'm-more', open: more.has(id) },
+      el('summary', { 'data-focus': `${id}.more` }, 'More'),
+      el('div', { class: 'm-fields' },
+        typed(step, 'label', 'Label', line({ maxlength: 40 }), step.label ?? '',
+          (value) => set(step, 'label', value)),
+        typed(step, 'timeoutMs', 'Time limit (seconds)', number(), step.timeoutMs ? step.timeoutMs / 1000 : '',
+          (value) => set(step, 'timeoutMs', whole(value, 1000))),
+        check(step, 'onError', 'Keep going if this fails', step.onError === 'continue',
+          (on) => set(step, 'onError', on ? 'continue' : '')),
+        step.type === 'shell' && [
+          check(step, 'detach', 'Leave running', !!step.detach, (on) => set(step, 'detach', on)),
+          typed(step, 'unlessPort', 'Skip if port is open', number(), step.unlessPort ?? '',
+            (value) => set(step, 'unlessPort', whole(value))),
+        ]));
+    details.addEventListener('toggle', () => {
+      if (details.open) more.add(id);
+      else more.delete(id);
+    });
+    return details;
+  }
+
+  function stepRow(macro, step, index) {
+    const id = uid(step);
+    const toggle = () => {
+      if (!open.delete(id)) open.add(id);
+      render();
+    };
+    const num = el('span', { class: 'm-num', draggable: 'true', onClick: toggle }, String(index + 1));
+    const head = el('button', {
+      type: 'button',
+      class: 'm-head',
+      'aria-expanded': String(open.has(id)),
+      'data-focus': `step-${id}`,
+      onClick: toggle,
+    }, el('span', { class: 'm-type' }, TYPES[step.type]?.[0] ?? step.type), el('span', { class: 'm-summary' }, summary(step)));
+    const row = el('div', { class: 'm-row' }, num, head);
+    const item = el('li', { class: 'm-step', 'data-uid': id },
+      row,
+      open.has(id) && el('div', { class: 'm-body' }, stepFields(step), moreFields(step), errorFor(step, '*')));
+
+    num.addEventListener('dragstart', (e) => {
+      dragged = id;
+      // Some browsers start no drag without data.
+      e.dataTransfer.setData('text/plain', '');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setDragImage(row, e.offsetX, e.offsetY);
+    });
+    num.addEventListener('dragend', () => {
+      dragged = null;
+      markDrop(null);
+    });
+    item.addEventListener('dragover', (e) => {
+      if (dragged === null) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      markDrop(item);
+    });
+    item.addEventListener('dragleave', (e) => {
+      if (!item.contains(e.relatedTarget)) item.removeAttribute('data-drop');
+    });
+    item.addEventListener('drop', (e) => {
+      if (dragged === null) return;
+      e.preventDefault();
+      const from = macro.steps.findIndex((s) => uid(s) === dragged);
+      dragged = null;
+      markDrop(null);
+      moveStep(macro, from, index);
+    });
+    return item;
+  }
+
+  function markDrop(target) {
+    for (const item of editor.querySelectorAll('.m-step')) item.toggleAttribute('data-drop', item === target);
+  }
+
+  // --- The test run ---
+
+  // Shows the run of the macro on screen, without rebuilding anything.
+  function paint() {
+    const macro = current();
+    const nodes = editor.querySelector('.m-test');
+    if (!macro || !nodes) return;
+    const test = tests.get(macro.id);
+    const start = nodes.querySelector('.m-start');
+    const stop = nodes.querySelector('.m-stop');
+    const hadFocus = document.activeElement === start || document.activeElement === stop;
+    if (hadFocus && test?.pending) nodes.dataset.held = '';
+    start.hidden = !!test?.running;
+    start.disabled = !!test?.pending;
+    stop.hidden = !test?.running;
+    // A disabled button loses the focus, so it is given back once Test is over.
+    const held = 'held' in nodes.dataset && !test?.pending && document.activeElement === document.body;
+    if (hadFocus || held) (stop.hidden ? start : stop).focus({ preventScroll: true });
+    if (!test?.pending) delete nodes.dataset.held;
+    nodes.querySelector('.m-result').textContent = test?.message ?? '';
+    const output = nodes.querySelector('.m-output');
+    const tail = (test?.tail ?? []).join('\n');
+    output.hidden = !tail;
+    if (output.textContent !== tail) {
+      output.textContent = tail;
+      output.scrollTop = output.scrollHeight;
+    }
+    for (const item of editor.querySelectorAll('.m-step')) {
+      const lamp = lampOf(test, Number(item.dataset.uid));
+      if (lamp) item.dataset.lamp = lamp;
+      else delete item.dataset.lamp;
+    }
+  }
+
+  async function runTest(id) {
+    const test = { pending: true, running: false, run: null, tail: [], message: '', steps: [] };
+    tests.set(id, test);
+    paint();
+    try {
+      await whenSaved();
+    } catch (err) {
+      test.pending = false;
+      test.message = err.message;
+      if (alive && err.path) mark(err.path, err.message, true);
+      repaint?.();
+      return;
+    }
+    const macro = config.macros.find((m) => m.id === id);
+    // Nothing starts once the page has been left or the macro is gone.
+    if (!alive || !macro || tests.get(id) !== test) {
+      if (tests.get(id) === test) tests.delete(id);
+      repaint?.();
+      return;
+    }
+    test.steps = macro.steps.map(uid);
+    try {
+      const answer = await api.post('/admin/macro/run', { macroId: id });
+      if (answer.runId) {
+        test.runId = answer.runId;
+        test.running = true;
+      } else {
+        test.message = answer.message || (answer.status === 'busy' ? 'Already running' : '');
+      }
+    } catch (err) {
+      test.message = err.message;
+    }
+    test.pending = false;
+    repaint?.();
+    follow(api, id, test);
+  }
+
+  async function stopTest(id) {
+    const test = tests.get(id);
+    try {
+      await api.post('/admin/macro/cancel', { runId: test.runId });
+    } catch (err) {
+      test.message = err.message;
+      repaint?.();
+    }
+  }
+
+  // --- The editor ---
+
+  function newIcon(type, macro) {
+    switch (type) {
+      case 'app': return { type, value: apps?.[0]?.id ?? '' };
+      case 'symbol': return { type, value: 'run' };
+      case 'text': return { type, value: short(macro.name, 2) };
+      default: return { type };
+    }
+  }
+
+  function iconValue(macro) {
+    const { icon } = macro;
+    if (icon.type === 'app') {
+      return choice(macro, 'icon.value', 'App', icon.value, (apps ?? []).map((a) => [a.id, a.name]),
+        (value) => { macro.icon = { type: 'app', value }; });
+    }
+    if (icon.type === 'symbol') {
+      const grid = el('div', { class: 'm-symbols' }, Object.keys(SYMBOLS).map((name) => el('button', {
+        type: 'button',
+        'aria-label': name,
+        'aria-pressed': String(icon.value === name),
+        'data-on': icon.value === name,
+        'data-focus': `symbol-${name}`,
+        onClick: () => {
+          if (icon.value === name) return;
+          change(() => { macro.icon = { type: 'symbol', value: name }; });
+          render();
+        },
+      }, symbol(name, 24))));
+      return el('div', { class: 'field' }, el('label', {}, 'Symbol'), grid);
+    }
+    if (icon.type === 'text') {
+      const input = line();
+      input.addEventListener('input', () => {
+        if (Array.from(input.value).length > 3) input.value = short(input.value, 3);
+      });
+      return typed(macro, 'icon.value', 'Text', input, icon.value,
+        (value) => { macro.icon = { type: 'text', value }; });
+    }
+    return null;
+  }
+
+  function renderEditor() {
+    const macro = current();
+    if (!macro) {
+      editor.replaceChildren();
+      return;
+    }
+    const name = typed(macro, 'name', 'Name', line({ maxlength: 40 }), macro.name,
+      (value) => { macro.name = value; },
+      () => { side.querySelector(`[data-id="${CSS.escape(macro.id)}"]`).textContent = macro.name; });
+    const project = choice(macro, 'project', 'Project', macro.project ?? '',
+      [['', 'None'], ...config.projects.map((p) => [p.id, p.name])],
+      (value) => set(macro, 'project', value));
+    const icon = choice(macro, 'icon', 'Icon', macro.icon.type,
+      [['auto', 'Automatic'], ['app', 'App'], ['symbol', 'Symbol'], ['text', 'Text']],
+      (type) => { macro.icon = newIcon(type, macro); });
+    const value = iconValue(macro);
+    const add = menu('add-step', 'Add step',
+      Object.entries(TYPES).map(([type, [text]]) => [text, () => addStep(macro, type)]),
+      { disabled: macro.steps.length >= MAX_STEPS });
+
+    editor.replaceChildren(
+      el('div', { class: 'm-head-fields' }, name, project, icon),
+      ...(value ? [value] : []),
+      el('ol', { class: 'm-steps' }, macro.steps.map((step, i) => stepRow(macro, step, i))),
+      errorFor(macro, 'steps'),
+      add,
+      el('div', { class: 'm-test' },
+        el('div', {},
+          button('test', 'Test', () => runTest(macro.id), { class: 'btn m-start' }),
+          button('stop', 'Stop', () => stopTest(macro.id), { class: 'btn m-stop', hidden: true })),
+        el('p', { class: 'error m-result', role: 'alert' }),
+        el('pre', { class: 'm-output', tabindex: '0', hidden: true })),
+      el('div', { class: 'm-delete' },
+        button('delete-macro', 'Delete macro', () => remove('macros', macro), { 'data-danger': true }),
+        refusal(macro),
+        errorFor(macro, '*')),
+      el('p', { class: 'error', role: 'alert' }, appsError),
+    );
+    paint();
+  }
+
+  // Rebuilds the right side, for a name that it shows too.
+  function rebuildEditor() {
+    const { scrollTop } = editor;
+    renderEditor();
+    editor.scrollTop = scrollTop;
+  }
+
+  // Rebuilds the page and puts the focus, the caret and the scroll back.
+  function render() {
+    selected = current()?.id ?? null;
+    const active = box.contains(document.activeElement) ? document.activeElement : null;
+    const focused = active?.dataset.focus;
+    const caret = active?.matches('textarea, input[type="text"]')
+      ? [active.selectionStart, active.selectionEnd] : null;
+    const scroll = [side.scrollTop, editor.scrollTop];
+    renderSide();
+    renderEditor();
+    [side.scrollTop, editor.scrollTop] = scroll;
+    const node = focused && box.querySelector(`[data-focus="${CSS.escape(focused)}"]`);
+    if (node) {
+      node.focus({ preventScroll: true });
+      if (caret) node.setSelectionRange(...caret);
+    }
+    markInvalid();
+  }
+
+  // --- Page-wide input ---
+
+  function onKeydown(e) {
+    if (e.isComposing) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
+      // Fields that are not part of the configuration keep their own undo.
+      if (e.target.dataset?.local !== undefined) return;
+      e.preventDefault();
+      if (e.shiftKey) travel(future, past);
+      else travel(past, future);
+      return;
+    }
+    if (e.key === 'Escape') {
+      closeMenus()?.focus();
+      return;
+    }
+    const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!by) return;
+    const entry = e.target.closest?.('.m-menu li');
+    if (entry) {
+      e.preventDefault();
+      const next = by < 0 ? entry.previousElementSibling : entry.nextElementSibling;
+      next?.firstElementChild.focus();
+      return;
+    }
+    const head = e.altKey && e.target.closest?.('.m-head');
+    if (head) {
+      e.preventDefault();
+      const macro = current();
+      const at = [...editor.querySelectorAll('.m-head')].indexOf(head);
+      moveStep(macro, at, at + by);
+    }
+  }
+
+  function onClick(e) {
+    if (!e.target.closest?.('.m-add')) closeMenus();
+  }
+
+  const listeners = { keydown: onKeydown, click: onClick, 'deck:invalid': onInvalid };
+  for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
+
   root.append(box);
+  repaint = paint;
+  render();
+
+  api.get('/admin/apps').then((list) => {
+    if (!alive) return;
+    apps = list;
+    render();
+  }, (err) => {
+    if (!alive) return;
+    apps = [];
+    appsError = err.message;
+    render();
+  });
+
   return {
-    update() {},
+    update(next) {
+      config = next;
+      past = [];
+      future = [];
+      typing = null;
+      invalid = null;
+      refused = null;
+      render();
+    },
     destroy() {
+      alive = false;
+      repaint = null;
+      for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);
       box.remove();
     },
   };

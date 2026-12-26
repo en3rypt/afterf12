@@ -1,1 +1,303 @@
 /* Styles of the macro editor. */
+
+.macros {
+  display: flex;
+  gap: var(--s4);
+  height: 100%;
+}
+
+/* The left column */
+.macros .m-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--s3);
+  width: 240px;
+  overflow: auto;
+  padding-right: var(--s3);
+  border-right: 1px solid var(--line);
+}
+
+.macros :is(.m-side, .m-editor) > * {
+  flex: none;
+}
+
+.macros .m-list button {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 32px;
+  overflow: hidden;
+  padding: 0 var(--s3);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macros .m-list button[data-on]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--lamp);
+  background: var(--text);
+}
+
+.macros .m-new {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+.macros .m-tabs {
+  display: flex;
+  gap: var(--s2);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+
+/* The lamp of the current tab and of the chosen symbol */
+.macros :is(.m-tabs, .m-symbols) button[data-on] {
+  position: relative;
+}
+
+.macros :is(.m-tabs, .m-symbols) button[data-on]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--s2);
+  left: var(--s2);
+  height: var(--lamp);
+  background: var(--text);
+}
+
+.macros .m-items li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3) 0;
+}
+
+.macros :is(.m-items, .m-body) textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.macros .m-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+/* Lists that open from a button */
+.macros .m-add {
+  position: relative;
+  align-self: flex-start;
+}
+
+.macros .m-menu {
+  position: absolute;
+  top: 36px;
+  left: 0;
+  z-index: 1;
+  width: 200px;
+  padding: var(--s1) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--key);
+}
+
+.macros .m-menu button {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s3);
+  text-align: left;
+}
+
+.macros .m-menu button:active {
+  background: var(--down);
+}
+
+/* The editor */
+.macros .m-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+  overflow: auto;
+}
+
+.macros .m-editor > * {
+  width: 100%;
+  max-width: 640px;
+}
+
+.macros .m-editor > .m-add {
+  width: auto;
+}
+
+.macros .m-head-fields {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+.macros .m-head-fields > * {
+  width: 160px;
+}
+
+.macros .m-head-fields > :first-child {
+  flex: 1;
+}
+
+.macros .m-symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 32px);
+  gap: var(--s1);
+}
+
+.macros .m-symbols button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--key);
+}
+
+/* Steps */
+.macros .m-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.macros .m-steps:empty {
+  display: none;
+}
+
+.macros .m-row {
+  display: flex;
+  position: relative;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--key);
+}
+
+/* The lamp of a test run, on the left of its row */
+.macros .m-row::before {
+  content: "";
+  position: absolute;
+  top: var(--s2);
+  bottom: var(--s2);
+  left: 0;
+  width: var(--lamp);
+  transition: background-color var(--d-release);
+}
+
+.macros .m-step[data-lamp="busy"] .m-row::before {
+  background: var(--busy);
+}
+
+.macros .m-step[data-lamp="ok"] .m-row::before {
+  background: var(--ok);
+}
+
+.macros .m-step[data-lamp="bad"] .m-row::before {
+  background: var(--bad);
+}
+
+.macros .m-step[data-drop] .m-row {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.macros .m-num {
+  display: grid;
+  flex: none;
+  width: 40px;
+  place-items: center;
+  color: var(--dim);
+  cursor: grab;
+  user-select: none;
+}
+
+.macros .m-head {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s3);
+  min-width: 0;
+  padding-right: var(--s3);
+  border-radius: var(--radius);
+  text-align: left;
+}
+
+.macros .m-type {
+  flex: none;
+}
+
+.macros .m-summary {
+  overflow: hidden;
+  color: var(--dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.macros .m-body,
+.macros .m-more > .m-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.macros .m-body {
+  padding: var(--s3) 0 var(--s3) 40px;
+}
+
+.macros .m-more summary {
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.macros .m-more > .m-fields {
+  padding-top: var(--s3);
+}
+
+.macros .m-number {
+  width: 160px;
+}
+
+.macros .m-script {
+  font: var(--t-code);
+}
+
+.macros .hint code {
+  font-family: var(--mono);
+}
+
+/* The test run */
+.macros .m-test,
+.macros .m-delete {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+.macros .m-output {
+  align-self: stretch;
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--s3);
+  border-radius: var(--radius);
+  background: var(--well);
+  font: var(--t-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
