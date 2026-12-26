@@ -23,6 +23,10 @@
   gap: var(--s2);
 }
 
+.layout .l-bar {
+  flex: none;
+}
+
 .layout .l-pick {
   display: flex;
   position: relative;
@@ -59,17 +63,43 @@
   background: var(--bad);
 }
 
-/* The page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart */
+/* The page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart. Rows get lower in a
+   low window, down to 62 px. */
 .layout .l-board {
-  flex: none;
+  container-type: size;
+  flex: 1 1 0;
   width: 370px;
+  min-height: 402px;
+  max-height: 582px;
 }
-
 .layout .l-grid {
   display: grid;
   grid-template-columns: repeat(4, 88px);
-  grid-auto-rows: 92px;
+  grid-auto-rows: calc((100cqh - 30px) / 6);
   gap: 6px;
+}
+/* display: the line keeps its space while it is empty, unlike other .error lines */
+.layout .l-say { display: block; flex: none; min-height: 22px; }
+
+.layout .cell { container-type: size; }
+.layout .cell img {
+  width: min(48cqmin, 100cqh - 36px);
+  height: min(48cqmin, 100cqh - 36px);
+}
+.layout .cell .label {
+  position: absolute; right: 3px; bottom: 7px; left: 3px; overflow: hidden;
+  font: var(--t-key); text-align: center; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Two lines where there is room, as on the phone */
+@container (min-height: 84px) {
+  .layout .cell .label {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow-wrap: anywhere; text-wrap: balance; white-space: normal;
+  }
+  .layout .cell img {
+    width: min(48cqmin, 100cqh - 50px);
+    height: min(48cqmin, 100cqh - 50px);
+  }
 }
 
 .layout .cell {
@@ -96,31 +126,9 @@
   justify-content: center;
 }
 
-.layout .cell img {
-  width: calc(88px * 0.48);
-  height: calc(88px * 0.48);
-}
-
 .layout .cell b {
   font: var(--t-title);
   line-height: 28px;
-}
-
-/* Two lines, as the phone shows them on keys of this size */
-.layout .cell .label {
-  position: absolute;
-  right: 3px;
-  bottom: 7px;
-  left: 3px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font: var(--t-key);
-  text-align: center;
-  text-wrap: balance;
-  white-space: normal;
 }
 
 /* The selected key and the drop target */

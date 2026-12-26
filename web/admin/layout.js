@@ -85,7 +85,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let past = [];
   let future = [];
   let typing = null; // the field whose typing is the newest undo step
-  let draft = null; // {id, before, depth}: a new key that still lacks its value
+  let draft = null; // {key, page}: a key that lacks its value, kept out of config
   let invalid = null; // {type, id, field, message} of the last refused save
   let newest = 0; // counts the changes
   let waiting = 0; // the timer that asks whether the newest change was saved
@@ -109,7 +109,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const grid = el('div', { class: 'l-grid' }, cells);
   const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your Claude sessions.');
   const board = el('div', { class: 'l-board' }, grid, sessions);
-  const full = el('p', { class: 'error', role: 'alert' });
+  const full = el('p', { class: 'error l-say', role: 'alert' });
   const panel = el('aside', { class: 'panel' });
   const box = el('div', { class: 'layout' },
     el('div', { class: 'l-main' },
@@ -123,9 +123,16 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   const profile = () => config.profiles.find((p) => p.id === profileId) ?? config.profiles[0];
   const page = () => profile().pages.find((p) => p.id === pageId) ?? profile().pages[0];
-  const keyAt = (slot) => (page().kind === 'keys' ? page().keys.find((k) => k.slot === slot) : undefined);
-  const selectedKey = () => (selection?.type === 'key'
-    ? page().keys.find((k) => k.id === selection.id) : undefined);
+  // A draft is drawn in its place, over what the configuration has there.
+  const keyAt = (slot) => {
+    if (draft && draft.page === page().id && draft.key.slot === slot) return draft.key;
+    return page().kind === 'keys' ? page().keys.find((k) => k.slot === slot) : undefined;
+  };
+  const selectedKey = () => {
+    if (selection?.type !== 'key') return undefined;
+    if (draft?.key.id === selection.id) return draft.key;
+    return page().keys.find((k) => k.id === selection.id);
+  };
   const appById = (id) => apps?.find((a) => a.id === id);
   const macroById = (id) => config.macros.find((m) => m.id === id);
 
@@ -142,21 +149,25 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     profiles: config.profiles, macros: config.macros, prompts: config.prompts,
   });
 
-  // Every change goes through here. Typing in one field is one step until blur.
-  function change(apply, field = null) {
-    // A draft that lacks its value cannot be saved, so it is no undo step either.
-    if (!unfinished() && (!field || field !== typing)) {
-      past.push(snapshot());
-      if (past.length > MAX_UNDO) past.shift();
-      future = [];
-    }
-    typing = field;
-    apply();
+  const lacks = (key) => NEEDS[key.action.type] && !key.action[NEEDS[key.action.type]];
+
+  function dropDraft(keepId) {
+    if (!draft || draft.key.id === keepId) return;
+    draft = null;
+    typing = null;
+  }
+
+  function remember() {
+    past.push(snapshot());
+    if (past.length > MAX_UNDO) past.shift();
+    future = [];
+  }
+
+  function commit() {
     notice = '';
     inUse = '';
     clearTimeout(waiting);
     const mine = ++newest;
-    if (unfinished()) return;
     save(config);
     // A save that succeeds takes the red lamp away. whenSaved sends at once,
     // so the autosave goes first.
@@ -165,40 +176,55 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }, () => {}), SAVED_AFTER);
   }
 
+  // Every change goes through here. Typing in one field is one step until blur.
+  function change(apply, field = null) {
+    if (draft) {
+      apply(); // it edits the draft, which is not in config
+      typing = field;
+      if (lacks(draft.key)) return;
+      const { key, page: id } = draft;
+      draft = null;
+      remember();
+      put(profile().pages.find((p) => p.id === id), key);
+      commit();
+      return;
+    }
+    const redo = future;
+    const first = !field || field !== typing;
+    if (first) remember();
+    typing = field;
+    apply();
+    const key = selectedKey();
+    if (key && lacks(key)) {
+      // Config goes back to before this edit; the key waits outside it.
+      draft = { key, page: pageId };
+      Object.assign(config, past.pop());
+      future = redo;
+      if (!first) save(config); // earlier letters of this edit may have been saved
+      return;
+    }
+    commit();
+  }
+
   function travel(from, to) {
+    if (draft) {
+      draft = null;
+      typing = null;
+      // The first undo closes the draft. A redo with nothing to redo shows that it is gone.
+      if (from === past || !from.length) {
+        render();
+        return;
+      }
+    }
     if (!from.length) return;
     to.push(snapshot());
     Object.assign(config, from.pop());
     typing = null;
-    draft = null;
     invalid = null;
     notice = '';
     inUse = '';
     save(config);
     render();
-  }
-
-  // --- Drafts ---
-
-  const lacks = (key) => NEEDS[key.action.type] && !key.action[NEEDS[key.action.type]];
-  const draftKey = () => draft && config.profiles.flatMap((p) => p.pages)
-    .flatMap((p) => p.keys).find((k) => k.id === draft.id);
-  const unfinished = () => {
-    const key = draftKey();
-    return !!key && !!lacks(key);
-  };
-
-  // Takes back a draft that was left empty.
-  function dropDraft(keepId) {
-    if (!draft || draft.id === keepId) return;
-    const { before, depth } = draft;
-    const key = draftKey();
-    draft = null;
-    if (!key || !lacks(key)) return;
-    Object.assign(config, before);
-    past.length = Math.min(past.length, depth);
-    typing = null;
-    save(config); // a save that was waiting may have included the draft
   }
 
   // --- Keys ---
@@ -272,10 +298,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       render();
       return;
     }
-    if (lacks(key)) draft = { id: key.id, before: snapshot(), depth: past.length };
-    change(() => put(on, key));
     // A key that cannot be saved yet opens, so that its field can be filled.
     if (lacks(key)) selection = { type: 'key', id: key.id };
+    change(() => put(on, key));
     render();
   }
 
@@ -326,6 +351,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function removeKey(on, id) {
+    // A draft is not in the configuration, so closing it is all there is to do.
+    if (draft?.key.id === id) {
+      dropDraft();
+      selection = null;
+      render();
+      return;
+    }
     change(() => { on.keys = on.keys.filter((k) => k.id !== id); });
     if (selection?.id === id) selection = null;
     render();
@@ -336,7 +368,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const emptyPage = () => ({ id: newId('pg'), name: 'New page', kind: 'keys', keys: [] });
 
   function addPage() {
-    dropDraft(); // first, or taking the draft back would take the new page too
+    dropDraft();
     const owner = profile();
     if (owner.pages.length >= MAX_PAGES) return;
     const added = emptyPage();
@@ -345,7 +377,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function addProfile() {
-    dropDraft(); // first, or taking the draft back would take the new profile too
+    dropDraft();
     if (config.profiles.length >= MAX_PROFILES) return;
     const added = { id: newId('pf'), name: 'New profile', apps: [], pages: [emptyPage()] };
     change(() => config.profiles.push(added));
@@ -416,7 +448,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     last = { profile: profileId, page: pageId };
     if (!selection) return;
     const { type, id } = selection;
-    const there = (type === 'key' && page().keys.some((k) => k.id === id))
+    const there = (type === 'key' && (page().keys.some((k) => k.id === id)
+      || (draft?.key.id === id && draft.page === pageId)))
       || (type === 'page' && id === pageId)
       || (type === 'profile' && id === profileId)
       || type === 'project';
@@ -472,7 +505,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       tab.toggleAttribute('data-bad', (invalid?.type === 'page' && invalid.id === tab.dataset.id)
         || !!its?.keys.some((k) => k.id === key));
     }
-    pick.toggleAttribute('data-bad', invalid?.type === 'profile');
+    // Also when what was refused is in a profile that is not shown.
+    const here = !!invalid && profile().pages.some((p) => p.id === invalid.id
+      || p.keys.some((k) => k.id === invalid.id));
+    pick.toggleAttribute('data-bad', !!invalid && !here);
   }
 
   // The line under the grid.
@@ -521,7 +557,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     });
     cell.addEventListener('dragstart', (e) => {
       const key = keyAt(slot);
-      if (key) startDrag(e, { type: 'key', id: key.id, from: page().id });
+      // A draft cannot be moved.
+      if (key && key !== draft?.key) startDrag(e, { type: 'key', id: key.id, from: page().id });
       else e.preventDefault();
     });
     cell.addEventListener('dragover', (e) => {
@@ -997,7 +1034,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     e.preventDefault();
     const dropped = drag;
     endDrag();
-    dropDraft(dropped.id);
+    dropDraft();
     if (dropped.type === 'item') {
       place(dropped.item, slot);
       return;
@@ -1041,7 +1078,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     if (!tab && !removes(e.target)) return;
     const { id, from } = drag;
     endDrag();
-    dropDraft(id);
+    dropDraft();
     const source = profile().pages.find((p) => p.id === from);
     const key = source?.keys.find((k) => k.id === id);
     if (key && !tab) {
@@ -1107,8 +1144,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         cells[next].focus();
         const there = keyAt(next);
         select(there ? { type: 'key', id: there.id } : null);
-      } else if (key && next !== at) {
-        dropDraft(key.id);
+      } else if (key && next !== at && key !== draft?.key) {
+        dropDraft();
         const on = page();
         const moved = keyAt(at);
         change(() => moveKey(on, moved, on, next));
@@ -1118,7 +1155,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       }
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && key) {
       e.preventDefault();
-      dropDraft(key.id);
+      if (key !== draft?.key) dropDraft();
       removeKey(page(), key.id);
     } else if (e.key === 'Enter' && cell) {
       e.preventDefault();
