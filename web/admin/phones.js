@@ -307,8 +307,32 @@ export function mount(root, { api }) {
     clearInterval(tickTimer);
   }
 
+  // Ends a code on the Mac, so that it stops working at once.
+  const endCode = (id) => api.del(`/admin/pair?id=${encodeURIComponent(id)}`);
+
+  function showConnected(device) {
+    const only = device.may.length ? '' : ' It can only view.';
+    connected.textContent = `${device.name} is connected.${only}`;
+    paired.hidden = false;
+  }
+
+  // Ends a code taken off the screen. A phone may have been quicker.
+  async function endShown(id) {
+    try {
+      const { status, device } = await endCode(id);
+      if (!alive) return;
+      if (status === 'paired') showConnected(device);
+    } catch {
+      if (!alive) return;
+      codeError.textContent = 'The old code may still work for up to 2 minutes';
+    }
+    loadDevices();
+  }
+
   // Takes back a code on screen.
   function resetCode() {
+    const live = !code.hidden && qr.dataset.expired === undefined;
+    const old = offer;
     asked++;
     stop();
     offer = null;
@@ -318,6 +342,7 @@ export function mount(root, { api }) {
     codeError.textContent = '';
     again.textContent = 'Show code';
     again.setAttribute('data-main', '');
+    if (live) endShown(old.pairId);
   }
 
   async function newCode() {
@@ -329,7 +354,10 @@ export function mount(root, { api }) {
     try {
       const may = choice.value === 'full' ? RIGHTS.map(([id]) => id) : [];
       const next = await api.post('/admin/pair', { may });
-      if (!alive || mine !== asked) return;
+      if (!alive || mine !== asked) {
+        endCode(next.pairId).catch(() => {}); // never shown, so nothing to say
+        return;
+      }
       offer = next;
       qr.src = `data:image/svg+xml,${encodeURIComponent(offer.qr)}`;
       delete qr.dataset.expired;
@@ -376,9 +404,7 @@ export function mount(root, { api }) {
         if (status === 'paired') {
           stop();
           code.hidden = true;
-          const only = device.may.length ? '' : ' It can only view.';
-          connected.textContent = `${device.name} is connected.${only}`;
-          paired.hidden = false;
+          showConnected(device);
           loadDevices();
           return;
         }

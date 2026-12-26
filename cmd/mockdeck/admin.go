@@ -78,6 +78,7 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("GET /admin/path", pathInfo)
 	mux.HandleFunc("POST /admin/pair", delayed(m.newOffer))
 	mux.HandleFunc("GET /admin/pair", m.pairStatus)
+	mux.HandleFunc("DELETE /admin/pair", m.endOffer)
 	mux.HandleFunc("GET /admin/devices", m.listDevices)
 	mux.HandleFunc("PATCH /admin/devices/{id}", action(maxAdminBody, m.updateDevice))
 	mux.HandleFunc("DELETE /admin/devices/{id}", delayed(m.deleteDevice))
@@ -314,7 +315,7 @@ func (m *mock) pairStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	status := model.PairStatus{Status: "waiting"}
 	switch age := time.Since(o.created); {
-	case age >= pairLife:
+	case o.ended || age >= pairLife:
 		status.Status = "expired"
 	case age >= pairAfter:
 		if o.device == nil {
@@ -326,6 +327,21 @@ func (m *mock) pairStatus(w http.ResponseWriter, r *http.Request) {
 		status.Status, status.Device = "paired", o.device
 	}
 	writeJSON(w, http.StatusOK, status)
+}
+
+// endOffer ends a code that the editor takes back, and answers as pairStatus
+// does. The mock's phone uses a code pairAfter after it was made, so an older
+// one is paired: the phone was quicker.
+func (m *mock) endOffer(w http.ResponseWriter, r *http.Request) {
+	if !wait(r) {
+		return
+	}
+	m.mu.Lock()
+	if o := m.offers[r.URL.Query().Get("id")]; o != nil && o.device == nil && time.Since(o.created) < pairAfter {
+		o.ended = true
+	}
+	m.mu.Unlock()
+	m.pairStatus(w, r)
 }
 
 func (m *mock) listDevices(w http.ResponseWriter, _ *http.Request) {

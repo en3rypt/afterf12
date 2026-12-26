@@ -105,6 +105,7 @@ type offer struct {
 	created time.Time
 	may     model.List[string]
 	device  *model.DeviceView // set once paired
+	ended   bool              // taken back before a phone used it
 }
 
 // subscriber is one open event stream.

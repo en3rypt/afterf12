@@ -258,3 +258,60 @@ func TestMayOfAnOffer(t *testing.T) {
 		}
 	}
 }
+
+// A code that the editor takes back pairs no phone. One that the phone was
+// quicker to use stays paired.
+func TestEndOfAnOffer(t *testing.T) {
+	m, _, admin := mayServers(t, model.FullControl())
+	newOffer := func() string {
+		t.Helper()
+		var offer model.PairOffer
+		if status := adminRequest(t, "POST", admin.URL+"/admin/pair", "", &offer); status != http.StatusOK {
+			t.Fatalf("POST: %d", status)
+		}
+		return offer.PairID
+	}
+	answer := func(method, id string) (status model.PairStatus) {
+		t.Helper()
+		if code := adminRequest(t, method, admin.URL+"/admin/pair?id="+id, "", &status); code != http.StatusOK {
+			t.Fatalf("%s: %d", method, code)
+		}
+		return status
+	}
+	// age makes the offer old enough for the mock's phone to use it.
+	age := func(id string) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.offers[id].created = time.Now().Add(-pairAfter)
+	}
+	phones := func() int {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return len(m.devices)
+	}
+	before := phones()
+
+	ended := newOffer()
+	if got := answer("DELETE", ended); got.Status != "expired" || got.Device != nil {
+		t.Errorf("DELETE: %+v", got)
+	}
+	age(ended)
+	if got := answer("GET", ended); got.Status != "expired" || got.Device != nil || phones() != before {
+		t.Errorf("after the end: %+v, %d phones", got, phones())
+	}
+
+	quicker := newOffer()
+	age(quicker)
+	got := answer("DELETE", quicker)
+	if got.Status != "paired" || got.Device == nil || phones() != before+1 {
+		t.Fatalf("DELETE after the phone: %+v, %d phones", got, phones())
+	}
+	if again := answer("DELETE", quicker); again.Status != "paired" || again.Device == nil ||
+		again.Device.ID != got.Device.ID || phones() != before+1 {
+		t.Errorf("DELETE of a used code: %+v, %d phones", again, phones())
+	}
+
+	if status := adminRequest(t, "DELETE", admin.URL+"/admin/pair?id=p_none", "", nil); status != http.StatusNotFound {
+		t.Errorf("unknown code: %d", status)
+	}
+}
