@@ -3125,3 +3125,112 @@ What changes:
 **Accept for U3-fix2:** `make lint-web`, then under mockdeck:
 1. `#c=x&p=` and `#c=x&p=Nope` sign in, show Layout, and leave no code in the address bar. `#nope` becomes `#layout`.
 2. Repeat the case the coder reproduced: a 401 on another request while a successful `PUT` is out and a further change is unsent. `whenSaved` rejects with code `auth`.
+
+---
+
+## 18. Follow-ups 7
+
+This section wins over sections 1–17. The planner read `layout.js` and four screenshots; the changes below have not been run.
+
+**U4-fix:** files `web/admin/layout.js` and `web/admin/layout.css`. It can start any time. It uses U5's `starters.js` as it is.
+
+### Rulings
+
+**1. Keys that can't be saved yet: change.** Today one empty "Open address" key makes the store refuse **every** later save, even after the user has moved on. Such a key becomes a draft:
+- *Open address, Copy text, Run shortcut:* the new key is selected and shown, but not saved while its value is empty. As soon as there is a value, it saves normally. If the user leaves it empty (selects something else, places or moves another item, or changes page), the draft disappears and whatever it replaced comes back.
+- *New Claude session* with no projects and *Send prompt* with no prompts: nothing is placed. Notice under the grid: "Add a project on the Macros page first" / "Add a prompt on the Macros page first".
+- In the "Action" list of a key, leave out `macro`, `claude.new` and `claude.prompt` while there is no macro, project or prompt to choose, unless the key already has that type.
+
+```js
+let draft = null; // {id, before, depth}: a new key that still lacks its value
+
+const lacks = (key) => NEEDS[key.action.type] && !key.action[NEEDS[key.action.type]];
+const draftKey = () => draft && config.profiles.flatMap((p) => p.pages)
+  .flatMap((p) => p.keys).find((k) => k.id === draft.id);
+
+// Takes back a draft that was left empty.
+function dropDraft(keepId) {
+  if (!draft || draft.id === keepId) return;
+  const { before, depth } = draft;
+  const key = draftKey();
+  draft = null;
+  if (!key || !lacks(key)) return;
+  Object.assign(config, before);
+  past.length = Math.min(past.length, depth);
+  typing = null;
+  save(config); // a save that was waiting may have included the draft
+}
+```
+- In `place`, when the new key lacks its value: before `change`, set `draft = { id: key.id, before: snapshot(), depth: past.length }`.
+- In `change`: call `save(config)` only if there is no draft that still lacks its value.
+- Call `dropDraft(next?.id)` first in `select`; `dropDraft()` first in `place`, `placeStarter` and `destroy`; `dropDraft(dropped.id)` first in `dropOnCell`, and with the dragged key's ID in `onDrop`.
+- In `travel` and `update` set `draft = null`.
+
+**2. Defaults of new keys: confirmed,** apart from item 1.
+
+**3. Refusing to delete a page or profile in use: confirmed.**
+
+**4. Tabs and the profile list show their panels: confirmed.**
+
+**5. Undo includes prompts, not projects: confirmed.**
+
+**6. A starter's own hold wins: confirmed.**
+
+**7. Search filters apps only: confirmed.** The placeholder becomes "Search apps".
+
+**8. Undo per mounted page: confirmed. Small change:** the page reopens on the last profile and page shown. Keep both IDs in a module-level variable, written in `normalize`, read in `mount`; unknown IDs fall back to the first.
+
+**9, 10, 11, 13: confirmed.**
+
+**12. Dropping outside the grid: change.** Deleting by missing a target is too easy, and dropping on a tab should do what it looks like.
+
+| A key is dropped on | Result |
+|---|---|
+| A page tab | Moves to the first free slot of that page; the page shown does not change. Same page: nothing |
+| A tab of a full page | Stays; "That page is full" |
+| A tab of a sessions page | Stays; "That page fills itself" |
+| The right panel, or the free space around the grid | Removed, as in 4.10 |
+| Toolbar, header, left rail, gaps between cells, outside the window | Nothing |
+
+- While a key is over the removing area, the line under the grid says "Release to remove"; it clears on leaving. No question is asked, and undo brings the key back.
+- Holding a key over a tab for 600 ms still switches the page.
+- `preventDefault` in `dragover` only for cells, tabs and the removing area, so the pointer shows where a drop works.
+
+**14. Starters and projects: change.** "Commit and push" must not pick a project by itself. With more than one project, show the existing small form with one field, "Project" (a list, the first one preselected), and "Add" and "Cancel". With exactly one, use it. A folder that does not start with `/` or `~/` shows "Enter a full path" instead of "Folder not found".
+
+**15. Refused fields off screen: change.** No jump, but show where the problem is. While `invalid` is set, the key's cell and the tab of its page get a 3 px `--bad` lamp (`data-bad`). It replaces the white lamp on the current tab. For an invalid page or profile, only the tab or the profile list gets it. It goes when the field is edited, on undo, or when the next save succeeds.
+To notice success without a new interface: in `change`, after calling `save`, run `whenSaved().then(clearMark, () => {})` for the newest change only. `mount` receives `whenSaved` since section 13. Because `whenSaved` sends at once, wait 600 ms before calling it, and cancel the wait on the next change and in `destroy`.
+
+**16. Starter notes: change.** Put the `note` in the entry's `title` attribute.
+
+**17. Wording: confirmed,** apart from "Search apps".
+
+### Three points from the screenshots
+
+- **Labels:** the phone now shows two lines on keys of this size (section 16, item 10). Use the same here, so the editor shows what the phone shows:
+```css
+.layout .cell .label {
+  right: 3px;
+  left: 3px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-wrap: balance;
+}
+```
+- **Toolbar:** profiles and pages look like one row of equal buttons. Use two rows: first the profile list and "New profile", then the page tabs and "+". That is two `.l-bar` elements with the current styles.
+- **App list:** show each app's icon, 20×20 px, before its name in the library. `.l-item` becomes a flex row with an 8 px gap for apps; the other groups stay text only.
+
+### Acceptance
+
+`make lint-web`, then under mockdeck in Chrome at 1280×800 and 960×700:
+1. Drop "Open address" on a used key, then click another key: the old key is back, undo has no extra step, and no refused save remains. Do it again, type `https://example.com`: it saves, and one undo brings the old key back.
+2. Change something else and, within 400 ms, place "Copy text" and leave it empty: the first change is saved.
+3. With no prompts, "Send prompt" shows the notice and places nothing.
+4. Every row of the drop table in item 12.
+5. Two projects and "Commit and push": the form asks; the macro gets the chosen project.
+6. Empty a profile name (the mock refuses it): the profile list gets the red lamp, and it goes after the name is filled in.
+7. Leave for another editor page and return: the same profile and page are shown.
+8. New screenshots: the grid with two-line labels, the drag with "Release to remove", a red lamp, and the library with icons.
