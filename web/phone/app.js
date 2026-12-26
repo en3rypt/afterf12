@@ -159,13 +159,16 @@ function start(device) {
     return openLayer('sheet', (box, close) => panels[name](box, close, args));
   }
 
-  // Shows the notice once for each certificate setup, and ends it with the setup.
+  // Shows the notice once for each certificate setup, and ends it with the
+  // setup. An approval goes first: the notice waits, or closes and comes back.
   function offer() {
     const port = data.state?.setup;
-    if (!port) {
-      offered?.close();
-      offered = null;
-    } else if (!offered && !layers.length && !document.hidden) {
+    const waiting = data.approvals.items.length > 0;
+    if (offered && (!port || waiting)) {
+      const top = layers.at(-1) === offered;
+      offered.close(); // does nothing under another layer; asked again when that closes
+      if (top || (!port && !layers.includes(offered))) offered = null;
+    } else if (port && !offered && !waiting && !fresh && !layers.length && !document.hidden) {
       offered = openPanel('setup', { port });
     }
   }
@@ -175,9 +178,12 @@ function start(device) {
     const added = items.some((a) => !known.has(a.id));
     known = new Set(items.map((a) => a.id));
     if (approval) approval.layer.handle.update(ordered(approval.first));
-    else if (fresh && items.length && !layers.length && !document.hidden) openApproval(items[0].id);
-    else if (added && !document.hidden) buzz('call');
+    else if (fresh && items.length && (!layers.length || layers.at(-1) === offered)
+      && !document.hidden) {
+      openApproval(items[0].id);
+    } else if (added && !document.hidden) buzz('call');
     fresh = false;
+    offer();
   }
 
   function onEvent(name, value) {
