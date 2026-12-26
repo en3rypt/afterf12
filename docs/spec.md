@@ -4487,3 +4487,144 @@ The private connection needs Tailscale on the Mac and on the phone. It is not in
 - How the App Store version of the command behaves when started by the program.
 - Streaming through its proxy for hours; the 15 s heartbeat should keep it open.
 - Whether the company's MDM, Falcon or web filter blocks it.
+
+---
+
+## 30. Follow-ups 17
+
+This section wins over sections 1–29. The planner read the committed code and Tailscale's current source; nothing below has been compiled or run.
+
+| Task | Files | Items | When |
+|---|---|---|---|
+| **P5** | `internal/tailnet/*`, `internal/store/*`, `internal/model/private.go`, `internal/httpd/{server,admin}.go` and tests, `cmd/deck/{private,run}.go` and tests | 1–4, 7 | now |
+| **P6** | `web/admin/phones.js`, `cmd/mockdeck/*` | 1, 5 | now, beside P5 |
+| **U4-fix4** | `web/admin/layout.{js,css}` | 8–11 | now |
+| **P4** | `test/e2e/*` | 1 | finish its private tests after P5: a switch now answers before it is done |
+
+### 1. Time: a switch runs in the background
+
+`POST /admin/private` starts the change and answers at once. The page asks again until it is done. No request waits for a long chain of commands.
+
+| Limit | Value |
+|---|---|
+| One Tailscale command | 10 s (was 20 s) |
+| A whole change | 60 s |
+| Cleaning up after a failed change | 20 s, counted separately |
+| One look (`GET /admin/private`, "Show code") | 12 s in total, below the page's 15 s |
+
+*`httpd.Private`:*
+```go
+type Private interface {
+	Host() string                              // as today
+	Known() bool                               // on, being changed, or a rule may be left
+	View(ctx context.Context) model.PrivateView
+	Set(on bool) model.PrivateView             // starts the change and returns state "working"
+}
+```
+- `PrivateView.State` gets the value `working`. Then `on` is the present state, and `address` and `message` are empty.
+- *`privateConn`:* a second, short-lived lock guards `job` (`""`, `"on"`, `"off"`) and `message`. `Set` with a job under way starts nothing and returns `working`. Otherwise it clears `message`, sets `job`, and runs the change in `workers.Go` with a context derived from the program's, limited to 60 s. The result goes into `message`.
+- `View` during a job returns `working` at once, without waiting for `mu`. Otherwise it returns `message` with every view until the next change.
+- "Show code" during a job: 422, "The connection is being changed. Try again in a moment."
+- `SystemInfo.Private` becomes `Known()`, so a page opened during a change finds it.
+- When the program quits, the running command is cut off. Item 2 makes sure the rule is not forgotten.
+
+*`phones.js`:* on `working`, show "Switching the connection. This can take a minute." without buttons, disable "Show code", and ask `GET /admin/private` again after 1 s until the state is another one. Stop when the page is left.
+
+### 2 and 3. Remember the rule we set
+
+Both cases, and a quit in the middle, come from not knowing which rule is ours. `private.json` gets one more field, written **before** `On` runs and removed only once the rule is known to be gone:
+```json
+{"version":1,"on":true,"name":"…","rule":{"name":"…","port":47800}}
+```
+```go
+type PrivateRule struct { Name string `json:"name"`; Port int `json:"port"` }
+func (s *Store) PrivateRule() (PrivateRule, bool)
+func (s *Store) SetPrivateRule(r *PrivateRule) error   // nil removes it
+```
+One function does all cleaning up:
+```go
+// cleanup removes the rule we recorded, if it is still there, and reports
+// whether it is gone. It has its own time limit.
+func (p *privateConn) cleanup(ctx context.Context, ts tailscaleCLI) bool
+```
+1. Nothing recorded → true.
+2. No command, or `Info` or `Rule(recorded name, recorded port)` fails → false, and the record stays.
+3. The Mac has another name now → remove the record, true (see item 7).
+4. `RuleOurs` → `Off`; if that fails, false. `RuleNone` or `RuleOther` → true. On true, remove the record.
+
+- `turnOn`: record the rule first; if it can't be recorded, stop with "Something went wrong". Every failure after that calls `cleanup`.
+- `repair`: if the recorded name or port differs from the present one, call `cleanup` first, then record the new rule and run `On`. This covers a changed port.
+- `turnOff`: `cleanup` replaces its own code for the rule. With a damaged `private.json` there is no record, so it answers with the "still has the rule" message, as today.
+- **While off with a rule recorded,** every view has the message `msgRuleLeft`. `Set(false)` then only runs `cleanup`. The page shows the message with a button "Try again" for this.
+
+### 4. Device file not writable: change the order
+
+Old keys must not come back after a restart. So the phones are removed **on disk first**, and the switch happens only if that worked.
+- `DeleteAllDevices` writes first and changes memory only after success.
+- `turnOn` and `turnOff`: remove the phones and kick their streams, then `SetPrivate`, then the rest. If removing fails: stop with "Something went wrong", stay in the present state (when turning on: `cleanup`), and phones keep working as before.
+- A renamed Mac in `repair` follows the same order.
+
+### 5. After switching: change (P6)
+
+- After "Go back to Wi-Fi" succeeded and no message is left, set `view = null`, so the page shows `wifi` with its notes.
+- When a switch starts, take back any code on screen:
+```js
+  function resetCode() {
+    asked++;
+    stop();
+    offer = null;
+    code.hidden = true;
+    paired.hidden = true;
+    codeError.textContent = '';
+    again.textContent = 'Show code';
+    again.setAttribute('data-main', '');
+  }
+```
+- mockdeck: a `POST` answers `working` for 2 s, then the new state. The flag `-private` also takes `working` and `left` (off, with the rule message).
+
+### 6. Readings
+
+All confirmed. A stopped or slow Tailscale never opens the Wi-Fi port, and that is the point of rules 18 and 21.
+
+### 7. The command package
+
+- `Off` only after `Rule` or `On`: confirmed. Upper-case names, foreground and service rules: confirmed.
+- **After a rename: change.** In the current source, `serve … off` looks the rule up under the Mac's **present** name, so it cannot remove one under the old name. It is harmless: the old name no longer leads here, and our server refuses it. So the program must neither need `Off` there nor report the port as taken.
+  - In `rule()`, ignore an entry on the port under **another** name if it has only the handler `/` with exactly our target, and no Funnel. If nothing else uses the port, the answer is `RuleNone`; if our own entry is there too, `RuleOurs`.
+  - Everything else stays `RuleOther`, also a `TCP` entry without any web entry.
+  - Repair then runs `On` directly. Test cases "another name" → `RuleNone` and "a second name" → `RuleOurs`; both with Funnel, a second handler or another target → `RuleOther`.
+
+**iTerm (J1):** a value longer than 1,024 bytes is cut and not reported as missing; the fake does not record `ProcessEnv` calls. Both confirmed.
+
+### 8–11. Layout editor (U4-fix4)
+
+**8. Change.** Don't scroll the tabs while something is dragged. In `renderBar` the condition becomes `if (current !== inView && !drag)`. `endDrag` is followed by `render`, which then brings the tab into view.
+
+**9. Change.** `.layout .l-main { gap: var(--s3); }` instead of `var(--s4)`. That frees 12 px.
+
+**10. Change.** In `movePage`, set `inView = null` before `render()`.
+
+**11. Change.** Keep the lost step for the whole visit to the field:
+```js
+  let lost = null; // the step that fell out when the present edit began
+```
+In `change`: `if (first) lost = remember();` in place of the local constant, and on the way back `if (lost) past.unshift(lost); lost = null;`.
+
+### Tests
+
+*P5*
+- `TestSetAnswersAtOnce`: with a command that takes 5 s, `Set` returns within 1 s with `working`; `View` and a second `Set` return `working` too.
+- `TestChangeLimit`: commands that never end. The change ends after its limit, the message is set, and the rule stays recorded. The limits are variables, so the test can shorten them.
+- `TestRuleRemembered`: the program ends right after `On`; after a restart `Known()` is true, the view has the message, and `Set(false)` removes the rule.
+- `TestPortChanged`: turn on, restart with another port, repair: one rule, for the new port. The same with turning off: no rule left.
+- `TestFailedOnUnreadableRules`: the message is there and the rule is recorded.
+- `TestDevicesNotWritable`, in both directions: the mode, the phones and their keys are as before, also after a restart.
+- `TestRenamedMac`: repair without `Off`; afterwards the new name works and the phones are gone.
+- `TestShowCodeDuringChange`.
+- All 22 rule tests still pass.
+
+*P4:* a helper `setPrivate(on)` posts, then asks until the state is not `working`, at most 60 s. Add `TestQuitDuringSwitch`: SIGINT while `On` runs; the agent ends with 0, and after a restart turning off removes the rule.
+
+*P6 and U4-fix4,* in Chrome under mockdeck: all states including `working` and `left`; leaving the page during `working` and coming back; a code on screen disappears when switching. For the layout: a key held over the last visible tab for 5 s changes the page once; at 960×620 with scroll bars always shown, the grid does not scroll; "Move right" six times keeps the tab in view.
+
+**Accept:** `make check && make e2e && make app`.
