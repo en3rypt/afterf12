@@ -219,6 +219,20 @@ input:where([type="checkbox"], [type="radio"]) {
   color: var(--dim);
 }
 
+.phones .connection {
+  gap: var(--s2);
+}
+
+.phones .connection ul {
+  padding-left: var(--s4);
+  list-style: disc;
+}
+
+.phones code {
+  font: var(--t-code);
+  overflow-wrap: anywhere;
+}
+
 .phones img {
   width: 240px;
   height: 240px;

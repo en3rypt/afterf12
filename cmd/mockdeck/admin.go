@@ -28,7 +28,13 @@ const (
 	maxAdminBody = 1 << 20
 	pairAfter    = 5 * time.Second
 	pairLife     = 2 * time.Minute
+
+	// The mock's name in a tailnet that does not exist.
+	privateAddress = "https://macbook.example-tailnet.ts.net:47802"
 )
+
+// The values of -private.
+var privateStates = []string{"ready", "missing", "stopped", "nohttps", "busy", "on", "broken"}
 
 var hookEvents = []string{
 	"PermissionRequest", "PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit",
@@ -79,6 +85,8 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/claude/uninstall", delayed(m.claudeUninstall))
 	mux.HandleFunc("GET /admin/system", m.getSystem)
 	mux.HandleFunc("PUT /admin/system", action(maxAdminBody, m.putSystem))
+	mux.HandleFunc("GET /admin/private", m.getPrivate)
+	mux.HandleFunc("POST /admin/private", action(maxAdminBody, m.putPrivate))
 	// The mock holds no approval of Claude's and does not quit.
 	answer := delayed(func(http.ResponseWriter, *http.Request) reply { return done })
 	mux.HandleFunc("POST /admin/release", answer)
@@ -408,6 +416,7 @@ func (m *mock) systemInfo() model.SystemInfo {
 		Login:     m.login,
 		Addresses: model.List[string]{"192.168.0.10", "macbook.local"},
 		Version:   brand.Version,
+		Private:   m.privateOn(),
 	}
 }
 
@@ -423,4 +432,45 @@ func (m *mock) putSystem(_ *http.Request, req model.SystemUpdate) reply {
 	defer m.mu.Unlock()
 	m.login = req.Login
 	return ok(m.systemInfo())
+}
+
+// privateOn reports whether the private connection is on, reachable or not. The
+// caller holds the lock.
+func (m *mock) privateOn() bool { return m.private == "on" || m.private == "broken" }
+
+// privateView describes the private connection. The caller holds the lock.
+func (m *mock) privateView() model.PrivateView {
+	view := model.PrivateView{
+		On:      m.privateOn(),
+		State:   m.private,
+		Command: fmt.Sprintf("tailscale serve --bg --https=47802 http://127.0.0.1:%d", m.config.Config.Settings.Port),
+	}
+	// The plan names the address before it is turned on.
+	if view.On || view.State == "ready" {
+		view.Address = privateAddress
+	}
+	return view
+}
+
+func (m *mock) getPrivate(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	view := m.privateView()
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, view)
+}
+
+// putPrivate only changes the state: the mock runs no command. As in the
+// program, switching removes the paired phones; a repair does not.
+func (m *mock) putPrivate(_ *http.Request, req model.PrivateRequest) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case req.On && m.private == "ready":
+		m.private, m.devices = "on", nil
+	case req.On && m.private == "broken":
+		m.private = "on"
+	case !req.On && m.privateOn():
+		m.private, m.devices = "ready", nil
+	}
+	return ok(m.privateView())
 }

@@ -1,9 +1,41 @@
-// The Phones page: pair a phone, and the list of paired phones.
+// The Phones page: the connection, pairing a phone, and the list of paired
+// phones.
 
 import { el, clear } from '/s/shared/dom.js';
 
 const POLL = 1000;
 const TICK = 250;
+
+const WIFI = 'Wi-Fi: what the phone shows is sent unencrypted. Use this only on a network you trust.';
+const ON = 'Private: phones connect encrypted, through your tailnet. The Wi-Fi port is closed.';
+const BROKEN = 'Private, but not reachable: Tailscale is off, or its rule is missing. '
+  + 'Phones can\'t connect. The Wi-Fi port stays closed.';
+const EXPOSED = 'A Tailscale rule points at the editor\'s port. '
+  + 'Remove it: the editor is meant for this Mac only.';
+
+// Why the connection can't be made private yet, by state.
+const BLOCKERS = {
+  missing: (product) => 'This needs Tailscale on this Mac and on the phone, signed in to the same account. '
+    + `${product} doesn't install it. Get it from tailscale.com.`,
+  stopped: () => 'Tailscale is installed but not connected. Open it and sign in.',
+  nohttps: () => 'Your tailnet doesn\'t issue HTTPS certificates yet. '
+    + 'Turn on MagicDNS and HTTPS Certificates on the DNS page of Tailscale\'s admin console.',
+  busy: () => 'Tailscale already uses port 47802 for something else.',
+};
+
+// What turning the private connection on would do.
+function plan({ address, command }, product) {
+  const host = address.replace(/^https:\/\//, '').replace(/:\d+$/, '');
+  const code = (text) => el('code', {}, text);
+  return el('ul', {},
+    el('li', {}, 'Tailscale will offer ', code(address),
+      ` inside your tailnet and pass it to ${product} on this Mac.`),
+    el('li', {}, 'It runs: ', code(command)),
+    el('li', {}, 'The Wi-Fi port closes. Paired phones are removed and must be paired again, with Tailscale turned on.'),
+    el('li', {}, 'The name ', code(host),
+      ' will appear in public certificate logs. Rename the Mac in Tailscale first if it says too much.'),
+    el('li', {}, 'Others in your tailnet can open the page, but can\'t use it without pairing.'));
+}
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
 
@@ -17,7 +49,11 @@ function lastSeen(ms) {
 }
 
 export function mount(root, { api }) {
+  const product = document.documentElement.dataset.name;
   let alive = true;
+  // The private connection as last answered. null is the state "wifi": off, and
+  // not asked yet. Until the program has said which, it is undefined.
+  let view;
   let asked = 0; // counts codes, so that late answers for an old one are dropped
   let offer = null;
   let pollTimer = 0;
@@ -27,18 +63,34 @@ export function mount(root, { api }) {
   const address = el('p', { class: 'address fill' });
   const countdown = el('p', { class: 'dim' });
   const code = el('div', { class: 'stack fill', hidden: true }, qr, address, countdown);
+  const connectionText = el('div', { role: 'status' });
+  const exposed = el('p', { class: 'error', role: 'alert' });
+  const message = el('p', { class: 'error', role: 'alert' });
+  const actions = el('div', { class: 'row' });
+  const connectionError = el('p', { class: 'error', role: 'alert' });
+  const connection = el('div', { class: 'connection field fill' },
+    el('label', {}, 'Connection'),
+    connectionText,
+    exposed,
+    message,
+    actions,
+    connectionError);
+  const notes = [
+    'The first time, macOS asks whether to accept incoming connections. Choose Allow.',
+    'Use this only on a Wi-Fi network you trust. Commands are sent unencrypted.',
+  ].map((text) => el('p', { class: 'dim', hidden: true }, text));
   const connected = el('p', {});
   const paired = el('div', { role: 'status', hidden: true },
     connected,
-    el('p', {}, `To come back here later, use the menu bar icon or open ${document.documentElement.dataset.name} again.`));
+    el('p', {}, `To come back here later, use the menu bar icon or open ${product} again.`));
   const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: newCode }, 'Show code');
   const codeError = el('p', { class: 'error', role: 'alert' });
   const list = el('ul', { class: 'list' });
   const listError = el('p', { class: 'error', role: 'alert' });
 
   const box = el('div', { class: 'phones stack' },
-    el('p', { class: 'dim' }, 'The first time, macOS asks whether to accept incoming connections. Choose Allow.'),
-    el('p', { class: 'dim' }, 'Use this only on a Wi-Fi network you trust. Commands are sent unencrypted.'),
+    connection,
+    notes,
     again,
     code,
     paired,
@@ -47,6 +99,90 @@ export function mount(root, { api }) {
     listError,
   );
   root.append(box);
+
+  const button = (label, onClick, attrs) => el('button', {
+    type: 'button', class: 'btn', onClick, ...attrs,
+  }, label);
+
+  // Removes every paired phone, so it acts on the second click.
+  function goBack() {
+    let armed = false;
+    const node = button('Go back to Wi-Fi', () => {
+      if (armed) {
+        ask(false);
+        return;
+      }
+      armed = true;
+      node.textContent = 'Go back? Phones must be paired again.';
+    }, { 'data-danger': true });
+    return node;
+  }
+
+  // The text and the buttons of the connection's state.
+  function connectionParts() {
+    const state = view === null ? 'wifi' : view.state;
+    switch (state) {
+      case 'wifi':
+        return [el('p', {}, WIFI), [button('Make it private…', () => ask())]];
+      case 'ready':
+        return [plan(view, product), [
+          button('Make private', () => ask(true)),
+          button('Cancel', () => {
+            view = null;
+            connectionError.textContent = '';
+            render();
+          }),
+        ]];
+      case 'on':
+        return [[el('p', {}, ON), el('p', { class: 'address' }, view.address)], [goBack()]];
+      case 'broken':
+        return [el('p', {}, BROKEN), [button('Repair', () => ask(true)), goBack()]];
+      default:
+        return [el('p', {}, BLOCKERS[state](product)), [button('Check again', () => ask())]];
+    }
+  }
+
+  function render() {
+    for (const note of notes) note.hidden = view !== null;
+    if (view === undefined) return;
+    const [text, buttons] = connectionParts();
+    clear(connectionText).append(...[text].flat());
+    clear(actions).append(...buttons);
+    exposed.textContent = view?.exposed ? EXPOSED : '';
+    message.textContent = view?.message ?? '';
+  }
+
+  // Asks for the state of the private connection, or turns it on or off.
+  async function ask(on) {
+    for (const node of actions.children) node.disabled = true;
+    connectionError.textContent = '';
+    try {
+      const next = on === undefined
+        ? await api.get('/admin/private')
+        : await api.post('/admin/private', { on });
+      if (!alive) return;
+      view = next;
+      if (on !== undefined) loadDevices(); // switching removes the paired phones
+    } catch (err) {
+      if (!alive) return;
+      connectionError.textContent = err.message;
+    }
+    render(); // makes new buttons, so that a second click is asked for again
+  }
+
+  // Nothing is asked about the private connection unless it is on.
+  async function open() {
+    try {
+      const system = await api.get('/admin/system');
+      const next = system.private ? await api.get('/admin/private') : null;
+      if (!alive) return;
+      view = next;
+    } catch (err) {
+      if (!alive) return;
+      connectionError.textContent = err.message;
+    }
+    render();
+  }
 
   function stop() {
     clearTimeout(pollTimer);
@@ -172,6 +308,7 @@ export function mount(root, { api }) {
     }
   }
 
+  open();
   loadDevices();
 
   return {

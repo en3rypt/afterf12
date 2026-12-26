@@ -188,3 +188,56 @@ func TestCanStopFollowsStatus(t *testing.T) {
 	m.mu.Unlock()
 	check("waiting", true, false, false, true, false, false, false, true)
 }
+
+func TestPrivateSwitches(t *testing.T) {
+	fx, err := loadFixtures(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newMock(fx, webDir)
+	s := httptest.NewServer(m.adminHandler())
+	t.Cleanup(s.Close)
+
+	call := func(method, body string) model.PrivateView {
+		t.Helper()
+		req, err := http.NewRequest(method, s.URL+"/admin/private", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer mock")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var view model.PrivateView
+		if err := model.DecodeStrict(resp.Body, &view); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s: %d %v", method, body, resp.StatusCode, err)
+		}
+		return view
+	}
+	check := func(when string, view model.PrivateView, state string, on bool, devices int) {
+		t.Helper()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		address := ""
+		if on || state == "ready" {
+			address = privateAddress
+		}
+		if view.State != state || view.On != on || view.Address != address || m.systemInfo().Private != on {
+			t.Errorf("%s: %+v, want state %q, on %v", when, view, state, on)
+		}
+		if len(m.devices) != devices {
+			t.Errorf("%s: %d phones, want %d", when, len(m.devices), devices)
+		}
+	}
+
+	check("start", call("GET", ""), "missing", false, 2)
+	check("on while missing", call("POST", `{"on":true}`), "missing", false, 2)
+	m.mu.Lock()
+	m.private = "broken"
+	m.mu.Unlock()
+	check("repair", call("POST", `{"on":true}`), "on", true, 2)
+	check("back", call("POST", `{"on":false}`), "ready", false, 0)
+	check("on", call("POST", `{"on":true}`), "on", true, 0)
+}

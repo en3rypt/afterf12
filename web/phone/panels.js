@@ -4,6 +4,7 @@ import { el } from '/s/shared/dom.js';
 import { attachPress } from '/s/shared/press.js';
 import { b64uEncode } from '/s/shared/sign.js';
 import { symbol } from '/s/shared/symbols.js';
+import { SECURE } from './pair.js';
 
 function button(kind, label, handlers, ...more) {
   const node = el('button', { class: kind, type: 'button' }, el('span', {}, label), more);
@@ -68,7 +69,8 @@ export function mountProfiles(root, {
     fullScreen && button('row', 'Full screen', { onTap: fullScreen }),
     button('row', 'Add to home screen', { onTap: home }),
     leave,
-    note && el('p', { class: 'note' }, note));
+    note && el('p', { class: 'note' }, note),
+    el('p', { class: 'note' }, SECURE ? 'Private connection: encrypted' : 'Wi-Fi connection: not encrypted'));
   return own;
 }
 
@@ -125,7 +127,8 @@ export function mountHelp(root, { retry, close }) {
   const { name } = document.documentElement.dataset;
   const onIP = /^[\d.]+$|:/.test(location.hostname);
   return panel(root,
-    el('p', { class: 'note' }, `Check that the computer is awake, ${name} is running, and both are on the same Wi-Fi.`),
+    el('p', { class: 'note' }, SECURE ? 'Check that Tailscale is on, on both.'
+      : `Check that the computer is awake, ${name} is running, and both are on the same Wi-Fi.`),
     onIP && el('p', { class: 'note' }, 'If your network changed, scan a new code.'),
     el('div', { class: 'actions' }, button('btn', 'Try again', {
       onTap: () => {

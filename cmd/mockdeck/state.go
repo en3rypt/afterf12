@@ -68,10 +68,11 @@ func loadFixtures(dir string) (*fixtures, error) {
 
 // mock is the in-memory state behind both servers.
 type mock struct {
-	fx     *fixtures
-	web    string
-	keys   map[string]model.KeyView // every key of the layout, by ID
-	policy string                   // the -policy flag; a reset keeps it
+	fx           *fixtures
+	web          string
+	keys         map[string]model.KeyView // every key of the layout, by ID
+	policy       string                   // the -policy flag; a reset keeps it
+	privateStart string                   // the -private flag; a reset returns to it
 
 	mu          sync.Mutex
 	gen         int         // changes on reset, so that older timers do nothing
@@ -85,6 +86,7 @@ type mock struct {
 	plans       map[string]string // plan ID → settings path
 	installed   bool
 	login       bool
+	private     string // state of the private connection
 	failNext    bool
 	downUntil   time.Time
 	subscribers map[*subscriber]struct{}
@@ -104,7 +106,8 @@ type subscriber struct {
 }
 
 func newMock(fx *fixtures, web string) *mock {
-	m := &mock{fx: fx, web: web, policy: "ok", keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}}
+	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing",
+		keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}}
 	for _, profile := range fx.layout.Profiles {
 		for _, page := range profile.Pages {
 			for _, key := range page.Keys {
@@ -154,6 +157,7 @@ func (m *mock) reset() {
 	m.offers = map[string]*offer{}
 	m.plans = map[string]string{}
 	m.installed, m.login, m.failNext = false, false, false
+	m.private = m.privateStart
 	m.downUntil = time.Time{}
 }
 

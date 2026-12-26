@@ -27,20 +27,25 @@ func main() {
 	webDir := flag.String("web", "web", "folder with the pages")
 	dataDir := flag.String("data", "internal/model/testdata", "folder with the fixtures")
 	policy := flag.String("policy", "ok", "Claude policy shown by the editor: ok, managed or blocked")
+	private := flag.String("private", "missing",
+		"private connection shown by the editor: ready, missing, stopped, nohttps, busy, on or broken")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy); err != nil {
+	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private); err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy string) error {
+func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, private string) error {
 	if !slices.Contains([]string{"ok", "managed", "blocked"}, policy) {
 		return fmt.Errorf("-policy must be ok, managed or blocked, not %q", policy)
+	}
+	if !slices.Contains(privateStates, private) {
+		return fmt.Errorf("-private must be ready, missing, stopped, nohttps, busy, on or broken, not %q", private)
 	}
 	fx, err := loadFixtures(dataDir)
 	if err != nil {
@@ -48,6 +53,7 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy stri
 	}
 	m := newMock(fx, webDir)
 	m.policy = policy
+	m.privateStart, m.private = private, private
 
 	phone, err := net.Listen("tcp", phoneAddr)
 	if err != nil {

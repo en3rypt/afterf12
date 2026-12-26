@@ -19,7 +19,11 @@ export const store = {
 export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
-const NETWORK = 'Can\'t reach the computer. Check that both are on the same Wi-Fi.';
+// The private connection is the only one over HTTPS.
+export const SECURE = location.protocol === 'https:';
+
+const NETWORK = `Can't reach the computer. Check that ${
+  SECURE ? 'Tailscale is on, on both.' : 'both are on the same Wi-Fi.'}`;
 const EXPIRED = 'This code has expired. Click New code on the computer and scan again.';
 
 let gate;
