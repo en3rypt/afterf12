@@ -141,7 +141,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const keys = () => config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys);
   const appName = (id) => apps?.find((a) => a.id === id)?.name ?? id;
   const scripted = () => new Set(config.macros
-    .filter((m) => m.steps.some((s) => s.type === 'shell'))
+    .filter((m) => m.steps.some((s) => s.type === 'shell' && !heldStep(s)))
     .map((m) => m.id));
 
   // Hold turns on by itself for the keys of a macro that now runs a script.
@@ -830,7 +830,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   async function runTest(id) {
-    const test = { pending: true, running: false, run: null, tail: [], message: '', steps: [] };
+    const test = { pending: true, running: false, runId: '', run: null, tail: [], message: '', steps: [] };
     tests.set(id, test);
     if (heldBack(config.macros.find((m) => m.id === id), test)) return;
     paint();
