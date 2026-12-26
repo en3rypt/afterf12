@@ -3335,3 +3335,109 @@ The clock can only lag by the network delay, and an answer at the computer in th
 4. With the long-text test data: a half-hidden "Always" button cannot be held; a tap brings it into view; then holding works.
 5. A long single command shows its wrapped parts indented, and a real second line is not.
 6. New screenshots of the diff, a long command and the "Always" states.
+
+---
+
+## 20. Follow-ups 9
+
+This section wins over sections 1–19. The planner read `internal/httpd` and `internal/actions`; the changes below have not been compiled.
+
+**H1-fix** (before I1). Its files are:
+- `internal/httpd/{server,admin,addrs}.go`
+- `internal/actions/{actions,claude}.go`
+- `internal/store/store.go`
+- `internal/macro/engine.go`
+- the tests of these four packages
+
+### 1. Pair address (blocks I1): I1 supplies it
+
+`httpd` should not need to know about flags. In `Deps`, replace `EnsureLAN` and remove `Dev`, which nothing uses:
+
+```go
+	// PhoneURL makes the phone port reachable and returns its address without a
+	// final slash, such as "http://192.168.0.10:47800". It returns ErrNoNetwork
+	// if this computer has no address a phone could reach.
+	PhoneURL func() (string, error)
+```
+```go
+// addrs.go
+var ErrNoNetwork = errors.New("no network")
+```
+
+*H1-fix, `newOffer`:* call `PhoneURL` first, then make the offer; the address is `base + "/#p=" + id + "." + secret`.
+- `errors.Is(err, ErrNoNetwork)` → 422, "Connect this computer to Wi-Fi first".
+- Any other error → log it, 500, "Can't listen on the network".
+- No code is made when `PhoneURL` fails.
+- `newOffer` no longer reads `settings.port` or `Addrs()`.
+
+*I1 implements it, with one mutex:*
+1. `-lan=off`: return `http://127.0.0.1:<port>`.
+2. Otherwise `httpd.Addrs()`; empty → `httpd.ErrNoNetwork`.
+3. Rebind the phone listener from loopback to `0.0.0.0` if that has not happened yet; an error is returned.
+4. Return `http://<first address>:<port>`.
+
+`<port>` is the port the listener is really bound to, so `-port` is always right. This replaces `EnsureLAN` in 11.17 and 11.18.
+
+### For I1
+
+**2. Confirmed:** `NewIcons` gets `<cache>/icons`; the 5 s address cache is fine; `SettingsPath` errors are written for the page. `Dev` is gone (item 1).
+
+### Statuses and limits
+
+**3. Confirmed.** **4. Confirmed.** **5. Confirmed.** **8. Confirmed.**
+
+**6. Two better texts: change.** In `actions.failure` and `Press`:
+- `macro.ErrTooMany` is sent as "Too many macros running". Add it to the list of known errors.
+- A failed shortcut key: if `macro.ErrorText(err)` is "Didn't work", send "Shortcut failed", as in macros.
+
+**7. Session operations: three changes.**
+- *Time:* the phone gives up after 10 s, exactly when the server does. Set `limit` to 8 s, so the phone gets the real answer.
+- *Starting Claude in the background* may take up to 30 s the first time. Cutting it off could report a failure for a session that did start. For a `claude.new` key with `mode` `background`, let it continue:
+
+```go
+const (
+	startWait  = 7 * time.Second  // how long a key waits for the outcome
+	startLimit = 30 * time.Second // how long starting may take
+)
+```
+  Run `NewSession` in a goroutine with `context.WithTimeout(context.WithoutCancel(ctx), startLimit)`. If it ends within `startWait`, answer with its result. Otherwise answer `ok`, and log a later failure. `actions.Deps` gets `Log *slog.Logger`; `nil` discards. Terminal mode and macros stay as they are.
+- *Prompt copied, jump failed:* send code `failed` with "Copied, but the session didn't open". The current text hides that the prompt is ready to paste.
+
+`stop` without checking `canStop`: confirmed. The flag clears by itself. One addition: if `claude.InteractiveStop` is `false`, an interactive session answers `unsupported`, "Stop it at the computer".
+
+### Defects
+
+**9. Macro log: change.** In `engine.go`, where a step fails and the macro goes on, log only the short text (`f.short`) and the step's type, never `f.Error()`. The detail stays in the run's output, which only the phone and the editor see. The other log calls checked (`claude`, `claudecli`, `store`, `httpd`, `actions`) carry no prompt, command or address.
+
+**10. Device rename: change.** It is not harmless: writing the old entry back would make a removed phone's key valid again. Make it one step in the store:
+
+```go
+// RenameDevice changes the name of a paired device. It reports whether there
+// is one with this ID.
+func (s *Store) RenameDevice(id, name string) (bool, error)
+```
+It changes only the name, under the store's lock, so it can never add an entry. `admin.rename` uses it (`false` → `errNoPhone`). The `devices` mutex in `admin` is then no longer needed and goes.
+
+### Tests
+
+*`httpd`*
+- `TestPairOffer`: the address starts with what `PhoneURL` returned, port included.
+- `TestPairNoNetwork`: 422 and its text; no code was made.
+- `TestPairListenError`: 500; the error text is not in the answer.
+- `TestRenameUnknown`: 404.
+- Replace the uses of `EnsureLAN` in `admin_test.go`.
+
+*`store`*
+- `TestRenameDevice`: known, unknown, and the key unchanged.
+- `TestRenameNeverRestores`: rename and delete in parallel, many times, with `-race`. After both, the device is gone and `DeviceKey` finds nothing.
+
+*`actions`*
+- `TestPressTable`: rows for "Too many macros running" and "Shortcut failed".
+- `TestBackgroundStart`, with a small script as `claude`: a quick success, a quick failure with its text, and one that takes longer than `startWait`: the answer is `ok` and the script runs to its end. Make `startWait` a package variable, so the test can shorten it.
+- `TestPromptWithoutJump`: the text is on the clipboard and the message is the new one.
+
+*`macro`*
+- `TestLogHidesDetail`: a step with `onError: continue` and a platform error containing a marker text. The marker is in `Tail` and not in the log.
+
+**Accept:** `go test -race ./internal/httpd ./internal/actions ./internal/store ./internal/macro && make check`
+All 16 rule tests must still pass unchanged, apart from the setup that used `EnsureLAN` or `Dev`.
