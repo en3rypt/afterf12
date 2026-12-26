@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -66,6 +67,7 @@ type app struct {
 	poller  *poller
 	phone   *phonePort
 	private *privateConn
+	own     *ownConn
 	server  *http.Server // the admin server
 	changed chan struct{}
 	workers sync.WaitGroup
@@ -281,6 +283,18 @@ func (a *app) start(adminListener net.Listener) {
 		private: on,
 		name:    name,
 	}
+	// If both files say on, Tailscale wins. With a certificate alone the plain
+	// port is never opened.
+	_, certified, _ := a.store.Certificate()
+	switch {
+	case on:
+		a.phone.kind = kindTailscale
+		if certified {
+			a.log.Warn("Tailscale and the own certificate are both on, Tailscale is used")
+		}
+	case certified:
+		a.phone.kind, a.phone.closed = kindOwn, true
+	}
 	a.private = &privateConn{
 		ctx:       a.ctx,
 		workers:   &a.workers,
@@ -292,6 +306,21 @@ func (a *app) start(adminListener net.Listener) {
 		find:      a.findTailscale,
 		log:       a.log,
 	}
+	a.own = &ownConn{
+		store:     a.store,
+		hub:       a.hub,
+		phone:     a.phone,
+		log:       a.log,
+		lan:       a.opts.lan,
+		addrs:     httpd.Addrs,
+		name:      a.platform.Hostname,
+		listen:    listen,
+		now:       time.Now,
+		blocked:   a.menu.setBlocked,
+		tlsPort:   cmp.Or(a.opts.tlsPort, defaultTLSPort),
+		setupPort: cmp.Or(a.opts.setupPort, defaultSetupPort),
+	}
+	a.own.load()
 
 	deps := httpd.Deps{
 		Store: a.store,
@@ -316,13 +345,18 @@ func (a *app) start(adminListener net.Listener) {
 		Icons:        a.icons,
 		Static:       web.FS,
 		SettingsPath: a.settingsPath,
-		PhoneURL:     func() (string, error) { return a.phone.url() },
+		PhoneURL:     a.phoneURL,
 		OpenEditor:   func() { a.openEditor("") },
 		Quit:         a.quit,
 		Private:      a.private,
+		Own:          a.own,
 		Log:          a.log,
 	}
-	a.phone.server = httpd.NewServer(httpd.NewPhone(deps))
+	// One handler for both phone ports, so that nonces, the limit of failures and
+	// the check for repeated requests are shared.
+	a.own.phoneHandler = httpd.NewPhone(deps)
+	a.own.setupHandler = httpd.NewSetup(deps)
+	a.phone.server = httpd.NewServer(a.own.phoneHandler)
 	a.server = httpd.NewServer(httpd.NewAdmin(deps))
 
 	a.hub.OnPhones(a.phonesChanged)
@@ -347,7 +381,9 @@ func (a *app) start(adminListener net.Listener) {
 
 	serve(a.server, adminListener, a.log)
 	// The network is only opened here for a phone that was paired before.
-	a.phone.start(a.opts.lan && len(a.store.Devices()) > 0)
+	paired := len(a.store.Devices()) > 0
+	a.phone.start(a.opts.lan && paired)
+	a.own.start(paired)
 	a.log.Info("started", "version", brand.Version, "editor", a.adminPort)
 }
 
@@ -358,7 +394,7 @@ func (a *app) stop() {
 	// This ends the streams, which would otherwise keep their server waiting.
 	a.hub.Close()
 	a.macros.Stop()
-	servers := []*http.Server{a.server, a.phone.server}
+	servers := append([]*http.Server{a.server, a.phone.server}, a.own.stop()...)
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownWait)
 	defer cancel()
 	var wg sync.WaitGroup
@@ -466,9 +502,29 @@ func serve(s *http.Server, l net.Listener, log *slog.Logger) {
 	}()
 }
 
-// phonePort is the port phones connect to. It listens on this computer only
-// until the network is needed, and never on the network while the private
-// connection is on. It is safe for concurrent use.
+// phoneURL makes the port for phones reachable and returns its address without a
+// final slash. It is httpd's PhoneURL. With the own certificate on, that is the
+// port that serves with it.
+func (a *app) phoneURL() (string, error) {
+	if _, shut := a.phone.holder(); shut {
+		return a.own.url()
+	}
+	return a.phone.url()
+}
+
+// connKind is the kind of connection that is on or being set up.
+type connKind int
+
+const (
+	kindWifi connKind = iota // none but the plain one
+	kindTailscale
+	kindOwn // the own certificate
+)
+
+// phonePort is the plain port phones connect to. It listens on this computer only
+// until the network is needed, never on the network while the private connection
+// is on, and not at all while the own certificate is on. It also holds which kind
+// of connection is on or being set up. It is safe for concurrent use.
 type phonePort struct {
 	server  *http.Server
 	lan     bool // -lan=on
@@ -483,10 +539,15 @@ type phonePort struct {
 	network  bool         // the listener takes connections from the network
 	private  bool         // the private connection is on
 	name     string       // the name phones use for it, or ""
+	kind     connKind     // who has the connection, on or being set up
+	closed   bool         // the own certificate is on: the port stays closed
 }
 
 // errNoName means the private connection is on and its name is not known.
 var errNoName = errors.New("no private name")
+
+// errShut means the own certificate is on, so the plain port is not opened.
+var errShut = errors.New("the plain port is closed")
 
 // start opens the port at the start of the program.
 func (p *phonePort) start(network bool) {
@@ -504,6 +565,9 @@ func (p *phonePort) start(network bool) {
 func (p *phonePort) url() (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return "", errShut
+	}
 	if p.private {
 		if p.listener == nil || p.network {
 			if err := p.bind(loopback); err != nil {
@@ -579,17 +643,82 @@ func (p *phonePort) setName(name string) {
 	p.name = name
 }
 
-// leavePrivate lets the port be opened to the network again, when it is next
-// asked for.
-func (p *phonePort) leavePrivate() {
+// leavePrivate ends the private connection. Without a certificate the port may be
+// opened to the network again, when it is next asked for; the change that is
+// under way still has the connection until it gives it up. With a certificate,
+// the own certificate takes over and the port is closed in the same step, so that
+// no plain port is open in between.
+func (p *phonePort) leavePrivate(certified bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.private, p.name = false, ""
+	if certified {
+		p.kind = kindOwn
+		p.close()
+	}
+}
+
+// claim takes the connection for a kind, which then is on or being set up. It
+// reports false if the other kind has it.
+func (p *phonePort) claim(kind connKind) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.private && kind != kindTailscale || p.kind != kindWifi && p.kind != kind {
+		return false
+	}
+	p.kind = kind
+	return true
+}
+
+// release gives up the connection, unless that kind is on.
+func (p *phonePort) release(kind connKind) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.kind == kind && !p.private && !p.closed {
+		p.kind = kindWifi
+	}
+}
+
+// holder returns the kind that has the connection, and whether the port is shut
+// because the own certificate is on.
+func (p *phonePort) holder() (kind connKind, shut bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.kind, p.closed
+}
+
+// shut closes the port and keeps it closed. Connections already accepted stay
+// open: the server refuses their requests.
+func (p *phonePort) shut() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.close()
+}
+
+// close is shut with p.mu held.
+func (p *phonePort) close() {
+	p.closed = true
+	if p.listener != nil {
+		_ = p.listener.Close()
+		p.listener, p.network = nil, false
+	}
+	p.blocked(0, nil) // a port that is not wanted is not reported
+}
+
+// reopen lets the port be opened again, when it is next asked for.
+func (p *phonePort) reopen() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.closed = false
 }
 
 // bind listens on host in place of what was open before. If that fails, the
 // port stays open on this computer. p.mu is held.
 func (p *phonePort) bind(host string) error {
+	// Whoever asks: with the own certificate on, there is no plain port.
+	if p.closed {
+		return errShut
+	}
 	// Whoever asks: while private, the port is for this computer only.
 	if p.private {
 		host = loopback

@@ -1091,6 +1091,9 @@ func TestRule22(t *testing.T) {
 	if strings.Contains(string(log), "tail1234") || strings.Contains(g.stderr.String(), "tail1234") {
 		t.Errorf("the log names the tailnet:\n%s", log)
 	}
+
+	// The same for the own certificate, in both directions.
+	t.Run("own certificate", rule22Own)
 }
 
 func TestPrivateSurvivesRestart(t *testing.T) {

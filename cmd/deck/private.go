@@ -41,6 +41,8 @@ const (
 	msgRuleLeft    = "Tailscale still has the rule. To remove it, run: tailscale serve --https=47802 off"
 	msgRuleBusy    = "Tailscale already uses port 47802 for something else"
 	msgFailed      = "Something went wrong"
+	// Only one private connection is on or being set up at a time.
+	msgOtherConnection = "Another connection is on or being set up"
 )
 
 // tailscaleCLI is what the private connection needs of the user's Tailscale
@@ -179,7 +181,10 @@ func (p *privateConn) Set(on bool) model.PrivateView {
 	if on {
 		p.job = "on"
 	}
-	p.workers.Go(func() { p.change(on) })
+	// The claim is taken at once, so that the own certificate sees the change
+	// from the moment it is asked for.
+	claimed := p.phone.claim(kindTailscale)
+	p.workers.Go(func() { p.change(on, claimed) })
 	return view
 }
 
@@ -224,8 +229,9 @@ func (p *privateConn) said(on bool) string {
 	return p.message
 }
 
-// change is the job that Set starts.
-func (p *privateConn) change(on bool) {
+// change is the job that Set starts. claimed is false while the own certificate
+// has the connection.
+func (p *privateConn) change(on, claimed bool) {
 	// A page that is closed must not leave a change half done, so only the end
 	// of the program or the time limit cuts it off.
 	ctx, cancel := context.WithTimeout(p.ctx, changeLimit)
@@ -236,6 +242,8 @@ func (p *privateConn) change(on bool) {
 	name, isOn := p.phone.privacy()
 	message := ""
 	switch {
+	case on && !isOn && !claimed:
+		message = msgOtherConnection
 	case on && !isOn:
 		message = p.turnOn(ctx, ts)
 	case on:
@@ -249,6 +257,10 @@ func (p *privateConn) change(on bool) {
 
 	p.jobMu.Lock()
 	defer p.jobMu.Unlock()
+	// Given up only if the connection has ended off.
+	if claimed {
+		p.phone.release(kindTailscale)
+	}
 	p.job, p.message = "", message
 }
 
@@ -325,7 +337,7 @@ func (p *privateConn) turnOn(ctx context.Context, ts tailscaleCLI) string {
 	if !p.addRule(ctx, ts, name, port) {
 		return p.undo(ts, msgUnavailable)
 	}
-	if !p.removePhones() {
+	if !p.removal().all() {
 		return p.undo(ts, msgFailed)
 	}
 	if err := p.store.SetPrivate(true, name); err != nil {
@@ -372,7 +384,7 @@ func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string
 	}
 	message := ""
 	if renamed {
-		if !p.removePhones() {
+		if !p.removal().all() {
 			return p.undo(ts, msgFailed)
 		}
 		if err := p.store.SetPrivate(true, info.Name); err != nil {
@@ -385,20 +397,22 @@ func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string
 	return message
 }
 
-// turnOff goes back to Wi-Fi. The phones are removed on disk first; if that
-// fails, the connection stays private. The port is opened to the network only
-// when the next code is shown.
+// turnOff goes back to Wi-Fi, or to the own certificate if there is one. The
+// phones are removed on disk first; if that fails, the connection stays private.
+// The port is opened to the network only when the next code is shown, and with a
+// certificate not at all.
 func (p *privateConn) turnOff(ctx context.Context, ts tailscaleCLI) string {
-	if !p.removePhones() {
+	if !p.removal().all() {
 		return msgFailed
 	}
 	if err := p.store.SetPrivate(false, ""); err != nil {
 		p.log.Error("private connection not saved", "err", err)
 		return msgFailed
 	}
-	p.phone.leavePrivate()
+	_, certified, _ := p.store.Certificate()
+	p.phone.leavePrivate(certified)
 	message := ""
-	if !p.removeLatecomers() {
+	if !p.removal().latecomers() {
 		message = msgFailed
 	}
 	// Without a record, as with a damaged private.json, the rule is not known to
@@ -419,33 +433,14 @@ func (p *privateConn) switchTo(name string) string {
 		message = portMessage(p.phone.number(), portTaken(err))
 	}
 	p.phone.setName(name)
-	if !p.removeLatecomers() {
+	if !p.removal().latecomers() {
 		message = msgFailed
 	}
 	return message
 }
 
-// removePhones removes every paired phone, on disk first, and then ends its
-// streams. If that fails, the phones keep working.
-func (p *privateConn) removePhones() bool {
-	devices := p.store.Devices()
-	if err := p.store.DeleteAllDevices(); err != nil {
-		p.log.Error("phones not removed from disk", "err", err)
-		return false
-	}
-	for _, d := range devices {
-		p.hub.Kick(d.ID)
-	}
-	p.log.Info("phones removed", "count", len(devices))
-	return true
-}
-
-// removeLatecomers removes a phone that was paired after the others were
-// removed, while the connection was not switched yet. One stored after the
-// switch is seen, and refused, by the pairing itself.
-func (p *privateConn) removeLatecomers() bool {
-	return len(p.store.Devices()) == 0 || p.removePhones()
-}
+// removal removes the paired phones.
+func (p *privateConn) removal() removal { return removal{p.store, p.hub, p.log} }
 
 // record notes the rule that is about to be set, so that it is never forgotten.
 func (p *privateConn) record(name string, port int) bool {

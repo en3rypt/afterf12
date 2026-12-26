@@ -121,10 +121,16 @@ type agent struct {
 // network.
 func startAgent(t *testing.T, extra ...string) *agent {
 	t.Helper()
+	return startAgentIn(t, t.TempDir(), extra...)
+}
+
+// startAgentIn is startAgent with a data folder that holds something already.
+func startAgentIn(t *testing.T, data string, extra ...string) *agent {
+	t.Helper()
 	ownHome(t)
 	g := &agent{
 		t:         t,
-		data:      t.TempDir(),
+		data:      data,
 		port:      freePort(t),
 		adminPort: freePort(t),
 		stdout:    &syncBuffer{},

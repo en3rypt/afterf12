@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"syscall"
 
@@ -36,6 +37,7 @@ type options struct {
 	lan                        bool
 	data                       string
 	port, adminPort            int // 0 = as configured
+	tlsPort, setupPort         int // of the own certificate; 0 = the usual ones
 	claude, claudeSettings     string
 	tailscale                  string
 }
@@ -56,6 +58,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	f.BoolVar(&o.version, "version", false, "print the version")
 	f.IntVar(&o.port, "port", 0, "phone port")
 	f.IntVar(&o.adminPort, "admin-port", 0, "editor port")
+	f.IntVar(&o.tlsPort, "tls-port", 0, "phone port with the own certificate")
+	f.IntVar(&o.setupPort, "setup-port", 0, "port of the certificate's setup page")
 	f.StringVar(&o.claude, "claude", "", "claude program")
 	f.StringVar(&o.claudeSettings, "claude-settings", "", "Claude settings file (needs -dev)")
 	f.BoolVar(&o.noOpen, "no-open", false, "do not open the editor on the first run")
@@ -73,7 +77,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		return fail("unexpected argument " + f.Arg(0))
 	case lan != "on" && lan != "off":
 		return fail("-lan is on or off")
-	case o.port < 0 || o.port > 65535 || o.adminPort < 0 || o.adminPort > 65535:
+	case slices.ContainsFunc([]int{o.port, o.adminPort, o.tlsPort, o.setupPort},
+		func(port int) bool { return port < 0 || port > 65535 }):
 		return fail("a port is from 1 to 65535")
 	case o.claudeSettings != "" && !o.dev:
 		return fail("-claude-settings needs -dev")
