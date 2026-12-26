@@ -45,6 +45,7 @@ var adminAPI = []struct{ method, path string }{
 	{"POST", "/admin/macro/run"}, {"POST", "/admin/macro/cancel"}, {"GET", "/admin/macro/run?id=x"},
 	{"GET", "/admin/claude?scope=user"}, {"POST", "/admin/claude/plan"}, {"POST", "/admin/claude/install"},
 	{"POST", "/admin/claude/uninstall"}, {"GET", "/admin/system"}, {"PUT", "/admin/system"},
+	{"POST", "/admin/release"}, {"POST", "/admin/quit"},
 }
 
 // Rule 1: the LAN port serves no admin or hook route.

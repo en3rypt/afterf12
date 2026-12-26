@@ -138,6 +138,46 @@ func TestDevRefusesDataFolder(t *testing.T) {
 }
 
 // An open stream does not hold up the end of the program.
+// The editor's Quit ends the program as the menu's does, and held approvals go
+// back to the computer.
+func TestQuitFromEditor(t *testing.T) {
+	g := startAgent(t)
+	token := signIn(t, g.editor, editorLine.FindStringSubmatch(g.stdout.String())[3])
+	s := pairPhone(t, g.editor, token).stream(t)
+	event(t, s, model.EvState, func(model.State) bool { return true })
+	hook := askPermission(t, g.editor, g.data, "sess-1", "make deploy")
+	event(t, s, model.EvState, func(st model.State) bool {
+		return len(st.Sessions) == 1 && st.Sessions[0].Status == model.StApproval
+	})
+
+	code, body := call(t, http.MethodPost, g.editor+"/admin/quit", "")
+	if code != http.StatusUnauthorized {
+		t.Fatalf("without a token: %d %s", code, body)
+	}
+	select {
+	case <-hook.done:
+		t.Fatal("the approval was released without a token")
+	case code := <-g.exit:
+		t.Fatalf("quit without a token, exit %d", code)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	code, body = call(t, http.MethodPost, g.editor+"/admin/quit", "", "Authorization", "Bearer "+token)
+	if code != http.StatusOK || strings.TrimSpace(string(body)) != `{"status":"ok"}` {
+		t.Errorf("quit: %d %s", code, body)
+	}
+	hook.released(t)
+	select {
+	case code := <-g.exit:
+		g.stopped = true
+		if code != 0 {
+			t.Errorf("exit code %d: %s", code, g.stderr.String())
+		}
+	case <-time.After(patience):
+		t.Fatal("the program did not stop")
+	}
+}
+
 func TestStopWithPhone(t *testing.T) {
 	// Far longer than stopping may take, so that waiting for the stream shows.
 	// Restored once the agent, which is ended first, has stopped.

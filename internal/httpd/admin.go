@@ -80,6 +80,8 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/claude/uninstall": a.claudeUninstall,
 		"GET /admin/system":            a.getSystem,
 		"PUT /admin/system":            a.putSystem,
+		"POST /admin/release":          a.release,
+		"POST /admin/quit":             a.quit,
 	}
 	return a
 }
@@ -576,4 +578,20 @@ func (a *admin) putSystem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.systemInfo())
+}
+
+// release hands every held approval back to the computer.
+func (a *admin) release(w http.ResponseWriter, _ *http.Request) {
+	a.d.Broker.ReleaseAll()
+	writeJSON(w, http.StatusOK, done)
+}
+
+// quit answers first, because quitting closes this server.
+func (a *admin) quit(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, done)
+	// A writer that cannot be flushed sends the answer when this returns.
+	_ = http.NewResponseController(w).Flush()
+	if a.d.Quit != nil {
+		a.d.Quit()
+	}
 }

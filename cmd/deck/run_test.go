@@ -289,6 +289,21 @@ func TestMenuAndEvents(t *testing.T) {
 		t.Errorf("printed %q outside developer mode", out.String())
 	}
 
+	// Opening the app again is the way in when the menu bar item is hidden.
+	ui.ClickMenu(platform.MenuReopen)
+	eventually(t, "opening the app again opens the editor", func() bool { return len(opened()) == 4 })
+	if u := opened()[3]; u.Host != editor || !strings.HasPrefix(u.Fragment, "c=") || strings.Contains(u.Fragment, "&p=") {
+		t.Errorf("opening the app again opened %s", u.Redacted())
+	}
+	a.opts.dev = true
+	ui.ClickMenu(platform.MenuReopen)
+	a.opts.dev = false
+	printed := editorLine.FindStringSubmatch(out.String())
+	if printed == nil {
+		t.Fatal("no editor address printed")
+	}
+	signIn(t, "http://"+editor, printed[3]) // the code is a new one, so it works
+
 	ui.ClickMenu(menuLogin)
 	if !ui.LoginItem() || !item(menuLogin).Checked {
 		t.Error("start at login is not on")

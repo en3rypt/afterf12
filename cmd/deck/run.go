@@ -44,6 +44,7 @@ type app struct {
 	opts   options
 	log    *slog.Logger
 	ctx    context.Context // ends when the program is to stop
+	quit   func()          // ends it: the menu's Quit and the editor's
 	stdout io.Writer
 	outMu  sync.Mutex
 
@@ -148,6 +149,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		opts:      opts,
 		log:       log,
 		ctx:       ctx,
+		quit:      quit,
 		stdout:    stdout,
 		adminPort: portOf(adminListener),
 		changed:   make(chan struct{}, 1),
@@ -288,6 +290,7 @@ func (a *app) start(adminListener net.Listener) {
 		SettingsPath: a.settingsPath,
 		PhoneURL:     func() (string, error) { return a.phone.url() },
 		OpenEditor:   func() { a.openEditor("") },
+		Quit:         a.quit,
 		Log:          a.log,
 	}
 	a.phone = &phonePort{

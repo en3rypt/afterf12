@@ -44,6 +44,10 @@ type MenuItem struct {
 	Checked, Disabled, Separator bool
 }
 
+// MenuReopen is given to Run's onMenu when the user opens the app again while
+// it runs.
+const MenuReopen = "reopen"
+
 // UI controls the menu bar item.
 type UI interface {
 	SetMenu(items []MenuItem)

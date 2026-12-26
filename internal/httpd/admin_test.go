@@ -1,15 +1,18 @@
 package httpd
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -291,6 +294,71 @@ func TestAdminAppsPathSystem(t *testing.T) {
 	}
 	r.fake.Fail("SetLoginItem", errors.New("boom"))
 	wantError(t, r.editor("PUT", "/admin/system", `{"login":false}`), 500, "failed", "Something went wrong")
+}
+
+func TestQuitAndRelease(t *testing.T) {
+	var quits atomic.Int32
+	answered := make(chan struct{})
+	r := newRig(t, func(d *Deps) {
+		// Quit closes the server, so the answer must be out before it runs.
+		d.Quit = func() {
+			quits.Add(1)
+			select {
+			case <-answered:
+			case <-time.After(time.Minute):
+				t.Error("the answer did not arrive before Quit ran")
+			}
+		}
+	})
+	pending := r.hook("Read", map[string]any{"file_path": "/etc/hosts"})
+
+	for _, path := range []string{"/admin/release", "/admin/quit"} {
+		wantError(t, serve(r.admin, adminRequest(http.MethodPost, path, "")),
+			http.StatusUnauthorized, "auth", "Open the editor from the menu bar icon")
+	}
+	if n := quits.Load(); n != 0 {
+		t.Fatalf("Quit was called %d times without a token", n)
+	}
+	select {
+	case <-pending.done:
+		t.Fatal("the approval was released without a token")
+	default:
+	}
+
+	w := r.editor(http.MethodPost, "/admin/release", "")
+	wantOK(t, w)
+	if got := decode[model.ActionResponse](t, w); got.Status != "ok" {
+		t.Errorf("release answered %q", got.Status)
+	}
+	if reply := pending.wait(t); reply != "" {
+		t.Errorf("hook reply %q, want an empty one", reply)
+	}
+	if n := quits.Load(); n != 0 {
+		t.Errorf("release called Quit %d times", n)
+	}
+
+	s := server(t, r.admin)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/admin/quit", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+r.token())
+	resp, err := s.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body := readAll(t, resp.Body)
+	close(answered)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(body) != `{"status":"ok"}` {
+		t.Errorf("quit: %d %q", resp.StatusCode, body)
+	}
+	s.Close() // waits for the handler, and so for Quit
+	if n := quits.Load(); n != 1 {
+		t.Errorf("Quit was called %d times, want 1", n)
+	}
 }
 
 func TestAdminMacro(t *testing.T) {

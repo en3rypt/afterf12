@@ -27,7 +27,10 @@ export function mount(root, { api }) {
   const address = el('p', { class: 'address fill' });
   const countdown = el('p', { class: 'dim' });
   const code = el('div', { class: 'stack fill', hidden: true }, qr, address, countdown);
-  const paired = el('p', { role: 'status', hidden: true });
+  const connected = el('p', {});
+  const paired = el('div', { role: 'status', hidden: true },
+    connected,
+    el('p', {}, `To come back here later, use the menu bar icon or open ${document.documentElement.dataset.name} again.`));
   const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: newCode }, 'Show code');
   const codeError = el('p', { class: 'error', role: 'alert' });
   const list = el('ul', { class: 'list' });
@@ -103,7 +106,7 @@ export function mount(root, { api }) {
         if (status === 'paired') {
           stop();
           code.hidden = true;
-          paired.textContent = `${device.name} is connected.`;
+          connected.textContent = `${device.name} is connected.`;
           paired.hidden = false;
           loadDevices();
           return;

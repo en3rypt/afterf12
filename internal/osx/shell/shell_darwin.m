@@ -24,10 +24,23 @@
 }
 @end
 
+@interface DeckShellDelegate : NSObject <NSApplicationDelegate>
+@end
+
+@implementation DeckShellDelegate
+// The user opened the app again. Without room, the menu bar item is hidden, and
+// this is then the only way in.
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible {
+	deckShellClicked("reopen");
+	return NO;
+}
+@end
+
 // Used on the main thread only. A menu item does not keep its target, so this
 // does.
 static NSStatusItem *statusItem;
 static DeckShellTarget *target;
+static DeckShellDelegate *delegate; // the application does not keep it
 
 int deckShellOnMainThread(void) {
 	return pthread_main_np() != 0;
@@ -57,13 +70,26 @@ static NSImage *icon(BOOL filled) {
 	return image;
 }
 
-void deckShellSetup(void) {
+void deckShellSetup(const char *productName) {
 	@autoreleasepool {
+		NSString *name = [NSString stringWithUTF8String:productName];
 		[NSApplication sharedApplication];
 		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+		delegate = [[DeckShellDelegate alloc] init];
+		NSApp.delegate = delegate;
 		target = [[DeckShellTarget alloc] init];
 		statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+		statusItem.autosaveName = @"main"; // keeps the place the user drags it to
 		statusItem.button.image = icon(NO);
+		statusItem.button.toolTip = name;
+		statusItem.button.accessibilityLabel = name;
+	}
+}
+
+int deckShellReopen(void) {
+	@autoreleasepool {
+		DeckShellDelegate *fresh = [[DeckShellDelegate alloc] init];
+		return [fresh applicationShouldHandleReopen:NSApp hasVisibleWindows:NO];
 	}
 }
 

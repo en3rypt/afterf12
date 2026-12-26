@@ -95,6 +95,25 @@ func TestClickedRunsInGoroutine(t *testing.T) {
 	}
 }
 
+// The delegate is asked directly: nothing is shown and no loop runs.
+func TestReopenCallsMenu(t *testing.T) {
+	old := onMenuClick
+	t.Cleanup(func() { onMenuClick = old })
+	got := make(chan string, 1)
+	onMenuClick = func(id string) { got <- id }
+	if reopen() {
+		t.Error("AppKit is told to go on with the reopen")
+	}
+	select {
+	case id := <-got:
+		if id != platform.MenuReopen {
+			t.Errorf("id = %q, want %q", id, platform.MenuReopen)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("onMenu was not called")
+	}
+}
+
 // The function is looked up and not called.
 func TestLockSymbolFound(t *testing.T) {
 	if !lockFound() {

@@ -43,7 +43,9 @@ type Deps struct {
 	// if this computer has no address a phone could reach.
 	PhoneURL   func() (string, error)
 	OpenEditor func()
-	Log        *slog.Logger
+	// Quit ends the program, as the menu's Quit does.
+	Quit func()
+	Log  *slog.Logger
 }
 
 // NewServer returns a server for h. It has no write timeout, because streams

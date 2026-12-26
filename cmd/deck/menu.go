@@ -123,7 +123,7 @@ func (a *app) click(id string, quit func()) {
 	switch id {
 	case menuConnect:
 		a.openEditor(pagePhones)
-	case menuOpen:
+	case menuOpen, platform.MenuReopen:
 		a.openEditor("")
 	case menuAnswer:
 		a.broker.ReleaseAll()

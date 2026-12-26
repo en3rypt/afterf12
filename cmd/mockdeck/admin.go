@@ -79,6 +79,10 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/claude/uninstall", delayed(m.claudeUninstall))
 	mux.HandleFunc("GET /admin/system", m.getSystem)
 	mux.HandleFunc("PUT /admin/system", action(maxAdminBody, m.putSystem))
+	// The mock holds no approval of Claude's and does not quit.
+	answer := delayed(func(http.ResponseWriter, *http.Request) reply { return done })
+	mux.HandleFunc("POST /admin/release", answer)
+	mux.HandleFunc("POST /admin/quit", answer)
 	return withHeaders(adminGate(mux))
 }
 

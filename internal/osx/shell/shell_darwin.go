@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"deck/internal/brand"
 	"deck/internal/platform"
 )
 
@@ -57,7 +58,9 @@ func Run(ctx context.Context, ready func(platform.UI), onMenu func(id string)) e
 		return errRunTwice
 	}
 	onMenuClick = onMenu
-	C.deckShellSetup()
+	name := C.CString(brand.Name)
+	C.deckShellSetup(name)
+	C.free(unsafe.Pointer(name))
 	loop.running.Store(true)
 
 	returned := make(chan struct{})
@@ -136,6 +139,10 @@ func deckShellClicked(itemID *C.char) {
 func clicked(id string) {
 	go onMenuClick(id)
 }
+
+// reopen does what macOS does when the user opens the app again. It reports
+// whether AppKit is to go on. Only the tests use it.
+func reopen() bool { return C.deckShellReopen() != 0 }
 
 // SetClipboard replaces the clipboard with text.
 func SetClipboard(text string) error {
