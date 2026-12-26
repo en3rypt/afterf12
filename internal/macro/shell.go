@@ -15,12 +15,15 @@ import (
 )
 
 const (
-	shellPath  = "/bin/zsh"
-	killAfter  = 3 * time.Second // from SIGTERM to SIGKILL
-	waitDelay  = 4 * time.Second
-	detachWait = 300 * time.Millisecond
-	logTail    = 64 << 10 // how much of a failed detached command's log is shown
+	shellPath = "/bin/zsh"
+	killAfter = 3 * time.Second // from SIGTERM to SIGKILL
+	waitDelay = 4 * time.Second
+	logTail   = 64 << 10 // how much of a failed detached command's log is shown
 )
+
+// detachWait is how long a detached command is watched: one that is still
+// running after it counts as started. A variable only so that a test can raise it.
+var detachWait = 300 * time.Millisecond
 
 // shell runs the script of a shell step. The script is passed on exactly as
 // written: project values reach it only through the environment.

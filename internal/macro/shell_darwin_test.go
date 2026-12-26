@@ -406,6 +406,13 @@ func TestDetachSurvivesCancel(t *testing.T) {
 }
 
 func TestDetachResult(t *testing.T) {
+	// Every command here ends by itself, so a long wait costs nothing and a slow
+	// machine cannot make one count as still running. Registered before the rig,
+	// so restored after its engine has stopped. No test of this package is
+	// parallel, so no other sees the value.
+	old := detachWait
+	t.Cleanup(func() { detachWait = old })
+	detachWait = time.Minute
 	r := newRig(t)
 	s := shell("echo broken; exit 7")
 	s.Detach = true
