@@ -96,6 +96,10 @@ func Open(dir string) (*Store, error) {
 	if err := s.openDevices(); err != nil {
 		return nil, err
 	}
+	// Only now, so that a folder of a newer version stays as it was.
+	if err := removeKeyBackups(dir); err != nil {
+		return nil, err
+	}
 	if s.hook, err = openToken(dir, hookName, hookPrefix, "\n"); err != nil {
 		return nil, err
 	}
@@ -106,7 +110,7 @@ func Open(dir string) (*Store, error) {
 }
 
 func (s *Store) openConfig() error {
-	c, ok, err := load(s.dir, configName, parseConfig)
+	c, ok, err := load(s.dir, configName, true, parseConfig)
 	if err != nil {
 		return err
 	}
@@ -116,7 +120,7 @@ func (s *Store) openConfig() error {
 }
 
 func (s *Store) openDevices() error {
-	d, ok, err := load(s.dir, devicesName, parseDevices)
+	d, ok, err := load(s.dir, devicesName, false, parseDevices)
 	if err != nil {
 		return err
 	}
@@ -183,16 +187,48 @@ func openToken(dir, name, prefix, suffix string) (string, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	if token, ok := strings.CutPrefix(strings.TrimSpace(string(data)), prefix); ok {
-		if raw, err := base64.RawURLEncoding.DecodeString(token); err == nil && len(raw) == tokenBytes {
-			return token, nil
-		}
+	if token, ok := parseToken(data, prefix); ok {
+		return token, nil
 	}
 	token := model.NewToken(tokenBytes)
-	if err := writeAtomic(dir, name, []byte(prefix+token+suffix)); err != nil {
+	if err := writeAtomic(dir, name, []byte(prefix+token+suffix), false); err != nil {
 		return "", err
 	}
 	return token, nil
+}
+
+// parseToken returns the token that follows prefix in the content of a token
+// file. ok is false if there is none.
+func parseToken(data []byte, prefix string) (token string, ok bool) {
+	token, ok = strings.CutPrefix(strings.TrimSpace(string(data)), prefix)
+	if !ok {
+		return "", false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || len(raw) != tokenBytes {
+		return "", false
+	}
+	return token, true
+}
+
+// Peek reads what a second launch needs. It changes nothing on disk.
+func Peek(dir string) (controlToken string, adminPort int) {
+	if data, err := os.ReadFile(filepath.Join(dir, controlName)); err == nil {
+		controlToken, _ = parseToken(data, "")
+	}
+	var head struct {
+		Settings struct {
+			AdminPort int `json:"adminPort"`
+		} `json:"settings"`
+	}
+	adminPort = defaultAdminPort
+	data, err := os.ReadFile(filepath.Join(dir, configName))
+	if err == nil && json.Unmarshal(data, &head) == nil {
+		if p := head.Settings.AdminPort; p >= minPort && p <= maxPortNum {
+			adminPort = p
+		}
+	}
+	return controlToken, adminPort
 }
 
 // Fresh reports whether there is no config.json yet.
@@ -244,7 +280,7 @@ func (s *Store) saveConfig(c model.Config, rev int) ([]byte, int, []func(model.C
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	if err := writeJSON(s.dir, configName, c); err != nil {
+	if err := writeJSON(s.dir, configName, c, true); err != nil {
 		return nil, 0, nil, err
 	}
 	s.config = data
@@ -345,7 +381,7 @@ func (s *Store) deviceIndex(id string) int {
 // writeDevices writes next and then makes it current. It must be called with
 // s.mu held, or before the Store is shared.
 func (s *Store) writeDevices(next devicesFile) error {
-	if err := writeJSON(s.dir, devicesName, next); err != nil {
+	if err := writeJSON(s.dir, devicesName, next, false); err != nil {
 		return err
 	}
 	s.devices = next

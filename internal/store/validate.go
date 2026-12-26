@@ -27,6 +27,7 @@ const (
 	msgTooLong            = "Too long"
 	msgDash               = "Can't start with a dash"
 	msgTooMany            = "Too many"
+	msgNoProfile          = "Add at least one profile"
 	msgNoPage             = "Add at least one page"
 	msgSlotTaken          = "Slot is taken"
 	msgBadSlot            = "Not a valid slot"
@@ -48,6 +49,7 @@ const (
 
 const (
 	maxName      = 40
+	maxShortcut  = 200
 	maxLabel     = 40
 	maxPrompt    = 5000
 	maxScript    = 10000
@@ -76,6 +78,9 @@ type validator struct {
 
 // Validate returns the first problem of c in file order, or nil.
 func Validate(c model.Config) *ValidationError {
+	if c.Version != model.ConfigVersion {
+		return invalid("version", msgUnknownValue)
+	}
 	v := validator{projects: ids{}, prompts: ids{}, profiles: ids{}, macros: ids{}, keys: ids{}}
 	for _, p := range c.Projects {
 		v.projects[p.ID] = true
@@ -122,8 +127,11 @@ func (v *validator) settings(c model.Config) *ValidationError {
 	if s.Port == s.AdminPort {
 		return invalid("settings.adminPort", msgPortsDiffer)
 	}
+	if len(s.ExtraHosts) > maxHosts {
+		return invalid("settings.extraHosts", msgTooMany)
+	}
 	for i, h := range s.ExtraHosts {
-		if i >= maxHosts || !validHost(h) {
+		if !validHost(h) {
 			return invalid(fmt.Sprintf("settings.extraHosts[%d]", i), msgBadHost)
 		}
 	}
@@ -169,6 +177,20 @@ func nameProblem(name string) string {
 		return msgNoName
 	case n > maxName:
 		return msgLong
+	}
+	return ""
+}
+
+// shortcutProblem checks the name of a shortcut. It is saved as written, because
+// it must match the shortcut exactly.
+func shortcutProblem(name string) string {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return msgNoName
+	case utf8.RuneCountInString(name) > maxShortcut:
+		return msgTooLong
+	case strings.HasPrefix(name, "-"):
+		return msgDash
 	}
 	return ""
 }
@@ -298,7 +320,7 @@ func (v *validator) promptList(c model.Config) *ValidationError {
 func (v *validator) profileList(c model.Config) *ValidationError {
 	switch {
 	case len(c.Profiles) == 0:
-		return invalid("profiles", msgNoPage)
+		return invalid("profiles", msgNoProfile)
 	case len(c.Profiles) > model.MaxProfiles:
 		return invalid("profiles", msgTooMany)
 	}
@@ -460,19 +482,27 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 	if !known {
 		return invalid(path+".type", msgBadAction)
 	}
+	needsPrompt := a.Type == model.ActClaudeNew && a.Mode == model.ModeBackground
+	noPrompt := msgMissing
+	if needsPrompt {
+		takes["prompt"], noPrompt = required, msgNoPrompt
+	}
 	return checkFields(path, []field{
 		{"app", a.App != "", msgMissing, nil},
 		{"url", a.URL != "", msgNoAddress, func() string { return urlProblem(a.URL, false) }},
 		{"macro", a.Macro != "", msgMissing, func() string { return refProblem(a.Macro, v.macros) }},
 		{"op", a.Op != "", msgMissing, func() string { return opProblem(a.Op) }},
 		{"text", a.Text != "", msgNoText, func() string { return clipboardProblem(a.Text) }},
-		{"name", a.Name != "", msgNoName, func() string { return nameProblem(a.Name) }},
+		{"name", a.Name != "", msgNoName, func() string { return shortcutProblem(a.Name) }},
 		{"page", a.Page != "", msgMissing, func() string { return refProblem(a.Page, pages) }},
 		{"profile", a.Profile != "", msgMissing, func() string { return refProblem(a.Profile, v.profiles) }},
 		{"project", a.Project != "", msgMissing, func() string { return refProblem(a.Project, v.projects) }},
-		{"prompt", a.Prompt != "", msgMissing, func() string {
+		{"prompt", a.Prompt != "", noPrompt, func() string {
 			if a.Type == model.ActClaudePrompt {
 				return refProblem(a.Prompt, v.prompts)
+			}
+			if needsPrompt && strings.TrimSpace(a.Prompt) == "" {
+				return msgNoPrompt
 			}
 			return promptProblem(a.Prompt)
 		}},
@@ -554,6 +584,11 @@ func (v *validator) step(path string, s model.Step, hasProject bool) *Validation
 	if !known {
 		return invalid(path+".type", msgBadAction)
 	}
+	needsPrompt := s.Type == model.StepClaudeNew && s.Mode == model.ModeBackground
+	noPrompt := msgMissing
+	if needsPrompt {
+		takes["prompt"], noPrompt = required, msgNoPrompt
+	}
 	if utf8.RuneCountInString(s.Label) > maxLabel {
 		return invalid(path+".label", msgLong)
 	}
@@ -606,11 +641,16 @@ func (v *validator) step(path string, s model.Step, hasProject bool) *Validation
 			return ""
 		}},
 		{"text", s.Text != "", msgNoText, func() string { return then(clipboardProblem(s.Text), s.Text) }},
-		{"name", s.Name != "", msgNoName, func() string { return nameProblem(s.Name) }},
+		{"name", s.Name != "", msgNoName, func() string { return shortcutProblem(s.Name) }},
 		{"op", s.Op != "", msgMissing, func() string { return opProblem(s.Op) }},
 		{"value", s.Value != nil, msgMissing, nil},
 		{"project", s.Project != "", msgMissing, func() string { return refProblem(s.Project, v.projects) }},
-		{"prompt", s.Prompt != "", msgMissing, func() string { return then(promptProblem(s.Prompt), s.Prompt) }},
+		{"prompt", s.Prompt != "", noPrompt, func() string {
+			if needsPrompt && strings.TrimSpace(s.Prompt) == "" {
+				return msgNoPrompt
+			}
+			return then(promptProblem(s.Prompt), s.Prompt)
+		}},
 		{"mode", s.Mode != "", msgMissing, func() string { return modeProblem(s.Mode) }},
 	}, takes)
 }

@@ -63,10 +63,23 @@ func restrictFiles(dir string) error {
 	return nil
 }
 
+// removeKeyBackups deletes the backups of the files that hold keys and tokens.
+// Such a backup could bring back a removed phone or an old token.
+func removeKeyBackups(dir string) error {
+	for _, name := range []string{devicesName, hookName, controlName} {
+		err := os.Remove(filepath.Join(dir, name+bakSuffix))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 // load reads and parses the file name. ok is false if there is no usable
-// content. A file that does not parse is moved aside and its backup is used
-// instead. A file from a newer version is left alone and gives ErrNewer.
-func load[T any](dir, name string, parse func([]byte) (T, error)) (value T, ok bool, err error) {
+// content. A file that does not parse is moved aside and, if backup is true, its
+// backup is used instead. A file from a newer version is left alone and gives
+// ErrNewer.
+func load[T any](dir, name string, backup bool, parse func([]byte) (T, error)) (value T, ok bool, err error) {
 	var none T
 	path := filepath.Join(dir, name)
 	data, err := os.ReadFile(path)
@@ -86,16 +99,19 @@ func load[T any](dir, name string, parse func([]byte) (T, error)) (value T, ok b
 
 	// The backup is read before anything is moved, so that a newer backup
 	// leaves the folder as it was.
-	backup, err := os.ReadFile(path + bakSuffix)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return none, false, err
-	}
-	if err == nil {
-		v, berr := parse(backup)
-		if errors.Is(berr, ErrNewer) {
-			return none, false, fmt.Errorf("%s: %w", name+bakSuffix, ErrNewer)
+	var previous []byte
+	if backup {
+		previous, err = os.ReadFile(path + bakSuffix)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return none, false, err
 		}
-		value, ok = v, berr == nil
+		if err == nil {
+			v, berr := parse(previous)
+			if errors.Is(berr, ErrNewer) {
+				return none, false, fmt.Errorf("%s: %w", name+bakSuffix, ErrNewer)
+			}
+			value, ok = v, berr == nil
+		}
 	}
 
 	broken := fmt.Sprintf("%s%s%d", path, brokenSuffix, time.Now().Unix())
@@ -110,24 +126,25 @@ func load[T any](dir, name string, parse func([]byte) (T, error)) (value T, ok b
 		return none, false, nil
 	}
 	slog.Warn("store: file is unusable, using the backup", "file", name, "movedTo", filepath.Base(broken), "err", perr)
-	if err := writeAtomic(dir, name, backup); err != nil {
+	if err := writeAtomic(dir, name, previous, backup); err != nil {
 		return none, false, err
 	}
 	return value, true, nil
 }
 
 // writeJSON writes v to the file name as indented JSON.
-func writeJSON(dir, name string, v any) error {
+func writeJSON(dir, name string, v any, keep bool) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	return writeAtomic(dir, name, append(data, '\n'))
+	return writeAtomic(dir, name, append(data, '\n'), keep)
 }
 
-// writeAtomic replaces the file name with data and keeps the previous content
-// as name.bak. At every moment the file is either the old or the new one.
-func writeAtomic(dir, name string, data []byte) error {
+// writeAtomic replaces the file name with data and, if keep is true, keeps the
+// previous content as name.bak. At every moment the file is either the old or
+// the new one.
+func writeAtomic(dir, name string, data []byte, keep bool) error {
 	path := filepath.Join(dir, name)
 	temp, err := writeTemp(dir, name, data)
 	if err != nil {
@@ -135,24 +152,36 @@ func writeAtomic(dir, name string, data []byte) error {
 	}
 	defer os.Remove(temp) // does nothing after the rename
 
-	old, err := os.ReadFile(path)
-	switch {
-	case err == nil:
-		bak, err := writeTemp(dir, name+bakSuffix, old)
-		if err != nil {
+	if keep {
+		if err := keepBackup(dir, name); err != nil {
 			return err
 		}
-		if err := os.Rename(bak, path+bakSuffix); err != nil {
-			os.Remove(bak)
-			return err
-		}
-	case !errors.Is(err, fs.ErrNotExist):
-		return err
 	}
 	if err := os.Rename(temp, path); err != nil {
 		return err
 	}
 	syncDir(dir)
+	return nil
+}
+
+// keepBackup copies the file name, if it exists, to name.bak.
+func keepBackup(dir, name string) error {
+	path := filepath.Join(dir, name)
+	old, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	bak, err := writeTemp(dir, name+bakSuffix, old)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(bak, path+bakSuffix); err != nil {
+		os.Remove(bak)
+		return err
+	}
 	return nil
 }
 

@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -280,12 +281,11 @@ func TestBrokenUsesBackup(t *testing.T) {
 		}
 		write(t, dir, "devices.json", "{")
 		again := open(t, dir)
-		d := again.Devices()
-		if len(d) != 1 || d[0].ID != "d_1" || again.Inst() != s.Inst() {
-			t.Fatalf("backup not used: %d devices", len(d))
+		if d := again.Devices(); len(d) != 0 || again.Inst() == s.Inst() {
+			t.Fatalf("devices were not started again: %d devices", len(d))
 		}
 		if len(brokenFiles(t, dir, "devices.json")) != 1 || !exists(dir, "devices.json") {
-			t.Fatal("broken file not moved, or backup not restored")
+			t.Fatal("broken file not moved, or no new one written")
 		}
 	})
 }
@@ -337,6 +337,9 @@ func TestNewerRefused(t *testing.T) {
 				t.Fatal("the newer file was touched")
 			}
 		})
+		if name != configName {
+			continue // only config.json has a backup
+		}
 		t.Run(name+" backup", func(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, name, "{")
@@ -408,7 +411,7 @@ func TestModes(t *testing.T) {
 				t.Errorf("%s: mode %v, %v", e.Name(), info.Mode(), err)
 			}
 		}
-		want := []string{"config.json", "config.json.bak", "control.token", "devices.json", "devices.json.bak", "hook.hdr"}
+		want := []string{"config.json", "config.json.bak", "control.token", "devices.json", "hook.hdr"}
 		if !slices.Equal(names, want) {
 			t.Fatalf("files: %v", names)
 		}
@@ -552,4 +555,201 @@ func TestDeleteDevice(t *testing.T) {
 	if len(got) != 1 || got[0].ID != "d_2" {
 		t.Fatalf("%d devices after reopening", len(got))
 	}
+}
+
+func TestSaveRefusesVersion(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	save(t, s, defaults(t))
+	before := read(t, dir, "config.json")
+
+	c, rev := s.Config()
+	c.Version = 2
+	_, err := s.SaveConfig(c, rev)
+	var verr *ValidationError
+	if !errors.As(err, &verr) || verr.Error() != "version: Unknown value" {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	if read(t, dir, "config.json") != before || exists(dir, "config.json.bak") {
+		t.Fatal("a refused save wrote something")
+	}
+	if open(t, dir).Fresh() {
+		t.Fatal("the configuration is lost")
+	}
+}
+
+func TestNoDeviceBackup(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	removed := device("d_1")
+	for _, d := range []model.Device{removed, device("d_2")} {
+		if err := s.PutDevice(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteDevice(removed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutDevice(device("d_3")); err != nil {
+		t.Fatal(err)
+	}
+	if exists(dir, "devices.json.bak") {
+		t.Fatal("devices.json has a backup")
+	}
+	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), removed.Key) {
+			t.Errorf("the removed key is in %s", e.Name())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBrokenDevices(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	if err := s.PutDevice(device("d_1")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "devices.json.bak", read(t, dir, "devices.json"))
+	write(t, dir, "devices.json", "{")
+
+	again := open(t, dir)
+	if len(again.Devices()) != 0 || again.Inst() == "" || again.Inst() == s.Inst() {
+		t.Fatal("devices were not started again")
+	}
+	if _, ok := again.DeviceKey("d_1"); ok {
+		t.Fatal("a device of the backup has a key")
+	}
+	broken := brokenFiles(t, dir, "devices.json")
+	if len(broken) != 1 || read(t, dir, filepath.Base(broken[0])) != "{" {
+		t.Fatalf("broken files: %v", broken)
+	}
+	if exists(dir, "devices.json.bak") {
+		t.Fatal("devices.json.bak is still there")
+	}
+}
+
+func TestOldBackupsRemoved(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	save(t, s, defaults(t))
+	save(t, s, defaults(t))
+	old := []string{"devices.json.bak", "hook.hdr.bak", "control.token.bak"}
+	for _, name := range old {
+		write(t, dir, name, "old")
+	}
+	open(t, dir)
+	for _, name := range old {
+		if exists(dir, name) {
+			t.Errorf("%s is still there", name)
+		}
+	}
+	if !exists(dir, "config.json.bak") {
+		t.Error("config.json.bak is gone")
+	}
+}
+
+func TestPeek(t *testing.T) {
+	type file struct {
+		content  string
+		modified time.Time
+	}
+	snapshot := func(t *testing.T, dir string) map[string]file {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]file{}
+		for _, e := range entries {
+			info, err := e.Info()
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := file{modified: info.ModTime()}
+			if !e.IsDir() {
+				f.content = read(t, dir, e.Name())
+			}
+			files[e.Name()] = f
+		}
+		return files
+	}
+	// peek runs Peek and checks that the folder stays exactly as it was.
+	peek := func(t *testing.T, dir string) (string, int) {
+		t.Helper()
+		write(t, dir, ".config.json.tmp-123", "half written")
+		past := time.Now().Add(-time.Hour)
+		for name := range snapshot(t, dir) {
+			if err := os.Chtimes(filepath.Join(dir, name), past, past); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := snapshot(t, dir)
+		token, port := Peek(dir)
+		if after := snapshot(t, dir); !reflect.DeepEqual(after, before) {
+			t.Error("Peek changed the folder")
+		}
+		return token, port
+	}
+	// prepared returns a folder with a saved configuration on admin port 50000.
+	prepared := func(t *testing.T) (string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		s := open(t, dir)
+		c := defaults(t)
+		c.Settings.AdminPort = 50000
+		save(t, s, c)
+		return dir, s.ControlToken()
+	}
+
+	t.Run("normal", func(t *testing.T) {
+		dir, want := prepared(t)
+		if token, port := peek(t, dir); token != want || port != 50000 {
+			t.Fatalf("token matches: %v, port %d", token == want, port)
+		}
+	})
+	t.Run("empty folder", func(t *testing.T) {
+		dir := t.TempDir()
+		if token, port := Peek(dir); token != "" || port != 47801 {
+			t.Fatalf("token empty: %v, port %d", token == "", port)
+		}
+		if files := snapshot(t, dir); len(files) != 0 {
+			t.Fatalf("Peek made %d files", len(files))
+		}
+	})
+	t.Run("damaged config", func(t *testing.T) {
+		dir, want := prepared(t)
+		write(t, dir, "config.json", `{"settings":{"adminPort":50000`)
+		if token, port := peek(t, dir); token != want || port != 47801 {
+			t.Fatalf("token matches: %v, port %d", token == want, port)
+		}
+	})
+	t.Run("port out of range", func(t *testing.T) {
+		for _, bad := range []string{"0", "1023", "65536"} {
+			dir, _ := prepared(t)
+			write(t, dir, "config.json", `{"settings":{"adminPort":`+bad+`}}`)
+			if _, port := peek(t, dir); port != 47801 {
+				t.Errorf("%s: port %d", bad, port)
+			}
+		}
+	})
+	t.Run("damaged token", func(t *testing.T) {
+		for _, bad := range []string{"", "short", "not base64!"} {
+			dir, _ := prepared(t)
+			write(t, dir, "control.token", bad)
+			if token, port := peek(t, dir); token != "" || port != 50000 {
+				t.Errorf("%q: token empty: %v, port %d", bad, token == "", port)
+			}
+		}
+	})
 }

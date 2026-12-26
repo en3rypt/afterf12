@@ -146,6 +146,11 @@ func TestValidateTable(t *testing.T) {
 	yes := true
 
 	cases := []testCase{
+		// version
+		{"version 0", func(c *model.Config) { c.Version = 0 }, "version", unknown},
+		{"version 2", func(c *model.Config) { c.Version = 2 }, "version", unknown},
+		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 2, 1 }, "version", unknown},
+
 		// any id
 		{"bad id", func(c *model.Config) { c.Projects[0].ID = "Web" }, "projects[0].id", "Not a valid ID"},
 		{"long id", func(c *model.Config) { c.Prompts[0].ID = a(33) }, "prompts[0].id", "Not a valid ID"},
@@ -163,7 +168,19 @@ func TestValidateTable(t *testing.T) {
 		{"long name", func(c *model.Config) { c.Macros[0].Name = a(41) }, "macros[0].name", long40},
 		{"40 characters and spaces", func(c *model.Config) { c.Profiles[0].Name = " " + strings.Repeat("é", 40) + " " }, "", ""},
 		{"page name", func(c *model.Config) { c.Profiles[0].Pages[0].Name = "" }, "profiles[0].pages[0].name", "Enter a name"},
-		{"shortcut name long", func(c *model.Config) { act(c, kShortcut).Name = a(41) }, actPath(kShortcut, "name"), long40},
+
+		// shortcut names
+		{"shortcut name of 41", func(c *model.Config) { act(c, kShortcut).Name = a(41) }, "", ""},
+		{"shortcut name of 200", func(c *model.Config) { act(c, kShortcut).Name = strings.Repeat("é", 200) }, "", ""},
+		{"shortcut name blank", func(c *model.Config) { act(c, kShortcut).Name = "  " }, actPath(kShortcut, "name"), "Enter a name"},
+		{"shortcut name of 201", func(c *model.Config) { act(c, kShortcut).Name = a(201) }, actPath(kShortcut, "name"), "Too long"},
+		{"shortcut name with a dash", func(c *model.Config) { act(c, kShortcut).Name = "-x" },
+			actPath(kShortcut, "name"), "Can't start with a dash"},
+		{"shortcut step of 41", only(0, model.Step{Type: model.StepShortcut, Name: a(41)}), "", ""},
+		{"shortcut step blank", only(0, model.Step{Type: model.StepShortcut, Name: "  "}), stepPath(0, "name"), "Enter a name"},
+		{"shortcut step of 201", only(0, model.Step{Type: model.StepShortcut, Name: a(201)}), stepPath(0, "name"), "Too long"},
+		{"shortcut step with a dash", only(0, model.Step{Type: model.StepShortcut, Name: "-x"}),
+			stepPath(0, "name"), "Can't start with a dash"},
 
 		// ports
 		{"low port", func(c *model.Config) { c.Settings.Port = 1023 }, "settings.port", "Choose a port from 1024 to 65535"},
@@ -183,7 +200,8 @@ func TestValidateTable(t *testing.T) {
 		{"hyphen host", hosts("-mac"), "settings.extraHosts[0]", host},
 		{"bad address", hosts("300.1.1.1"), "settings.extraHosts[0]", host},
 		{"ten hosts", hosts(strings.Fields(strings.Repeat("h ", 10))...), "", ""},
-		{"eleven hosts", hosts(strings.Fields(strings.Repeat("h ", 11))...), "settings.extraHosts[10]", host},
+		{"eleven hosts", hosts(strings.Fields(strings.Repeat("h ", 11))...), "settings.extraHosts", "Too many"},
+		{"count before hosts", hosts(strings.Fields(strings.Repeat("- ", 11))...), "settings.extraHosts", "Too many"},
 
 		// full paths
 		{"relative project", func(c *model.Config) { c.Projects[0].Path = "Work" }, "projects[0].path", "Enter a full path"},
@@ -205,10 +223,25 @@ func TestValidateTable(t *testing.T) {
 			only(0, model.Step{Type: model.StepClaudeNew, Project: "web", Prompt: "-x", Mode: model.ModeBackground}),
 			stepPath(0, "prompt"), "Can't start with a dash"},
 
+		// background sessions need a prompt
+		{"new: background without prompt", func(c *model.Config) { act(c, kNew).Mode, act(c, kNew).Prompt = model.ModeBackground, "" },
+			actPath(kNew, "prompt"), "Enter the prompt"},
+		{"new: background blank prompt", func(c *model.Config) { act(c, kNew).Mode, act(c, kNew).Prompt = model.ModeBackground, " \n " },
+			actPath(kNew, "prompt"), "Enter the prompt"},
+		{"new: background with prompt", func(c *model.Config) { act(c, kNew).Mode = model.ModeBackground }, "", ""},
+		{"new step: background without prompt",
+			only(0, model.Step{Type: model.StepClaudeNew, Project: "web", Mode: model.ModeBackground}),
+			stepPath(0, "prompt"), "Enter the prompt"},
+		{"new step: background blank prompt",
+			only(0, model.Step{Type: model.StepClaudeNew, Project: "web", Prompt: "  ", Mode: model.ModeBackground}),
+			stepPath(0, "prompt"), "Enter the prompt"},
+		{"new step: background with prompt",
+			only(0, model.Step{Type: model.StepClaudeNew, Project: "web", Prompt: "Go", Mode: model.ModeBackground}), "", ""},
+
 		// lists
 		{"eight profiles", tooManyProfiles(8), "", ""},
 		{"nine profiles", tooManyProfiles(9), "profiles", "Too many"},
-		{"no profile", func(c *model.Config) { c.Profiles = nil }, "profiles", "Add at least one page"},
+		{"no profiles", func(c *model.Config) { c.Profiles = nil }, "profiles", "Add at least one profile"},
 		{"ten pages", pages(10), "", ""},
 		{"eleven pages", pages(11), "profiles[1].pages", "Too many"},
 		{"no page", func(c *model.Config) { c.Profiles[1].Pages = nil }, "profiles[1].pages", "Add at least one page"},
