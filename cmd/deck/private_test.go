@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,8 +41,8 @@ const (
 var errTest = errors.New("made to fail")
 
 // fakeTailscale stands in for the user's Tailscale. Like the real package, Off
-// removes only the rule the latest Rule or On asked about, and On refuses while
-// the port has any other rule, one under an old name too.
+// removes only the rule the latest Rule or On asked about, On refuses while the
+// port has any other rule, and our rule under an old name is not counted.
 type fakeTailscale struct {
 	info                             tailnet.Info
 	infoErr, ruleErr, onErr, offErr  error
@@ -50,13 +52,31 @@ type fakeTailscale struct {
 	noRule, foreignAfterOn, setsRule bool // what On does besides
 	reaches                          int  // the local port some rule leads to
 	onOn, onOff                      func()
+	stuck                            bool // no command ends by itself
+	stuckLive                        int  // stuck commands that had time when they began
 
 	askedName   string
 	askedTarget int
 	changes     []string // every On and Off
 }
 
-func (f *fakeTailscale) Info(context.Context) (tailnet.Info, error) { return f.info, f.infoErr }
+// run is what every command does first.
+func (f *fakeTailscale) run(ctx context.Context) error {
+	if f.stuck {
+		if ctx.Err() == nil {
+			f.stuckLive++
+		}
+		<-ctx.Done()
+	}
+	return ctx.Err()
+}
+
+func (f *fakeTailscale) Info(ctx context.Context) (tailnet.Info, error) {
+	if err := f.run(ctx); err != nil {
+		return tailnet.Info{}, err
+	}
+	return f.info, f.infoErr
+}
 
 func (f *fakeTailscale) rule(name string, phonePort int) tailnet.Rule {
 	switch {
@@ -66,11 +86,16 @@ func (f *fakeTailscale) rule(name string, phonePort int) tailnet.Rule {
 		return tailnet.RuleNone
 	case f.serving == name && f.target == phonePort:
 		return tailnet.RuleOurs
+	case f.serving != name && f.target == phonePort: // left from an old name
+		return tailnet.RuleNone
 	}
 	return tailnet.RuleOther
 }
 
-func (f *fakeTailscale) Rule(_ context.Context, name string, phonePort int) (tailnet.Rule, error) {
+func (f *fakeTailscale) Rule(ctx context.Context, name string, phonePort int) (tailnet.Rule, error) {
+	if err := f.run(ctx); err != nil {
+		return tailnet.RuleNone, err
+	}
 	if name == "" {
 		return tailnet.RuleNone, errTest
 	}
@@ -81,14 +106,20 @@ func (f *fakeTailscale) Rule(_ context.Context, name string, phonePort int) (tai
 	return f.rule(name, phonePort), nil
 }
 
-func (f *fakeTailscale) Reaches(_ context.Context, port int) (bool, error) {
+func (f *fakeTailscale) Reaches(ctx context.Context, port int) (bool, error) {
+	if err := f.run(ctx); err != nil {
+		return false, err
+	}
 	return f.reaches == port, nil
 }
 
-func (f *fakeTailscale) On(_ context.Context, phonePort int) error {
+func (f *fakeTailscale) On(ctx context.Context, phonePort int) error {
 	f.changes = append(f.changes, "on "+strconv.Itoa(phonePort))
 	if f.onOn != nil {
 		f.onOn()
+	}
+	if err := f.run(ctx); err != nil {
+		return err
 	}
 	f.askedName, f.askedTarget = f.info.Name, phonePort
 	if f.rule(f.info.Name, phonePort) == tailnet.RuleOther {
@@ -101,10 +132,13 @@ func (f *fakeTailscale) On(_ context.Context, phonePort int) error {
 	return f.onErr
 }
 
-func (f *fakeTailscale) Off(context.Context) error {
+func (f *fakeTailscale) Off(ctx context.Context) error {
 	f.changes = append(f.changes, "off")
 	if f.onOff != nil {
 		f.onOff()
+	}
+	if err := f.run(ctx); err != nil {
+		return err
 	}
 	if f.offErr != nil {
 		return f.offErr
@@ -202,18 +236,36 @@ func (r *privateRig) restart(open bool) {
 			}
 			return r.ts
 		},
-		log: log,
+		log:     log,
+		workers: &sync.WaitGroup{},
+		mu:      make(chan struct{}, 1),
 	}
+	var end context.CancelFunc
+	r.p.ctx, end = context.WithCancel(context.Background())
+	p := r.p
+	r.t.Cleanup(func() {
+		end()
+		p.workers.Wait()
+	})
 	if open {
 		r.phone.start(len(r.store.Devices()) > 0)
 	}
 }
 
+// set makes a change, waits for it and returns the view that follows.
 func (r *privateRig) set(on bool) model.PrivateView {
 	r.t.Helper()
-	view, err := r.p.Set(r.t.Context(), on)
-	if err != nil {
-		r.t.Fatal(err)
+	r.start(on)
+	r.p.workers.Wait()
+	return r.view()
+}
+
+// start makes a change and does not wait for it.
+func (r *privateRig) start(on bool) model.PrivateView {
+	r.t.Helper()
+	view := r.p.Set(on)
+	if view.State != stateWorking || view.Address != "" || view.Message != "" {
+		r.t.Errorf("Set answered %+v", view)
 	}
 	return view
 }
@@ -274,6 +326,35 @@ func (r *privateRig) wantChanges(changes ...string) {
 	}
 }
 
+// wantRule checks the recorded rule. A port of 0 means there is none.
+func (r *privateRig) wantRule(name string, port int) {
+	r.t.Helper()
+	rule, ok := r.store.PrivateRule()
+	if ok != (port != 0) || rule != (store.PrivateRule{Name: name, Port: port}) {
+		r.t.Errorf("recorded %+v, %v; want %q, %d", rule, ok, name, port)
+	}
+}
+
+// setAside makes the file name impossible to write. The function it returns puts
+// the file back as it was.
+func (r *privateRig) setAside(name string) func() {
+	r.t.Helper()
+	path := filepath.Join(r.dir, name)
+	if err := os.Rename(path, path+".aside"); err != nil {
+		r.t.Fatal(err)
+	}
+	r.inTheWay(name)
+	return func() {
+		r.t.Helper()
+		if err := os.RemoveAll(path); err != nil {
+			r.t.Fatal(err)
+		}
+		if err := os.Rename(path+".aside", path); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
+
 // inTheWay makes the file name of the data folder impossible to write.
 func (r *privateRig) inTheWay(name string) {
 	r.t.Helper()
@@ -301,6 +382,7 @@ func TestPrivateOn(t *testing.T) {
 	// The rule is set before anything changes here.
 	r.ts.onOn = func() {
 		r.wantStored(false, "")
+		r.wantRule(tailName, r.port)
 		r.wantPhones(true)
 		if r.p.Host() != "" || !r.phone.network {
 			t.Error("changed before the rule was there")
@@ -323,6 +405,7 @@ func TestPrivateOn(t *testing.T) {
 	}
 	r.wantChanges("on PORT")
 	r.wantStored(true, tailName)
+	r.wantRule(tailName, r.port)
 	r.wantPhones(false)
 	if r.p.Host() != tailHost || r.phone.network || r.phone.listener == nil {
 		t.Errorf("host %q, open to the network: %v", r.p.Host(), r.phone.network)
@@ -336,34 +419,47 @@ func TestPrivateOn(t *testing.T) {
 	r.wantNoNameInLog()
 }
 
-// A step that fails before the choice is stored removes our rule again and
-// changes nothing else.
+// A step that fails before the choice is stored removes our rule again, and the
+// connection stays off. The phones are removed just before the choice is stored,
+// so only a failure to store it takes them.
 func TestPrivateOnFailsClean(t *testing.T) {
 	for name, c := range map[string]struct {
-		fail    func(r *privateRig)
-		state   string
-		message string
-		changes []string
+		fail     func(r *privateRig)
+		state    string
+		message  string
+		changes  []string
+		gone     bool // the phones
+		recorded bool // the rule, afterwards
 	}{
-		"no Tailscale":  {func(r *privateRig) { r.gone = true }, stateMissing, "", nil},
-		"no answer":     {func(r *privateRig) { r.ts.infoErr = errTest }, stateStopped, "", nil},
-		"not running":   {func(r *privateRig) { r.ts.info.Running = false }, stateStopped, "", nil},
-		"no HTTPS":      {func(r *privateRig) { r.ts.info.HTTPS = false }, stateNoHTTPS, "", nil},
-		"no name":       {func(r *privateRig) { r.ts.info.Name = "" }, stateNoHTTPS, "", nil},
-		"no rules":      {func(r *privateRig) { r.ts.ruleErr = errTest }, stateStopped, "", nil},
-		"port is taken": {func(r *privateRig) { r.ts.foreign = true }, stateBusy, "", nil},
+		"no Tailscale":  {func(r *privateRig) { r.gone = true }, stateMissing, "", nil, false, false},
+		"no answer":     {func(r *privateRig) { r.ts.infoErr = errTest }, stateStopped, "", nil, false, false},
+		"not running":   {func(r *privateRig) { r.ts.info.Running = false }, stateStopped, "", nil, false, false},
+		"no HTTPS":      {func(r *privateRig) { r.ts.info.HTTPS = false }, stateNoHTTPS, "", nil, false, false},
+		"no name":       {func(r *privateRig) { r.ts.info.Name = "" }, stateNoHTTPS, "", nil, false, false},
+		"no rules":      {func(r *privateRig) { r.ts.ruleErr = errTest }, stateStopped, "", nil, false, false},
+		"port is taken": {func(r *privateRig) { r.ts.foreign = true }, stateBusy, "", nil, false, false},
+		"not recorded": {func(r *privateRig) { r.inTheWay("private.json") },
+			stateReady, msgFailed, nil, false, false},
 		"On fails": {func(r *privateRig) { r.ts.onErr = errTest },
-			stateReady, msgUnavailable, []string{"on PORT"}},
+			stateReady, msgUnavailable, []string{"on PORT"}, false, false},
 		"On fails after setting the rule": {func(r *privateRig) { r.ts.onErr, r.ts.setsRule = errTest, true },
-			stateReady, msgUnavailable, []string{"on PORT", "off"}},
+			stateReady, msgUnavailable, []string{"on PORT", "off"}, false, false},
 		"On sets no rule": {func(r *privateRig) { r.ts.noRule = true },
-			stateReady, msgUnavailable, []string{"on PORT"}},
+			stateReady, msgUnavailable, []string{"on PORT"}, false, false},
 		"the rule is not ours": {func(r *privateRig) { r.ts.foreignAfterOn = true },
-			stateBusy, msgUnavailable, []string{"on PORT"}},
-		"not stored": {func(r *privateRig) { r.inTheWay("private.json") },
-			stateReady, msgFailed, []string{"on PORT", "off"}},
-		"not stored, and the rule stays": {func(r *privateRig) { r.inTheWay("private.json"); r.ts.offErr = errTest },
-			stateReady, msgRuleLeft, []string{"on PORT", "off"}},
+			stateBusy, msgUnavailable, []string{"on PORT"}, false, false},
+		"phones not removed from disk": {func(r *privateRig) { r.inTheWay("devices.json") },
+			stateReady, msgFailed, []string{"on PORT", "off"}, false, false},
+		// The record cannot be removed either, so the page goes on offering to
+		// try again.
+		"not stored": {func(r *privateRig) { r.ts.onOn = func() { r.inTheWay("private.json") } },
+			stateReady, msgRuleLeft, []string{"on PORT", "off"}, true, true},
+		"not stored, and the rule stays": {func(r *privateRig) {
+			r.ts.onOn = func() { r.inTheWay("private.json") }
+			r.ts.offErr = errTest
+		}, stateReady, msgRuleLeft, []string{"on PORT", "off"}, true, true},
+		"the rule stays": {func(r *privateRig) { r.ts.onErr, r.ts.setsRule, r.ts.offErr = errTest, true, errTest },
+			stateReady, msgRuleLeft, []string{"on PORT", "off"}, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPrivateRig(t, 2)
@@ -375,7 +471,12 @@ func TestPrivateOnFailsClean(t *testing.T) {
 			}
 			r.wantChanges(c.changes...)
 			r.wantStored(false, "")
-			r.wantPhones(true)
+			r.wantPhones(!c.gone)
+			if c.recorded {
+				r.wantRule(tailName, r.port)
+			} else {
+				r.wantRule("", 0)
+			}
 			if r.p.Host() != "" || !r.phone.network || !slices.Equal(r.ports.hosts, []string{allAddresses}) {
 				t.Errorf("host %q, listened on %v", r.p.Host(), r.ports.hosts)
 			}
@@ -420,18 +521,6 @@ func TestPrivateOnFailsAfterStore(t *testing.T) {
 			t.Errorf("the next code: %q, %v, %v", got, err, r.ports.hosts)
 		}
 	})
-
-	t.Run("the phones are not removed from disk", func(t *testing.T) {
-		r := newPrivateRig(t, 2)
-		r.phone.start(true)
-		r.inTheWay("devices.json")
-		view := r.set(true)
-		if !view.On || view.State != stateOn || view.Message != msgFailed {
-			t.Errorf("view: %+v", view)
-		}
-		r.wantPhones(false)
-		r.wantNoNameInLog()
-	})
 }
 
 func TestPrivateOff(t *testing.T) {
@@ -447,8 +536,7 @@ func TestPrivateOff(t *testing.T) {
 		"no rules":                  {func(r *privateRig) { r.ts.ruleErr = errTest }, msgRuleLeft, nil},
 		"no Tailscale":              {func(r *privateRig) { r.gone = true }, msgRuleLeft, nil},
 		"not running":               {func(r *privateRig) { r.ts.info.Running = false }, "", []string{"off"}},
-		"renamed":                   {func(r *privateRig) { r.ts.info.Name = newTailName }, "", []string{"off"}},
-		"the phones stay on disk":   {func(r *privateRig) { r.inTheWay("devices.json") }, msgFailed, []string{"off"}},
+		"renamed":                   {func(r *privateRig) { r.ts.info.Name = newTailName }, "", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPrivateRig(t, 0)
@@ -530,24 +618,26 @@ func TestPrivateRepair(t *testing.T) {
 		"On fails": {func(r *privateRig) { r.ts.serving, r.ts.onErr = "", errTest },
 			msgUnavailable, []string{"on PORT"}, tailName, true, stateBroken},
 
-		// The rule under the old name goes first.
+		// The rule under the old name is left: it leads nowhere.
 		"renamed": {func(r *privateRig) { r.ts.info.Name = newTailName },
-			"", []string{"off", "on PORT"}, newTailName, false, stateOn},
+			"", []string{"on PORT"}, newTailName, false, stateOn},
 		"renamed, no rule": {func(r *privateRig) { r.ts.serving, r.ts.info.Name = "", newTailName },
 			"", []string{"on PORT"}, newTailName, false, stateOn},
 		"renamed, the old rule is not ours": {func(r *privateRig) { r.ts.foreign, r.ts.info.Name = true, newTailName },
 			msgRuleBusy, nil, tailName, true, stateBroken},
-		"renamed, the old rule stays": {func(r *privateRig) { r.ts.offErr, r.ts.info.Name = errTest, newTailName },
-			msgRuleLeft, []string{"off"}, tailName, true, stateBroken},
 		"renamed, On fails": {func(r *privateRig) { r.ts.info.Name, r.ts.onErr = newTailName, errTest },
-			msgUnavailable, []string{"off", "on PORT"}, tailName, true, stateBroken},
+			msgUnavailable, []string{"on PORT"}, tailName, true, stateBroken},
 		"renamed, On fails after setting the rule": {func(r *privateRig) {
 			r.ts.info.Name, r.ts.onErr, r.ts.setsRule = newTailName, errTest, true
-		}, msgUnavailable, []string{"off", "on PORT", "off"}, tailName, true, stateBroken},
-		"renamed, not stored": {func(r *privateRig) {
+		}, msgUnavailable, []string{"on PORT", "off"}, tailName, true, stateBroken},
+		"renamed, not recorded": {func(r *privateRig) {
 			r.ts.info.Name = newTailName
 			r.inTheWay("private.json")
-		}, msgFailed, []string{"off", "on PORT", "off"}, tailName, true, stateBroken},
+		}, msgFailed, nil, tailName, true, stateBroken},
+		"renamed, not stored": {func(r *privateRig) {
+			r.ts.info.Name = newTailName
+			r.ts.onOn = func() { r.inTheWay("private.json") }
+		}, msgFailed, []string{"on PORT", "off"}, tailName, false, stateBroken},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPrivateRig(t, 0)
@@ -757,11 +847,13 @@ func stubTailscale(t *testing.T) (bin, rule string) {
 	bin = filepath.Join(dir, "tailscale")
 	script := `#!/bin/sh
 here=$(dirname "$0")
+# While the file "hang" is there, a change of the rules does not end.
+wait() { while [ -f "$here/hang" ]; do sleep 0.05; done; }
 case "$1 $2" in
 "status --json") echo '{"BackendState":"Running","Self":{"DNSName":"` + tailName + `."},"CertDomains":["` + tailName + `"]}' ;;
 "serve status") if [ -f "$here/rule" ]; then cat "$here/rule"; else echo '{}'; fi ;;
-"serve --bg") printf '{"TCP":{"47802":{"HTTPS":true}},"Web":{"` + tailHost + `":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$4" > "$here/rule" ;;
-"serve --https=47802") rm -f "$here/rule" ;;
+"serve --bg") printf '{"TCP":{"47802":{"HTTPS":true}},"Web":{"` + tailHost + `":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$4" > "$here/rule"; wait ;;
+"serve --https=47802") wait; rm -f "$here/rule" ;;
 *) exit 1 ;;
 esac
 `
@@ -783,18 +875,39 @@ func editorToken(t *testing.T, g *agent) string {
 	return signIn(t, g.editor, editorLine.FindStringSubmatch(g.stdout.String())[3])
 }
 
-// private reads or changes the connection through the editor's API.
+// private reads the connection through the editor's API or, with a body, changes
+// it and waits until the change is done.
 func private(t *testing.T, g *agent, token, body string) model.PrivateView {
 	t.Helper()
 	if body == "" {
 		return get[model.PrivateView](t, g.editor, token, "/admin/private")
 	}
+	if view := postPrivate(t, g, token, body); view.State != stateWorking {
+		t.Fatalf("POST /admin/private: %+v", view)
+	}
+	return settled(t, g, token)
+}
+
+// postPrivate asks for a change and returns the answer.
+func postPrivate(t *testing.T, g *agent, token, body string) model.PrivateView {
+	t.Helper()
 	status, data := call(t, http.MethodPost, g.editor+"/admin/private", body, "Authorization", "Bearer "+token)
 	if status != http.StatusOK {
 		t.Fatalf("POST /admin/private: %d %s", status, data)
 	}
 	var view model.PrivateView
 	decodeInto(t, data, &view)
+	return view
+}
+
+// settled asks until no change is under way.
+func settled(t *testing.T, g *agent, token string) model.PrivateView {
+	t.Helper()
+	var view model.PrivateView
+	eventually(t, "the change is done", func() bool {
+		view = private(t, g, token, "")
+		return view.State != stateWorking
+	})
 	return view
 }
 
@@ -990,18 +1103,7 @@ func TestPrivateSurvivesRestart(t *testing.T) {
 	p := pairThroughProxy(t, first, pairOffer(t, first, token))
 	first.end()
 
-	out, errOut := &syncBuffer{}, &syncBuffer{}
-	ctx, stop := context.WithCancel(context.Background())
-	exit := make(chan int, 1)
-	go func() { exit <- run(ctx, first.args, out, errOut) }()
-	t.Cleanup(func() {
-		stop()
-		if code := <-exit; code != 0 {
-			t.Errorf("exit %d: %s", code, errOut.String())
-		}
-	})
-	eventually(t, "the second start serves", func() bool { return editorLine.MatchString(out.String()) })
-	again := &agent{t: t, editor: first.editor, phoneURL: first.phoneURL, stdout: out}
+	again := startAgain(t, first)
 	token = editorToken(t, again)
 
 	view := private(t, again, token, "")
@@ -1019,4 +1121,411 @@ func TestPrivateSurvivesRestart(t *testing.T) {
 	if view := private(t, again, token, `{"on":false}`); view.On || view.Message != "" {
 		t.Errorf("turned off after a restart: %+v", view)
 	}
+}
+
+// startAgain runs the program once more on the data folder and ports of one that
+// has ended.
+func startAgain(t *testing.T, first *agent) *agent {
+	t.Helper()
+	out, errOut := &syncBuffer{}, &syncBuffer{}
+	ctx, stop := context.WithCancel(context.Background())
+	exit := make(chan int, 1)
+	go func() { exit <- run(ctx, first.args, out, errOut) }()
+	t.Cleanup(func() {
+		stop()
+		if code := <-exit; code != 0 {
+			t.Errorf("exit %d: %s", code, errOut.String())
+		}
+	})
+	eventually(t, "the second start serves", func() bool { return editorLine.MatchString(out.String()) })
+	return &agent{t: t, data: first.data, editor: first.editor, phoneURL: first.phoneURL, stdout: out}
+}
+
+// shorten sets a time limit for one test. It must be called before the rig is
+// made, so that it is put back after the last change has ended.
+func shorten(t *testing.T, limit *time.Duration, to time.Duration) {
+	before := *limit
+	*limit = to
+	t.Cleanup(func() { *limit = before })
+}
+
+func TestLimits(t *testing.T) {
+	if changeLimit != 60*time.Second || cleanupLimit != 20*time.Second || lookLimit != 12*time.Second {
+		t.Errorf("limits: %v, %v, %v", changeLimit, cleanupLimit, lookLimit)
+	}
+}
+
+// A change answers at once, and while it runs, nothing else waits for it.
+func TestSetAnswersAtOnce(t *testing.T) {
+	r := newPrivateRig(t, 2)
+	r.phone.start(true)
+	r.ts.onOn = func() { time.Sleep(5 * time.Second) }
+
+	working := model.PrivateView{State: stateWorking, Command: tailnet.Command(r.port)}
+	atOnce := func(what string, ask func() model.PrivateView) {
+		t.Helper()
+		start := time.Now()
+		got := ask()
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("%s took %v", what, took)
+		}
+		if got != working {
+			t.Errorf("%s: %+v", what, got)
+		}
+	}
+	atOnce("Set", func() model.PrivateView { return r.p.Set(true) })
+	atOnce("View", r.view)
+	atOnce("a second Set", func() model.PrivateView { return r.p.Set(true) })
+	atOnce("a Set the other way", func() model.PrivateView { return r.p.Set(false) })
+	if !r.p.Known() {
+		t.Error("not known during a change")
+	}
+
+	r.p.workers.Wait()
+	r.wantChanges("on PORT") // the other calls started nothing
+	if view := r.view(); !view.On || view.State != stateOn || view.Message != "" {
+		t.Errorf("afterwards: %+v", view)
+	}
+}
+
+// Commands that never end: the change ends after its limit, and the cleaning up
+// has a limit of its own.
+func TestChangeLimit(t *testing.T) {
+	shorten(t, &changeLimit, 2*time.Second)
+	shorten(t, &cleanupLimit, 200*time.Millisecond)
+	r := newPrivateRig(t, 2)
+	r.phone.start(true)
+	r.ts.onOn = func() { r.ts.stuck = true }
+
+	start := time.Now()
+	r.start(true)
+	r.p.workers.Wait()
+	if took := time.Since(start); took < changeLimit || took > 30*time.Second {
+		t.Errorf("the change took %v", took)
+	}
+	if r.ts.stuckLive != 2 { // On, and the first command of the cleaning up
+		t.Errorf("%d stuck commands had time", r.ts.stuckLive)
+	}
+	r.ts.onOn, r.ts.stuck = nil, false
+	if view := r.view(); view.On || view.Message != msgRuleLeft {
+		t.Errorf("view: %+v", view)
+	}
+	r.wantRule(tailName, r.port)
+	r.wantStored(false, "")
+	r.wantPhones(true)
+}
+
+// A look ends after its limit, whatever Tailscale does.
+func TestLookLimit(t *testing.T) {
+	shorten(t, &lookLimit, 200*time.Millisecond)
+	r := newPrivateRig(t, 0)
+	r.phone.start(false)
+	r.ts.stuck = true
+	start := time.Now()
+	if view := r.view(); view.State != stateStopped {
+		t.Errorf("view: %+v", view)
+	}
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+// A change asked for while a look runs is what that look reports, and a look
+// that gets no turn in time says so without asking Tailscale.
+func TestLookAndChange(t *testing.T) {
+	shorten(t, &lookLimit, 200*time.Millisecond)
+	r := newPrivateRig(t, 0)
+	r.phone.start(false)
+	r.p.mu <- struct{}{} // another look has the turn
+	want := model.PrivateView{State: stateStopped, Command: tailnet.Command(r.port)}
+	if view := r.view(); view != want {
+		t.Errorf("no turn: %+v", view)
+	}
+	<-r.p.mu
+
+	lookLimit = time.Minute
+	r.ts.reaches = testAdminPort
+	found := r.p.find
+	r.p.find = func() tailscaleCLI {
+		r.p.find = found
+		r.p.Set(false) // asked for during this look
+		return found()
+	}
+	if view := r.view(); view.State != stateWorking {
+		t.Errorf("view: %+v", view)
+	}
+	r.p.workers.Wait()
+}
+
+// The program ends right after On, in the middle of turning on. After a restart
+// the rule is still known, and can be removed.
+func TestRuleRemembered(t *testing.T) {
+	bin, rule := stubTailscale(t)
+	hang := filepath.Join(filepath.Dir(bin), "hang")
+	if err := os.WriteFile(hang, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first := startAgent(t, "-tailscale", bin)
+	token := editorToken(t, first)
+	postPrivate(t, first, token, `{"on":true}`)
+	eventually(t, "On runs", func() bool {
+		data, err := os.ReadFile(rule)
+		return err == nil && len(data) > 0
+	})
+	first.end()
+
+	stored := func() string {
+		data, err := os.ReadFile(filepath.Join(first.data, "private.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	want := `"rule": {
+    "name": "` + tailName + `",
+    "port": ` + strconv.Itoa(first.port)
+	if got := stored(); !strings.Contains(got, want) || !strings.Contains(got, `"on": false`) {
+		t.Errorf("private.json: %s", got)
+	}
+	if err := os.Remove(hang); err != nil {
+		t.Fatal(err)
+	}
+
+	again := startAgain(t, first)
+	token = editorToken(t, again)
+	if !get[model.SystemInfo](t, again.editor, token, "/admin/system").Private {
+		t.Error("the system does not say that there is something to look at")
+	}
+	if view := private(t, again, token, ""); view.On || view.Message != msgRuleLeft {
+		t.Errorf("after a restart: %+v", view)
+	}
+	if view := private(t, again, token, `{"on":false}`); view.On || view.Message != "" || view.State != stateReady {
+		t.Errorf("tried again: %+v", view)
+	}
+	if _, err := os.Stat(rule); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the rule is still there: %v", err)
+	}
+	if got := stored(); strings.Contains(got, "rule") {
+		t.Errorf("private.json: %s", got)
+	}
+	if get[model.SystemInfo](t, again.editor, token, "/admin/system").Private {
+		t.Error("the system still says private")
+	}
+}
+
+// While the connection is being changed, in either direction, "Show code" fails
+// and the page finds the change.
+func TestShowCodeDuringChange(t *testing.T) {
+	bin, rule := stubTailscale(t)
+	hang := filepath.Join(filepath.Dir(bin), "hang")
+	g := startAgent(t, "-tailscale", bin)
+	token := editorToken(t, g)
+	const busy = "The connection is being changed. Try again in a moment."
+
+	for _, on := range []bool{true, false} {
+		if err := os.WriteFile(hang, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		body := `{"on":` + strconv.FormatBool(on) + `}`
+		postPrivate(t, g, token, body)
+		// Once the rule is being changed: turning off has switched by then.
+		eventually(t, "the command runs", func() bool {
+			if !on {
+				return !private(t, g, token, "").On
+			}
+			_, err := os.Stat(rule)
+			return err == nil
+		})
+		view := private(t, g, token, "")
+		if view.On || view.State != stateWorking || view.Address != "" || view.Message != "" {
+			t.Errorf("%s: view %+v", body, view)
+		}
+		if view := postPrivate(t, g, token, body); view.State != stateWorking {
+			t.Errorf("%s: a second time %+v", body, view)
+		}
+		if !get[model.SystemInfo](t, g.editor, token, "/admin/system").Private {
+			t.Errorf("%s: the system does not say private", body)
+		}
+		status, data := call(t, http.MethodPost, g.editor+"/admin/pair", "", "Authorization", "Bearer "+token)
+		if status != http.StatusUnprocessableEntity || !strings.Contains(string(data), busy) {
+			t.Errorf("%s: show code: %d %s", body, status, data)
+		}
+		if err := os.Remove(hang); err != nil {
+			t.Fatal(err)
+		}
+		if view := settled(t, g, token); view.On != on || view.Message != "" {
+			t.Errorf("%s: done: %+v", body, view)
+		}
+		pairOffer(t, g, token)
+	}
+}
+
+// After a restart with another port, one rule is left, for the new port, or none.
+func TestPortChanged(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		r := newPrivateRig(t, 0)
+		r.phone.start(false)
+		r.on()
+		old := r.port
+		r.port = freePort(t)
+		r.restart(true)
+		if view := r.view(); view.State != stateBroken {
+			t.Errorf("after the restart: %+v", view)
+		}
+		view := r.set(on)
+		if view.On != on || view.Message != "" {
+			t.Errorf("%v: view %+v", on, view)
+		}
+		if on {
+			r.wantChanges("off", "on PORT")
+			r.wantRule(tailName, r.port)
+			if view.State != stateOn || r.ts.serving != tailName || r.ts.target != r.port {
+				t.Errorf("the rule is %q to %d, not %d", r.ts.serving, r.ts.target, r.port)
+			}
+		} else {
+			r.wantChanges("off")
+			r.wantRule("", 0)
+			if r.ts.serving != "" {
+				t.Errorf("a rule is left, to %d (old %d)", r.ts.target, old)
+			}
+		}
+	}
+}
+
+// The rules cannot be read after On: it is said, and the rule stays recorded.
+func TestFailedOnUnreadableRules(t *testing.T) {
+	r := newPrivateRig(t, 2)
+	r.phone.start(true)
+	r.ts.onOn = func() { r.ts.ruleErr = errTest }
+	view := r.set(true)
+	if view.On || view.Message != msgRuleLeft {
+		t.Errorf("view: %+v", view)
+	}
+	r.wantRule(tailName, r.port)
+	r.wantStored(false, "")
+	r.wantPhones(true)
+	r.wantChanges("on PORT") // no Off without having read the rules
+
+	// Trying again, once they can be read.
+	r.ts.onOn, r.ts.ruleErr, r.ts.changes = nil, nil, nil
+	if view := r.set(false); view.On || view.Message != "" {
+		t.Errorf("tried again: %+v", view)
+	}
+	r.wantChanges("off")
+	r.wantRule("", 0)
+	r.wantPhones(true)
+}
+
+// With a device file that cannot be written, a switch in either direction
+// changes nothing, also after a restart.
+func TestDevicesNotWritable(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		r := newPrivateRig(t, 2)
+		r.phone.start(true)
+		if !on {
+			r.on()
+			r.pair(2)
+		}
+		putBack := r.setAside("devices.json")
+		view := r.set(on)
+		if view.On == on || view.Message != msgFailed {
+			t.Errorf("to %v: view %+v", on, view)
+		}
+		same := func() {
+			t.Helper()
+			name := ""
+			if !on {
+				name = tailName
+			}
+			r.wantStored(!on, name)
+			if n := len(r.store.Devices()); n != 2 {
+				t.Errorf("to %v: %d phones", on, n)
+			}
+			for _, id := range []string{"d_0", "d_1"} {
+				if _, ok := r.store.DeviceKey(id); !ok {
+					t.Errorf("to %v: %s lost its key", on, id)
+				}
+			}
+		}
+		same()
+		r.wantPhones(true)
+		if on {
+			r.wantChanges("on PORT", "off")
+			r.wantRule("", 0)
+		} else {
+			r.wantChanges()
+			r.wantRule(tailName, r.port)
+		}
+
+		putBack()
+		if err := r.store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if r.store, err = store.Open(r.dir); err != nil {
+			t.Fatal(err)
+		}
+		r.phone.server.Close() // frees the port, as the end of the program does
+		r.restart(true)
+		same()
+		if r.phone.network == !on {
+			t.Errorf("to %v: after a restart, open to the network: %v", on, r.phone.network)
+		}
+	}
+}
+
+// Repair after the Mac was renamed runs On at once: Off could not remove the
+// rule under the old name.
+func TestRenamedMac(t *testing.T) {
+	r := newPrivateRig(t, 0)
+	r.phone.start(false)
+	r.on()
+	r.pair(2)
+	r.ts.info.Name = newTailName
+	view := r.set(true)
+	want := model.PrivateView{On: true, State: stateOn, Address: "https://" + newTailName + ":47802", Command: tailnet.Command(r.port)}
+	if view != want {
+		t.Errorf("view: %+v", view)
+	}
+	r.wantChanges("on PORT")
+	r.wantStored(true, newTailName)
+	r.wantRule(newTailName, r.port)
+	r.wantPhones(false)
+	if got, err := r.phone.url(); err != nil || got != want.Address || r.p.Host() != newTailName+":47802" {
+		t.Errorf("url %q, %v; host %q", got, err, r.p.Host())
+	}
+}
+
+// A phone that is paired while the others are removed does not outlive the
+// switch.
+func TestPrivateLatePairing(t *testing.T) {
+	r := newPrivateRig(t, 2)
+	r.phone.start(true)
+	listen := r.phone.listen
+	// The port is bound again after the phones are removed, before the name is
+	// set.
+	r.phone.listen = func(host string, port int) (net.Listener, error) {
+		if err := r.store.PutDevice(model.Device{ID: "d_late", Name: "late", Key: "a2V5"}); err != nil {
+			t.Error(err)
+		}
+		return listen(host, port)
+	}
+	if view := r.set(true); !view.On || view.Message != "" {
+		t.Errorf("view: %+v", view)
+	}
+	r.wantPhones(false)
+	if _, ok := r.store.DeviceKey("d_late"); ok {
+		t.Error("the late phone still has a key")
+	}
+}
+
+// Once the program is stopping, nothing more is started.
+func TestSetAfterClose(t *testing.T) {
+	r := newPrivateRig(t, 2)
+	r.phone.start(true)
+	r.p.close()
+	r.p.Set(true)
+	r.p.workers.Wait()
+	r.wantChanges()
+	r.wantPhones(true)
 }

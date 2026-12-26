@@ -5,7 +5,6 @@ package httpd
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,12 +26,13 @@ const (
 
 // fakePrivate stands in for the private connection.
 type fakePrivate struct {
-	mu     sync.Mutex
-	host   string
-	later  *string // what Host answers from its second call on
-	view   model.PrivateView
-	answer error
-	sets   []bool
+	mu    sync.Mutex
+	host  string
+	later *string // what Host answers from its second call on
+	view  model.PrivateView
+	left  bool // a rule may be left
+	views int  // how often View was asked
+	sets  []bool
 }
 
 func (f *fakePrivate) Host() string {
@@ -51,17 +51,24 @@ func (f *fakePrivate) set(host string) {
 	f.host = host
 }
 
+func (f *fakePrivate) Known() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.host != "" || f.left || f.view.State == "working"
+}
+
 func (f *fakePrivate) View(context.Context) model.PrivateView {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.views++
 	return f.view
 }
 
-func (f *fakePrivate) Set(_ context.Context, on bool) (model.PrivateView, error) {
+func (f *fakePrivate) Set(on bool) model.PrivateView {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sets = append(f.sets, on)
-	return f.view, f.answer
+	return f.view
 }
 
 func with(p Private) setup { return func(d *Deps) { d.Private = p } }
@@ -98,12 +105,6 @@ func TestPrivateRoutes(t *testing.T) {
 		t.Errorf("sets = %v", private.sets)
 	}
 
-	private.answer = errors.New("cannot reach " + tailName)
-	wantError(t, r.editor("POST", "/admin/private", `{"on":true}`), http.StatusInternalServerError, "failed", "Something went wrong")
-	if strings.Contains(r.log.String(), tailName) {
-		t.Error("the log holds the name")
-	}
-
 	on := func() bool {
 		return decode[model.SystemInfo](t, r.editor("GET", "/admin/system", "")).Private
 	}
@@ -114,11 +115,49 @@ func TestPrivateRoutes(t *testing.T) {
 	if !on() {
 		t.Error("not private while on")
 	}
+	// Off, but being changed or with a rule left: the page has to ask.
+	private.set("")
+	private.left = true
+	if !on() {
+		t.Error("not private with a rule left")
+	}
 
 	none := newRig(t)
 	for method, body := range map[string]string{"GET": "", "POST": `{"on":true}`} {
 		wantError(t, none.editor(method, "/admin/private", body), http.StatusNotFound, "notfound", "Not found")
 	}
+}
+
+// While the connection is being changed, in either direction, no code is shown.
+// With nothing private, Tailscale is not asked.
+func TestShowCodeDuringChange(t *testing.T) {
+	const busy = "The connection is being changed. Try again in a moment."
+	private := &fakePrivate{}
+	var asked int
+	r := newRig(t, with(private), func(d *Deps) {
+		d.PhoneURL = func() (string, error) { asked++; return "http://" + phoneHost, nil }
+	})
+	wantOK(t, r.editor("POST", "/admin/pair", ""))
+	if private.views != 0 {
+		t.Errorf("looked %d times with nothing private", private.views)
+	}
+
+	for _, c := range []struct {
+		host string
+		on   bool
+	}{{"", false}, {tailHost, true}} {
+		private.set(c.host)
+		private.view = model.PrivateView{On: c.on, State: "working"}
+		wantError(t, r.editor("POST", "/admin/pair", ""), http.StatusUnprocessableEntity, "invalid", busy)
+	}
+	if asked != 1 {
+		t.Errorf("the port was asked for %d times", asked)
+	}
+
+	// Off with a rule left: a code for Wi-Fi is shown.
+	private.set("")
+	private.left, private.view = true, model.PrivateView{State: "ready"}
+	wantOK(t, r.editor("POST", "/admin/pair", ""))
 }
 
 // Rule 17: the admin port refuses whatever came through a proxy, and every

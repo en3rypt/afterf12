@@ -13,13 +13,16 @@ import (
 // computer only, and the user's own Tailscale passes phones on to it.
 type Private interface {
 	Host() string // "name:47802" while on, else ""
+	Known() bool  // on, being changed, or a rule may be left
 	View(ctx context.Context) model.PrivateView
-	Set(ctx context.Context, on bool) (model.PrivateView, error)
+	Set(on bool) model.PrivateView // starts the change and returns state "working"
 }
 
 const (
-	stateOn      = "on" // the state of a private connection that works
+	stateOn      = "on"      // the state of a private connection that works
+	stateWorking = "working" // the state while it is being changed
 	msgNoPrivate = "The private connection isn't available"
+	msgChanging  = "The connection is being changed. Try again in a moment."
 	funnelHeader = "Tailscale-Funnel-Request"
 )
 
@@ -93,12 +96,6 @@ func (a *admin) setPrivate(w http.ResponseWriter, r *http.Request) {
 	if !a.read(w, r, &req) {
 		return
 	}
-	view, err := a.d.Private.Set(r.Context(), req.On)
-	if err != nil {
-		// The error is not logged, because it could name the tailnet.
-		a.log.Error("private connection not changed")
-		writeError(w, model.ErrFailed, msgSomething)
-		return
-	}
-	writeJSON(w, http.StatusOK, view)
+	// The change runs on after this answer; the page asks until it is done.
+	writeJSON(w, http.StatusOK, a.d.Private.Set(req.On))
 }

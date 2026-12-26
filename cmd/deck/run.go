@@ -65,6 +65,7 @@ type app struct {
 	menu    *menu
 	poller  *poller
 	phone   *phonePort
+	private *privateConn
 	server  *http.Server // the admin server
 	changed chan struct{}
 	workers sync.WaitGroup
@@ -280,7 +281,10 @@ func (a *app) start(adminListener net.Listener) {
 		private: on,
 		name:    name,
 	}
-	private := &privateConn{
+	a.private = &privateConn{
+		ctx:       a.ctx,
+		workers:   &a.workers,
+		mu:        make(chan struct{}, 1),
 		store:     a.store,
 		hub:       a.hub,
 		phone:     a.phone,
@@ -315,7 +319,7 @@ func (a *app) start(adminListener net.Listener) {
 		PhoneURL:     func() (string, error) { return a.phone.url() },
 		OpenEditor:   func() { a.openEditor("") },
 		Quit:         a.quit,
-		Private:      private,
+		Private:      a.private,
 		Log:          a.log,
 	}
 	a.phone.server = httpd.NewServer(httpd.NewPhone(deps))
@@ -349,6 +353,7 @@ func (a *app) start(adminListener net.Listener) {
 
 // stop ends everything. Held approvals go back to the computer first.
 func (a *app) stop() {
+	a.private.close() // a change under way is waited for below
 	a.broker.ReleaseAll()
 	// This ends the streams, which would otherwise keep their server waiting.
 	a.hub.Close()

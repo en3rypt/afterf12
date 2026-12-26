@@ -201,7 +201,7 @@ func TestCommand(t *testing.T) {
 	if Port != 47802 {
 		t.Errorf("Port = %d", Port)
 	}
-	if got := New("x", "").limit; got != 20*time.Second {
+	if got := New("x", "").limit; got != 10*time.Second {
 		t.Errorf("limit = %v", got)
 	}
 }
@@ -437,6 +437,27 @@ func TestOnChangesNothing(t *testing.T) {
 			t.Errorf("calls = %q", calls)
 		}
 	})
+}
+
+// After a rename, the entry under the old name is neither removed nor in the
+// way: only On changes the rules.
+func TestOldName(t *testing.T) {
+	old := `{"TCP":{"47802":{"HTTPS":true}},"Web":{"old.tail1234.ts.net:47802":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:47800"}}}}}`
+	f := newFake(t)
+	f.put("rules", old)
+	if got, err := f.Rule(t.Context(), testName, 47800); err != nil || got != RuleNone {
+		t.Fatalf("Rule = %v, %v", got, err)
+	}
+	if err := f.Off(t.Context()); err != nil || f.changed() || f.note("rules") != old {
+		t.Errorf("Off = %v, calls %q", err, f.calls())
+	}
+	f.forget()
+	if err := f.On(t.Context(), 47800); err != nil {
+		t.Fatal(err)
+	}
+	if calls := f.calls(); !slices.Equal(calls, []string{callStatus, callRules, callOn, callRules}) {
+		t.Errorf("On ran %q", calls)
+	}
 }
 
 func TestOnFails(t *testing.T) {

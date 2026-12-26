@@ -57,9 +57,17 @@ type devicesFile struct {
 // by which name. It is apart from config.json, so that a save from the editor can
 // never change it.
 type privateFile struct {
-	Version int    `json:"version"`
-	On      bool   `json:"on"`
-	Name    string `json:"name"`
+	Version int          `json:"version"`
+	On      bool         `json:"on"`
+	Name    string       `json:"name"`
+	Rule    *PrivateRule `json:"rule,omitempty"`
+}
+
+// PrivateRule is the Tailscale rule this program set, or was about to set. It is
+// kept until the rule is known to be gone.
+type PrivateRule struct {
+	Name string `json:"name"`
+	Port int    `json:"port"`
 }
 
 // Store holds the files of one data folder. It is safe for concurrent use.
@@ -407,14 +415,14 @@ func (s *Store) DeleteDevice(id string) error {
 	return s.writeDevices(next)
 }
 
-// DeleteAllDevices removes every device. Their keys stop working at once, even
-// if the file cannot be written; Close then tries again.
+// DeleteAllDevices removes every device. Nothing changes if the file cannot be
+// written, so that a removed key can never come back after a restart.
 func (s *Store) DeleteAllDevices() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.devices.Devices = model.List[model.Device]{}
-	s.dirty = true
-	return s.writeDevices(s.devices)
+	next := s.devices
+	next.Devices = model.List[model.Device]{}
+	return s.writeDevices(next)
 }
 
 // Private reports whether the private connection is on, and the name it is
@@ -430,7 +438,38 @@ func (s *Store) Private() (on bool, name string) {
 func (s *Store) SetPrivate(on bool, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := privateFile{Version: privateVersion, On: on, Name: name}
+	next := s.private
+	next.On, next.Name = on, name
+	return s.writePrivate(next)
+}
+
+// PrivateRule returns the recorded rule. ok is false if there is none.
+func (s *Store) PrivateRule() (PrivateRule, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.private.Rule == nil {
+		return PrivateRule{}, false
+	}
+	return *s.private.Rule, true
+}
+
+// SetPrivateRule records a rule, or with nil removes the record. Nothing changes
+// if it cannot be written.
+func (s *Store) SetPrivateRule(r *PrivateRule) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.private
+	next.Rule = nil
+	if r != nil {
+		rule := *r
+		next.Rule = &rule
+	}
+	return s.writePrivate(next)
+}
+
+// writePrivate writes next and then makes it current. s.mu is held.
+func (s *Store) writePrivate(next privateFile) error {
+	next.Version = privateVersion
 	if err := writeJSON(s.dir, privateName, next, false); err != nil {
 		return err
 	}

@@ -54,7 +54,7 @@ var (
 
 const (
 	// runLimit is how long one command may take.
-	runLimit = 20 * time.Second
+	runLimit = 10 * time.Second
 	// pipeDelay bounds the wait for output still held open by a child of the tool.
 	pipeDelay = time.Second
 )

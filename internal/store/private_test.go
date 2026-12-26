@@ -140,26 +140,110 @@ func TestDeleteAllDevices(t *testing.T) {
 		t.Errorf("with none: %v", err)
 	}
 
-	// A file that cannot be written: the keys are dead all the same.
+	// A file that cannot be written: nothing changes, also not at Close and
+	// after a restart, so that no removed key can come back.
 	put()
 	file := filepath.Join(dir, "devices.json")
+	if err := os.Rename(file, file+".aside"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(file, "in-the-way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(s *Store) {
+		t.Helper()
+		if n := len(s.Devices()); n != 2 {
+			t.Errorf("%d devices", n)
+		}
+		for _, id := range []string{"d_1", "d_2"} {
+			if _, ok := s.DeviceKey(id); !ok {
+				t.Errorf("%s lost its key", id)
+			}
+		}
+	}
+	if err := s.DeleteAllDevices(); err == nil {
+		t.Error("no error")
+	}
+	kept(s)
+	if err := os.RemoveAll(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(file+".aside", file); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	kept(openAt(t, dir))
+}
+
+func TestPrivateRule(t *testing.T) {
+	dir := t.TempDir()
+	s := openAt(t, dir)
+	file := filepath.Join(dir, "private.json")
+	want := func(s *Store, rule PrivateRule, ok bool) {
+		t.Helper()
+		if got, gotOK := s.PrivateRule(); got != rule || gotOK != ok {
+			t.Errorf("PrivateRule() = %v, %v, want %v, %v", got, gotOK, rule, ok)
+		}
+	}
+	content := func(text string) {
+		t.Helper()
+		if data, err := os.ReadFile(file); err != nil || string(data) != text {
+			t.Errorf("private.json = %q, %v", data, err)
+		}
+		if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("mode: %v, %v", info, err)
+		}
+	}
+	want(s, PrivateRule{}, false)
+
+	rule := PrivateRule{Name: tailName, Port: 47800}
+	given := rule
+	if err := s.SetPrivateRule(&given); err != nil {
+		t.Fatal(err)
+	}
+	given.Port = 1 // the store keeps its own copy
+	want(s, rule, true)
+	wantPrivate(t, s, false, "")
+	const recorded = `,
+  "rule": {
+    "name": "` + tailName + `",
+    "port": 47800
+  }
+}
+`
+	content("{\n  \"version\": 1,\n  \"on\": false,\n  \"name\": \"\"" + recorded)
+
+	// Turning the connection on or off keeps the record.
+	if err := s.SetPrivate(true, tailName); err != nil {
+		t.Fatal(err)
+	}
+	want(s, rule, true)
+	content("{\n  \"version\": 1,\n  \"on\": true,\n  \"name\": \"" + tailName + "\"" + recorded)
+	again := openAt(t, dir)
+	want(again, rule, true)
+	wantPrivate(t, again, true, tailName)
+
+	if err := again.SetPrivateRule(nil); err != nil {
+		t.Fatal(err)
+	}
+	want(again, PrivateRule{}, false)
+	wantPrivate(t, again, true, tailName)
+	content("{\n  \"version\": 1,\n  \"on\": true,\n  \"name\": \"" + tailName + "\"\n}\n")
+	want(openAt(t, dir), PrivateRule{}, false)
+
+	// What cannot be written is not taken over.
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(file, "in-the-way"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteAllDevices(); err == nil {
+	if err := again.SetPrivateRule(&rule); err == nil {
 		t.Error("no error")
 	}
-	gone(s)
-	if err := os.RemoveAll(file); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	gone(openAt(t, dir))
+	want(again, PrivateRule{}, false)
 }
 
 func TestConfigSaveKeepsPrivate(t *testing.T) {

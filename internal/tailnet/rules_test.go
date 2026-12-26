@@ -16,6 +16,14 @@ func webWith(handlers string) string {
 	return `{` + tcpHTTPS + `,"Web":{"` + testName + `:47802":{"Handlers":{` + handlers + `}}}}`
 }
 
+// Entries of a web server: the one under our name, and one under a name this
+// computer had before.
+const nowEntry = `"` + testName + `:47802":{"Handlers":{` + ourRoot + `}}`
+
+func oldEntry(handlers string) string {
+	return `"old.tail1234.ts.net:47802":{"Handlers":{` + handlers + `}}`
+}
+
 // otherRules all use port 47802 without being exactly ours.
 var otherRules = map[string]string{
 	"another target":       webWith(`"/":{"Proxy":"http://127.0.0.1:3000"}`),
@@ -40,10 +48,18 @@ var otherRules = map[string]string{
 	"null TCP":             `{"TCP":{"47802":null},` + ourWeb + `}`,
 	"TCP alone":            `{` + tcpHTTPS + `}`,
 	"web alone":            `{` + ourWeb + `}`,
-	"another name":         `{` + tcpHTTPS + `,"Web":{"old.tail1234.ts.net:47802":{"Handlers":{` + ourRoot + `}}}}`,
-	"a second name":        `{` + tcpHTTPS + `,"Web":{"` + testName + `:47802":{"Handlers":{` + ourRoot + `}},"old.tail1234.ts.net:47802":{"Handlers":{` + ourRoot + `}}}}`,
-	"in a terminal":        `{"Foreground":{"abc":{` + tcpHTTPS + `,` + ourWeb + `}}}`,
-	"also in a terminal":   `{` + tcpHTTPS + `,` + ourWeb + `,"Foreground":{"abc":{"TCP":{"47802":{"HTTPS":true}}}}}`,
+
+	// Under an old name, anything but our own entry counts.
+	"another name, funnel":         `{` + tcpHTTPS + `,"Web":{` + oldEntry(ourRoot) + `},"AllowFunnel":{"old.tail1234.ts.net:47802":true}}`,
+	"another name, two handlers":   `{` + tcpHTTPS + `,"Web":{` + oldEntry(ourRoot+`,"/x":{"Proxy":"http://127.0.0.1:47800"}`) + `}}`,
+	"another name, another target": `{` + tcpHTTPS + `,"Web":{` + oldEntry(`"/":{"Proxy":"http://127.0.0.1:3000"}`) + `}}`,
+	"another name, plain HTTP":     `{"TCP":{"47802":{"HTTP":true}},"Web":{` + oldEntry(ourRoot) + `}}`,
+	"a second name, funnel":        `{` + tcpHTTPS + `,"Web":{` + nowEntry + `,` + oldEntry(ourRoot) + `},"AllowFunnel":{"old.tail1234.ts.net:47802":true}}`,
+	"a second name, two handlers":  `{` + tcpHTTPS + `,"Web":{` + nowEntry + `,` + oldEntry(ourRoot+`,"/x":{"Proxy":"http://127.0.0.1:47800"}`) + `}}`,
+	"a second name, other target":  `{` + tcpHTTPS + `,"Web":{` + nowEntry + `,` + oldEntry(`"/":{"Proxy":"http://127.0.0.1:3000"}`) + `}}`,
+	"a second name, ours is not":   `{` + tcpHTTPS + `,"Web":{"` + testName + `:47802":{"Handlers":{"/":{"Text":"x"}}},` + oldEntry(ourRoot) + `}}`,
+	"in a terminal":                `{"Foreground":{"abc":{` + tcpHTTPS + `,` + ourWeb + `}}}`,
+	"also in a terminal":           `{` + tcpHTTPS + `,` + ourWeb + `,"Foreground":{"abc":{"TCP":{"47802":{"HTTPS":true}}}}}`,
 }
 
 func TestRule(t *testing.T) {
@@ -56,11 +72,15 @@ func TestRule(t *testing.T) {
 		"tailnet service":  `{"Services":{"svc:x":{` + tcpHTTPS + `}}}`,
 		"only new fields":  `{"ETag":"x","Later":{"47802":true}}`,
 		"port with suffix": `{"TCP":{"147802":{"HTTPS":true}},"Web":{"` + testName + `:147802":{}}}`,
+
+		"another name":         `{` + tcpHTTPS + `,"Web":{` + oldEntry(ourRoot) + `}}`,
+		"another name, no TCP": `{"Web":{` + oldEntry(ourRoot) + `}}`,
 	}
 	ours := map[string]string{
 		"ours":           oursRules,
 		"unknown fields": `{"ETag":"x",` + tcpHTTPS + `,"Web":{"` + testName + `:47802":{"Later":1,"Handlers":{"/":{"Proxy":"http://127.0.0.1:47800","Later":true}}}}}`,
 		"funnel off":     `{` + tcpHTTPS + `,` + ourWeb + `,"AllowFunnel":{"` + testName + `:47802":false}}`,
+		"a second name":  `{` + tcpHTTPS + `,"Web":{` + nowEntry + `,` + oldEntry(ourRoot) + `}}`,
 		"others besides": `{"TCP":{"47802":{"HTTPS":true},"443":{"HTTPS":true}},"Web":{"` + testName + `:47802":{"Handlers":{` + ourRoot + `}},"` + testName + `:443":{"Handlers":{"/":{"Text":"x"}}}},"AllowFunnel":{"` + testName + `:443":true}}`,
 	}
 	f := newFake(t)

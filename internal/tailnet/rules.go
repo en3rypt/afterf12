@@ -33,6 +33,10 @@ type httpHandler struct {
 }
 
 // rule says what is on Port, where ours is for name and phonePort.
+//
+// An entry under another name that leads to our phone port alone is left over
+// from before this computer was renamed. It leads nowhere, and "serve ... off"
+// could not remove it, so it is not counted.
 func (s *serveConfig) rule(name string, phonePort int) Rule {
 	port := strconv.Itoa(Port)
 	if !s.uses(port) {
@@ -40,27 +44,7 @@ func (s *serveConfig) rule(name string, phonePort int) Rule {
 	}
 	key := net.JoinHostPort(name, port)
 
-	tcp := s.TCP[port]
-	if tcp == nil || *tcp != (tcpHandler{HTTPS: true}) {
-		return RuleOther
-	}
-	web := s.Web[key]
-	if web == nil || len(web.Handlers) != 1 {
-		return RuleOther
-	}
-	root := web.Handlers["/"]
-	if root == nil || *root != (httpHandler{Proxy: target(phonePort)}) {
-		return RuleOther
-	}
-	if s.AllowFunnel[key] {
-		return RuleOther
-	}
-	// Anything more on the port, under another name or in a terminal.
-	for host := range s.Web {
-		if host != key && onPort(host, port) {
-			return RuleOther
-		}
-	}
+	// Funnel under any name, or anything on the port in a terminal.
 	for host, allowed := range s.AllowFunnel {
 		if allowed && onPort(host, port) {
 			return RuleOther
@@ -71,7 +55,40 @@ func (s *serveConfig) rule(name string, phonePort int) Rule {
 			return RuleOther
 		}
 	}
-	return RuleOurs
+	tcp, listens := s.TCP[port]
+	if listens && (tcp == nil || *tcp != (tcpHandler{HTTPS: true})) {
+		return RuleOther
+	}
+	ours, old := false, false
+	for host, web := range s.Web {
+		if !onPort(host, port) {
+			continue
+		}
+		if !web.onlyTo(phonePort) {
+			return RuleOther
+		}
+		if host == key {
+			ours = true
+		} else {
+			old = true
+		}
+	}
+	switch {
+	case ours && listens:
+		return RuleOurs
+	case !ours && old:
+		return RuleNone
+	}
+	return RuleOther // ours without its TCP entry, or a TCP entry alone
+}
+
+// onlyTo reports whether the one handler is "/", passing on to phonePort.
+func (w *webServer) onlyTo(phonePort int) bool {
+	if w == nil || len(w.Handlers) != 1 {
+		return false
+	}
+	root := w.Handlers["/"]
+	return root != nil && *root == (httpHandler{Proxy: target(phonePort)})
 }
 
 // uses reports whether anything is set up on this port of the machine.

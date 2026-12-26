@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"deck/internal/hub"
 	"deck/internal/model"
@@ -24,6 +25,14 @@ const (
 	stateBusy    = "busy"
 	stateOn      = "on"
 	stateBroken  = "broken"
+	stateWorking = "working"
+)
+
+// Time limits of the private connection. Tests shorten them.
+var (
+	changeLimit  = 60 * time.Second // a whole change
+	cleanupLimit = 20 * time.Second // removing our rule, counted on its own
+	lookLimit    = 12 * time.Second // one look, below the page's 15 s
 )
 
 // What the Phones page is told when a change does not work out.
@@ -72,6 +81,8 @@ func (a *app) findTailscale() tailscaleCLI {
 // privateConn is the private connection: the phone port for this computer only,
 // reached through Tailscale. It is httpd's Private.
 //
+// A change runs on its own, after the request that asked for it is answered.
+//
 // The tailnet's name is never logged.
 type privateConn struct {
 	store     *store.Store
@@ -80,8 +91,17 @@ type privateConn struct {
 	adminPort int
 	find      func() tailscaleCLI // nil if there is none
 	log       *slog.Logger
+	ctx       context.Context // the program's; a change ends with it
+	workers   *sync.WaitGroup // the program's
 
-	mu sync.Mutex // one look or change at a time
+	// mu holds one value while a look or a change is under way. It is a channel
+	// so that a look can give up waiting.
+	mu chan struct{}
+
+	jobMu   sync.Mutex // guards what follows; held only briefly
+	job     string     // the change under way: "", "on" or "off"
+	message string     // what did not work in the latest change
+	closed  bool       // the program is stopping: nothing more is started
 }
 
 // Host is the private name with its port while the connection is on, else "". It
@@ -94,21 +114,119 @@ func (p *privateConn) Host() string {
 	return net.JoinHostPort(name, strconv.Itoa(tailnet.Port))
 }
 
-// View says what the state of the connection is.
-func (p *privateConn) View(ctx context.Context) model.PrivateView {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.look(ctx, p.find())
+// Known reports whether there is anything private to tell: the connection is on
+// or being changed, or a rule may be left.
+func (p *privateConn) Known() bool {
+	// The job goes first: once it is over, what it did is there to see.
+	if _, busy := p.changing(); busy {
+		return true
+	}
+	if _, on := p.phone.privacy(); on {
+		return true
+	}
+	_, recorded := p.store.PrivateRule()
+	return recorded
 }
 
-// Set turns the connection on or off. Turning it on while it is on repairs it.
-// What did not work is said in the view's message.
-func (p *privateConn) Set(ctx context.Context, on bool) (model.PrivateView, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	// A page that is closed must not leave a change half done. Each command has
-	// its own time limit.
-	ctx = context.WithoutCancel(ctx)
+// View says what the state of the connection is. It does not wait for a change.
+func (p *privateConn) View(ctx context.Context) model.PrivateView {
+	ctx, cancel := context.WithTimeout(ctx, lookLimit)
+	defer cancel()
+	if view, busy := p.changing(); busy {
+		return view
+	}
+	select {
+	case p.mu <- struct{}{}:
+	case <-ctx.Done():
+		return p.unanswered() // other looks took all the time
+	}
+	defer func() { <-p.mu }()
+	view := p.look(ctx, p.find())
+	// A change that was asked for meanwhile is waiting for its turn.
+	if working, busy := p.changing(); busy {
+		return working
+	}
+	view.Message = p.said(view.On)
+	return view
+}
+
+// unanswered is the view when there was no time left to ask Tailscale.
+func (p *privateConn) unanswered() model.PrivateView {
+	if view, busy := p.changing(); busy {
+		return view
+	}
+	name, on := p.phone.privacy()
+	view := model.PrivateView{On: on, State: stateStopped, Command: tailnet.Command(p.phone.number())}
+	if on {
+		view.State, view.Address = stateBroken, address(name)
+	}
+	view.Message = p.said(on)
+	return view
+}
+
+// Set starts turning the connection on or off, and returns at once. Turning it on
+// while it is on repairs it. With a change under way, it starts nothing. What did
+// not work is said in the messages of later views.
+func (p *privateConn) Set(on bool) model.PrivateView {
+	p.jobMu.Lock()
+	defer p.jobMu.Unlock()
+	// The present state, before the change.
+	view := p.working()
+	if p.job != "" || p.closed {
+		return view
+	}
+	p.job, p.message = "off", ""
+	if on {
+		p.job = "on"
+	}
+	p.workers.Go(func() { p.change(on) })
+	return view
+}
+
+// close keeps further changes from starting, before the program waits for the
+// one under way.
+func (p *privateConn) close() {
+	p.jobMu.Lock()
+	defer p.jobMu.Unlock()
+	p.closed = true
+}
+
+// working is the view while a change is under way.
+func (p *privateConn) working() model.PrivateView {
+	_, on := p.phone.privacy()
+	return model.PrivateView{On: on, State: stateWorking, Command: tailnet.Command(p.phone.number())}
+}
+
+// changing returns the view of a change under way, if there is one.
+func (p *privateConn) changing() (model.PrivateView, bool) {
+	p.jobMu.Lock()
+	defer p.jobMu.Unlock()
+	if p.job == "" {
+		return model.PrivateView{}, false
+	}
+	return p.working(), true
+}
+
+// said is the message of a view.
+func (p *privateConn) said(on bool) string {
+	if !on {
+		if _, recorded := p.store.PrivateRule(); recorded {
+			return msgRuleLeft
+		}
+	}
+	p.jobMu.Lock()
+	defer p.jobMu.Unlock()
+	return p.message
+}
+
+// change is the job that Set starts.
+func (p *privateConn) change(on bool) {
+	// A page that is closed must not leave a change half done, so only the end
+	// of the program or the time limit cuts it off.
+	ctx, cancel := context.WithTimeout(p.ctx, changeLimit)
+	defer cancel()
+
+	p.mu <- struct{}{}
 	ts := p.find()
 	name, isOn := p.phone.privacy()
 	message := ""
@@ -118,11 +236,15 @@ func (p *privateConn) Set(ctx context.Context, on bool) (model.PrivateView, erro
 	case on:
 		message = p.repair(ctx, ts, name)
 	case isOn:
-		message = p.turnOff(ctx, ts, name)
+		message = p.turnOff(ctx, ts)
+	case !p.cleanup(ctx, ts): // off already: only a rule may be left
+		message = msgRuleLeft
 	}
-	view := p.look(ctx, ts)
-	view.Message = message
-	return view, nil
+	<-p.mu
+
+	p.jobMu.Lock()
+	defer p.jobMu.Unlock()
+	p.job, p.message = "", message
 }
 
 // look is the whole view. p.mu is held.
@@ -179,8 +301,9 @@ func (p *privateConn) state(ctx context.Context, ts tailscaleCLI) (model.Private
 	return view, info.Name
 }
 
-// turnOn makes the connection private. If a step before the choice is stored
-// fails, the rule is removed again and nothing else changes.
+// turnOn makes the connection private. The rule is recorded before it is set. If
+// a step before the choice is stored fails, the rule is removed again and the
+// connection stays as it was.
 func (p *privateConn) turnOn(ctx context.Context, ts tailscaleCLI) string {
 	view, name := p.state(ctx, ts)
 	if view.State != stateReady {
@@ -191,21 +314,27 @@ func (p *privateConn) turnOn(ctx context.Context, ts tailscaleCLI) string {
 	if err != nil {
 		return portMessage(port, portTaken(err))
 	}
+	if !p.record(name, port) {
+		return msgFailed
+	}
 	if !p.addRule(ctx, ts, name, port) {
-		return p.undo(ctx, ts, name, port, msgUnavailable)
+		return p.undo(ts, msgUnavailable)
+	}
+	if !p.removePhones() {
+		return p.undo(ts, msgFailed)
 	}
 	if err := p.store.SetPrivate(true, name); err != nil {
 		p.log.Error("private connection not saved", "err", err)
-		return p.undo(ctx, ts, name, port, msgFailed)
+		return p.undo(ts, msgFailed)
 	}
 	message := p.switchTo(name)
 	p.log.Info("private connection on")
 	return message
 }
 
-// repair sets the rule again. A new name counts as turning on: the phones are
-// removed, as they know the old one. Our rule under the old name goes first,
-// because Tailscale's port counts as taken while it is there.
+// repair sets the rule again. A rule we recorded for another name or port goes
+// first. A new name counts as turning on: the phones are removed, as they know
+// the old one.
 func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string) string {
 	if ts == nil {
 		return msgUnavailable
@@ -218,26 +347,32 @@ func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string
 	if err != nil {
 		return portMessage(port, portTaken(err))
 	}
-	renamed := !strings.EqualFold(info.Name, stored)
-	// A rule under the old name that is not ours is left alone.
-	if renamed && ruleIs(ctx, ts, stored, port, tailnet.RuleOurs) && ts.Off(ctx) != nil {
+	old, recorded := p.store.PrivateRule()
+	if recorded && (!strings.EqualFold(old.Name, info.Name) || old.Port != port) && !p.cleanup(ctx, ts) {
 		p.log.Warn("Tailscale rule not removed")
 		return msgRuleLeft
 	}
 	if ruleIs(ctx, ts, info.Name, port, tailnet.RuleOther) {
 		return msgRuleBusy
 	}
+	if !p.record(info.Name, port) {
+		return msgFailed
+	}
+	renamed := !strings.EqualFold(info.Name, stored)
 	if !p.addRule(ctx, ts, info.Name, port) {
 		if renamed {
-			return p.undo(ctx, ts, info.Name, port, msgUnavailable)
+			return p.undo(ts, msgUnavailable)
 		}
 		return msgUnavailable // a rule that was there is left alone
 	}
 	message := ""
 	if renamed {
+		if !p.removePhones() {
+			return p.undo(ts, msgFailed)
+		}
 		if err := p.store.SetPrivate(true, info.Name); err != nil {
 			p.log.Error("private connection not saved", "err", err)
-			return p.undo(ctx, ts, info.Name, port, msgFailed)
+			return p.undo(ts, msgFailed)
 		}
 		message = p.switchTo(info.Name)
 	}
@@ -245,25 +380,25 @@ func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string
 	return message
 }
 
-// turnOff goes back to Wi-Fi. The port is opened to the network only when the
-// next code is shown.
-func (p *privateConn) turnOff(ctx context.Context, ts tailscaleCLI, name string) string {
+// turnOff goes back to Wi-Fi. The phones are removed on disk first; if that
+// fails, the connection stays private. The port is opened to the network only
+// when the next code is shown.
+func (p *privateConn) turnOff(ctx context.Context, ts tailscaleCLI) string {
+	if !p.removePhones() {
+		return msgFailed
+	}
 	if err := p.store.SetPrivate(false, ""); err != nil {
 		p.log.Error("private connection not saved", "err", err)
 		return msgFailed
 	}
 	p.phone.leavePrivate()
 	message := ""
-	if !p.removePhones() {
+	if !p.removeLatecomers() {
 		message = msgFailed
 	}
-	gone := false
-	if ts != nil && name != "" {
-		if rule, err := ts.Rule(ctx, name, p.phone.number()); err == nil {
-			gone = rule != tailnet.RuleOurs || ts.Off(ctx) == nil
-		}
-	}
-	if !gone {
+	// Without a record, as with a damaged private.json, the rule is not known to
+	// be gone.
+	if _, recorded := p.store.PrivateRule(); !recorded || !p.cleanup(ctx, ts) {
 		p.log.Warn("Tailscale rule not removed")
 		message = msgRuleLeft
 	}
@@ -279,24 +414,71 @@ func (p *privateConn) switchTo(name string) string {
 		message = portMessage(p.phone.number(), portTaken(err))
 	}
 	p.phone.setName(name)
-	if !p.removePhones() {
+	if !p.removeLatecomers() {
 		message = msgFailed
 	}
 	return message
 }
 
-// removePhones removes every paired phone and ends its streams.
+// removePhones removes every paired phone, on disk first, and then ends its
+// streams. If that fails, the phones keep working.
 func (p *privateConn) removePhones() bool {
 	devices := p.store.Devices()
-	err := p.store.DeleteAllDevices()
-	for _, d := range devices {
-		p.hub.Kick(d.ID)
-	}
-	if err != nil {
+	if err := p.store.DeleteAllDevices(); err != nil {
 		p.log.Error("phones not removed from disk", "err", err)
 		return false
 	}
+	for _, d := range devices {
+		p.hub.Kick(d.ID)
+	}
 	p.log.Info("phones removed", "count", len(devices))
+	return true
+}
+
+// removeLatecomers removes a phone that was paired after the others were
+// removed, while the connection was not switched yet. One stored after the
+// switch is seen, and refused, by the pairing itself.
+func (p *privateConn) removeLatecomers() bool {
+	return len(p.store.Devices()) == 0 || p.removePhones()
+}
+
+// record notes the rule that is about to be set, so that it is never forgotten.
+func (p *privateConn) record(name string, port int) bool {
+	if err := p.store.SetPrivateRule(&store.PrivateRule{Name: name, Port: port}); err != nil {
+		p.log.Error("private connection not saved", "err", err)
+		return false
+	}
+	return true
+}
+
+// cleanup removes the rule we recorded, if it is still there, and reports
+// whether it is gone. It has its own time limit.
+func (p *privateConn) cleanup(ctx context.Context, ts tailscaleCLI) bool {
+	recorded, ok := p.store.PrivateRule()
+	if !ok {
+		return true
+	}
+	if ts == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, cleanupLimit)
+	defer cancel()
+	info, err := ts.Info(ctx)
+	if err != nil {
+		return false
+	}
+	rule, err := ts.Rule(ctx, recorded.Name, recorded.Port)
+	if err != nil {
+		return false
+	}
+	// Under an old name the rule leads nowhere, and Off could not remove it.
+	renamed := info.Name != "" && !strings.EqualFold(info.Name, recorded.Name)
+	if !renamed && rule == tailnet.RuleOurs && ts.Off(ctx) != nil {
+		return false
+	}
+	if err := p.store.SetPrivateRule(nil); err != nil {
+		p.log.Error("private connection not saved", "err", err)
+	}
 	return true
 }
 
@@ -309,10 +491,10 @@ func (p *privateConn) addRule(ctx context.Context, ts tailscaleCLI, name string,
 	return ok
 }
 
-// undo removes the rule of a change that failed, if it is ours, and returns what
-// to say.
-func (p *privateConn) undo(ctx context.Context, ts tailscaleCLI, name string, port int, message string) string {
-	if ruleIs(ctx, ts, name, port, tailnet.RuleOurs) && ts.Off(ctx) != nil {
+// undo removes the rule of a change that failed, and returns what to say. It is
+// not held to the time the change had, which may be used up.
+func (p *privateConn) undo(ts tailscaleCLI, message string) string {
+	if !p.cleanup(p.ctx, ts) {
 		p.log.Warn("Tailscale rule not removed")
 		return msgRuleLeft
 	}

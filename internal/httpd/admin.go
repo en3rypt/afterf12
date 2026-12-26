@@ -288,10 +288,9 @@ func (a *admin) path(w http.ResponseWriter, r *http.Request) {
 // newOffer makes a pairing code. Its address holds the secret and is never
 // logged.
 func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
-	// A code for the private address is no use while nothing leads there.
-	if a.d.privateHost() != "" && a.d.Private.View(r.Context()).State != stateOn {
+	if message := a.noCode(r.Context()); message != "" {
 		writeJSON(w, http.StatusUnprocessableEntity,
-			model.ErrorResponse{Error: model.ErrInvalid, Message: msgNoPrivate})
+			model.ErrorResponse{Error: model.ErrInvalid, Message: message})
 		return
 	}
 	base, err := a.d.PhoneURL()
@@ -315,6 +314,23 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)})
+}
+
+// noCode says why no code can be shown now because of the private connection,
+// or "".
+func (a *admin) noCode(ctx context.Context) string {
+	// Without a private connection, Tailscale is not asked.
+	if a.d.Private == nil || !a.d.Private.Known() {
+		return ""
+	}
+	switch state := a.d.Private.View(ctx).State; {
+	case state == stateWorking:
+		return msgChanging
+	// A code for the private address is no use while nothing leads there.
+	case state != stateOn && a.d.privateHost() != "":
+		return msgNoPrivate
+	}
+	return ""
 }
 
 func (a *admin) view(d model.Device) model.DeviceView {
@@ -573,7 +589,7 @@ func (a *admin) systemInfo() model.SystemInfo {
 		Login:     a.d.Platform.LoginItem(),
 		Addresses: addresses,
 		Version:   brand.Version,
-		Private:   a.d.privateHost() != "",
+		Private:   a.d.Private != nil && a.d.Private.Known(),
 	}
 }
 
