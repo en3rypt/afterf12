@@ -85,6 +85,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let past = [];
   let future = [];
   let typing = null; // the field whose typing is the newest undo step
+  let lost = null; // the step that fell out when the present edit began
   let draft = null; // {key, page}: a key that lacks its value, kept out of config
   let invalid = null; // {type, id, field, message} of the last refused save
   let newest = 0; // counts the changes
@@ -195,7 +196,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
     const redo = future;
     const first = !field || field !== typing;
-    const lost = first ? remember() : null;
+    if (first) lost = remember();
     typing = field;
     apply();
     const key = selectedKey();
@@ -204,6 +205,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       draft = { key, page: pageId };
       Object.assign(config, past.pop());
       if (lost) past.unshift(lost);
+      lost = null;
       future = redo;
       if (!first) save(config); // earlier letters of this edit may have been saved
       return;
@@ -390,6 +392,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const { pages } = profile();
     const at = pages.indexOf(page());
     change(() => pages.splice(at + by, 0, ...pages.splice(at, 1)));
+    inView = null;
     render();
   }
 
@@ -492,7 +495,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     });
     newPage.disabled = pages.length >= MAX_PAGES;
     markLamps();
-    if (current !== inView) {
+    if (current !== inView && !drag) {
       inView = current;
       tabs.querySelector('[data-on]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
