@@ -5308,3 +5308,78 @@ C4's notes for C6 are confirmed: the flags are `-tls-port` and `-setup-port`; wi
 **Accept C6:** `make check && make e2e && make app`, with the binary below its limit, and `make e2e` three times in a row without a failure.
 
 After that, only the user's hand check of 32.9 remains.
+
+---
+
+## 37. Follow-ups 23
+
+This section wins over sections 1–36. It closes the round for the own-certificate mode: the last readings in tests, the result of the final acceptance, and the user's hand check in its final form. No product change is needed.
+
+### Readings in tests
+
+1. `holdsTag` in the tests of `cmd/deck` removes the `time=`, `level=`, `port=`, `editor=`, `address=` and `device=` fields before searching the log for the tag. Confirmed. It still proves rule 32 for the tag. The removed fields hold only times, levels, numbers, addresses and device IDs, which the program writes itself. Messages, error texts and all other fields are still searched, and names and addresses are searched in the whole log.
+2. The end-to-end tag search matches the tag only as a standalone word, after removing time, port, address, id and count fields. Confirmed, for the same reason.
+3. "A plain HTTP request to the encrypted port never gets a page": the test accepts Go's own 400 with one line of text, or no answer, but no markup and no redirect. Confirmed. That one line comes from Go before our code runs, and holds nothing of ours.
+4. "A client without the authority" is an empty certificate pool, and a second authority made by the test; not the system roots. Confirmed. The system roots would prove nothing more.
+5. The end-to-end assertion for rule 26 relies on the server's 120 s idle limit not passing between two requests. Acceptable. The 120 s are longer than the 60 s limit for any single wait, so a run slow enough to reach them has already failed. The test must never answer such a case by opening a new connection.
+6. The assertions C6 added beyond the table of section 36 (rule 25 before the switch and TLS 1.2 refused; rule 27 paths; rule 31; the taken setup port in `TestOwnNoSecrets`). Confirmed, all of them.
+
+### Final acceptance (26 December 2026, commit `1032647`, in a copy made with `git archive`)
+
+- `make check`: passes, 21 packages.
+- `make e2e`: three runs in a row pass, each with the eight tests of section 36.
+- `make app`: the bundle's signature verifies, `minos 13.0`, the program is 9,434,818 bytes (limit 10,485,760).
+- Rules 1 to 32 each have a test with their number.
+- Not tried: anything on a real phone.
+
+### Hand check by the user (replaces the one in 32.9)
+
+**Before you start**
+
+- **Company Mac:** the app takes connections from your network on two more ports. **47803** stays open while the mode is on, and **47804** is open for up to 15 minutes during a setup. Company software may block this. If so, stop at step 4 and ask IT; don't work around it. Nothing on the Mac needs to be trusted or changed in its settings.
+- **Phone:** if your employer manages it, it may refuse the certificate.
+- **Where:** do steps 1 to 14 at home, with Mac and phone on your own Wi-Fi. Guest networks often keep devices apart. Steps 15 to 17 work anywhere, except the last check in step 16.
+- Quit Sidekey from its menu, then start the new build. If macOS asks about incoming connections, choose Allow.
+
+**Set it up**
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Pair the phone over Wi-Fi as usual, if it isn't | The deck works |
+| 2 | On the Mac: Phones page, "Make it private…", "Own certificate…". Read the list, then "Make the certificate" | A QR code, a countdown from 15 minutes, and a fingerprint |
+| 3 | Press a key on the phone's deck | It still works: nothing has changed yet |
+| 4 | Scan the QR code with the phone | "Let this phone trust your Mac". **If nothing loads,** the network or company software blocks the port: click "Cancel" and stop here |
+| 5 | Tap "Download certificate". Chrome warns that the file can't be downloaded securely. Tap **Keep** | A file named like `sidekey-K7QF.crt` |
+| 6 | Open the phone's Settings, search for "CA certificate", tap it, then "Install anyway". Enter your screen lock and choose the file | "CA certificate installed". Android also warns that your data won't be private; that is expected |
+| 7 | In Settings, search for "Trusted credentials", open User, tap Sidekey with the same four characters. Compare **all** pairs of the SHA-256 fingerprint with the Mac | They are the same |
+| 8 | Go back to the setup page in Chrome | Page: "This phone trusts the certificate. Continue on your Mac." Mac: "A phone trusts the certificate." |
+
+- **Numbers not the same?** Tap Uninstall on the phone at once, then click "Numbers differ" on the Mac. That ends the setup, and Wi-Fi mode stays as it was. Don't try again on that network until you know why.
+- **Time ran out?** The fingerprint stays on the Mac's screen, so you can finish comparing. Click "Open it again" and scan the new code. You don't need to install the certificate again.
+
+**Switch and use it**
+
+| # | Do this | You should see |
+|---|---|---|
+| 9 | Click "Numbers match, switch now" | "Own certificate: phones connect encrypted…" and an address starting with `https://`. The old phone entry is gone |
+| 10 | "Show code", scan it with the phone | Chrome opens the deck without a warning. Press a few keys and answer one Claude request |
+| 11 | Tap the line at the top of the deck | The last line says "Private connection: encrypted" |
+| 12 | On the phone, open `http://<Mac's address>:47800`, then `http://<Mac's address>:47804`, then `https://<Mac's address>:47801` | None of them loads |
+| 13 | Leave the deck open for 10 minutes without touching it | The screen stays on |
+| 14 | Quit Sidekey and open it again. Then restart the phone and open the deck | The deck comes back both times without a new code. Note which warnings Android shows after the restart, and whether you can live with them |
+
+An old home-screen shortcut still points to the old address. Delete it and add it again from the deck. If the Mac can't open its port, the first line of the menu says "Port 47803 is in use" or "Can't open port 47803".
+
+**Go back to Wi-Fi**
+
+| # | Do this | You should see |
+|---|---|---|
+| 15 | On the Mac: "Go back to Wi-Fi", then click again to confirm | The Wi-Fi text, a reminder to remove the certificate, and no paired phone |
+| 16 | "Show code" and pair the phone again (at home) | The deck works. Its last line says "Wi-Fi connection: not encrypted" |
+| 17 | On the phone: Settings, search for "Trusted credentials", User, Sidekey, **Uninstall**. Then click "Done" on the Mac | Sidekey is no longer in the list, and the notice about a monitored network is gone, unless you have other certificates of your own |
+
+To keep the mode, stop after step 14, or do steps 15 to 17 and then set it up again.
+
+**Please report:** the phone's model and Android version, any menu name that differs from the steps, any warning not listed here, and the number of the step where something went differently.
+
+**Not covered by this check:** iPhone, another network, and the end of the certificate after about two years. The last two are covered by automated tests. iPhone has never been tried.
