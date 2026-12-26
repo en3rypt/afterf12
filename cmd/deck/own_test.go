@@ -2323,3 +2323,248 @@ func TestOwnFlags(t *testing.T) {
 
 // fakeInfo is a Tailscale that can serve this computer.
 func fakeInfo() tailnet.Info { return tailnet.Info{Running: true, HTTPS: true, Name: tailName} }
+
+// opens asks the open setup page what it asks as it loads, with query after the
+// path.
+func (g *ownAgent) opens(view model.OwnView, query string) {
+	g.t.Helper()
+	if view.Setup == nil {
+		g.t.Fatalf("no setup page: %+v", view)
+	}
+	if status, data := call(g.t, http.MethodGet, view.Setup.URL+"about"+query, ""); status != http.StatusOK {
+		g.t.Fatalf("about%s: %d %s", query, status, data)
+	}
+}
+
+// wantPhone checks what the view says about the open setup page: the system of
+// the phone that opened it, and the certificate's file name.
+func wantPhone(t *testing.T, what string, view model.OwnView, system string) {
+	t.Helper()
+	if view.Setup == nil {
+		t.Fatalf("%s: no setup page: %+v", what, view)
+	}
+	if view.Setup.Phone != system || view.Setup.File != httpd.CertFile(view.Tag) {
+		t.Errorf("%s: phone %q, file %q; want %q, %q", what, view.Setup.Phone, view.Setup.File, system, httpd.CertFile(view.Tag))
+	}
+}
+
+// Rule 32 as section 38.7 words it, the program's part: the log holds nothing of
+// the phone's system either. TestRule23 checks the rest of the rule.
+func TestRule32(t *testing.T) {
+	g := startOwn(t, t.TempDir())
+	view := g.do("prepare")
+	g.opens(view, "?system=android")
+	wantPhone(t, "during the setup", g.view(), "android")
+	g.opens(view, "?system=iphone")
+	wantPhone(t, "another phone", g.view(), "iphone")
+	g.trust(view)
+	g.do("switch")
+	again := g.do("open")
+	g.opens(again, "?system=android")
+	wantPhone(t, "while on", g.view(), "android")
+	g.do("done")
+	g.do("off")
+	view = g.do("prepare")
+	g.opens(view, "?system=iphone")
+	g.do("cancel")
+	g.end()
+
+	log := g.logged()
+	for _, want := range []string{"setup page open", "own certificate on", "own certificate off", "stopped"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the log lacks %q", want)
+		}
+	}
+	for _, word := range []string{"android", "iphone"} {
+		if strings.Contains(strings.ToLower(log), word) {
+			t.Errorf("the log names the phone's system:\n%s", log)
+		}
+	}
+}
+
+// Rule 34, the program's part: the phone's system is one of two fixed words, is
+// kept for one window, and is in no file and no log line. internal/httpd checks
+// which values the setup page passes on.
+func TestRule34(t *testing.T) {
+	t.Run("two words, in no file or log", func(t *testing.T) {
+		g := startOwn(t, t.TempDir())
+		// Keys are random text, which could spell anything.
+		random := regexp.MustCompile(`[A-Za-z0-9+/_-]{40,}={0,2}`)
+		noFile := func(when string) {
+			t.Helper()
+			files := 0
+			err := filepath.WalkDir(g.data, func(path string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				content, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				files++
+				text := strings.ToLower(d.Name() + "\n" + string(random.ReplaceAll(content, nil)))
+				for _, word := range []string{"android", "iphone"} {
+					if strings.Contains(text, word) {
+						t.Errorf("%s: %s holds %q", when, d.Name(), word)
+					}
+				}
+				return nil
+			})
+			if err != nil || files == 0 {
+				t.Fatalf("%s: %d files, %v", when, files, err)
+			}
+		}
+
+		view := g.do("prepare")
+		wantPhone(t, "a new window", view, "")
+		for _, c := range []struct{ query, want string }{
+			{"", ""},
+			{"?system=windows", ""},
+			{"?system=Android", ""},
+			{"?system=android&system=iphone", ""},
+			{"?system=android", "android"},
+			{"?system=windows", "android"},
+			{"", "android"},
+			{"?system=iphone", "iphone"}, // the latest page load wins
+		} {
+			g.opens(view, c.query)
+			wantPhone(t, "after about"+c.query, g.view(), c.want)
+		}
+		noFile("during the setup")
+
+		client, _, _ := g.trust(view)
+		g.do("switch")
+		g.pairSecurely(client) // writes a file with the mode on
+		view = g.do("open")
+		wantPhone(t, "a window while on", view, "")
+		g.opens(view, "?system=android")
+		wantPhone(t, "while on", g.view(), "android")
+		noFile("while on")
+
+		g.do("done")
+		g.end()
+		noFile("after the end")
+		for _, word := range []string{"android", "iphone"} {
+			if log := g.logged(); strings.Contains(strings.ToLower(log), word) {
+				t.Errorf("the log names the phone's system:\n%s", log)
+			}
+		}
+	})
+
+	t.Run("one window", func(t *testing.T) {
+		// The timer must not close the window while the clock is moved.
+		shorten(t, &windowCheck, time.Hour)
+		r := newOwnRig(t, 0)
+		view := r.do("prepare")
+		_, _, id, _, ok := r.own.Setup()
+		if !ok {
+			t.Fatal("not open")
+		}
+		r.own.Opened("w_0000000000000000", "android")
+		wantPhone(t, "another window's name", r.own.View(), "")
+		r.wait(15 * time.Minute)
+		r.own.Opened(id, "android") // too late
+		r.wait(-15 * time.Minute)
+		wantPhone(t, "after the time", r.own.View(), "")
+		r.own.Opened(id, "android")
+		wantPhone(t, "in time", r.own.View(), "android")
+
+		view = r.do("open")
+		wantPhone(t, "opened again", view, "")
+		r.own.Opened(id, "iphone")
+		wantPhone(t, "the earlier window", r.own.View(), "")
+
+		// Nothing is left of it once the window is closed.
+		_, _, id, _, _ = r.own.Setup()
+		r.own.Opened(id, "iphone")
+		if view := r.do("cancel"); view.Setup != nil {
+			t.Fatalf("cancel: %+v", view)
+		}
+		r.own.Opened(id, "iphone")
+		wantPhone(t, "the next setup", r.do("prepare"), "")
+	})
+}
+
+// wantNotice checks the port of the setup page in the state the phones get.
+func (r *ownRig) wantNotice(what string, port int) {
+	r.t.Helper()
+	if got := r.hub.State().Setup; got != port {
+		r.t.Errorf("%s: setup %d, want %d", what, got, port)
+	}
+}
+
+// Rule 35: the notice carries the port of the setup page, only while a
+// certificate is being set up and its window is open.
+func TestRule35(t *testing.T) {
+	t.Run("state by state", func(t *testing.T) {
+		shorten(t, &windowCheck, 10*time.Millisecond)
+		r := newOwnRig(t, 0)
+		r.wantNotice("before prepare", 0)
+		r.ports.refuse[r.setupPort] = errTest
+		r.do("prepare")
+		r.wantNotice("a setup page that did not open", 0)
+		delete(r.ports.refuse, r.setupPort)
+
+		r.do("prepare")
+		r.wantNotice("prepared", r.setupPort)
+		r.see()
+		r.do("open")
+		r.wantNotice("opened again", r.setupPort)
+
+		// Nobody asks for anything when the time is over.
+		r.wait(16 * time.Minute)
+		eventually(t, "the notice goes", func() bool { return r.hub.State().Setup == 0 })
+		r.wantState(stateSetup)
+		r.wantNotice("the time is over", 0)
+		r.do("open")
+		r.wantNotice("opened after the time", r.setupPort)
+
+		r.do("cancel")
+		r.wantNotice("cancelled", 0)
+
+		r.do("prepare")
+		r.wantNotice("prepared again", r.setupPort)
+		r.see()
+		r.do("switch")
+		r.wantNotice("switched", 0)
+
+		// While the mode is on, also with a window open.
+		if view := r.do("open"); view.Setup == nil {
+			t.Fatalf("open: %+v", view)
+		}
+		r.wantNotice("a window while on", 0)
+		r.see()
+		r.wantNotice("a phone that trusts", 0)
+		r.do("done")
+		r.wantNotice("done", 0)
+		r.do("open")
+		r.restart()
+		r.wantState(stateOn)
+		r.wantNotice("on after a restart", 0)
+		r.do("open")
+		r.wantNotice("a window after a restart", 0)
+		r.do("off")
+		r.wantNotice("off", 0)
+
+		r.do("prepare")
+		r.wantNotice("a setup after off", r.setupPort)
+		for _, s := range r.own.stop() {
+			s.Close()
+		}
+		r.wantNotice("stopping", 0)
+	})
+
+	t.Run("on a phone's stream", func(t *testing.T) {
+		g := startOwn(t, t.TempDir())
+		s := pairPhone(t, g.editor, g.token).stream(t)
+		setup := func(port int) {
+			t.Helper()
+			event(t, s, model.EvState, func(state model.State) bool { return state.Setup == port })
+		}
+		setup(0)
+		g.do("prepare")
+		setup(g.setupPort)
+		g.do("cancel")
+		setup(0)
+	})
+}

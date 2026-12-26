@@ -79,6 +79,9 @@ type ownWindow struct {
 	opened, ends time.Time
 	length       time.Duration
 	seen         bool // a device that trusts the certificate has asked
+	// phone is the system of the phone that has opened the setup page, "android"
+	// or "iphone", or "". It is kept in memory only, and never logged.
+	phone string
 }
 
 // over reports whether the time of the window is up, by the wall clock. The time
@@ -90,7 +93,8 @@ func (w *ownWindow) over(now time.Time) bool {
 // ownConn is the own certificate mode. It is httpd's Own. Whether the mode is on
 // or being set up is held by the plain port, which it closes.
 //
-// No key, fingerprint, tag, name or address of the mode is ever logged.
+// No key, fingerprint, tag, name or address of the mode is ever logged, nor the
+// phone's system.
 type ownConn struct {
 	store  *store.Store
 	hub    *hub.Hub
@@ -218,6 +222,16 @@ func (c *ownConn) Seen(id string) {
 	defer c.held.Unlock()
 	if w := c.window; w != nil && w.id == id && !w.over(c.now()) {
 		w.seen = true
+	}
+}
+
+// Opened records the system of the phone that has opened the setup page,
+// "android" or "iphone", naming the present opening of it. The latest wins.
+func (c *ownConn) Opened(id, system string) {
+	c.held.Lock()
+	defer c.held.Unlock()
+	if w := c.window; w != nil && w.id == id && !w.over(c.now()) {
+		w.phone = system
 	}
 }
 
@@ -525,7 +539,10 @@ func (c *ownConn) view() model.OwnView {
 	c.held.Lock()
 	defer c.held.Unlock()
 	if w := c.window; w != nil && !w.over(c.now()) {
-		view.Setup = &model.OwnSetup{URL: w.url, EndsAt: model.Ms(w.ends), Seen: w.seen}
+		view.Setup = &model.OwnSetup{
+			URL: w.url, EndsAt: model.Ms(w.ends), Seen: w.seen,
+			File: httpd.CertFile(c.made.Tag), Phone: w.phone,
+		}
 	}
 	return view
 }
@@ -619,10 +636,18 @@ func (c *ownConn) closeWindow() {
 	}
 }
 
+// setWindow records the window, or nil, and tells the connected phones the port
+// of the setup page while there is one to go to: a certificate is being set up.
 func (c *ownConn) setWindow(w *ownWindow) {
 	c.held.Lock()
-	defer c.held.Unlock()
 	c.window = w
+	c.held.Unlock()
+
+	port := 0
+	if kind, on := c.phone.holder(); w != nil && kind == kindOwn && !on {
+		port = c.setupPort
+	}
+	c.hub.Update(func(s *model.State) { s.Setup = port })
 }
 
 // settle closes a window whose time is up, or that a certificate which cannot be
