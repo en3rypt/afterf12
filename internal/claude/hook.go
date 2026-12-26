@@ -64,6 +64,7 @@ func (Adapter) Parse(event string, body []byte, h http.Header) (agent.Call, bool
 	switch event {
 	case evPostToolUse, evPostToolUseFailure:
 		c.Hash = inputHash(in.ToolName, in.ToolInput)
+		finished(&c.Event, in, body)
 	case evPermissionRequest:
 		c.Hash = inputHash(in.ToolName, in.ToolInput)
 		c.Race = RaceEntries[c.Event.Entry]
@@ -82,6 +83,56 @@ func (Adapter) StopReply(after bool) []byte {
 		return stopAfterReply()
 	}
 	return stopBeforeReply()
+}
+
+// finished adds to ev what the end of a tool call says about the session's work
+// (spec 48.4). Nothing of the command or its output is kept.
+func finished(ev *agent.Event, in model.HookInput, body []byte) {
+	succeeded := ev.Name == evPostToolUse
+	if !succeeded {
+		// The error of a tool is its output.
+		ev.Detail = ""
+	}
+	switch in.ToolName {
+	case "Edit", "Write", "NotebookEdit":
+		ev.Edited = succeeded
+		return
+	case toolBash:
+	default:
+		return
+	}
+
+	var input toolInput
+	if json.Unmarshal(in.ToolInput, &input) != nil {
+		return
+	}
+	command, _ := input.str("command")
+	ev.Pushed = agent.Pushes(in.ToolName, command)
+	name, ok := agent.NamedTest(in.ToolName, command, input.isTrue("run_in_background"))
+	if !ok {
+		return
+	}
+
+	var result struct {
+		Interrupt bool            `json:"is_interrupt"`
+		Response  json.RawMessage `json:"tool_response"`
+	}
+	if json.Unmarshal(body, &result) != nil {
+		return
+	}
+	if !succeeded {
+		ev.Test = agent.FailedTest(name, result.Interrupt, in.Error)
+		return
+	}
+	var response struct {
+		Interrupted bool   `json:"interrupted"`
+		Background  string `json:"backgroundTaskId"` // moved there while running
+	}
+	// A response that is no object is the error text of a failed call.
+	if len(result.Response) > 0 && json.Unmarshal(result.Response, &response) != nil || response.Background != "" {
+		return
+	}
+	ev.Test = agent.PassedTest(name, response.Interrupted)
 }
 
 func newEvent(in model.HookInput, h http.Header) agent.Event {

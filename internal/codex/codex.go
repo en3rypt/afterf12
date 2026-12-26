@@ -80,11 +80,28 @@ func (Adapter) Parse(event string, body []byte, h http.Header) (agent.Call, bool
 	switch event {
 	case evPostToolUse:
 		c.Hash = inputHash(in.ToolName, in.ToolInput)
+		finished(&c.Event, in)
 	case evPermissionRequest:
 		c.Hash = inputHash(in.ToolName, in.ToolInput)
 		c.Request = func(string, string) (agent.Request, bool) { return newRequest(in) }
 	}
 	return c, true
+}
+
+// finished adds to ev what a finished tool call says about the session's work.
+// Codex's hook has no exit code, so no test result is read (spec 48.1).
+func finished(ev *agent.Event, in hookInput) {
+	switch in.ToolName {
+	case toolPatch:
+		ev.Edited = true
+	case toolBash:
+		var input toolInput
+		if json.Unmarshal(in.ToolInput, &input) != nil {
+			return
+		}
+		command, _ := input.str("command")
+		ev.Pushed = agent.Pushes(in.ToolName, command)
+	}
 }
 
 func compactJSON(raw json.RawMessage) []byte {
