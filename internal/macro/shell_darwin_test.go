@@ -26,11 +26,21 @@ func read(t *testing.T, path string) string {
 	return string(data)
 }
 
+// setDetachWait sets detachWait for one test and restores it at the end, also
+// when the test fails. Call it before newRig, so that the value is restored after
+// the rig's engine has stopped. No test of this package is parallel, so no other
+// sees the value.
+func setDetachWait(t *testing.T, d time.Duration) {
+	old := detachWait
+	t.Cleanup(func() { detachWait = old })
+	detachWait = d
+}
+
 // pidFrom waits for a command to write a process ID to path. The process is
 // killed at the end of the test if it is still there.
 func pidFrom(t *testing.T, path string) int {
 	t.Helper()
-	for range 500 {
+	for deadline := time.Now().Add(time.Minute); ; {
 		data, err := os.ReadFile(path)
 		if err == nil && strings.HasSuffix(string(data), "\n") {
 			pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
@@ -45,10 +55,11 @@ func pidFrom(t *testing.T, path string) int {
 			})
 			return pid
 		}
+		if time.Now().After(deadline) {
+			t.Fatal("no process ID was written")
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("no process ID was written")
-	return 0
 }
 
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
@@ -260,6 +271,7 @@ func noFile(t *testing.T, dir string, names ...string) {
 }
 
 func TestInjection(t *testing.T) {
+	setDetachWait(t, time.Minute) // the detached command ends by itself
 	r := newRig(t)
 	const (
 		folderName = `a"; touch x; echo "$(touch x2)` + "`touch x3`" + `';touch x4;'`
@@ -376,9 +388,12 @@ func TestDetachSurvivesCancel(t *testing.T) {
 	s.Detach = true
 	id := r.start(s, delay(20000))
 	pid := pidFrom(t, filepath.Join(r.web, "pid"))
-	time.Sleep(500 * time.Millisecond)
-	if v := r.view(id); v.Step != 2 {
-		t.Fatalf("run = %+v", v)
+	// Step 2 begins once the detached command counts as started.
+	for deadline := time.Now().Add(time.Minute); r.view(id).Step != 2; {
+		if time.Now().After(deadline) {
+			t.Fatalf("run = %+v", r.view(id))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	r.e.Cancel(id)
 	if d := r.finish(id); d.Status != model.RunCancelled {
@@ -407,12 +422,8 @@ func TestDetachSurvivesCancel(t *testing.T) {
 
 func TestDetachResult(t *testing.T) {
 	// Every command here ends by itself, so a long wait costs nothing and a slow
-	// machine cannot make one count as still running. Registered before the rig,
-	// so restored after its engine has stopped. No test of this package is
-	// parallel, so no other sees the value.
-	old := detachWait
-	t.Cleanup(func() { detachWait = old })
-	detachWait = time.Minute
+	// machine cannot make one count as still running.
+	setDetachWait(t, time.Minute)
 	r := newRig(t)
 	s := shell("echo broken; exit 7")
 	s.Detach = true
@@ -462,6 +473,7 @@ func TestMissingProject(t *testing.T) {
 }
 
 func TestCancelWhileDetaching(t *testing.T) {
+	setDetachWait(t, time.Minute) // so that the step's own 100 ms always end first
 	r := newRig(t)
 	s := shell("echo $$ > pid; exec sleep 30")
 	s.Detach, s.TimeoutMs = true, 100
@@ -474,6 +486,7 @@ func TestCancelWhileDetaching(t *testing.T) {
 }
 
 func TestUnlessPort(t *testing.T) {
+	setDetachWait(t, time.Minute) // the detached command ends by itself
 	for _, detach := range []bool{false, true} {
 		t.Run("detach "+strconv.FormatBool(detach), func(t *testing.T) {
 			r := newRig(t)

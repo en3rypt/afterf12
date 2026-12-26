@@ -112,7 +112,7 @@ func (r *rig) startMacro(m model.Macro) string {
 // finish waits for the run to end.
 func (r *rig) finish(id string) model.RunDetail {
 	r.t.Helper()
-	for range 4000 {
+	for deadline := time.Now().Add(time.Minute); ; {
 		d, ok := r.e.Tail(id)
 		if !ok {
 			r.t.Fatalf("run %s is gone", id)
@@ -120,10 +120,11 @@ func (r *rig) finish(id string) model.RunDetail {
 		if d.Status != model.RunRunning {
 			return d
 		}
+		if time.Now().After(deadline) {
+			r.t.Fatal("the run did not end")
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	r.t.Fatal("the run did not end")
-	return model.RunDetail{}
 }
 
 func (r *rig) run(steps ...model.Step) model.RunDetail {
