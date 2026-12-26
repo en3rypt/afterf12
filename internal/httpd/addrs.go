@@ -1,6 +1,7 @@
 package httpd
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"slices"
@@ -10,6 +11,9 @@ import (
 )
 
 const addrLife = 5 * time.Second
+
+// ErrNoNetwork means this computer has no address a phone could reach.
+var ErrNoNetwork = errors.New("no network")
 
 // Interfaces that a phone cannot reach: tunnels, bridges, AirDrop and virtual
 // machines.

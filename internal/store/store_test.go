@@ -1,14 +1,17 @@
 package store
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -553,6 +556,78 @@ func TestDeleteDevice(t *testing.T) {
 	s.Touch("d_1", time.Now())
 	got := open(t, dir).Devices()
 	if len(got) != 1 || got[0].ID != "d_2" {
+		t.Fatalf("%d devices after reopening", len(got))
+	}
+}
+
+func TestRenameDevice(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	d := device("d_1")
+	if err := s.PutDevice(d); err != nil {
+		t.Fatal(err)
+	}
+	before, ok := s.DeviceKey("d_1")
+	if !ok {
+		t.Fatal("no key")
+	}
+
+	if found, err := s.RenameDevice("d_1", "Desk phone"); !found || err != nil {
+		t.Fatalf("known device: %v, %v", found, err)
+	}
+	want := d
+	want.Name = "Desk phone"
+	if got := s.Devices(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Fatalf("devices = %d, name %q", len(got), got[0].Name)
+	}
+	if found, err := s.RenameDevice("d_2", "Other"); found || err != nil {
+		t.Fatalf("unknown device: %v, %v", found, err)
+	}
+	if got := s.Devices(); len(got) != 1 {
+		t.Fatalf("an unknown ID added a device: %d", len(got))
+	}
+
+	reopened := open(t, dir)
+	if got := reopened.Devices(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		t.Fatalf("after reopening: %d devices", len(got))
+	}
+	if key, ok := reopened.DeviceKey("d_1"); !ok || !bytes.Equal(key, before) {
+		t.Fatal("renaming changed the key")
+	}
+}
+
+func TestRenameNeverRestores(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	for i := range 200 {
+		id := fmt.Sprintf("d_%d", i)
+		if err := s.PutDevice(device(id)); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			<-start
+			if _, err := s.RenameDevice(id, "Renamed"); err != nil {
+				t.Error(err)
+			}
+		})
+		wg.Go(func() {
+			<-start
+			if err := s.DeleteDevice(id); err != nil {
+				t.Error(err)
+			}
+		})
+		close(start)
+		wg.Wait()
+		if _, ok := s.DeviceKey(id); ok {
+			t.Fatalf("%s: a removed device has a key", id)
+		}
+		if got := s.Devices(); len(got) != 0 {
+			t.Fatalf("%s: %d devices left", id, len(got))
+		}
+	}
+	if got := open(t, dir).Devices(); len(got) != 0 {
 		t.Fatalf("%d devices after reopening", len(got))
 	}
 }

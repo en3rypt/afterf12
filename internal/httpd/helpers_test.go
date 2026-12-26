@@ -170,7 +170,8 @@ func newRig(t *testing.T, options ...setup) *rig {
 		SettingsPath: func(string, string) (string, error) {
 			return r.settings, nil
 		},
-		Log: logger,
+		PhoneURL: func() (string, error) { return "http://" + phoneHost, nil },
+		Log:      logger,
 	}
 	for _, option := range options {
 		option(&r.deps)

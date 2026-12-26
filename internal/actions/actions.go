@@ -5,6 +5,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -17,8 +18,16 @@ import (
 	"deck/internal/store"
 )
 
-// limit bounds one press or session operation.
-const limit = 10 * time.Second
+// limit bounds one press or session operation. The phone gives up after 10 s,
+// so it gets the real answer.
+const limit = 8 * time.Second
+
+// startLimit is how long starting Claude in the background may take.
+const startLimit = 30 * time.Second
+
+// startWait is how long a key waits for the outcome of that start. It is a
+// variable so that a test can shorten it.
+var startWait = 7 * time.Second
 
 const statusOK = "ok"
 
@@ -68,7 +77,7 @@ func failure(err error) error {
 		return err
 	}
 	message := macro.ErrorText(err)
-	for _, known := range []error{claudecli.ErrNotFound, claudecli.ErrUntrusted, claudecli.ErrPrompt} {
+	for _, known := range []error{claudecli.ErrNotFound, claudecli.ErrUntrusted, claudecli.ErrPrompt, macro.ErrTooMany} {
 		if errors.Is(err, known) {
 			message = known.Error()
 			break
@@ -86,14 +95,20 @@ type Deps struct {
 	CLI      func() *claudecli.CLI
 	Sessions *sessions.Table
 	RunDir   string
-	Refresh  func() // Refresh asks for a roster poll
+	Refresh  func()       // Refresh asks for a roster poll
+	Log      *slog.Logger // nil discards
 }
 
 // Actions carries out what the phone asks for. It is safe for concurrent use.
 type Actions struct{ d Deps }
 
 // New returns the actions.
-func New(d Deps) *Actions { return &Actions{d: d} }
+func New(d Deps) *Actions {
+	if d.Log == nil {
+		d.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Actions{d: d}
+}
 
 // Press runs the key with the ID. held says that the key was held down. A
 // failure is an *Error, found with errors.As.
@@ -125,6 +140,10 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool) (model.Act
 		err = private(a.d.Platform.SetClipboard(act.Text))
 	case model.ActShortcut:
 		err = a.d.Platform.RunShortcut(ctx, act.Name)
+		// A failure without a text of its own reads as it does in a macro.
+		if err != nil && macro.ErrorText(err) == "Didn't work" {
+			err = &caused{&Error{model.ErrFailed, "Shortcut failed"}, err}
+		}
 	case model.ActClaudeNew:
 		err = a.newSession(ctx, config, act)
 	default:

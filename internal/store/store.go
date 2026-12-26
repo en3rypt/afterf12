@@ -339,6 +339,21 @@ func (s *Store) PutDevice(d model.Device) error {
 	return s.writeDevices(next)
 }
 
+// RenameDevice changes the name of a paired device. It reports whether there
+// is one with this ID.
+func (s *Store) RenameDevice(id, name string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.deviceIndex(id)
+	if i < 0 {
+		return false, nil
+	}
+	next := s.devices
+	next.Devices = slices.Clone(next.Devices)
+	next.Devices[i].Name = name
+	return true, s.writeDevices(next)
+}
+
 // DeleteDevice removes a device. An unknown ID is not an error.
 func (s *Store) DeleteDevice(id string) error {
 	s.mu.Lock()

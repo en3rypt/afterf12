@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,9 +68,8 @@ func TestAdminConfigFlow(t *testing.T) {
 
 func TestAdminPair(t *testing.T) {
 	var lan int
-	var lanError error
 	r := newRig(t, func(d *Deps) {
-		d.EnsureLAN = func() error { lan++; return lanError }
+		d.PhoneURL = func() (string, error) { lan++; return "http://" + phoneHost, nil }
 	})
 	offer := func() model.PairOffer {
 		t.Helper()
@@ -103,7 +101,7 @@ func TestAdminPair(t *testing.T) {
 		t.Errorf("expires in %v", until)
 	}
 	if lan != 1 {
-		t.Errorf("EnsureLAN called %d times", lan)
+		t.Errorf("PhoneURL called %d times", lan)
 	}
 	if got := status(o.PairID); got.Status != "waiting" || got.Device != nil {
 		t.Errorf("status = %+v", got)
@@ -124,17 +122,74 @@ func TestAdminPair(t *testing.T) {
 	if got := status("p_nothing"); got.Status != "expired" {
 		t.Errorf("unknown: %+v", got)
 	}
+}
 
-	lanError = fmt.Errorf("listen tcp4 0.0.0.0:47800: %w", syscall.EADDRINUSE)
-	wantError(t, r.editor("POST", "/admin/pair", ""), 500, "failed", "Can't listen on the network")
+// pairRig is a rig whose PhoneURL answers with what base and err point to.
+func pairRig(t *testing.T, base *string, err *error) *rig {
+	t.Helper()
+	return newRig(t, func(d *Deps) {
+		d.PhoneURL = func() (string, error) { return *base, *err }
+	})
+}
 
-	lanError = nil
-	r.admin.hosts.addrs = newAddrCache()
-	r.admin.hosts.addrs.read = lanless
-	calls := lan
-	wantError(t, r.editor("POST", "/admin/pair", ""), 422, "invalid", "Connect this computer to Wi-Fi first")
-	if lan != calls {
-		t.Error("the port was opened without a network")
+func TestPairOffer(t *testing.T) {
+	// Neither the address nor the port is what the settings or Addrs would give.
+	base, phoneError := "http://10.1.2.3:50123", error(nil)
+	r := pairRig(t, &base, &phoneError)
+	w := r.editor("POST", "/admin/pair", "")
+	wantOK(t, w)
+	o := decode[model.PairOffer](t, w)
+	secret, ok := strings.CutPrefix(o.URL, base+"/#p="+o.PairID+".")
+	if !ok || secret == "" {
+		t.Errorf("url = %q", o.URL)
+	}
+}
+
+func TestPairNoNetwork(t *testing.T) {
+	base, phoneError := "http://"+phoneHost, error(nil)
+	r := pairRig(t, &base, &phoneError)
+	w := r.editor("POST", "/admin/pair", "")
+	wantOK(t, w)
+	first := decode[model.PairOffer](t, w)
+
+	for _, err := range []error{ErrNoNetwork, fmt.Errorf("phone port: %w", ErrNoNetwork)} {
+		base, phoneError = "", err
+		wantError(t, r.editor("POST", "/admin/pair", ""), 422, "invalid", "Connect this computer to Wi-Fi first")
+	}
+	// A new code would have ended the first one.
+	if status, _ := r.pairing.Status(first.PairID); status != "waiting" {
+		t.Errorf("the earlier code is %s: a new one was made", status)
+	}
+}
+
+func TestPairListenError(t *testing.T) {
+	base, phoneError := "http://"+phoneHost, error(nil)
+	r := pairRig(t, &base, &phoneError)
+	w := r.editor("POST", "/admin/pair", "")
+	wantOK(t, w)
+	first := decode[model.PairOffer](t, w)
+
+	base, phoneError = "", fmt.Errorf("listen tcp4 0.0.0.0:47800: %w", syscall.EADDRINUSE)
+	w = r.editor("POST", "/admin/pair", "")
+	wantError(t, w, 500, "failed", "Can't listen on the network")
+	for _, part := range []string{"listen tcp4", "0.0.0.0", syscall.EADDRINUSE.Error()} {
+		if strings.Contains(w.Body.String(), part) {
+			t.Errorf("the answer holds %q: %s", part, w.Body)
+		}
+	}
+	if !strings.Contains(r.log.String(), "listen tcp4") {
+		t.Error("the error was not logged")
+	}
+	if status, _ := r.pairing.Status(first.PairID); status != "waiting" {
+		t.Errorf("the earlier code is %s: a new one was made", status)
+	}
+}
+
+func TestRenameUnknown(t *testing.T) {
+	r := newRig(t)
+	wantError(t, r.editor("PATCH", "/admin/devices/d_nope", `{"name":"x"}`), 404, "notfound", "No such phone")
+	if got := r.store.Devices(); len(got) != 0 {
+		t.Errorf("renaming added a device: %d", len(got))
 	}
 }
 
@@ -387,8 +442,6 @@ func TestAdminClaude(t *testing.T) {
 	}
 	wantError(t, r.editor("POST", "/admin/claude/plan", `{"scope":"user","path":"/x"}`), 400, "invalid", "")
 }
-
-func lanless() []netip.Addr { return nil }
 
 func jsonBytes(v any) (string, error) {
 	data, err := json.Marshal(v)

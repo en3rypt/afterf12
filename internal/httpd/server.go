@@ -37,11 +37,13 @@ type Deps struct {
 	CLI          func() *claudecli.CLI
 	Icons        *Icons
 	Static       fs.FS
-	Dev          bool
 	SettingsPath func(scope, dir string) (string, error)
-	EnsureLAN    func() error
-	OpenEditor   func()
-	Log          *slog.Logger
+	// PhoneURL makes the phone port reachable and returns its address without a
+	// final slash, such as "http://192.168.0.10:47800". It returns ErrNoNetwork
+	// if this computer has no address a phone could reach.
+	PhoneURL   func() (string, error)
+	OpenEditor func()
+	Log        *slog.Logger
 }
 
 // NewServer returns a server for h. It has no write timeout, because streams

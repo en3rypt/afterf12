@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
+	"deck/internal/claude"
 	"deck/internal/claudecli"
 	"deck/internal/macro"
 	"deck/internal/model"
@@ -87,11 +89,44 @@ func (a *Actions) newSession(ctx context.Context, config model.Config, act model
 		}
 		cwd = filepath.Join(home, rest)
 	}
-	if err := NewRunner(a.d.Platform, a.d.CLI).NewSession(ctx, act.Mode, cwd, act.Prompt); err != nil {
-		return err
+	start := func(ctx context.Context) error {
+		if err := NewRunner(a.d.Platform, a.d.CLI).NewSession(ctx, act.Mode, cwd, act.Prompt); err != nil {
+			return err
+		}
+		a.refresh()
+		return nil
 	}
-	a.refresh()
-	return nil
+	if act.Mode == model.ModeBackground {
+		return a.startInBackground(ctx, start)
+	}
+	return start(ctx)
+}
+
+// startInBackground waits startWait for start and returns its outcome. A start
+// that takes longer goes on, because cutting it off could report a failure for
+// a session that did start; its failure is only logged.
+func (a *Actions) startInBackground(ctx context.Context, start func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startLimit)
+	outcome := make(chan error) // unbuffered: the outcome is taken or logged
+	gaveUp := make(chan struct{})
+	go func() {
+		defer cancel()
+		err := start(ctx)
+		select {
+		case outcome <- err:
+		case <-gaveUp:
+			if err != nil {
+				a.d.Log.Warn("Claude didn't start", "err", err)
+			}
+		}
+	}()
+	select {
+	case err := <-outcome:
+		return err
+	case <-time.After(startWait):
+		close(gaveUp)
+		return nil
+	}
 }
 
 // Session carries out an operation on a session. A failure is an *Error, found
@@ -128,7 +163,8 @@ func (a *Actions) Session(ctx context.Context, r model.SessionRequest) (model.Ac
 			return none, failure(private(err))
 		}
 		if err := a.jump(ctx, info); err != nil {
-			return none, failure(err)
+			// The prompt is ready to paste, so the message says so.
+			return none, &caused{&Error{model.ErrFailed, "Copied, but the session didn't open"}, err}
 		}
 		done.Message = "Copied. Paste it in the session."
 	default:
@@ -179,6 +215,9 @@ func (a *Actions) stop(ctx context.Context, info sessions.Info) (model.ActionRes
 		}
 		a.refresh()
 		return done, nil
+	}
+	if !claude.InteractiveStop {
+		return none, &Error{model.ErrUnsupported, "Stop it at the computer"}
 	}
 	if !a.d.Broker.RequestStop(info.ID) {
 		a.d.Sessions.SetStopping(info.ID, true)

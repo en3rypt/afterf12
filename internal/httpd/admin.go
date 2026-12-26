@@ -6,12 +6,10 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -51,8 +49,6 @@ type admin struct {
 
 	mu    sync.Mutex
 	plans []plan // oldest first
-
-	devices sync.Mutex // keeps a rename from bringing back a removed phone
 }
 
 // NewAdmin returns the handler of the admin port.
@@ -285,23 +281,19 @@ func (a *admin) path(w http.ResponseWriter, r *http.Request) {
 // newOffer makes a pairing code. Its address holds the secret and is never
 // logged.
 func (a *admin) newOffer(w http.ResponseWriter, _ *http.Request) {
-	addrs := a.hosts.addrs.get()
-	if len(addrs) == 0 {
+	base, err := a.d.PhoneURL()
+	switch {
+	case errors.Is(err, ErrNoNetwork):
 		writeJSON(w, http.StatusUnprocessableEntity,
 			model.ErrorResponse{Error: model.ErrInvalid, Message: "Connect this computer to Wi-Fi first"})
 		return
+	case err != nil:
+		a.log.Error("phone port not opened to the network", "err", err)
+		writeError(w, model.ErrFailed, "Can't listen on the network")
+		return
 	}
-	if a.d.EnsureLAN != nil {
-		if err := a.d.EnsureLAN(); err != nil {
-			a.log.Error("phone port not opened to the network", "err", err)
-			writeError(w, model.ErrFailed, "Can't listen on the network")
-			return
-		}
-	}
-	config, _ := a.d.Store.Config()
 	id, secret, expires := a.d.Pairing.New()
-	host := net.JoinHostPort(addrs[0].String(), strconv.Itoa(config.Settings.Port))
-	url := "http://" + host + "/#p=" + id + "." + secret
+	url := base + "/#p=" + id + "." + secret
 	matrix, err := a.d.Platform.QRMatrix(url)
 	if err != nil {
 		// The error is not logged, because it could repeat the address.
@@ -368,14 +360,11 @@ func (a *admin) rename(id, name string) error {
 	if err != nil {
 		return err
 	}
-	a.devices.Lock()
-	defer a.devices.Unlock()
-	d, ok := a.device(id)
-	if !ok {
+	found, err := a.d.Store.RenameDevice(id, name)
+	if err == nil && !found {
 		return errNoPhone
 	}
-	d.Name = name
-	return a.d.Store.PutDevice(d)
+	return err
 }
 
 func (a *admin) deleteDevice(w http.ResponseWriter, id string) {
@@ -384,8 +373,6 @@ func (a *admin) deleteDevice(w http.ResponseWriter, id string) {
 
 // revoke removes a phone and closes its streams.
 func (a *admin) revoke(id string) error {
-	a.devices.Lock()
-	defer a.devices.Unlock()
 	if _, ok := a.device(id); !ok {
 		return errNoPhone
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -216,6 +217,21 @@ func TestPressTable(t *testing.T) {
 		}
 	})
 
+	t.Run("too many macros", func(t *testing.T) {
+		r := newRig(t)
+		for i := range 4 {
+			m := model.Macro{ID: fmt.Sprint("m_extra", i), Steps: model.List[model.Step]{{Type: model.StepDelay, Ms: 60000}}}
+			if _, err := r.macros.Start(m, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := r.actions.Press(context.Background(), "k_start", true)
+		wantError(t, err, model.ErrFailed, "Too many macros running")
+		if !errors.Is(err, macro.ErrTooMany) {
+			t.Errorf("cause is lost: %v", err)
+		}
+	})
+
 	t.Run("failures", func(t *testing.T) {
 		secret := "cannot open http://localhost:3000"
 		for _, tt := range []struct {
@@ -229,7 +245,8 @@ func TestPressTable(t *testing.T) {
 			{"k_mute", "SetMuted", "No volume control", platform.ErrNoVolume},
 			{"k_mic", "SetMicMuted", "No microphone", platform.ErrNoMic},
 			{"k_lock", "Lock", "Not available here", platform.ErrUnsupported},
-			{"k_short", "RunShortcut", "Didn't work", errors.New("boom")},
+			{"k_short", "RunShortcut", "Shortcut failed", errors.New("boom")},
+			{"k_short", "RunShortcut", "Not available here", platform.ErrUnsupported},
 			{"k_url", "OpenURL", "Didn't work", errors.New(secret)},
 			{"k_new", "OpenURL", "Didn't work", errors.New(secret)},
 			{"k_clip", "SetClipboard", "Didn't work", errors.New("me@example.com")},
@@ -430,6 +447,156 @@ func TestSessionOps(t *testing.T) {
 		_, err = do(r, model.SessionRequest{SessionID: interactive, Op: "erase"})
 		wantError(t, err, model.ErrInvalid, "Unknown operation")
 		wantCalls(t, r.fake)
+	})
+}
+
+func TestPromptWithoutJump(t *testing.T) {
+	r := newRig(t)
+	r.withSessions()
+	cause := errors.New("boom")
+	r.fake.Fail("OpenApp", cause)
+	_, err := r.actions.Session(context.Background(),
+		model.SessionRequest{SessionID: interactive, Op: "prompt", PromptID: "pr_test"})
+	wantError(t, err, model.ErrFailed, "Copied, but the session didn't open")
+	if !errors.Is(err, cause) {
+		t.Errorf("cause is lost: %v", err)
+	}
+	wantCalls(t, r.fake,
+		call("SetClipboard", "Run the test suite and fix failures."),
+		call("OpenApp", "com.googlecode.iterm2"))
+}
+
+// lineWriter passes on each record a log handler writes.
+type lineWriter chan string
+
+func (w lineWriter) Write(p []byte) (int, error) {
+	w <- string(p)
+	return len(p), nil
+}
+
+func TestBackgroundStart(t *testing.T) {
+	const prompt = "background-prompt-marker"
+	// started is a rig whose k_new key starts a session in the background with
+	// a script as claude. The script runs in the folder dir.
+	type started struct {
+		r         *rig
+		dir       string
+		refreshed chan struct{}
+		logged    lineWriter
+	}
+	setUp := func(t *testing.T, script string) started {
+		t.Helper()
+		r := newRig(t)
+		s := started{r: r, dir: r.project, refreshed: make(chan struct{}, 4), logged: make(lineWriter, 4)}
+		bin := filepath.Join(t.TempDir(), "claude")
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cli := claudecli.New(bin, "/usr/bin:/bin", nil)
+		r.actions.d.CLI = func() *claudecli.CLI { return cli }
+		r.actions.d.Refresh = func() { s.refreshed <- struct{}{} }
+		r.actions.d.Log = slog.New(slog.NewTextHandler(s.logged, nil))
+
+		config, rev := r.actions.d.Store.Config()
+		for _, profile := range config.Profiles {
+			for _, page := range profile.Pages {
+				for i := range page.Keys {
+					if key := &page.Keys[i]; key.ID == "k_new" {
+						key.Action.Mode, key.Action.Prompt = model.ModeBackground, prompt
+					}
+				}
+			}
+		}
+		if _, err := r.actions.d.Store.SaveConfig(config, rev); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	press := func(s started) (model.ActionResponse, error) {
+		return s.r.actions.Press(context.Background(), "k_new", false)
+	}
+	ok := model.ActionResponse{Status: "ok"}
+
+	t.Run("quick success", func(t *testing.T) {
+		s := setUp(t, "echo 'backgrounded · ab12cd34'\n")
+		if got, err := press(s); err != nil || got != ok {
+			t.Fatalf("Press = %+v, %v", got, err)
+		}
+		if n := len(s.refreshed); n != 1 {
+			t.Errorf("Refresh called %d times", n)
+		}
+	})
+
+	t.Run("quick failure", func(t *testing.T) {
+		s := setUp(t, "echo 'This folder is not trusted' >&2\nexit 1\n")
+		_, err := press(s)
+		wantError(t, err, model.ErrFailed, "Open Claude once in this folder first")
+		if len(s.refreshed) != 0 || len(s.logged) != 0 {
+			t.Errorf("refreshed %d, logged %d", len(s.refreshed), len(s.logged))
+		}
+	})
+
+	// The script waits for the file "release" and then writes "ended".
+	const slow = "i=0\nwhile [ ! -e release ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done\n" +
+		"[ -e release ] || exit 1\n: > ended\n"
+	shorten := func(t *testing.T) {
+		t.Helper()
+		old := startWait
+		startWait = 100 * time.Millisecond
+		t.Cleanup(func() { startWait = old })
+	}
+	// pressSlow presses the key, checks that it answers while the script still
+	// runs, and then lets the script end.
+	pressSlow := func(t *testing.T, s started) {
+		t.Helper()
+		got, err := press(s)
+		if err != nil || got != ok {
+			t.Fatalf("Press = %+v, %v", got, err)
+		}
+		if _, err := os.Stat(filepath.Join(s.dir, "ended")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the script had ended: %v", err)
+		}
+		if len(s.refreshed) != 0 {
+			t.Error("Refresh was called before the session started")
+		}
+		if err := os.WriteFile(filepath.Join(s.dir, "release"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("slow success", func(t *testing.T) {
+		shorten(t)
+		s := setUp(t, slow+"echo 'backgrounded · ab12cd34'\n")
+		pressSlow(t, s)
+		// Press has returned and cancelled its context; the script goes on.
+		select {
+		case <-s.refreshed:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the start did not finish")
+		}
+		if _, err := os.Stat(filepath.Join(s.dir, "ended")); err != nil {
+			t.Errorf("the script did not run to its end: %v", err)
+		}
+		if len(s.logged) != 0 {
+			t.Errorf("logged %q", <-s.logged)
+		}
+	})
+
+	t.Run("slow failure", func(t *testing.T) {
+		shorten(t)
+		s := setUp(t, slow+"echo \"$*\" >&2\nexit 1\n")
+		pressSlow(t, s)
+		select {
+		case line := <-s.logged:
+			if !strings.Contains(line, "Claude didn't start") || strings.Contains(line, prompt) {
+				t.Errorf("logged %q", line)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the failure was not logged")
+		}
+		if _, err := os.Stat(filepath.Join(s.dir, "ended")); err != nil {
+			t.Errorf("the script did not run to its end: %v", err)
+		}
 	})
 }
 

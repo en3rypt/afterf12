@@ -227,7 +227,7 @@ func (e *Engine) execute(r *run) {
 		}
 		if step.OnError == model.OnErrorContinue {
 			e.env.Log.Warn("macro step failed, going on",
-				"macro", r.view.MacroID, "step", n, "error", f.Error())
+				"macro", r.view.MacroID, "step", n, "type", step.Type, "error", f.short)
 			continue
 		}
 		e.mu.Lock()

@@ -1,12 +1,15 @@
 package macro
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -438,5 +441,34 @@ func TestOnErrorContinue(t *testing.T) {
 		}
 		// Also when the last step fails.
 		wantOK(t, r.run(clip, missing))
+	})
+}
+
+func TestLogHidesDetail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		var log bytes.Buffer
+		env := r.env()
+		env.Log = slog.New(slog.NewTextHandler(&log, nil))
+		r.e.Stop()
+		r.e = New(env, nil)
+		defer r.e.Stop()
+
+		const marker = "marker-http://inside.example/secret"
+		r.f.Fail("OpenApp", errors.New("cannot open "+marker))
+		d := r.run(model.Step{Type: model.StepAppOpen, App: safari, OnError: model.OnErrorContinue})
+		wantOK(t, d)
+		if !slices.Equal(d.Tail, []string{"cannot open " + marker}) {
+			t.Errorf("tail = %q", d.Tail)
+		}
+		written := log.String()
+		if strings.Contains(written, "marker-") || strings.Contains(written, "cannot open") {
+			t.Errorf("the log holds the detail: %s", written)
+		}
+		for _, want := range []string{"macro step failed", "type=" + model.StepAppOpen, `error="Didn't work"`} {
+			if !strings.Contains(written, want) {
+				t.Errorf("the log lacks %q: %s", want, written)
+			}
+		}
 	})
 }
