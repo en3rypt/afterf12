@@ -297,7 +297,7 @@ func TestPermissionFixtures(t *testing.T) {
 				Kind: "tool", Tool: "Edit", Title: "Edit a file",
 				Body:     "@ src/server.ts\n-const port = 3000;\n+const port = Number(process.env.PORT ?? 3000);",
 				BodyKind: "diff", Tier: "tap",
-				Always: model.List[model.AlwaysChoice]{{Index: 0, Label: "Allow edits in this session"}},
+				Always: model.List[model.AlwaysChoice]{{Index: 0, Label: "file edits, and commands such as mv and cp"}},
 			},
 			"permission-write": {
 				Kind: "tool", Tool: "Write", Title: "Create a file",
@@ -779,8 +779,8 @@ func TestAlwaysRewrite(t *testing.T) {
 		body := with(t, "permission-bash", map[string]any{"permission_suggestions": suggestions})
 		_, a := h.holdRequest(body)
 		want := model.List[model.AlwaysChoice]{
-			{Index: 1, Label: "git log:*, Every WebSearch call"},
-			{Index: 4, Label: "Allow edits in this session"},
+			{Index: 1, Label: "git log:*, every WebSearch call"},
+			{Index: 4, Label: "file edits, and commands such as mv and cp"},
 			{Index: 6, Label: `x\u202Ey`},
 		}
 		if !reflect.DeepEqual(a.Always, want) {
@@ -879,6 +879,106 @@ func TestAlwaysMixedRules(t *testing.T) {
 			}
 		}
 		h.b.ReleaseAll()
+		c.reply(t)
+	})
+}
+
+// addRead is a suggestion with one Read rule for each content.
+func addRead(contents ...string) map[string]any {
+	var rules []any
+	for _, c := range contents {
+		rules = append(rules, map[string]any{"toolName": "Read", "ruleContent": c})
+	}
+	return map[string]any{"type": "addRules", "behavior": "allow", "rules": rules}
+}
+
+func TestAlwaysLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		suggestion map[string]any
+		label      string
+	}{
+		{"rules with content", addRead("src/**", "docs/**"), "src/**, docs/**"},
+		{"rule without content", map[string]any{"type": "addRules", "behavior": "allow",
+			"rules": []any{map[string]any{"toolName": "WebSearch"}}}, "every WebSearch call"},
+		{"setMode acceptEdits", map[string]any{"type": "setMode", "mode": "acceptEdits"},
+			"file edits, and commands such as mv and cp"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				c, a := h.holdRequest(with(t, "permission-bash",
+					map[string]any{"permission_suggestions": []any{tc.suggestion}}))
+				want := model.List[model.AlwaysChoice]{{Index: 0, Label: tc.label}}
+				if !reflect.DeepEqual(a.Always, want) {
+					t.Errorf("always %+v", a.Always)
+				}
+				h.b.ReleaseAll()
+				c.reply(t)
+			})
+		})
+	}
+}
+
+func TestAlwaysLongDropped(t *testing.T) {
+	x := func(n int) string { return strings.Repeat("x", n) }
+	for _, tc := range []struct {
+		name    string
+		rules   []string
+		offered bool
+	}{
+		{"200", []string{x(200)}, true},
+		{"201", []string{x(201)}, false},
+		{"200 characters in 400 bytes", []string{strings.Repeat("é", 200)}, true},
+		{"joined to 200", []string{x(99), x(99)}, true},
+		{"joined to 201", []string{x(99), x(100)}, false},
+		// A hidden character is written as six: \u202E.
+		{"hidden to 200", []string{x(194) + "\u202E"}, true},
+		{"hidden to 201", []string{x(195) + "\u202E"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				c, a := h.holdRequest(with(t, "permission-bash",
+					map[string]any{"permission_suggestions": []any{addRead(tc.rules...)}}))
+				if got := len(a.Always) == 1; got != tc.offered || a.Truncated {
+					t.Errorf("offered %v, truncated %v", got, a.Truncated)
+				}
+				zero := 0
+				if !tc.offered {
+					if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &zero}); err != ErrInvalid {
+						t.Errorf("Decide: %v", err)
+					}
+				}
+				h.b.ReleaseAll()
+				c.reply(t)
+			})
+		})
+	}
+}
+
+func TestAlwaysAtMostThree(t *testing.T) {
+	// The first and third are not offered and do not count.
+	suggestions := []any{
+		map[string]any{"type": "addDirectories", "directories": []any{"/"}},
+		addRead("a"),
+		addRead(strings.Repeat("x", 201)),
+		addRead("b"), addRead("c"), addRead("d"), addRead("e"),
+	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		c, a := h.holdRequest(with(t, "permission-bash", map[string]any{"permission_suggestions": suggestions}))
+		want := model.List[model.AlwaysChoice]{{Index: 1, Label: "a"}, {Index: 3, Label: "b"}, {Index: 4, Label: "c"}}
+		if !reflect.DeepEqual(a.Always, want) {
+			t.Fatalf("always %+v", a.Always)
+		}
+		for _, index := range []int{5, 6} { // the fourth and fifth that would pass
+			if err := h.b.Decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &index}); err != ErrInvalid {
+				t.Errorf("suggestion %d: %v", index, err)
+			}
+		}
+		third := 4
+		h.decide(a.ID, model.Decision{Choice: "always", Held: true, Suggestion: &third})
 		c.reply(t)
 	})
 }

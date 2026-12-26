@@ -23,7 +23,7 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
     root.replaceChildren(el('p', { class: 'ap-result', role: 'status' }, message));
     after = setTimeout(next, ms);
   }
-  const elsewhere = () => finish(now() >= view.item.expiresAt
+  const elsewhere = () => finish(now() + 1000 >= view.item.expiresAt
     ? 'Time is up. Answer at the computer.' : 'Answered at the computer', 1500);
 
   // Shows one request, or one of its questions.
@@ -35,6 +35,11 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
     const last = step + 1 >= item.questions?.length;
     const oneTap = last && !step && !asked.multi;
     const long = item.truncated ? 'Too long to show in full. Answer at the computer.' : '';
+    const [sent, refused, stopWord, stopped] = {
+      question: ['Answer sent', 'Skipped', 'Stop Claude', 'Stopped'],
+      plan: ['Plan approved', 'Sent back', 'Stop Claude', 'Stopped'],
+    }[item.kind] ?? ['Approved', 'Denied', 'Deny and stop', 'Denied and stopped'];
+    const why = question ? { message: 'The user skipped this question' } : {};
     const detach = [];
     const picked = new Set();
     let seen = false; // the body has been shown to its end
@@ -46,9 +51,10 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
       return node;
     };
     // A button that answers: deaf while disabled and for 400 ms after a new item.
-    const button = (attrs, handlers, ...kids) => {
+    const button = (attrs, { test = () => true, ...handlers }, ...kids) => {
       const node = el('button', { type: 'button', ...attrs }, kids);
-      return press(node, { ...handlers, enabled: () => !node.disabled && !ap.hasAttribute('data-guard') });
+      const enabled = () => !node.disabled && !ap.hasAttribute('data-guard') && test(node);
+      return press(node, { ...handlers, enabled });
     };
     // Approving waits for the end of the body; "Next" waits for a choice.
     const sync = () => ap.querySelectorAll('button:not(.ap-back)').forEach((node) => {
@@ -85,7 +91,7 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
     function answer() {
       const labels = asked.options.filter((_, i) => picked.has(i)).map((o) => o.label);
       const all = [...answers, [asked.question, labels.join(', ')]];
-      if (last) send('Approved', 'answer', { answers: Object.fromEntries(all) });
+      if (last) send(sent, 'answer', { answers: Object.fromEntries(all) });
       else show(item, step + 1, all);
     }
     function choices() {
@@ -104,31 +110,52 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
       return [el('p', {}, asked.header), el('h2', {}, asked.question), nodes];
     }
 
+    // A rule must be readable in full while it is held.
+    const whole = (node) => {
+      const a = node.getBoundingClientRect();
+      const b = extra.getBoundingClientRect();
+      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+    };
+    // A tap on a partly hidden one brings it into view.
+    function always(rule) {
+      const node = button({ class: 'ap-always' }, {
+        onHold: () => {
+          if (whole(node)) held('Approved', 'always', { suggestion: rule.index });
+        },
+        test: whole,
+      }, `Always allow in this session: ${rule.label}`);
+      node.addEventListener('pointerup', () => {
+        if (!whole(node)) node.scrollIntoView({ block: 'nearest' });
+      });
+      return node;
+    }
+
     const back = press(el('button', { class: 'ap-back', type: 'button', 'aria-label': 'Back' }, symbol('back', 24)),
       { onTap: close });
     const count = el('span', { class: 'ap-count' });
     const body = el('div', { class: 'ap-body', tabindex: '0' }, asked ? choices() : item.body.split('\n')
-      .map((line) => el('div', { class: 'ln', 'data-t': (item.bodyKind === 'diff' && LINES[line[0]]) || 'ctx' }, line)));
+      .map((line) => {
+        const type = (item.bodyKind === 'diff' && LINES[line[0]]) || 'ctx';
+        return el('div', { class: 'ln', 'data-t': type }, type === 'path' ? line.slice(2) : line);
+      }));
     const more = press(el('div', { class: 'ap-more', hidden: true }), {
       onTap: () => body.scrollBy(0, body.clientHeight),
     });
     const note = el('p', { class: 'ap-note', role: 'status' }, long);
     const extra = el('div', { class: 'ap-extra' },
-      !item.truncated && item.always.map((rule) => button({ class: 'ap-always' }, {
-        onHold: () => held('Approved', 'always', { suggestion: rule.index }),
-      }, `Always allow in this session: ${rule.label}`)),
+      !item.truncated && item.always.map(always),
       button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer'));
 
     const deny = { question: 'Skip', plan: 'Keep planning' }[item.kind] ?? 'Deny';
     const no = button({ class: 'ap-no' }, {
-      onTap: () => send('Denied', 'deny'),
-      onHold: () => held('Denied and stopped', 'deny', { interrupt: true }),
+      onTap: () => send(refused, 'deny', why),
+      onHold: () => held(stopped, 'deny', { interrupt: true, ...why }),
     }, deny);
     // 300 ms into a hold the button says what the hold will do.
     const watch = new MutationObserver(() => {
       clearTimeout(swap);
       no.textContent = deny;
-      if (no.dataset.press === 'hold') swap = setTimeout(() => { no.textContent = 'Deny and stop'; }, 300);
+      if (no.dataset.press === 'hold') swap = setTimeout(() => { no.textContent = stopWord; }, 300);
     });
     watch.observe(no, { attributeFilter: ['data-press'] });
 
@@ -140,13 +167,13 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
       else if (hold) word = 'Hold to approve';
       const label = new Text(word);
       yes = button({ class: 'ap-yes' }, hold ? {
-        onHold: () => held('Approved', 'allow'),
+        onHold: () => held(sent, 'allow'),
         onEarly: () => {
           label.data = 'Keep holding';
           clearTimeout(keep);
           keep = setTimeout(() => { label.data = word; }, 1200);
         },
-      } : { onTap: question ? answer : () => send('Approved', 'allow') }, el('span', { class: 'fill' }), label);
+      } : { onTap: question ? answer : () => send(sent, 'allow') }, el('span', { class: 'fill' }), label);
     }
 
     const where = `${item.project} · ${item.cwd.replace(/^\/Users\/[^/]+/, '~')}`;

@@ -15,7 +15,7 @@
   "always": [
     {
       "index": 0,
-      "label": "Allow edits in this session"
+      "label": "file edits, and commands such as mv and cp"
     }
   ],
   "createdAt": 1798200000000,

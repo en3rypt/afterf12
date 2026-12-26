@@ -13,7 +13,7 @@
   padding: var(--s3); border-radius: var(--radius); background: var(--well);
   font: var(--t-code); white-space: pre-wrap;
 }
-.ln { min-height: 20px; }
+.ln { min-height: 20px; padding-left: 2ch; text-indent: -2ch; }
 .ln[data-t="add"] { color: var(--ok); }
 .ln[data-t="del"] { color: var(--bad); }
 .ap-more { flex: none; min-height: 44px; border-radius: var(--radius); background: var(--key); font: var(--t-strip); line-height: 44px; text-align: center; }

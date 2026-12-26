@@ -17,6 +17,8 @@ import (
 const (
 	maxShown   = 64 << 10 // bytes of a shown string
 	maxContext = 3        // unchanged lines on each side of a diff
+	maxLabel   = 200      // characters of the label of an "always" choice
+	maxChoices = 3        // "always" choices offered for one request
 
 	toolBash     = "Bash"
 	toolPlan     = "ExitPlanMode"
@@ -362,20 +364,25 @@ func alwaysChoices(suggestions []model.PermissionUpdate, s *shower) (model.List[
 			for n, r := range u.Rules {
 				names[n] = r.RuleContent
 				if r.RuleContent == "" {
-					names[n] = "Every " + r.ToolName + " call"
+					names[n] = "every " + r.ToolName + " call"
 				}
 			}
 			label = strings.Join(names, ", ")
 			rule = model.PermissionUpdate{Type: u.Type, Rules: u.Rules, Behavior: u.Behavior}
 		case u.Type == "setMode" && u.Mode == "acceptEdits":
-			label = "Allow edits in this session"
+			label = "file edits, and commands such as mv and cp"
 			rule = model.PermissionUpdate{Type: u.Type, Mode: u.Mode}
 		default:
 			continue
 		}
+		// A rule too long to read on the phone is not offered.
+		label = s.show(label)
+		if utf8.RuneCountInString(label) > maxLabel || len(choices) == maxChoices {
+			continue
+		}
 		rule.Destination = "session"
 		rules[i] = rule
-		choices = append(choices, model.AlwaysChoice{Index: i, Label: s.show(label)})
+		choices = append(choices, model.AlwaysChoice{Index: i, Label: label})
 	}
 	return choices, rules
 }
