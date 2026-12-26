@@ -6284,3 +6284,331 @@ Rules 38 to 44 each have their numbered test. Nothing was tried on a phone. The 
 4. (H2) The mock answers 404 for an unknown offer where the program answers `expired`, and its pretend phone counts as having used a code 5 s after it was made.
 5. (H3) A view-only phone's Approvals key is read aloud as "Approvals, nothing waiting, not allowed", although a session tile may say "Approve?". While a key shows a temporary label, such as a failed macro's text, its spoken name has no "not allowed". The new CSS rule greys image icons only; a colour emoji used as a key's text would probably keep its colour.
 6. (G6) "A session operation" in `TestViewOnly` is `stop` on a background session. "The next write" in `TestOldDevices` is the phone's first stream after the restart, which records when it was last seen; a press does not write the file.
+
+---
+
+## 43. Phase 3: a boundary for several agents, and Codex
+
+Design only. I read the present code and, for Codex, its own documentation and source on 27 December 2026. I ran no agent and tried nothing. "Checked" and "not checked" are used as in 32.3.
+
+### 43.0 Notes of 42.6
+
+| # | Ruling |
+|---|---|
+| 1 | Accepted. The phone is in the list at the next load |
+| 2 | Accepted. If the request can't reach the program, no code works |
+| 3 | Accepted |
+| 4 | Accepted |
+| 5 | **Change** (K7): an Approvals key without the right is read as "Approvals, not allowed". "Nothing waiting" could be false. The other two points are accepted |
+| 6 | Accepted |
+
+### 43.1 Decisions in short
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | The part that holds requests moves to a new package `internal/agent`. Claude becomes its first adapter | Codex is then the second, not a special case |
+| 2 | Claude's present answers and events are **recorded before** the move and compared after it | "Tests pass" alone doesn't show that nothing changed |
+| 3 | Codex is connected through its documented hooks only | Stable, needs no other program |
+| 4 | Every Codex request needs a hold | Codex asks when it wants to go beyond its usual limits |
+| 5 | A Codex request is always "phone first, 45 s". "Both at once" isn't possible | Codex shows no prompt while a hook runs |
+| 6 | Stopping, "always" and "deny and stop" are not offered for Codex | It has no working answer for them |
+| 7 | A setting lets Codex show sessions only, without asking the phone | The hook runs **before** Codex's own review, so the phone would be asked more often than Codex would ask a person |
+
+### 43.2 What is known about Codex
+
+*Sources: `learn.chatgpt.com/docs/hooks`; `github.com/openai/codex`, `main`, and tag `rust-v0.180.0` where noted.*
+
+| Fact | Status |
+|---|---|
+| Events: SessionStart, SessionEnd, SubagentStart, SubagentStop, PreToolUse, PermissionRequest, PostToolUse, PreModelRequest, PostModelRequest, PreCompact, PostCompact, UserPromptSubmit, Stop, Interrupt. No notification and no failure event | Checked, documentation |
+| Input of PermissionRequest: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `model`, `permission_mode`, `turn_id`, `tool_name`, `tool_input`; for a subagent also `agent_id`, `agent_type`. A subagent uses its parent's session ID | Checked, generated schema |
+| Allow: `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`. Deny: `"behavior":"deny","message":"…"`. Empty output: no decision | Checked, documentation and `permission_request.rs` |
+| `updatedInput`, `updatedPermissions` and `interrupt: true` must not be sent; they fail | Checked, schema. The answer schema of 0.180.0 and `main` is the same file |
+| **The hook runs before Codex's own review and before the user's prompt.** Allow and deny count directly; without a decision, the review or the prompt follows | **Checked, `approvals.rs` at 0.180.0.** This settles the open question of 40.3 on paper. T2 confirms it in practice |
+| If company rules demand a person, an allow from a hook isn't enough, and Codex still asks | Checked, same file |
+| Kinds of request: `Bash` with `command`, `description`, sometimes `sandbox_permissions`; network access as `Bash` with the description `network-access <target>`; `apply_patch` with the patch in `command`; MCP tools with their arguments; `write_stdin`; `request_permissions` with `reason`, `permissions` | Checked, same file |
+| Time limit 600 s unless set; Interrupt and SessionEnd at most 3 s | Checked, documentation |
+| Hooks are read from `$CODEX_HOME/hooks.json`, else `~/.codex/hooks.json`. Same shape as Claude's `hooks` section. Unknown fields at the top level are refused | Checked, documentation and `hook_config.rs` |
+| **Each new or changed hook is skipped until the user trusts it with `/hooks`.** The trust is noted in `config.toml` | Checked, documentation and source |
+| A hook runs through the user's login shell, with the environment of the Codex process | Checked, `command_runner.rs`, `registry.rs` |
+| `async` hooks don't hold Codex up and can't answer | Checked, documentation |
+| SessionEnd also runs after 30 idle minutes without a connected client | Checked, documentation |
+| Company rules in `/etc/codex/requirements.toml` or managed preferences of `com.openai.codex` can block added hooks | Checked, documentation and `macos.rs` |
+| Whether "Bring to front" finds the right window. Codex usually runs in a shared background process, which may have no window above it | **Not checked.** T2 |
+| Whether hooks also run for `codex exec` and the editor extension | Not checked, not claimed |
+
+**A Codex session, as we see it:** known by `session_id`, tied to a folder by `cwd`. Codex sends no name and no terminal.
+
+**Left out:** the background service (experimental); starting and stopping sessions; questions Codex asks in the terminal (no event for them); history and limits (phase 5).
+
+### 43.3 Phase 3a: the boundary
+
+**New packages**
+
+| Package | Content | From |
+|---|---|---|
+| `internal/agent` | Holding, time limits, grace, list, checking a decision, `visible`, cutting long texts | `claude/{broker,visible}.go`, the common part of `hook.go` and `approval.go` |
+| `internal/hookfile` | Planning, writing, backing up and removing hooks in a JSON file | `claudecli/{install,jsonspan}.go` |
+
+**Stays in `internal/claude`:** reading Claude's payload, building its requests, tiers, answers, flags. **Stays in `claudecli`:** the program itself, the roster, Claude's list of events and its command text.
+
+```go
+package agent
+
+type Event struct { Source, SessionID, Cwd, Name, AgentID, Entry string; Pid int; Detail string; Background bool }
+
+type Can struct{ Always, Stop, Race bool } // Stop: a running session, and "deny and stop"
+
+type Request struct {
+	Approval model.Approval // without ID, source, session, project and times
+	Allow    func() []byte
+	Always   func(index int) ([]byte, bool)
+	Answer   func(answers map[string]string) ([]byte, bool)
+	Deny     func(message string, stop bool) []byte // "" = the adapter's own text
+}
+
+type Call struct {
+	Event   Event
+	Tool    string
+	Hash    [sha256.Size]byte
+	Race    bool // held in race mode whatever the setting says
+	// Request is nil if this is no permission request, or one to give back at once.
+	Request func(name, project string) (Request, bool)
+}
+
+type Adapter interface {
+	Source() string
+	Can() Can
+	Parse(event string, body []byte, h http.Header) (Call, bool) // false: 400
+	StopReply(after bool) []byte // nil if it can't stop
+}
+
+func (b *Broker) HandleHook(w http.ResponseWriter, r *http.Request, source, event string)
+```
+- `Options` gets `Adapters []Adapter`, and `Hold func(source string) string`.
+- `Event.Name` keeps today's words (`UserPromptSubmit`, `Stop` …). Another adapter translates its events into them.
+- Order inside a request stays: event out, hold mode, phones, describe, build, list, wait.
+- `hookfile`: `Event{Name, Matcher, Command, Status string; Timeout int; Async bool}`; `PlanInstall(path, mark, events)`, `Install`, `Uninstall(path, mark)`, `Status(path, mark)`. Claude's functions in `claudecli` stay as thin wrappers with the same signatures.
+- `sessions.Table`, `actions` and `httpd` use `agent.Event` and `agent.Broker`. Nothing else changes in them in 3a.
+
+**Proof that nothing changed for Claude**
+1. **Before the move (K0):** `TestRule48` sends all 18 hook test files through the real editor port with a phone connected, and answers each request in every way it allows. It records the reply bytes, the approvals and the sessions in `internal/httpd/testdata/boundary/`. Random IDs, times, ports and paths are replaced by fixed words.
+2. **After the move (K1):** the same test passes with the files untouched.
+3. The existing tests move with their code. Only imports, package names and the construction of the broker may change, never an expected value. The coder lists every other changed line of a test in the report.
+4. `make e2e` passes with no change in `test/e2e`.
+
+### 43.4 Phase 3b: contracts
+
+```go
+// model
+const ( SourceClaude = "claude"; SourceCodex = "codex" )
+Session.Source  string `json:"source"`
+Approval.Source string `json:"source"`
+Approval.Stop   bool   `json:"stop"` // "deny and stop" is possible
+Settings.Codex  CodexSettings `json:"codex"`
+type CodexSettings struct { Ask bool `json:"ask"` } // ask the phone; false: sessions only
+
+type CodexStatus struct {
+	Found     bool   `json:"found"`     // the Codex folder exists
+	Installed bool   `json:"installed"`
+	Seen      bool   `json:"seen"`      // a hook has called since the program started
+	Policy    string `json:"policy"`    // ok | managed | blocked
+	Both      bool   `json:"both"`      // config.toml has hooks too
+}
+```
+- **Configuration version 2.** The step from 1 to 2 adds `settings.codex.ask = true`; the default is true as well. Older copies refuse the folder, as they already do because of the device file.
+- `TestRule48` now expects `source` = `claude` and, for approvals, `stop` = true, and nothing else.
+
+**Routes on the editor's port**
+
+| Route | Meaning |
+|---|---|
+| `POST /hook/v1/codex/<event>` | Codex's hooks, with the same `X-Deck-Hook` token. Claude's addresses stay |
+| `GET /admin/codex` | `CodexStatus` |
+| `POST /admin/codex/plan` | No body. Answer as for Claude (`ClaudePlan`) |
+| `POST /admin/codex/install` | `InstallRequest`. A plan made for the other agent gives 409 |
+| `POST /admin/codex/uninstall` | No body; `UninstallResponse` |
+
+**The Codex folder:** flag `-codex-home` (only with `-dev`), else `$CODEX_HOME`, else `~/.codex`. In developer mode without the flag, and for any path inside the real folder: "Not available in developer mode".
+
+**`Policy`:** `blocked` if `requirements.toml` has a line `allow_managed_hooks_only = true`; else `managed` if that file or `/Library/Managed Preferences/com.openai.codex.plist` exists; else `ok`. **`Both`:** `config.toml` has a line starting with `[[hooks.`. The product only reads these files.
+
+### 43.5 The Codex adapter (`internal/codex`)
+
+**Installed hooks**
+
+| Event | Matcher | Limit | Runs |
+|---|---|---|---|
+| PermissionRequest | `*` | curl 55 s, hook 60 s, status text "Checking your phone" | Codex waits |
+| SessionStart, UserPromptSubmit, Stop | | curl 3 s, hook 5 s | `async` |
+| PostToolUse | `*` | curl 3 s, hook 5 s | `async` |
+| Interrupt, SessionEnd | | curl 2 s, hook 3 s | Codex waits |
+
+The command is Claude's with the address `/hook/v1/codex/<event>` and without the `X-Deck-Entry` header. Its text depends only on the port and the token file, so the user's trust lasts across updates of Sidekey unless we change the text.
+
+**Sessions**
+- ID: `codex/` + `session_id`, so it can never meet a Claude session.
+- Name: the folder's name; a second session in the same folder gets " 2", and so on. Project line: **"Codex"**.
+- States: prompt → working; Stop → done; Interrupt → idle; a request given back → "At computer" until the next event.
+- The roster, its absence rule and the takeover of a slot by process apply only to Claude. The shared background process would otherwise merge all Codex sessions.
+- A Codex session disappears at SessionEnd, or 2 hours after its last event.
+- Codex events don't trigger a roster poll.
+
+**Requests.** Tier always `hold`. Any field not listed, or of another type, shows the whole input as JSON.
+
+| Request | Title | Body |
+|---|---|---|
+| `Bash` | "Run a command" | Command |
+| `Bash`, `sandbox_permissions` = `require_escalated` | "Run a command outside the sandbox" | Command |
+| `Bash`, description starts with `network-access ` | "Allow network access" | Command |
+| `apply_patch` | "Change files" | Diff |
+| `request_permissions` | "Give more permissions" | JSON |
+| `write_stdin` | "Type into a running command" | JSON |
+| `mcp__…` | as for Claude | JSON |
+| Anything else | "Use <name>" | JSON |
+
+- Reason: `description`, or `reason` for `request_permissions`.
+- **Patch to diff:** `*** Update File: x` → `@ x`; `*** Add File: x` → `@ x (new)`; `*** Delete File: x` → `@ x (deleted)`; `*** Move to: y` → `@ moved to y`. Lines with `+`, `-` or a space stay. `@@ …` and `*** End of File` get a space in front. Begin and end marks are dropped. If any line fits none of these, or the marks are missing, the whole patch is shown as JSON.
+- **Answers:** exactly the two of 43.2. Deny without a text: "Denied from phone". Everything else is an empty body.
+- `Can`: all false. `always` is empty, `stop` false.
+- With `ask` off, a request is given back at once, and the session's state doesn't change.
+
+**On the phone's side of the program**
+- `stop` for a Codex session: "Stop it at the computer" (501, as already defined). `CanStop` is false.
+- `jump` works as for Claude. If no window is found: "Open it at the computer".
+
+### 43.6 The editor
+
+New page "Codex" after "Claude" (`web/admin/codex.js`), same layout and parts as the Claude page, without the choice of projects.
+
+| State | Text |
+|---|---|
+| Folder missing | "Codex wasn't found on this computer." |
+| Blocked | "Codex settings on this computer don't allow added hooks." |
+| Managed, not installed | "Your company manages Codex settings on this computer. Check with IT before turning this on." |
+| Off | "Codex isn't connected." Button "Show what will be added" |
+| Plan | Path, events and new text as for Claude, then: "After this, Codex asks you to trust these hooks. Until you do, it ignores them." Buttons "Copy", "Cancel", "Turn on" |
+| Just added | "Added. A backup is at …" (without the second sentence if there was no file) |
+| Installed, not seen | "The hooks are in place, but Codex hasn't called yet. In Codex, type /hooks, look at the entries for %NAME% and trust them. Then send a prompt." |
+| Installed, seen | "Codex is connected. Its requests appear on your phone while the deck is open." |
+| `both` | "Codex's config.toml has hooks too. Codex uses both and shows a warning at the start." |
+| Turned off | "Removed. Codex may keep a note that you trusted the hooks. It has no effect." |
+
+*Under it, while installed,* two choices:
+- "Ask the phone first, for 45 seconds"
+- "Only show sessions"
+- Dim: "Codex can review some requests by itself. With the first choice, your phone is asked before that review."
+
+While "not seen" shows, the page asks again every 2 s.
+
+**Texts that change because there are two agents**
+
+| Where | New |
+|---|---|
+| Phones page, right `approve` | "Answer requests"; short "answer requests"; dim "See and answer Claude's and Codex's requests, with the commands and changes in them" |
+| Menu and Settings | "Answer at the computer" |
+| Layout editor, empty sessions page | "This page fills itself with your sessions." |
+
+**The rights** of phase 1 apply unchanged to every agent. No right is per agent.
+
+### 43.7 The phone
+
+- A Codex tile looks like any other; its last line says "Codex".
+- `approval.js`: "Codex says: …" for `source` `codex`. Holding "Deny" does something only if `item.stop`.
+- `deck.js`, `panels.js`: "No Claude sessions" → "No sessions". "Turn on Claude in the editor on your computer." → "Connect Claude or Codex in the editor on your computer." Plus note 5 of 43.0.
+
+**No sheet has to move.** This needs about 150 bytes of source and 80 of download.
+
+### 43.8 Rules
+
+Rules 1–41, 43 and 44 are unchanged. Rules 11, 12, 16 and 38 to 40 now also cover Codex and get test cases for it.
+
+**Rule 42,** *old:* "Claude is held only while a phone that may answer is connected". *New:* "**An agent** is held only while a phone that may answer is connected".
+
+| Rule | Statement | Test |
+|---|---|---|
+| **45** | The address alone decides which agent a hook belongs to. An unknown one gets 404. A Codex event can't touch a Claude session or request, nor the other way round, even with the same session ID | `TestRule45`, `internal/httpd` |
+| **46** | Codex gets either nothing or one of two exact answers, never `updatedInput`, `updatedPermissions` or `interrupt` | `TestRule46`, `internal/codex` |
+| **47** | Every Codex request needs a hold. What can't be shown in full can't be allowed | `TestRule47`, `internal/codex` |
+| **48** | Claude's answers and events are those recorded before the boundary existed | `TestRule48`, `internal/httpd` |
+| **49** | Codex's `hooks.json` changes only after a click, exactly as shown, with a backup, leaving all other bytes alone. No other Codex file is ever written | `TestRule49`, `internal/httpd` |
+| **50** | What an agent can't do is not offered, and is refused if asked for | `TestRule50`, `internal/httpd`: `always`, deny with `interrupt`, and `stop` for Codex |
+
+### 43.9 Sizes
+
+| | Now | Expected | Line |
+|---|---|---|---|
+| Binary | 9,484,402 | + 3 to 4 steps | + 8 steps: 9,615,474 |
+| Phone page, download | 31,950 | about 32,030 | 32,768 |
+| Phone page, source | 83,679 | about 83,830 | 83,968 |
+
+If the source limit is hit: stop and report. Then the output sheet moves to `web/extra/` as its own task.
+
+### 43.10 Tasks
+
+| Task | Owns | Needs |
+|---|---|---|
+| **K0** Record | `internal/httpd/boundary_test.go`, `internal/httpd/testdata/boundary/*` | nothing |
+| **K1** Move, no change in behaviour | `internal/{agent,hookfile,claude,claudecli,sessions,actions}/*`; in `internal/httpd` and `cmd/deck` only what the new names need | K0 |
+| *Gate* | Coordinator: `make check && make e2e`, and the test differences read line by line. 3a is committed and could ship | K1 |
+| **K2** Contracts | `internal/model/*`, `internal/store/*` | gate |
+| **K3** Codex and sources | `internal/codex/*`, `internal/{agent,claude,sessions,actions}/*` | K2 |
+| **K4** Servers | `internal/httpd/*` | K3 |
+| **K5** Program | `cmd/deck/*`, `cmd/fakehook/*` | K4 |
+| **K6** Editor and mock | `web/admin/*`, `cmd/mockdeck/*` | K2 |
+| **K7** Phone | `web/phone/{approval,deck,panels}.js` | K2 |
+| **K8** End-to-end | `test/e2e/*` | K5 |
+
+Order: K0, K1, gate, K2; then K3, K6 and K7 together; then K4, K5, K8.
+
+**Stand-in for Codex:** `cmd/fakehook` gets `-login`, which runs the command with `sh -lc` as Codex does. It already reads this file format. The payloads are new files in `internal/model/testdata/hooks/codex/`, written by K2 from the published schemas, one per event and per kind of request in 43.5. They are made up, not taken from a real session.
+
+**Checks**
+- **K1:** 43.3, points 2 to 4.
+- **K2:** a version 1 configuration becomes version 2 with `ask` true; a newer one is still refused.
+- **K3:** rules 46 and 47; every line kind of a patch, and broken patches; two Codex sessions in one folder and with the same process; the 2 hours; the Claude roster never removes a Codex session.
+- **K4:** rules 45, 48, 49 and 50.
+- **K5:** rule 42 with a Codex request; `ask` off; the developer mode never opens the real folder. `hooked` stays Claude's alone.
+- **K6:** the mock gets `-codex missing|blocked|managed|off|waiting|on` (default `off`), one Codex session and one waiting patch in `on`. In Chrome: every state of 43.6.
+- **K7:** `make lint-web size-web`. In Chrome at 360 px: a Codex command and patch, holding "Deny" does nothing extra, Claude's screens unchanged.
+- **K8:**
+  - `TestCodexApprove`: turn on through the editor, compare the file with the plan, a request for a command and one for a patch, allow and deny, exact output bytes.
+  - `TestCodexGivenBack`: no phone, view-only phone, `ask` off: an empty answer without waiting. The hook killed while waiting: the request disappears from the phone.
+  - `TestCodexSessions`: start, prompt, stop, end; a Claude session beside it with its own requests.
+  - `TestCodexUninstallBytes`: a file with other hooks is byte for byte as before.
+- **Whole:** `make check && make e2e && make app`, with the measured sizes.
+
+**All agents:** never start or stop the user's copy. Never use ports 47800–47804 or `/tmp/deck-try`. No key or certificate text in any file or report. No trust setting. Never run a real `claude`, `codex` or `gh`. Never read or write any agent's real settings or session files. Never list other processes' command lines or environments. A blocked tool call means stop and report.
+
+### 43.11 Hand checks by the user
+
+**A. Claude, after the update.** Older copies refuse the data folder afterwards.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Start the new copy and open the deck | Phone, layout and Claude connection as before |
+| 2 | Let Claude ask for a command and for a file change. Allow one, hold to deny the other | As before, "Deny and stop" included |
+| 3 | Bring a Claude session to the front, then stop a running one | As before |
+
+**B. Codex, with T2.** Only if you use Codex and company rules allow added hooks. **Your own steps in Codex** are 3 and 4; Sidekey can't do them for you.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Editor, "Codex", "Show what will be added". Read it, then "Turn on" | "Added." and the hint about `/hooks` |
+| 2 | Close all Codex sessions and start one in a project | Codex says that hooks need a review |
+| 3 | Type `/hooks`, look at the seven entries that call `127.0.0.1`, and trust them | Codex marks them as trusted |
+| 4 | Send a harmless prompt | The editor says "Codex is connected." The deck shows a tile with the folder's name and "Codex" |
+| 5 | With the deck open, ask Codex for something that needs approval, such as creating a file in your home folder | The request on the phone, with "Hold to approve". Codex shows "Checking your phone" |
+| 6 | Approve it | Codex does it without asking again |
+| 7 | Ask for something similar and deny it | Codex says it was denied |
+| 8 | Ask once more and don't answer | After 45 seconds, Codex asks in the terminal or reviews the request itself. **Note which** |
+| 9 | Tap the tile, "Bring to front" | The right window, or "Open it at the computer". **Note which** |
+| 10 | Choose "Only show sessions" and repeat step 5 | The phone isn't asked |
+| 11 | "Turn off" | "Removed." Codex works as before |
+
+If the phone isn't asked in step 5, note your Codex version and stop there.
+
+### 43.12 Later
+
+- **Copilot CLI:** its hooks can allow and deny, and could be the third adapter. Reports disagree on whether they also fire for requests it approves itself.
+- **opencode:** it has its own local web interface with answers to requests, so its adapter would be a client instead of hooks, and needs a design for its password.
