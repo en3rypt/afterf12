@@ -2367,3 +2367,148 @@ If C2 is stopped by the policy, leave out plan, install and uninstall: the Claud
 - whether `continue:false` stops an interactive session
 - whether the company policy scans file contents
 - none of the code above has been compiled
+
+---
+
+## 12. Follow-ups
+
+This section wins over sections 1–11. The planner read the committed code, but nothing below has been compiled or run.
+
+**Three fix tasks, no shared files.** They change no exported names.
+
+| Task | Files | Items | When |
+|---|---|---|---|
+| **C1-fix** | `internal/claude/{approval,tier,hook,broker}.go` and tests | 1–5, 7 | now |
+| **C2-fix** | `internal/claudecli/jsonspan.go`, `install_test.go` | 9, 13 | now |
+| **F1-fix** | `cmd/mockdeck/{main,admin}.go`, `main_test.go`, `static/` | 14 | after U1 and U3 finish, since it changes the printed phone link |
+
+The rule of 11.1 applies: a blocked tool call means stop and report.
+
+### A. Approval safety (C1-fix)
+
+**1. Links: change.** In `safePath`, after the parent check:
+- `os.Lstat` the full path. Not existing → judge as now.
+- Any other `Lstat` error → unsafe.
+- If it is a symlink, resolve it with `filepath.EvalSymlinks`. A failure, including a broken link, → unsafe. The result must be inside the resolved `cwd` with no dot segment.
+
+Also apply `safePath(cwd, arg)` to every plain-name argument of `ls`, `cat`, `head`, `tail`, `wc`, because `cat link` has the same hole. The signature becomes `safeCommand(cwd, command string) bool`.
+
+*Tests:* extend `TestPathTier` with a link to an outside file, a broken link, a link to `.env`, a linked folder outside (all `hold`), and a link to `src/a.go` (`tap`). Run the cases for Edit, Write, Read and Grep. New `TestCommandLinks`: `cat` and `ls` on the same links.
+
+**2. Hidden arguments: change.** Only `Bash`, `PowerShell` and `Monitor` use the command view. Every other tool with a `command` field, MCP included, follows its own row or "other", which shows the full JSON.
+
+**3. Fields not shown: change.** Add one general rule. For each tool below, if the input has a field **not listed** whose value is not `null`, `false`, `0`, `""`, `[]` or `{}`, call `whole()`: full JSON, tier `hold`, title unchanged.
+
+| Tool | Known fields |
+|---|---|
+| Bash, PowerShell, Monitor | command, description, timeout, run_in_background, dangerouslyDisableSandbox |
+| Edit | file_path, old_string, new_string, replace_all |
+| Write | file_path, content |
+| NotebookEdit | notebook_path, new_source, cell_id, cell_type, edit_mode |
+| Read | file_path, offset, limit, pages |
+| WebFetch | url, prompt |
+| WebSearch | query, allowed_domains, blocked_domains |
+| ExitPlanMode | plan, planFilePath, allowedPrompts |
+
+If a field with a rule below has an unexpected type, also call `whole()`.
+
+| Case | Title | Tier |
+|---|---|---|
+| `dangerouslyDisableSandbox` true | Run a command outside the sandbox | hold |
+| else `run_in_background` true | Run a command in the background | unchanged |
+| Edit, `replace_all` true | Edit every match in a file | hold |
+| NotebookEdit, `edit_mode` `insert` | Add a notebook cell | hold |
+| NotebookEdit, `edit_mode` `delete` | Delete a notebook cell | hold |
+| NotebookEdit, `replace` or absent | Edit a notebook | hold |
+| NotebookEdit, other mode | full JSON | hold |
+
+NotebookEdit with a `cell_id` gets a context line ` cell <id>` right after the `@ path` line. For `delete`, `new_source` may be missing and is not shown.
+
+*Glob `pattern` and Grep `glob`:* tier `tap` also needs a safe pattern. An absent Grep `glob` is safe; a missing Glob `pattern` is not. Safe means:
+- it is a string matching `^[A-Za-z0-9_*?/.{},@+-]+$`
+- it does not start with `/` and does not contain `..`
+- after splitting on `/`, `{`, `,` and `}`, no piece starts with `.`
+
+The Grep `pattern` is a search text and is not checked.
+
+*Tests:* `TestUnknownFieldsShown` (each tool with an extra `"x":"y"` shows full JSON and needs a hold; with `"x":false` nothing changes); `TestMCPCommandShowsAll`; `TestCommandTitles`; `TestReplaceAll`; `TestNotebookModes`; `TestSearchPatterns`: `**/*.ts` and `src/{a,b}/*.go` tap; `/etc/*`, `../*`, `.env`, `{.env,a}`, `a/.git/*`, `[.]env`, `~/*` and a number hold.
+
+**4. Broad "always" rules: change.** Replace `allowsAnyCommand` with a check on every rule. If **any** rule in a suggestion fails, drop the whole suggestion.
+
+*Bash, PowerShell, Monitor:*
+- Trim spaces. Empty → fail.
+- No `*` → pass.
+- Otherwise exactly one `*`, at the end, written as ` *` or `:*`. The text before it must have at least two words, all matching `plainToken`. The first word must not be one of: `bash sh zsh fish dash pwsh powershell cmd python python3 node deno ruby perl php osascript sudo doas env xargs eval exec command nohup time ssh npx bunx uvx pipx find awk sed curl wget docker kubectl`.
+- So `:*`, `ls *` and `npx foo *` fail; `npm test` and `git status *` pass.
+
+*Other tools:*
+- No content passes only for `WebSearch` and for names of the form `mcp__<server>__<tool>` without `*`.
+- Content `*`, `**`, `/**`, `//**`, `~/**` or `domain:*` fails. Other content passes.
+
+*Tests:* extend `TestAlwaysDropsWholeBash` with these examples; new `TestAlwaysMixedRules` (one good and one bad rule: nothing offered).
+
+**5. `go test ./...`: change.** When the first word is `go`, a token matching `^(\./)?([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*\.\.\.$` counts as a plain name for `test`, `vet` and `build`. Check it before the general token rules, and still refuse a token that contains `../`.
+*Tests:* move `go test ./...` to the tap list; add `go vet ./internal/...` and `go build ./...` (tap); `go test ../...`, `go test /x/...` and `cat ./...` (hold).
+
+**6. Spaces and `ls -5`: keep as is.** An extra hold is harmless, and number flags only read.
+
+**7. Stop flag: change, plus one related bug.**
+- `ClearStop` runs only when the event has no `agent_id`.
+- Related: a `Stop` from the main agent currently also releases prompts of a background subagent in that session. Give `pending` an `agent` field (`in.AgentID`). `UserPromptSubmit`, `Stop`, `StopFailure` and `Interrupt` resolve only pending items whose `agent` equals the event's `agent_id`. `SessionEnd` resolves every item of the session, as long as the event has no `agent_id`.
+- PostToolUse matching stays as is.
+
+*Tests:* `TestStopFlagIgnoresSubagents`; `TestMainStopKeepsSubagentPrompt`; `TestSessionEndClearsAll`. Adjust `TestSubagentEventKeepsPending` only if it contradicts this.
+
+**8. Notifier: keep as is.** The `Notifier` interface exists in `broker.go`, and `nil` means none. No no-op type is needed; "approvals.Notifier" in section 2 means `claude.Notifier`. I1 passes `nil`.
+
+### B. Hook install (C2-fix)
+
+**9. New files: change.** Compact text only if the file is one line **and its root object has at least one member**. Missing, empty, whitespace-only and `{}` files get 2-space indented text. Whether there is a final newline stays as now. In `layoutOf`, decide this from the parsed root.
+*Tests:* in `TestInstallIntoEmpty` replace the "compact" assertion with the indented start (`{\n  "hooks": {\n    "PermissionRequest": [`). Round trip of `{}` and `{}\n` must still restore the exact bytes. `{"a":1}` stays one line.
+
+**10. Existing empty containers: keep as is.** The meaning is the same and a backup exists.
+*Test to add:* `TestEmptyContainersRemoved`, documenting it for `{"hooks":{}}` and `{"hooks":{"Stop":[]}}`: after install and uninstall the file is valid JSON, has none of our handlers, and keeps all other members.
+
+**11. Backup names: confirmed** (`-2`, `-3`, never overwrite).
+
+**12. `fakehook`: confirmed.** A separate parser is also a better test, because it does not share `claudecli`'s mistakes.
+
+**13. Logitech fixture: change the shape.** The planner saw the real entries during planning, before the policy was known, and recorded their shape. Nobody needs to read the file again. Make `logiFile()` match it:
+- 2-space indentation; first member `"model"`, then `"hooks"`, then other members.
+- Ten events in this order: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, Notification, Stop, StopFailure, SessionEnd, PermissionRequest.
+- `"matcher": "*"` only on the three tool events and PermissionRequest; no matcher on the others.
+- Command: `curl -s --connect-timeout 0.5 -m 5 -X POST --data-binary @- "http://localhost:8765/hook?event=<Event>&client=logi-claude-desktop"; exit 0`, timeout 5. For PermissionRequest: `-m 330`, path `/permission`, timeout 330.
+
+Keep the assertion that the name is "Logi Options+" and that uninstall restores the exact bytes.
+
+*Hand check by the user*, only after IT agrees and with no Claude session open:
+1. `shasum -a 256 ~/.claude/settings.json`
+2. Press "Turn on", then run `/hooks` in a new Claude session. Expect one new entry for each of 11 events, and the Logitech entries unchanged.
+3. Close that session, press "Turn off", and run the first command again. The value should match. If it differs, compare with the backup named on the page, because Claude Code may have saved a setting itself in between.
+
+### C. Foundation (F1-fix)
+
+**14. Browser signing check: replace the fixed vectors with a live comparison.** No secret is written to any file; each run makes new random ones. This is a different test, not another way to store the flagged value.
+- Delete `static/vectors.html` and the two `/vectors.*` routes. Add `static/signing.html`, `static/signing.js`, and routes `GET /signing.html` and `GET /signing.js`.
+- `signing.js`: for 20 cases, make 16 random bytes with `crypto.getRandomValues`, a random device ID, a method (GET or POST), a path (some with a query), a time and a nonce. Bodies must include empty, ASCII, text with accents and emoji, and more than 200 bytes. Call `deriveKey` and `authHeader` from `/s/shared/sign.js` with the device key; in every fifth case sign with the secret itself, as pairing does. POST each case to `/mock/sign-check`.
+- `POST /mock/sign-check` on the admin port, no token, no delay. Body: `{"secret","deviceId","pairing":false,"method","path","body","ts","nonce","key","header"}`. Go recomputes key and header with the standard library, following 3.4, and answers `{"ok":true}` or `{"ok":false,"message":"key differs"}` / `"header differs"`. It logs no values.
+- The page lists each case and sets the title to `PASS` or `FAIL`. Go test: `TestSignCheck` with runtime random input, one correct and one altered header.
+- In `main.go`, print the phone link with `model.NewToken(16)`, made at start, instead of the fixed text, and change the third line to `Signing: http://…/signing.html`. Pairing in the mock still accepts any secret for `p_mock`.
+- If writing these files is blocked too: stop, report, and leave the page out. The proof is then I1's manual step, where Chrome pairs with the real program, plus the fixed vectors that already pass in Go.
+
+This replaces the vector-page condition in 10.4, 10.10 and 10.13 (items 1 and 14), and correction J in 10.0.
+
+**A1, if its test file is blocked:** do not write the vectors in any form. Use keys from `crypto/rand` at run time, and compute the expected value in the test with the standard library directly from the formula in 3.4, not through the package's own functions. The fixed vectors stay only in `internal/model/model_test.go`, which already has them and passes. If A1's file was accepted as written, leave it. The coder says in its report which of the two applies.
+
+**15. F1's readings**
+- Admin page head: confirmed, all five mobile and theme lines removed.
+- Plain slices in `hook.go`: confirmed. `List[T]` is for JSON we send to pages; these types read Claude's payload and omit empty values.
+- Status mapping: confirmed, `model` stays without it. H1 adds an unexported `statusOf(code string) int` in `internal/httpd`, following the table in 10.3; `invalid` is 422 for `PUT /admin/config` and 400 elsewhere.
+- Mock behaviour: all four confirmed. The real servers add no delay.
+
+### Acceptance
+
+- C1-fix: `go test -race ./internal/claude`
+- C2-fix: `go test -race ./internal/claudecli ./cmd/fakehook`
+- F1-fix: `go test -race ./cmd/mockdeck`, and the title of `/signing.html` is `PASS` in Chrome
+- After all three: `make check`
