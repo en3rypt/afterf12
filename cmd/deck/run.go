@@ -192,7 +192,7 @@ func (a *app) open(dataDir string) (fresh bool, err error) {
 	if a.opts.fake {
 		shell = ""
 	}
-	a.path = resolvePath(a.ctx, shell, pathLimit, a.log)
+	a.path = resolvePath(a.ctx, shell, filepath.Join(dataDir, "path"), pathLimit, a.log)
 	if a.home, err = os.UserHomeDir(); err != nil {
 		a.log.Warn("no home folder", "err", err)
 	}

@@ -82,7 +82,7 @@ func TestPathResolve(t *testing.T) {
 		return path
 	}
 	resolve := func(sh string, limit time.Duration) string {
-		return resolvePath(t.Context(), sh, limit, log)
+		return resolvePath(t.Context(), sh, filepath.Join(t.TempDir(), "path"), limit, log)
 	}
 	// It is asked with -lic and the command of the specification.
 	echo := shell(`[ "$1" = -lic ] && PATH=/from/shell && eval "$2"`)

@@ -209,6 +209,10 @@ func (a *app) pollRoster(ctx context.Context) time.Duration {
 	err := error(claudecli.ErrNotFound)
 	if cli := a.cli(); cli != nil {
 		entries, err = cli.Roster(ctx)
+		// A single slow or failed answer should not change the tiles.
+		if err != nil && !errors.Is(err, claudecli.ErrNotFound) {
+			entries, err = cli.Roster(ctx)
+		}
 	}
 	installed := a.hooksInstalled()
 	// A poll cut off by the end of the program says nothing about Claude.

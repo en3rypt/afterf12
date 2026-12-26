@@ -32,8 +32,8 @@ var (
 
 // How long each kind of run may take. Tests lengthen these.
 var (
-	rosterLimit     = 5 * time.Second
-	versionLimit    = 5 * time.Second
+	rosterLimit     = 10 * time.Second
+	versionLimit    = 10 * time.Second
 	stopLimit       = 15 * time.Second
 	backgroundLimit = 30 * time.Second
 )
