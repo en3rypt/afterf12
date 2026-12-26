@@ -386,12 +386,19 @@ func TestAdminMacro(t *testing.T) {
 	wantError(t, r.editor("POST", "/admin/macro/cancel", `{"runId":"nope"}`), 404, "notfound", "No such run")
 	wantError(t, r.editor("GET", "/admin/macro/run?id=nope", ""), 404, "notfound", "No such run")
 	wantError(t, r.editor("POST", "/admin/macro/run", `{"macroId":"nope"}`), 404, "notfound", "No such macro")
+	// Until the cancelled run has ended, it counts towards the limit.
+	for deadline := time.Now().Add(time.Minute); r.macros.Runs()[0].Status == model.RunRunning; {
+		if time.Now().After(deadline) {
+			t.Fatal("not cancelled")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 
 	config, _ := r.store.Config()
 	for i := range 4 {
 		m := config.Macros[0]
 		m.ID = fmt.Sprint("extra", i)
-		if _, err := r.macros.Start(m, config.Projects); err != nil && i < 3 {
+		if _, err := r.macros.Start(m, config.Projects); err != nil {
 			t.Fatal(err)
 		}
 	}

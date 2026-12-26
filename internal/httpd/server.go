@@ -10,6 +10,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"deck/internal/actions"
@@ -80,7 +81,8 @@ func NewServer(h http.Handler) *http.Server {
 
 // errorLog takes what a server writes on its own. A server that serves with a
 // certificate, and the one of the setup page, say nothing: every refused
-// handshake would write a phone's address. The others write to the standard log,
+// handshake would write a phone's address. Only a crash in a handler is still
+// told, without what precedes its stack. The others write to the standard log,
 // as a server without an ErrorLog does.
 type errorLog struct{ s *http.Server }
 
@@ -90,6 +92,13 @@ func (e errorLog) Write(line []byte) (int, error) {
 	certified := c != nil && (len(c.Certificates) > 0 || c.GetCertificate != nil || c.GetConfigForClient != nil)
 	if !setup && !certified {
 		log.Print(string(line))
+	} else if text := string(line); strings.HasPrefix(text, "http: panic serving") {
+		// Before the stack are the phone's address and perhaps content.
+		stack := ""
+		if i := strings.LastIndex(text, "\ngoroutine "); i >= 0 {
+			stack = text[i:]
+		}
+		log.Print("request handler crashed" + stack)
 	}
 	return len(line), nil
 }

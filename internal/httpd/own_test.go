@@ -1127,6 +1127,45 @@ func TestShowCodeOwn(t *testing.T) {
 	offer()
 }
 
+// The error log of a server with a certificate is silent, but for a crash in a
+// handler: that is told with its stack, without the phone's address and without
+// what the handler panicked with.
+func TestCrashLogged(t *testing.T) {
+	own := newOwn(t, "127.0.0.1")
+	written := &syncBuffer{}
+	captureLog(t, written)
+	// Joined here, so that the stack cannot hold it as a line of source.
+	marker := strings.Join([]string{"marker", "in-the-panic"}, "-")
+	s := serveTLS(t, own.made, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(marker) }))
+
+	refusing := client(t, own.made, func(c *tls.Config) { c.RootCAs = x509.NewCertPool() })
+	if resp, err := refusing.Get(s.url + "/ping"); err == nil {
+		resp.Body.Close()
+		t.Fatal("answered an unknown authority")
+	}
+	<-s.closed // the server has said all it will say about it
+	if got := written.String(); got != "" {
+		t.Errorf("a refused handshake wrote: %s", got)
+	}
+
+	if resp, err := client(t, own.made, nil).Get(s.url + "/ping"); err == nil {
+		resp.Body.Close()
+		t.Fatalf("a crash was answered: %d", resp.StatusCode)
+	}
+	<-s.closed
+	got := written.String()
+	for _, want := range []string{"request handler crashed", "goroutine "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the log lacks %q: %s", want, got)
+		}
+	}
+	for _, secret := range []string{marker, "127.0.0.1"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("the log holds %q: %s", secret, got)
+		}
+	}
+}
+
 // A server from NewServer keeps plain HTTP as it was: no certificate, no TLS.
 func TestPlainServerStaysPlain(t *testing.T) {
 	r := newRig(t)
