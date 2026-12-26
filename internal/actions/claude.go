@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,23 @@ import (
 // terminalID is the app that runs the file which attaches to a background
 // session.
 const terminalID = "com.apple.Terminal"
+
+const itermID = "com.googlecode.iterm2"
+
+// itermSession is iTerm2's session ID, such as w0t1p0:<UUID>.
+var itermSession = regexp.MustCompile(`^w[0-9]{1,4}t[0-9]{1,4}p[0-9]{1,4}:[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$`)
+
+// itermLink returns the link that shows the iTerm2 tab a process runs in, or "".
+func itermLink(p platform.Platform, pid int) string {
+	if _, inside := p.ProcessEnv(pid, "TMUX"); inside {
+		return ""
+	}
+	id, ok := p.ProcessEnv(pid, "ITERM_SESSION_ID")
+	if !ok || !itermSession.MatchString(id) {
+		return ""
+	}
+	return "iterm2:reveal?sessionid=" + id
+}
 
 const kindBackground = "background"
 
@@ -193,6 +211,15 @@ func (a *Actions) jump(ctx context.Context, info sessions.Info) error {
 	}
 	if err := p.OpenApp(ctx, app.ID); err != nil {
 		return err
+	}
+	if app.ID == itermID {
+		if link := itermLink(p, info.PID); link != "" {
+			// The app is in front already, so this is not a failure. The link
+			// and what the system says about it are not logged.
+			if err := p.OpenURL(ctx, link); err != nil {
+				a.d.Log.Warn("iTerm2 tab not shown")
+			}
+		}
 	}
 	if openCwd {
 		return p.OpenPath(ctx, info.Cwd, app.ID)

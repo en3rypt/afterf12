@@ -1,15 +1,20 @@
 package apps
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image/png"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +29,17 @@ var manual = os.Getenv("DECK_UI_TESTS") == "1"
 // init keeps TestMain on the main thread.
 func init() { runtime.LockOSThread() }
 
+// envChild marks the copy of this test binary that TestProcessEnv starts and
+// reads the environment of.
+const envChild = "DECK_T_CHILD"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(envChild) == "1" {
+		// Say that the program runs, and wait to be let go.
+		fmt.Println("ready")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	}
 	if !manual {
 		os.Exit(m.Run())
 	}
@@ -255,4 +270,83 @@ func waitFront(t *testing.T, id string) bool {
 	}
 	t.Errorf("front app is %q after 5 s, want %q", front.ID, id)
 	return false
+}
+
+// startChild starts a copy of this test binary that has exactly the variables
+// env, and returns once it runs. A program of the system would not do: macOS
+// hides its environment. stop ends it and waits for it.
+func startChild(t *testing.T, env []string, args ...string) (pid int, stop func()) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
+	cmd.Env = append([]string{envChild + "=1"}, env...)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop = sync.OnceFunc(func() {
+		in.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("child: %v", err)
+		}
+	})
+	t.Cleanup(stop)
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("child said %q, %v", line, err)
+	}
+	return cmd.Process.Pid, stop
+}
+
+func TestProcessEnv(t *testing.T) {
+	pid, stop := startChild(t, []string{
+		"DECK_T_FOUND=a value, with=signs",
+		"DECK_T_EMPTY=",
+		"DECK_T_LONGNAME=long",
+		"DECK_T_BOTH=from the environment",
+		"DECK_T_BIG=" + strings.Repeat("x", 3000),
+		"DECK_T_LAST=last",
+	}, "DECK_T_ARG=from the arguments", "DECK_T_BOTH=from the arguments", "")
+
+	for _, tt := range []struct {
+		what, name, value string
+		ok                bool
+	}{
+		{"found", "DECK_T_FOUND", "a value, with=signs", true},
+		{"the last one", "DECK_T_LAST", "last", true},
+		{"missing", "DECK_T_MISSING", "", false},
+		{"empty value", "DECK_T_EMPTY", "", true},
+		{"the start of another name", "DECK_T_LONG", "", false},
+		{"a longer name than a set one", "DECK_T_FOUND_MORE", "", false},
+		{"only an argument", "DECK_T_ARG", "", false},
+		{"also an argument", "DECK_T_BOTH", "from the environment", true},
+		{"a long value is cut", "DECK_T_BIG", strings.Repeat("x", maxEnvValue), true},
+		{"no name", "", "", false},
+		{"a name with =", "DECK_T_FOUND=a value, with", "", false},
+		{"a name with NUL", "DECK_T_FOUND\x00", "", false},
+	} {
+		if value, ok := ProcessEnv(pid, tt.name); value != tt.value || ok != tt.ok {
+			t.Errorf("%s: got %q (%d bytes), %v; want %d bytes, %v", tt.what, value, len(value), ok, len(tt.value), tt.ok)
+		}
+	}
+
+	// These two are not children with known values, so nothing that was read is
+	// ever printed.
+	stop()
+	if _, ok := ProcessEnv(pid, "DECK_T_FOUND"); ok {
+		t.Error("read a process that has ended")
+	}
+	if _, ok := ProcessEnv(1, "PATH"); ok {
+		t.Error("read pid 1")
+	}
+	for _, pid := range []int{0, -1} {
+		if _, ok := ProcessEnv(pid, "PATH"); ok {
+			t.Errorf("read pid %d", pid)
+		}
+	}
 }

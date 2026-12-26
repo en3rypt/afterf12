@@ -477,6 +477,147 @@ func TestPromptWithoutJump(t *testing.T) {
 		call("OpenApp", "com.googlecode.iterm2"))
 }
 
+const (
+	itermSessionID = "w0t1p0:0F3A9C1E-7B2D-4e8a-9c10-5D6E7F8A9B0C"
+	itermReveal    = "iterm2:reveal?sessionid=" + itermSessionID
+)
+
+// jumpTo brings the interactive session of withSessions to the front.
+func (r *rig) jumpTo(t *testing.T) {
+	t.Helper()
+	got, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: interactive, Op: "jump"})
+	if err != nil || got != (model.ActionResponse{Status: "ok"}) {
+		t.Fatalf("Session = %+v, %v", got, err)
+	}
+}
+
+func TestJumpITermTab(t *testing.T) {
+	setUp := func(t *testing.T) *rig {
+		t.Helper()
+		r := newRig(t)
+		r.withSessions()
+		r.fake.SetEnv(100, "ITERM_SESSION_ID", itermSessionID)
+		return r
+	}
+	t.Run("jump", func(t *testing.T) {
+		r := setUp(t)
+		r.jumpTo(t)
+		wantCalls(t, r.fake, call("OpenApp", itermID), call("OpenURL", itermReveal))
+	})
+	t.Run("prompt", func(t *testing.T) {
+		r := setUp(t)
+		_, err := r.actions.Session(context.Background(),
+			model.SessionRequest{SessionID: interactive, Op: "prompt", PromptID: "pr_test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantCalls(t, r.fake,
+			call("SetClipboard", "Run the test suite and fix failures."),
+			call("OpenApp", itermID), call("OpenURL", itermReveal))
+	})
+	t.Run("app not opened", func(t *testing.T) {
+		r := setUp(t)
+		r.fake.Fail("OpenApp", errors.New("boom"))
+		_, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: interactive, Op: "jump"})
+		wantError(t, err, model.ErrFailed, "Didn't work")
+		wantCalls(t, r.fake, call("OpenApp", itermID))
+	})
+}
+
+func TestJumpITermWithoutTab(t *testing.T) {
+	const uuid = "0F3A9C1E-7B2D-4e8a-9c10-5D6E7F8A9B0C"
+	id := func(value string) map[string]string { return map[string]string{"ITERM_SESSION_ID": value} }
+	for _, tt := range []struct {
+		name string
+		env  map[string]string
+	}{
+		{"inside tmux", map[string]string{"ITERM_SESSION_ID": itermSessionID, "TMUX": "/tmp/tmux-501/default,1,0"}},
+		{"an empty TMUX", map[string]string{"ITERM_SESSION_ID": itermSessionID, "TMUX": ""}},
+		{"no ID", nil},
+		{"an empty ID", id("")},
+		{"no tab part", id(uuid)},
+		{"no UUID", id("w0t1p0:")},
+		{"a short UUID", id(itermSessionID[:len(itermSessionID)-1])},
+		{"too many digits", id("w12345t1p0:" + uuid)},
+		{"another parameter", id(itermSessionID + "&command=ls")},
+		{"a line break at the end", id(itermSessionID + "\n")},
+		{"a second line", id(itermSessionID + "\nrm -rf /")},
+		{"a line before", id("x\n" + itermSessionID)},
+		{"a space before", id(" " + itermSessionID)},
+		{"a slash", id("w0t1p0:/" + uuid)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRig(t)
+			r.withSessions()
+			for name, value := range tt.env {
+				r.fake.SetEnv(100, name, value)
+			}
+			// The ID of another process is not this session's.
+			r.fake.SetEnv(200, "ITERM_SESSION_ID", itermSessionID)
+			r.jumpTo(t)
+			wantCalls(t, r.fake, call("OpenApp", itermID))
+		})
+	}
+}
+
+func TestJumpLinkFails(t *testing.T) {
+	r := newRig(t)
+	r.withSessions()
+	r.fake.SetEnv(100, "ITERM_SESSION_ID", itermSessionID)
+	logged := make(lineWriter, 4)
+	r.actions.d.Log = slog.New(slog.NewTextHandler(logged, nil))
+	r.fake.Fail("OpenURL", errors.New("cannot open "+itermReveal))
+
+	r.jumpTo(t)
+	wantCalls(t, r.fake, call("OpenApp", itermID), call("OpenURL", itermReveal))
+	if len(logged) != 1 {
+		t.Fatalf("logged %d records", len(logged))
+	}
+	line := <-logged
+	if !strings.Contains(line, "iTerm2 tab not shown") {
+		t.Errorf("logged %q", line)
+	}
+	for _, part := range []string{"reveal", "sessionid", "w0t1p0", "0F3A9C1E"} {
+		if strings.Contains(line, part) {
+			t.Errorf("the log holds the link: %q", line)
+		}
+	}
+}
+
+func TestJumpOtherApps(t *testing.T) {
+	// Each of them can have inherited the ID, such as an editor started from an
+	// iTerm2 tab.
+	for _, app := range []string{"com.apple.Terminal", "com.mitchellh.ghostty", cursorID} {
+		t.Run(app, func(t *testing.T) {
+			r := newRig(t)
+			r.withSessions()
+			r.fake.SetOwner(100, platform.App{ID: app}, false)
+			r.fake.SetEnv(100, "ITERM_SESSION_ID", itermSessionID)
+			r.jumpTo(t)
+			wantCalls(t, r.fake, call("OpenApp", app))
+		})
+	}
+	t.Run("an editor with its folder", func(t *testing.T) {
+		r := newRig(t)
+		r.withSessions()
+		r.fake.SetEnv(200, "ITERM_SESSION_ID", itermSessionID)
+		if _, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: inCursor, Op: "jump"}); err != nil {
+			t.Fatal(err)
+		}
+		wantCalls(t, r.fake, call("OpenApp", cursorID), call("OpenPath", r.project, cursorID))
+	})
+	t.Run("a background session", func(t *testing.T) {
+		r := newRig(t)
+		r.withSessions()
+		// The roster gives no process for it.
+		r.fake.SetEnv(0, "ITERM_SESSION_ID", itermSessionID)
+		if _, err := r.actions.Session(context.Background(), model.SessionRequest{SessionID: background, Op: "jump"}); err != nil {
+			t.Fatal(err)
+		}
+		wantCalls(t, r.fake, call("OpenPath", filepath.Join(r.runDir, "attach-ab12cd34.command"), terminalID))
+	})
+}
+
 // lineWriter passes on each record a log handler writes.
 type lineWriter chan string
 

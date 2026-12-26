@@ -28,6 +28,11 @@ void *deckAppsIcon(const char *path, int px, int *len);
 // The local host name, as plain UTF-8.
 void *deckAppsHostName(int *len);
 
+// Copies the value of the environment variable name of the process pid into
+// value, which holds max bytes; a longer value is cut. Returns the number of
+// bytes copied, without a terminator, or -1 if the value cannot be read.
+int deckAppsProcessEnv(int pid, const char *name, char *value, int max);
+
 int deckAppsOpen(const char *bundleID, uintptr_t handle);
 // appID "" means the default app.
 int deckAppsOpenPath(const char *path, const char *appID, uintptr_t handle);

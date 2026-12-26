@@ -35,6 +35,7 @@ type Fake struct {
 	front       string
 	audio       platform.Audio
 	owners      map[int]owner
+	env         map[envKey]string
 	launchDelay time.Duration
 	menu        []platform.MenuItem
 	attention   bool
@@ -45,6 +46,11 @@ type Fake struct {
 type owner struct {
 	app     platform.App
 	openCwd bool
+}
+
+type envKey struct {
+	pid  int
+	name string
 }
 
 type ui struct{ f *Fake }
@@ -107,6 +113,7 @@ func New() *Fake {
 	return &Fake{
 		failures: map[string]error{},
 		owners:   map[int]owner{},
+		env:      map[envKey]string{},
 		running: []string{
 			"com.apple.Notes",
 			"com.tinyspeck.slackmacgap",
@@ -194,6 +201,13 @@ func (f *Fake) SetOwner(pid int, app platform.App, openCwd bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.owners[pid] = owner{app, openCwd}
+}
+
+// SetEnv sets what ProcessEnv returns for the variable name of pid.
+func (f *Fake) SetEnv(pid int, name, value string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.env[envKey{pid, name}] = value
 }
 
 // Emit delivers an event to every subscriber before returning.
@@ -496,6 +510,14 @@ func (f *Fake) OwnerApp(pid int, _ string) (platform.App, bool, error) {
 		return platform.App{}, false, errors.New("no owner app")
 	}
 	return o.app, o.openCwd, nil
+}
+
+// ProcessEnv returns what SetEnv set for pid and name.
+func (f *Fake) ProcessEnv(pid int, name string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	value, ok := f.env[envKey{pid, name}]
+	return value, ok
 }
 
 // QRMatrix returns a 21×21 pattern that follows from text. It is not a

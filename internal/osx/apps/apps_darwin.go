@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +44,7 @@ const (
 	cacheFor    = time.Minute
 	openTimeout = 10 * time.Second
 	maxParents  = 20
+	maxEnvValue = 1024
 )
 
 var installedCache struct {
@@ -269,6 +271,24 @@ func deckAppsOpenDone(handle C.uintptr_t, message *C.char) {
 		err = errors.New(C.GoString(message))
 	}
 	done <- err
+}
+
+// ProcessEnv returns the environment variable name of the running process pid
+// of this user, at most maxEnvValue bytes of it. ok is false if the process, the
+// variable or the right to read it is missing. Nothing else of the process's
+// environment leaves C, and nothing is logged.
+func ProcessEnv(pid int, name string) (string, bool) {
+	if pid <= 0 || pid > math.MaxInt32 || name == "" || strings.ContainsAny(name, "=\x00") {
+		return "", false
+	}
+	cname := C.CString(name)
+	defer C.free(unsafe.Pointer(cname))
+	var value [maxEnvValue]byte
+	n := C.deckAppsProcessEnv(C.int(pid), cname, (*C.char)(unsafe.Pointer(&value[0])), maxEnvValue)
+	if n < 0 {
+		return "", false
+	}
+	return string(value[:n]), true
 }
 
 // Owner returns the app that the process pid runs in, and whether that app

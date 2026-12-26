@@ -75,6 +75,10 @@ type Platform interface {
 	SetClipboard(text string) error
 	RunShortcut(ctx context.Context, name string) error
 	OwnerApp(pid int, cwd string) (app App, openCwd bool, err error)
+	// ProcessEnv returns one environment variable of a running process of this
+	// user. ok is false if the process, the variable or the right to read it is
+	// missing.
+	ProcessEnv(pid int, name string) (value string, ok bool)
 	QRMatrix(text string) ([][]bool, error)
 	Hostname() string // "name.local" or ""
 	KeepResponsive(on bool)

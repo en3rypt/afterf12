@@ -118,6 +118,8 @@ func (d *darwin) OwnerApp(pid int, cwd string) (platform.App, bool, error) {
 	return apps.Owner(pid, cwd)
 }
 
+func (d *darwin) ProcessEnv(pid int, name string) (string, bool) { return apps.ProcessEnv(pid, name) }
+
 func (d *darwin) QRMatrix(text string) ([][]bool, error) { return shell.QRMatrix(text) }
 
 func (d *darwin) Hostname() string { return apps.Hostname() }

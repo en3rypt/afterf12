@@ -107,3 +107,29 @@ func TestMenuClick(t *testing.T) {
 		t.Errorf("menu = %v, attention = %v", m, f.Attention())
 	}
 }
+
+func TestSetEnv(t *testing.T) {
+	f := New()
+	if value, ok := f.ProcessEnv(100, "TMUX"); ok || value != "" {
+		t.Errorf("before SetEnv: %q, %v", value, ok)
+	}
+	f.SetEnv(100, "TMUX", "")
+	f.SetEnv(100, "TERM", "xterm")
+	for _, tt := range []struct {
+		pid         int
+		name, value string
+		ok          bool
+	}{
+		{100, "TMUX", "", true},
+		{100, "TERM", "xterm", true},
+		{100, "HOME", "", false},
+		{200, "TERM", "", false},
+	} {
+		if value, ok := f.ProcessEnv(tt.pid, tt.name); value != tt.value || ok != tt.ok {
+			t.Errorf("ProcessEnv(%d, %q) = %q, %v", tt.pid, tt.name, value, ok)
+		}
+	}
+	if calls := f.Calls(); len(calls) != 0 {
+		t.Errorf("reading is not a side effect: %v", calls)
+	}
+}

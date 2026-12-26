@@ -75,6 +75,9 @@ func (Unsupported) RunShortcut(context.Context, string) error { return ErrUnsupp
 // OwnerApp returns ErrUnsupported.
 func (Unsupported) OwnerApp(int, string) (App, bool, error) { return App{}, false, ErrUnsupported }
 
+// ProcessEnv reports no variable.
+func (Unsupported) ProcessEnv(int, string) (string, bool) { return "", false }
+
 // QRMatrix returns ErrUnsupported.
 func (Unsupported) QRMatrix(string) ([][]bool, error) { return nil, ErrUnsupported }
 

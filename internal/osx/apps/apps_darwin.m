@@ -1,7 +1,10 @@
+#define __STDC_WANT_LIB_EXT1__ 1 // for memset_s
+
 #import <AppKit/AppKit.h>
 #import <SystemConfiguration/SystemConfiguration.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysctl.h>
 
 #include "_cgo_export.h"
 #include "apps_darwin.h"
@@ -157,6 +160,78 @@ void *deckAppsHostName(int *len) {
 		*len = 0;
 		NSString *name = CFBridgingRelease(SCDynamicStoreCopyLocalHostName(NULL));
 		return name == nil ? NULL : copyData([name dataUsingEncoding:NSUTF8StringEncoding], len);
+	}
+}
+
+// Finds name in the size bytes that KERN_PROCARGS2 gave and copies its value,
+// as deckAppsProcessEnv does. The bytes are argc, the program path, padding
+// zeros, argc arguments and then the environment, which ends at an empty string.
+// Nothing past size is read.
+static int envValue(const char *args, size_t size, const char *name, char *value, int max) {
+	int argc = 0;
+	if (size < sizeof argc) {
+		return -1;
+	}
+	memcpy(&argc, args, sizeof argc);
+	const char *end = args + size;
+	const char *p = args + sizeof argc;
+
+	const char *zero = memchr(p, '\0', end - p); // the program path
+	if (zero == NULL) {
+		return -1;
+	}
+	for (p = zero; p < end && *p == '\0'; p++) {
+	}
+	for (int i = 0; i < argc; i++) {
+		zero = memchr(p, '\0', end - p);
+		if (zero == NULL) {
+			return -1;
+		}
+		p = zero + 1;
+	}
+
+	size_t n = strlen(name);
+	for (; p < end && *p != '\0'; p = zero + 1) {
+		zero = memchr(p, '\0', end - p);
+		if (zero == NULL) {
+			return -1;
+		}
+		size_t length = zero - p;
+		if (length > n && memcmp(p, name, n) == 0 && p[n] == '=') {
+			length -= n + 1;
+			if (length > (size_t)max) {
+				length = max;
+			}
+			memcpy(value, p + n + 1, length);
+			return (int)length;
+		}
+	}
+	return -1;
+}
+
+int deckAppsProcessEnv(int pid, const char *name, char *value, int max) {
+	@autoreleasepool {
+		int mib[3] = {CTL_KERN, KERN_ARGMAX, 0};
+		int argmax = 0;
+		size_t size = sizeof argmax;
+		if (sysctl(mib, 2, &argmax, &size, NULL, 0) != 0 || argmax <= 0) {
+			return -1;
+		}
+		char *args = malloc(argmax);
+		if (args == NULL) {
+			return -1;
+		}
+		mib[1] = KERN_PROCARGS2;
+		mib[2] = pid;
+		size = argmax;
+		int found = -1;
+		if (sysctl(mib, 3, args, &size, NULL, 0) == 0 && size <= (size_t)argmax) {
+			found = envValue(args, size, name, value, max);
+		}
+		// It holds the whole environment of the process, which can hold secrets.
+		memset_s(args, argmax, 0, argmax);
+		free(args);
+		return found;
 	}
 }
 
