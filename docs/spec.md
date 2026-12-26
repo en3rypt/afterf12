@@ -7744,7 +7744,7 @@ Added by the coordinator, not the planner.
 | `make check` | exit 0, 24 packages ok |
 | `make e2e`, three times | ok each time |
 | `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
-| Binary | 9,567,154 bytes of 10,485,760 (after phase 3: 9,534,066; the line of 45.4 for this item is 9,648,242) |
+| Binary | 9,567,106 bytes of 10,485,760 (after phase 3: 9,534,066; the line of 45.4 for this item is 9,648,242) |
 | First load | 30,969 bytes to download of 32,768 (before: 32,028); 79,929 of source of 83,968 |
 | On-demand files | `look.css` 1,555, `sheets.js` 1,655, `session.js` 1,464; 4,674 together of 32,768 |
 | Setup page | 2,935 and 6,952, unchanged |
