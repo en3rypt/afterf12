@@ -2850,3 +2850,166 @@ The value is not trimmed when saved, because it must match the shortcut exactly.
 Existing tests that expect a backup of `devices.json` or of a token file change to match item 2. Name them in the report.
 
 **Accept:** `go test -race ./internal/store && make check`.
+
+---
+
+## 16. Follow-ups 5
+
+This section wins over sections 1–15. The planner read the code and five of the screenshots, and measured label widths in this Mac's system font. The CSS and JS below have not been run.
+
+**U1-fix** may start now. Its files are `web/phone/{app.css,app.js,deck.js}`, `web/shared/press.js`, and in the `Makefile` only the `MAX_PHONE` line and the `size-web` target. It must not touch U2's files.
+
+### A. Size budget
+
+**1. Measure what the phone downloads. No trimming.**
+
+The limit of "50 KB before compression" (section 7) was wrong: it did not match the task budgets, and it punishes readable source. The server already sends these files compressed. By the planner's count the download is 24,964 bytes today, with U2 still a stub.
+
+| Check | Limit | Today |
+|---|---|---|
+| Download: each file gzipped, `.mp4` as is | 32,768 bytes | 24,964 |
+| Source, so it cannot grow unnoticed | 81,920 bytes | 63,772 |
+
+App icons and response headers are not counted. U2 keeps its 12 KB of source.
+
+```make
+MAX_PHONE     := 32768
+MAX_PHONE_SRC := 81920
+
+size-web:
+	@n=0; for f in web/phone/* web/shared/*; do \
+	  case $$f in *.mp4) s=$$(wc -c < $$f);; *) s=$$(gzip -9 -c $$f | wc -c);; esac; \
+	  n=$$((n+s)); done; \
+	r=$$(cat web/phone/* web/shared/* | wc -c); \
+	echo "phone page: $$n bytes to download, $$r bytes of source"; \
+	test $$n -le $(MAX_PHONE) && test $$r -le $(MAX_PHONE_SRC)
+```
+
+### B. Behaviour
+
+**2. Alert strip: shows whenever approvals are pending (confirmed), but profiles stay reachable.** A pending item can last almost 10 minutes in `race` mode, so the profile button must not disappear. In alert mode the left part shows "1 waiting for you" and opens the approval. The right part shows the profile name and opens the profile list.
+
+`deck.js`, import `isIOS` from `./pair.js`; in `paintStrip` replace the label lines:
+```js
+    let label = '';
+    if (alert) label = profile?.name ?? '';
+    else if (data.link === 'trying') label = 'Reconnecting';
+    else if (data.link === 'lost') label = `Can't reach ${data.host}`;
+    else if ((canFull() && !isFull()) || needsHome()) label = 'Full screen';
+```
+with, at the top of the file:
+```js
+// iPhones have no full screen API; there the home screen icon does it.
+const needsHome = () => isIOS && !navigator.standalone && !canFull();
+```
+and the tap handler of `side`:
+```js
+    onTap: () => {
+      if (strip.dataset.mode === 'alert') openPanel('profiles');
+      else if (data.link === 'lost') openPanel('help');
+      else if (data.link === 'trying') return;
+      else if (canFull()) goFull();
+      else openPanel('home');
+    },
+```
+
+**3. Gap under the alert bar: change.** The bar is drawn 6 px shorter, so the grid does not move.
+```css
+.strip[data-mode="alert"] {
+  padding: 0 0 6px;
+  background: var(--accent) content-box;
+  color: var(--bg);
+}
+.strip[data-mode="alert"] .strip-main { flex: 1; padding-left: 12px; }
+.strip[data-mode="alert"] .strip-side { max-width: 50%; overflow: hidden; padding: 0 12px; color: inherit; }
+.strip[data-mode="alert"] :is(.strip-marks, svg) { display: none; }
+```
+These replace the four current alert rules. In the landscape block use `display: flex; padding: 0 0 6px;`, with `padding-left: max(12px, env(safe-area-inset-left))` on `.strip-main` and `padding-right: max(12px, env(safe-area-inset-right))` on `.strip-side`.
+
+**4. Labels at 360 px: shorter texts, smaller side padding.**
+- While holding, the key says "Holding" instead of "Keep holding". U2's approval button keeps its own text.
+- The approvals key always says "Approvals". With nothing pending, remove the "Nothing waiting" label and set `words: 'nothing waiting'` for the `aria-label`.
+- Key labels get 3 px side padding; "Hold to stop" (72 px) then fits.
+
+**5. iOS tip line: remove it.** It costs 7 px of every key. On iPhones the strip already has a free place, and "Full screen" there now opens the home-screen help (item 2). Delete the tip block in `app.js`, the imports it leaves unused, the `.tip` rules, `.tip button:active`, and the `deck.tip` key. This replaces the tip in 4.6 and 11.12.
+
+**6. Clicks that land on a new element: fix `press.js`, remove the guard in `app.js`.** Then every page is protected, including U2's.
+```js
+// Any pointer input on the page: a click right after it is never from the keyboard,
+// even on an element that has only just appeared under the finger.
+let lastPointer = -Infinity;
+for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
+  addEventListener(type, () => { lastPointer = performance.now(); }, true);
+}
+```
+Put this at module level. Remove the inner `let lastPointer` and its assignments in `up`, `abort`, `down` and `lost`. `click` keeps its test unchanged. The exports do not change. In `app.js` delete `pressed`, `lifted` and their three listeners.
+
+**7. Back on a screen that opened by itself: keep as is.** The risk exists only on the first load, before any touch. In the worst case Back leaves the page, nothing is approved, and the approval opens again on return. Add to the coordinator's phone check: open the deck with an approval pending, press Back without touching the screen, and note what happens.
+
+**8. Smaller readings: all confirmed.**
+
+### C. Labels
+
+**9. Session names: smaller type, better breaks.** "Namespace" is 74 px wide at 13 px and 69 px at 12 px; a 360 px phone gives 70 px with these rules.
+```css
+.key .name {
+  left: 6px;
+  right: 3px;
+  font: var(--t-key);
+  overflow-wrap: anywhere;
+}
+@supports (hyphenate-limit-chars: 11 4 4) {
+  .key .name { hyphens: auto; hyphenate-limit-chars: 11 4 4; }
+}
+@container (min-height: 100px) {
+  .key .name { -webkit-line-clamp: 3; }
+}
+```
+- Keep the other `.name` properties (`top`, clamp of 2, `text-align`).
+- `.word` and `.project`: `left: 6px`; `.project` also `right: 3px`; `.word` keeps `right: 2px`.
+- Lamps: change `left` and `right` from 8 px to 6 px in the shared lamp rule, so they line up with the text. This replaces the 8 px in 4.3.
+- Resulting rule: break at spaces and hyphens first; hyphenate only words of 11 letters or more; break inside a word only if it still does not fit; end with "…" after two lines, or three on tall keys.
+
+**10. App and macro labels: two lines where there is room.** From a key height of 84 px; below that, one line with "…".
+```css
+.key .label {
+  left: 3px;
+  right: 3px;
+}
+@container (min-height: 84px) {
+  .key .label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .key .art img {
+    width: min(48cqmin, 100cqh - 50px);
+    height: min(48cqmin, 100cqh - 50px);
+  }
+  .key[data-holdable][data-press="hold"] .label {
+    display: block;
+    white-space: nowrap;
+  }
+}
+```
+- Place this block after the existing `.label` and `.art` rules.
+- The icon limit keeps two lines clear of the icon at every size. All icons on a page stay the same size, whatever the label length.
+- This replaces "one line, ellipsis" in 4.3.
+
+### Tests and acceptance
+
+`make lint-web size-web`, then under mockdeck in Chrome at 360×640, 375×553, 412×785, 393×852 and 852×343. New screenshots of the apps, sessions and macros pages, with and without an approval pending. Check:
+
+1. At 360×640: "System Settings" and "Activity Monitor" are on two lines; "Namespace" and "typescript-" are not broken inside; no label touches an icon.
+2. At 375×553: labels are on one line and nothing overlaps.
+3. With an approval pending: 6 px of black between the bar and the first row; the grid does not move when the bar appears; the right part opens the profile list.
+4. Holding a key shows "Holding"; an early release shows the full hint.
+5. With an iPhone user agent and `document.fullscreenEnabled` false: "Full screen" opens the home-screen help, and there is no tip row.
+6. Tap a page key whose finger position holds another key on the new page: that key is not pressed. Do the same with a key that opens a sheet.
+7. Keyboard: Tab and Enter still press a key; on a hold key, Enter twice within 3 s runs it.
+8. The other pages that use `press.js` (U2's screens, once finished) still work.
+
+If "typescript-66" or another label still breaks badly on the real Android phone, send the planner the screenshot: Android uses a different font, and it could not be measured here.
