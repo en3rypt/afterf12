@@ -1,3 +1,7 @@
+MACOS_MIN   := 13.0
+CGO_CFLAGS  := -O2 -g -mmacosx-version-min=$(MACOS_MIN)
+CGO_LDFLAGS := -O2 -g -mmacosx-version-min=$(MACOS_MIN)
+export CGO_CFLAGS CGO_LDFLAGS
 BIN       := bin/deck
 MAX_BIN   := 10485760
 MAX_PHONE     := 32768
