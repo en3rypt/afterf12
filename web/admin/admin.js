@@ -164,7 +164,7 @@ function build() {
 }
 
 async function start() {
-  const link = /^#c=([^&]*)(?:&p=(.*))?$/.exec(location.hash);
+  const link = /^#c=([^&]*)(?:&p=(.*))?/.exec(location.hash);
   if (link) {
     // The code works once, so it leaves the address bar at once.
     const known = PAGES.some(([id]) => id === link[2]);
