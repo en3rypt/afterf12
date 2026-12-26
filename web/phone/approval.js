@@ -1,17 +1,213 @@
-// Placeholder for the approval screen.
+// The approval screen: one waiting request at a time.
 
 import { el } from '/s/shared/dom.js';
+import { attachPress } from '/s/shared/press.js';
+import { symbol } from '/s/shared/symbols.js';
 
-export function mountApproval(root, { items, act, close }) {
-  const count = el('p', {}, items.length);
-  const box = el('div', {}, count, el('button', { type: 'button', onClick: () => close() }, 'Close'));
-  root.append(box);
+const LINES = { '+': 'add', '-': 'del', '@': 'path' };
+
+export function mountApproval(root, { items, act, close, now, buzz }) {
+  let list = items;
+  let view = null; // what is shown: {item, count, sending}
+  let drop = () => {}; // frees the listeners and timers of the view
+  let after; // from a result to the next item
+  const over = new Set(); // IDs this screen is done with
+  const waiting = () => list.filter((a) => !over.has(a.id));
+  const place = () => waiting().findIndex((a) => a.id === view.item.id);
+  const next = () => (waiting().length ? show(waiting()[0]) : close());
+
+  // Replaces the item by one line, then moves on.
+  function finish(message, ms) {
+    over.add(view.item.id);
+    drop();
+    root.replaceChildren(el('p', { class: 'ap-result', role: 'status' }, message));
+    after = setTimeout(next, ms);
+  }
+  const elsewhere = () => finish(now() >= view.item.expiresAt
+    ? 'Time is up. Answer at the computer.' : 'Answered at the computer', 1500);
+
+  // Shows one request, or one of its questions.
+  function show(item, step = 0, answers = []) {
+    drop();
+    const me = { item, sending: false };
+    const question = item.kind === 'question';
+    const asked = item.questions?.[step];
+    const last = step + 1 >= item.questions?.length;
+    const oneTap = last && !step && !asked.multi;
+    const long = item.truncated ? 'Too long to show in full. Answer at the computer.' : '';
+    const detach = [];
+    const picked = new Set();
+    let seen = false; // the body has been shown to its end
+    let keep;
+    let swap;
+
+    const press = (node, handlers) => {
+      detach.push(attachPress(node, handlers));
+      return node;
+    };
+    // A button that answers: deaf while disabled and for 400 ms after a new item.
+    const button = (attrs, handlers, ...kids) => {
+      const node = el('button', { type: 'button', ...attrs }, kids);
+      return press(node, { ...handlers, enabled: () => !node.disabled && !ap.hasAttribute('data-guard') });
+    };
+    // Approving waits for the end of the body; "Next" waits for a choice.
+    const sync = () => ap.querySelectorAll('button:not(.ap-back)').forEach((node) => {
+      node.disabled = me.sending || (item.truncated && node.matches('.opt'))
+        || (node.matches('.ap-yes, .ap-always') && (question ? !picked.size : !seen));
+    });
+
+    async function send(done, decision, more) {
+      if (me.sending) return;
+      me.sending = true;
+      note.textContent = long;
+      sync();
+      try {
+        await act('/api/approval', { id: item.id, decision, held: false, ...more });
+        if (view === me) finish(done, 500);
+      } catch (error) {
+        if (view !== me) return;
+        me.sending = false;
+        if (error.code === 'gone' || place() < 0) {
+          elsewhere();
+          return;
+        }
+        note.textContent = error.code === 'offline' ? 'Not connected. Answer at the computer.' : error.message;
+        sync();
+      }
+    }
+    const held = (done, decision, more) => {
+      if (me.sending) return;
+      buzz('hold');
+      send(done, decision, { held: true, ...more });
+    };
+
+    // Takes the answer to the shown question, then goes on.
+    function answer() {
+      const labels = asked.options.filter((_, i) => picked.has(i)).map((o) => o.label);
+      const all = [...answers, [asked.question, labels.join(', ')]];
+      if (last) send('Approved', 'answer', { answers: Object.fromEntries(all) });
+      else show(item, step + 1, all);
+    }
+    function choices() {
+      const role = asked.multi ? 'checkbox' : 'radio';
+      const nodes = asked.options.map(({ label, description }, i) => button({
+        class: 'opt', role, 'aria-checked': 'false',
+      }, {
+        onTap: () => {
+          if (!asked.multi) picked.clear();
+          if (!picked.delete(i)) picked.add(i);
+          nodes.forEach((node, at) => node.setAttribute('aria-checked', picked.has(at)));
+          if (oneTap) answer();
+          else sync();
+        },
+      }, el('span', {}, label, el('span', {}, description)), symbol('check', 16)));
+      return [el('p', {}, asked.header), el('h2', {}, asked.question), nodes];
+    }
+
+    const back = press(el('button', { class: 'ap-back', type: 'button', 'aria-label': 'Back' }, symbol('back', 24)),
+      { onTap: close });
+    const count = el('span', { class: 'ap-count' });
+    const body = el('div', { class: 'ap-body', tabindex: '0' }, asked ? choices() : item.body.split('\n')
+      .map((line) => el('div', { class: 'ln', 'data-t': (item.bodyKind === 'diff' && LINES[line[0]]) || 'ctx' }, line)));
+    const more = press(el('div', { class: 'ap-more', hidden: true }), {
+      onTap: () => body.scrollBy(0, body.clientHeight),
+    });
+    const note = el('p', { class: 'ap-note', role: 'status' }, long);
+    const extra = el('div', { class: 'ap-extra' },
+      !item.truncated && item.always.map((rule) => button({ class: 'ap-always' }, {
+        onHold: () => held('Approved', 'always', { suggestion: rule.index }),
+      }, `Always allow in this session: ${rule.label}`)),
+      button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer'));
+
+    const deny = { question: 'Skip', plan: 'Keep planning' }[item.kind] ?? 'Deny';
+    const no = button({ class: 'ap-no' }, {
+      onTap: () => send('Denied', 'deny'),
+      onHold: () => held('Denied and stopped', 'deny', { interrupt: true }),
+    }, deny);
+    // 300 ms into a hold the button says what the hold will do.
+    const watch = new MutationObserver(() => {
+      clearTimeout(swap);
+      no.textContent = deny;
+      if (no.dataset.press === 'hold') swap = setTimeout(() => { no.textContent = 'Deny and stop'; }, 300);
+    });
+    watch.observe(no, { attributeFilter: ['data-press'] });
+
+    let yes;
+    if (!item.truncated && !oneTap && (asked || !question)) {
+      const hold = !question && item.tier === 'hold';
+      let word = item.kind === 'plan' ? 'Approve plan' : 'Approve';
+      if (question) word = last ? 'Send answers' : 'Next';
+      else if (hold) word = 'Hold to approve';
+      const label = new Text(word);
+      yes = button({ class: 'ap-yes' }, hold ? {
+        onHold: () => held('Approved', 'allow'),
+        onEarly: () => {
+          label.data = 'Keep holding';
+          clearTimeout(keep);
+          keep = setTimeout(() => { label.data = word; }, 1200);
+        },
+      } : { onTap: question ? answer : () => send('Approved', 'allow') }, el('span', { class: 'fill' }), label);
+    }
+
+    const where = `${item.project} · ${item.cwd.replace(/^\/Users\/[^/]+/, '~')}`;
+    const ap = el('article', { class: 'ap', 'data-kind': item.kind, 'data-tier': item.tier, 'data-guard': !step },
+      el('header', { class: 'ap-top' }, back, el('span', { class: 'ap-name' }, item.session), count),
+      el('h1', {}, item.title),
+      el('p', { class: 'ap-where' }, where, item.agent ? [el('br'), `Asked by the ${item.agent} agent`] : null),
+      el('p', { class: 'ap-reason', hidden: !item.reason }, `Claude says: ${item.reason}`),
+      body, more, note, extra,
+      el('footer', {}, no, yes));
+
+    // Seen once the body does not overflow or is within 4 px of its end.
+    function measure() {
+      if (seen || !body.clientHeight) return;
+      const below = () => body.scrollHeight - body.clientHeight - body.scrollTop;
+      seen = below() <= 4;
+      more.hidden = seen;
+      if (seen) {
+        sync();
+        return;
+      }
+      const lines = Math.ceil(below() / 20); // counted with the bar in place
+      more.textContent = `${lines} more ${lines === 1 ? 'line' : 'lines'}`;
+    }
+    body.addEventListener('scroll', measure, { passive: true });
+    const sizes = new ResizeObserver(measure);
+
+    me.count = () => {
+      const { length } = waiting();
+      count.textContent = length > 1 ? `${place() + 1} of ${length}` : '';
+    };
+    view = me;
+    root.replaceChildren(ap);
+    const guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
+    sync();
+    measure();
+    sizes.observe(body);
+    me.count();
+
+    drop = () => {
+      view = null;
+      detach.forEach((off) => off());
+      [keep, swap, guard].forEach(clearTimeout);
+      sizes.disconnect();
+      watch.disconnect();
+    };
+  }
+
+  next();
   return {
-    update(next) {
-      count.textContent = String(next.length);
+    update(value) {
+      list = value;
+      if (!view) return;
+      // While an answer is on its way, its reply says what happened.
+      if (place() >= 0) view.count();
+      else if (!view.sending) elsewhere();
     },
     destroy() {
-      box.remove();
+      drop();
+      clearTimeout(after);
+      root.replaceChildren();
     },
   };
 }
