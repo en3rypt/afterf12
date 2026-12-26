@@ -7235,3 +7235,31 @@ Order: L0, L1; then L2 and L3 together; then L4, L5.
 | 6 | Let Claude ask for something, in your favourite look | Orange, and as clear as before |
 | 7 | Reload the page | The look is there from the start |
 | 8 | Turn the phone sideways in each style | Nothing cut off |
+
+---
+
+## 47. Acceptance of phase 3
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `8b0eb9c`, 27 December 2026:
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 24 packages ok |
+| `make e2e`, three times | ok each time |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | 9,534,066 bytes of 10,485,760 (line for this phase: 9,615,474) |
+| Phone page | 32,028 bytes to download of 32,768; 83,849 of source of 83,968 |
+| Setup page | 2,935 and 6,952, unchanged |
+
+Rules 45 to 50 each have their numbered test, and rule 48's recording was renewed once with exactly the two expected kinds of added lines. No real Codex was run. The copy for the user's hand checks of 43.11 (A for Claude, B with T2 for Codex) is `bin/deck-codex`.
+
+**Notes of K5, K8 and K9, not ruled on.** They go to the planner with the next round.
+
+1. (K5) The developer-mode guard now also keeps a developer run out of `~/.codex` for the data folder and Claude's settings paths.
+2. (K5) Outside developer mode a custom `CODEX_HOME` comes from the program's own environment. A start from Finder or at login does not see one set in shell start-up files, so Sidekey would look in `~/.codex`.
+3. (K5) The stand-in's `-login` uses `sh -lc`; Codex uses the user's own login shell, which may be another one.
+4. (K8) `GET /admin/codex` also reads this Mac's own two system-wide Codex policy paths, and developer mode has no flag to point elsewhere. The tests do not assert `policy`.
+5. (K9) Whether real Codex sends `sandbox_permissions: use_default` on ordinary commands is not known. If it does, those commands show as JSON on the phone. To be seen in the hand check with real Codex.
+6. (K9) A bare `@@` is accepted in any section of a patch; only empty lines are limited to `Update File`.
