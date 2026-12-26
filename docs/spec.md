@@ -5127,3 +5127,64 @@ Section 32.3 says `/about` answers 404 when the setup is over. Usually the port 
 - `/about` answers and `check` fails: keep "Waiting for the certificate".
 - `/about` answers 404, **or fails twice in a row**: show "This setup has ended. Start it again on your Mac." and stop.
 - `check` succeeds: show the trusted text and stop.
+
+---
+
+## 34. Follow-ups 20
+
+This section wins over sections 1–33. It rules on the readings the coders of C1, C3 and C5 took. Three points need code: **12**, **15** and **17**. Everything else is confirmed as built.
+
+### C1 (`internal/cert`)
+
+1. With no host, the authority's CN is the tag alone. Confirmed.
+2. The package's errors stay unexported. C4 picks the address, so "no network" is known before `Make` is called. Any `Make` error becomes "Something went wrong". Damage is found by the store (`usable`).
+3. `Check` never reports an ended certificate, and a clock more than 24 h before creation fails it: both confirmed. State `ended` is `!now.Before(Ends)`, by the Mac's clock. A clock before the start is **no state**: the mode stays `on`, because the store checks as of `Ends` and the phone judges with its own clock. C4 does not call `Check` with the present time.
+4. The stored fields `Tag`, `Host`, `Network` and `Ends` are trusted as written. Only this program writes the file, whoever can change it can change the program's other files too, and the Host check uses `Covers`, which reads the certificate itself.
+5. `Covers(host)` takes a host with no port. Confirmed; the server strips the port with `hostName` first.
+
+### C3 (`web/setup`)
+
+6. The setup page's limits count `web/setup/*` only. Confirmed.
+7. Until `/about` has answered, the file name and tag are empty and the button is disabled. Confirmed: `/about` normally answers long before step 2 is read.
+8. The status line is the last line and may be below the first screen. Confirmed: the Mac shows the same news.
+9. The download link has no `download` attribute. Confirmed.
+10. In the round where `/about` fails for the second time, `check` is still tried and a success wins; a 404 ends at once. Confirmed.
+
+### C5 (`web/admin`)
+
+11. "Numbers differ" while the mode is on sends `done`, the mode stays on, and the page shows the removal text with "Done". Confirmed. The Mac does nothing more: its certificate and key are not affected, and the phone is not paired yet.
+12. **Correction (C5b, `web/admin/own.js`).** If the time runs out while the user is comparing, the numbers must not vanish. The "time over" view shows, in both states:
+    - "The setup page has closed."
+    - the sentence "Compare this SHA-256 fingerprint with the one in the phone's settings." and the fingerprint, as in the setup view
+    - the buttons "Open it again", "Numbers differ", then "Cancel" (`setup`) or "Done" (`on`)
+
+    "Numbers differ" acts as in the open setup. This replaces the "time over" rows of 33.4.
+13. The "Numbers differ" text replaces the general reminder and lives only in page memory. Confirmed.
+14. The tag in the code type in the two removal texts and plain in "Certificate TEST, …"; the empty `alt` of the setup code (the address stands below it as text); a failure message that stays until the next action. All confirmed.
+15. **Correction.**
+    - **Unknown `do`:** 400 "The request isn't valid". C2 checks it in `setOwn` (`internal/httpd/own.go`) against the seven names of 32.8, before calling `Do`.
+    - **`prepare` while Tailscale is on or being changed:** 200 with state `off` and the `message` "Another connection is on or being set up". C4 does this in `cmd/deck/own.go`. The Tailscale side uses the **same text** when it is refused; it replaces "Another connection is being set up" from 32.8. The mock stays as it is.
+
+### Tailscale side
+
+16. The leftover-rule message is hidden on the plan view. Confirmed, no code. Turning on again reuses or replaces the leftover rule, so the message would only distract from the plan. "Cancel" brings it back.
+17. **Correction (C5b, `web/admin/phones.js`).** Replace the module variable `goingBack` with `turningOn`, false at first.
+    - `ask(on)` sets it to `on` when `on` is given.
+    - In `take`, when a switch has ended off (`was` and not `next.on`): with `left` or a message, show `{ ...next, state: 'wifi' }`, as today. Otherwise, if `turningOn` is false, show `null`. Otherwise keep the state, which says what is missing.
+    - Set it to false once the switch has ended.
+    - After a reload nothing is known about the click, so a switch that ends off shows Wi-Fi, never the plan.
+
+**Task C5b:** `web/admin/{own,phones}.js`. *Checks in Chrome under the mock:*
+- `-own closed` shows the fingerprint and "Numbers differ".
+- Reload during "Go back to Wi-Fi": it ends on the Wi-Fi view.
+- Reload during "Make private": it ends on the On view.
+- "Make private" that ends off without a message, not reloaded: it still says what is missing.
+
+### What C4 must take beyond 32.8
+
+1. **The kind lives in `phonePort` alone** (`wifi`, `tailscale`, `own`), as the one source for `claim`, `release`, `Current`, `Known` and `View`. If both files say on, the kind is `tailscale`. Until that ends, `Current` is `""`, `Known` false, the state `off`, and `prepare` is refused. When Tailscale is turned off, `leavePrivate` goes to `own` instead of `wifi` if there is a certificate file, and closes 47800 in the same step, so no plain port can open in between.
+2. **View (33.2–33.4, 33.5):** `Address` as `https://<IPv4>:<port>`, only in `on`. The fingerprint is the authority's. `Host` and `Network` are filled while `off` too. `Setup` is non-nil exactly while the window is open by the wall clock. If several states apply: `broken`, then `ended`, then `moved`, then `on`.
+3. **Actions:** `switch` needs an open window whose own `Seen` is true. `done` in `on` and `cancel` in `setup` also succeed when the window has already closed. `open` in `setup` on another network opens nothing and gives the message "The certificate was made for another network". `Message` stays in the view until the next action. An action that doesn't fit returns an error, which C2 turns into 409.
+4. **Server:** build it with `httpd.NewServer`, add the certificate to its `TLSConfig`, and call `ServeTLS(l, "", "")`. C2's version already sets TLS 1.3, HTTP/1 only and the silent error log.
+
+*Extra tests for C4:* `TestBothFiles` (Tailscale wins; after turning it off, 47800 is closed and the certificate mode shows) and `TestDoneAfterWindow` (`done` and `cancel` after the time is over).
