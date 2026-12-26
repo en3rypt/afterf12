@@ -7730,3 +7730,38 @@ L1b and Q6b can run now, beside L2 and L3.
 |---|---|---|
 | 3a | Over plain Wi-Fi, with Paper or Glass: tap any key once | The background stays as it is. It doesn't turn black |
 | 8a | Over plain Wi-Fi, with a look other than the default: leave the deck open for 10 minutes without touching it, longer than the phone's screen timeout | The screen stays on. **Note it if it goes dark** |
+
+---
+
+## 50. Acceptance of item 1: room on the first load, styles and themes
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `b612311`, 27 December 2026:
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 24 packages ok |
+| `make e2e`, three times | ok each time |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | 9,567,154 bytes of 10,485,760 (after phase 3: 9,534,066; the line of 45.4 for this item is 9,648,242) |
+| First load | 30,969 bytes to download of 32,768 (before: 32,028); 79,929 of source of 83,968 |
+| On-demand files | `look.css` 1,555, `sheets.js` 1,655, `session.js` 1,464; 4,674 together of 32,768 |
+| Setup page | 2,935 and 6,952, unchanged |
+
+Rules 51 to 55 each have their numbered test. `web/extra/look.css` was compared with 46.4 byte for byte after L1, and after L1b differs only by the changes of 49.1 D and E.
+
+**Screenshots I reviewed** (360×740, the keep-awake video playing, as most of the deck is used today): all four styles in all four themes on a page of keys and a page of sessions; Glass and Paper with an open sheet and an approval; the editor's Look page in Glass with Moss and in Contrast with Paper. Nothing cut by round corners, lamps clear of text, sheets readable over Glass, the approval screen untouched by any look. Not judged: pale app icons on Paper, because the mock draws flat squares; daylight legibility and paging speed, which need a real phone.
+
+The copy for the user's hand check (46.9 with the steps of 49.4) is `bin/deck-looks`.
+
+**A coordinator's choice, for the planner to confirm or correct.** The editor's preview box has `padding: 12px` instead of `0 12px`. With "padding as on the phone" read literally, the top row's lamps lay on the box's edge and the preview looked cropped; on a phone the top line and the page marks give that room.
+
+**Notes of L1b, L2, L3, L4 and Q6b, not ruled on.**
+
+1. (L1b) After the tap that starts the video, the labels of the top strip differ by one level of 255 at their edges; the wall below the strip is identical in all eight looks checked.
+2. (L1b) The first load right after pairing has no stored look, so the 1.5 s wait does not apply and the default look can show briefly.
+3. (L2) `folders...` is read as the full list of a page's folders. The editor's port serves `sheets.js` and `session.js`, which could not be imported there, since they import from `/s/phone/`; the editor loads only `look.css`.
+4. (L3) A choice's key shows only the choice's name; preview keys are out of the tab order and hidden from screen readers; the dim lines under the choices use the small type size; at 960×700 the Look page scrolls, so the preview can leave the view while a theme is chosen; the mock does not refuse unknown look words.
+5. (L4) `codexFound` checks only the folder, while the editor also refuses a `-codex-home` whose files link into the real folder. With `-fake` and without `-dev`, the user's Codex folder is checked for existence. Two existing tests gained `t.Setenv("CODEX_HOME", "")`.
+6. (Q6b) Two tests run `exec sleep 30`, so a stall of more than 30 s would still fail them; `waitGone` gives up after 200 rounds; a test cannot raise the product's 200 ms dial timeout.
