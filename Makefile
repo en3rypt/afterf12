@@ -8,6 +8,9 @@ MAX_PHONE     := 32768
 MAX_PHONE_SRC := 83968
 MAX_SETUP     := 6144
 MAX_SETUP_SRC := 16384
+MAX_EXTRA     := 32768
+MAX_EXTRA_ONE := 8192
+MAX_EXTRA_SRC := 24576
 SRC       := cmd internal web test
 
 .PHONY: build test check fmt vet windows lint-web size-web mock app e2e clean
@@ -32,8 +35,9 @@ windows:
 lint-web:
 	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
 	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
-	@! grep -rnE 'https?://|@import|gradient\(|backdrop-filter|box-shadow' web --include='*.html' --include='*.css'
-	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/admin web/setup --include='*.css'
+	@! grep -rnE 'https?://|@import|gradient\(|backdrop-filter|box-shadow' web --include='*.html' --include='*.css' --exclude=look.css
+	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' --exclude=look.css
+	@! grep -nE 'https?://|@import|url\(' web/extra/look.css
 
 size-web:
 	@n=0; for f in web/phone/* web/shared/*; do \
@@ -48,6 +52,13 @@ size-web:
 	r=$$(cat web/setup/* | wc -c); \
 	echo "setup page: $$n bytes to download, $$r bytes of source"; \
 	test $$n -le $(MAX_SETUP) && test $$r -le $(MAX_SETUP_SRC)
+	@n=0; for f in web/extra/*; do \
+	  s=$$(($$(gzip -9 -c $$f | wc -c))); r=$$(($$(wc -c < $$f))); \
+	  echo "$$f: $$s bytes to download, $$r bytes of source"; \
+	  test $$s -le $(MAX_EXTRA_ONE) && test $$r -le $(MAX_EXTRA_SRC) || exit 1; \
+	  n=$$((n+s)); done; \
+	echo "web/extra: $$n bytes to download"; \
+	test $$n -le $(MAX_EXTRA)
 
 check: fmt vet test windows lint-web size-web
 

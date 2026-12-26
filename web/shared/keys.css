@@ -1,0 +1,264 @@
+/* A key of the deck and the wall behind it, for the phone and for the editor's
+   preview. Colours, type and timings come from tokens.css. */
+
+.wall {
+  background: var(--wall, var(--bg));
+}
+
+.key {
+  position: relative;
+  container-type: size;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--key);
+  transition: background-color var(--d-release) ease-out;
+}
+
+.key[data-fill="on"] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.key[data-fill="call"] {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.key[data-fill="well"] {
+  background: var(--well);
+  color: var(--faint);
+  cursor: default;
+}
+
+.key[data-fill="well"] .art img { opacity: 0.35; filter: grayscale(1); }
+
+.key[data-press] {
+  background: var(--down);
+  color: var(--text);
+  transition: none;
+}
+
+.key .lamp, .key .fill {
+  position: absolute;
+  top: var(--lamp-y, 0px);
+  left: var(--lamp-x, 6px);
+  right: var(--lamp-x, 6px);
+  height: var(--lamp);
+}
+
+.key .lamp {
+  display: flex;
+  gap: 2px;
+  transition: background-color var(--d-release);
+}
+
+.key[data-lamp="short"] .lamp {
+  left: calc(50% - 6px);
+  right: auto;
+  width: 12px;
+}
+
+.key:is([data-lamp="short"], [data-lamp="full"]) .lamp {
+  background: var(--text);
+}
+
+.key[data-lamp="dim"] .lamp {
+  background: var(--dim);
+}
+
+.key[data-lamp="ok"] .lamp {
+  background: var(--ok);
+}
+
+.key[data-lamp="bad"] .lamp {
+  background: var(--bad);
+}
+
+.key[data-lamp="busy"] .lamp {
+  background: var(--busy);
+}
+
+.key[data-lamp="call"] .lamp {
+  background: var(--accent);
+}
+
+/* One segment per step of a running macro. */
+.key .lamp:not(:empty) {
+  background: none;
+}
+
+.key .lamp i {
+  flex: 1;
+  background: var(--line);
+}
+
+.key .lamp i[data-on] {
+  background: var(--busy);
+}
+
+/* The hold lamp grows while the finger stays down. */
+.key .fill {
+  display: none;
+}
+
+.key[data-holdable] .fill {
+  display: block;
+}
+
+.key .fill {
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.key[data-holdable][data-press="hold"] .fill {
+  transform: scaleX(1);
+  transition: transform var(--hold) linear;
+}
+
+.key[data-holdable][data-press="hold"] .lamp {
+  visibility: hidden;
+}
+
+.key .art {
+  position: absolute;
+  top: 13px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.key .art img {
+  width: 48cqmin;
+  height: 48cqmin;
+}
+
+.key[data-compact] .art img {
+  width: 28px;
+  height: 28px;
+}
+
+.key .art b {
+  font: var(--t-title);
+  line-height: 28px;
+}
+
+.key .art .count {
+  font-size: 28px;
+}
+
+.key .label, .key .word, .key .project {
+  position: absolute;
+  left: 6px;
+  right: 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.key .label {
+  bottom: 7px;
+  font: var(--t-key);
+  text-align: center;
+}
+
+.key[data-holdable][data-press="hold"] .label {
+  font-size: 0;
+  line-height: 0;
+}
+
+.key[data-holdable][data-press="hold"] .label::after {
+  content: "Holding";
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: var(--t-key);
+}
+
+.key .label {
+  left: 3px;
+  right: 3px;
+}
+
+/* Two lines where there is room. */
+@container (min-height: 84px) {
+  .key .label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .key .art img {
+    width: min(48cqmin, 100cqh - 50px);
+    height: min(48cqmin, 100cqh - 50px);
+  }
+  .key[data-holdable][data-press="hold"] .label {
+    display: block;
+    white-space: nowrap;
+  }
+}
+
+/* Session keys. The margins shrink on the lowest keys so that nothing collides. */
+.key .name {
+  position: absolute;
+  top: calc(clamp(3px, 100cqh - 66px, 8px) + var(--name-y, 0px));
+  left: 6px;
+  right: 3px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: var(--t-key);
+  text-align: left;
+}
+
+/* Break at spaces and hyphens first; hyphenate long words only. */
+@supports (hyphenate-limit-chars: 11 4 4) {
+  .key .name { hyphens: auto; hyphenate-limit-chars: 11 4 4; }
+}
+
+@container (min-height: 100px) {
+  .key .name { -webkit-line-clamp: 3; }
+}
+
+.key .word, .key .project {
+  font: var(--t-small);
+  text-align: left;
+}
+
+.key .word {
+  right: 2px;
+  bottom: calc(14px + clamp(0px, 100cqh - 66px, 7px));
+  color: var(--dim);
+}
+
+.key .project {
+  bottom: clamp(0px, 100cqh - 66px, 7px);
+  color: var(--dim);
+}
+
+.key[data-lamp="call"] .word {
+  color: var(--accent);
+}
+
+.key[data-lamp="busy"] .word {
+  color: var(--busy);
+}
+
+.key[data-lamp="ok"] .word {
+  color: var(--ok);
+}
+
+.key[data-lamp="bad"] .word {
+  color: var(--bad);
+}
+
+.key[data-fill="call"] :is(.word, .project) {
+  color: inherit;
+}

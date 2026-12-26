@@ -1,8 +1,12 @@
 package web
 
 import (
+	"io/fs"
+	"math"
+	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -60,16 +64,334 @@ func TestRule37(t *testing.T) {
 	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
-	if want := []string{"admin", "phone", "setup", "shared"}; !slices.Equal(names, want) {
+	if want := []string{"admin", "extra", "phone", "setup", "shared"}; !slices.Equal(names, want) {
 		t.Errorf("embedded are %v, want %v", names, want)
 	}
 }
 
 func TestFoldersEmbedded(t *testing.T) {
-	for _, dir := range []string{"shared", "phone", "admin", "setup"} {
+	for _, dir := range []string{"shared", "phone", "extra", "admin", "setup"} {
 		entries, err := FS.ReadDir(dir)
 		if err != nil || len(entries) == 0 {
 			t.Errorf("%s: %d entries, err %v", dir, len(entries), err)
+		}
+	}
+}
+
+func readFile(t *testing.T, name string) string {
+	t.Helper()
+	src, err := FS.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(src)
+}
+
+// files lists the files under the given folders of FS.
+func files(t *testing.T, folders ...string) []string {
+	t.Helper()
+	var names []string
+	for _, folder := range folders {
+		err := fs.WalkDir(FS, folder, func(name string, entry fs.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				names = append(names, name)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return names
+}
+
+// The first load is web/phone and web/shared. It may name a file of web/extra
+// only in a dynamic import and in the link to the looks.
+func TestRule51(t *testing.T) {
+	allowed := regexp.MustCompile("\\bimport\\(\\s*[`'\"]/s/extra/[^`'\"]*[`'\"]\\s*\\)" +
+		`|\bhref: '/s/extra/look\.css'`)
+	extra := files(t, "extra")
+	for _, name := range files(t, "phone", "shared") {
+		if path.Ext(name) == ".mp4" {
+			continue
+		}
+		rest := allowed.ReplaceAllString(readFile(t, name), "")
+		if strings.Contains(rest, "extra/") {
+			t.Errorf("%s names the extra folder outside import() and the look's link", name)
+		}
+		for _, other := range extra {
+			if strings.Contains(rest, path.Base(other)) {
+				t.Errorf("%s names %s outside import() and the look's link", name, other)
+			}
+		}
+	}
+}
+
+type cssRule struct {
+	at       string // the at-rule around it, or ""
+	selector string
+	decls    [][2]string // property and value
+}
+
+var cssComments = regexp.MustCompile(`(?s)/\*.*?\*/`)
+
+// parseCSS reads the style rules of src, which has no comments, no braces and
+// no semicolons in its values.
+func parseCSS(t *testing.T, src, at string) []cssRule {
+	t.Helper()
+	var rules []cssRule
+	for {
+		head, rest, found := strings.Cut(src, "{")
+		if !found {
+			if strings.TrimSpace(src) != "" {
+				t.Fatalf("css outside a rule: %q", src)
+			}
+			return rules
+		}
+		depth, end := 1, -1
+		for i := 0; i < len(rest) && end < 0; i++ {
+			switch rest[i] {
+			case '{':
+				depth++
+			case '}':
+				if depth--; depth == 0 {
+					end = i
+				}
+			}
+		}
+		if end < 0 {
+			t.Fatalf("css rule %q is not closed", head)
+		}
+		body, selector := rest[:end], strings.Join(strings.Fields(head), " ")
+		src = rest[end+1:]
+		if strings.HasPrefix(selector, "@") {
+			rules = append(rules, parseCSS(t, body, selector)...)
+			continue
+		}
+		rule := cssRule{at: at, selector: selector}
+		for _, decl := range strings.Split(body, ";") {
+			if strings.TrimSpace(decl) == "" {
+				continue
+			}
+			property, value, ok := strings.Cut(decl, ":")
+			if !ok {
+				t.Fatalf("%s: %q is no declaration", selector, decl)
+			}
+			rule.decls = append(rule.decls, [2]string{strings.TrimSpace(property), strings.TrimSpace(value)})
+		}
+		rules = append(rules, rule)
+	}
+}
+
+func cssFile(t *testing.T, name string) []cssRule {
+	t.Helper()
+	return parseCSS(t, cssComments.ReplaceAllString(readFile(t, name), ""), "")
+}
+
+type colour struct{ r, g, b, a float64 }
+
+func hexColour(s string) (colour, bool) {
+	digits, ok := strings.CutPrefix(s, "#")
+	if len(digits) == 6 {
+		digits += "FF"
+	}
+	n, err := strconv.ParseUint(digits, 16, 32)
+	if !ok || len(digits) != 8 || err != nil {
+		return colour{}, false
+	}
+	return colour{float64(n >> 24), float64(n >> 16 & 0xFF), float64(n >> 8 & 0xFF), float64(n&0xFF) / 255}, true
+}
+
+// over lays c on an opaque colour.
+func (c colour) over(below colour) colour {
+	mix := func(top, under float64) float64 { return top*c.a + under*(1-c.a) }
+	return colour{mix(c.r, below.r), mix(c.g, below.g), mix(c.b, below.b), 1}
+}
+
+// luminance and contrast are those of WCAG 2.
+func (c colour) luminance() float64 {
+	linear := func(v float64) float64 {
+		if v /= 255; v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	return 0.2126*linear(c.r) + 0.7152*linear(c.g) + 0.0722*linear(c.b)
+}
+
+func contrast(a, b colour) float64 {
+	hi, lo := a.luminance(), b.luminance()
+	if hi < lo {
+		hi, lo = lo, hi
+	}
+	return (hi + 0.05) / (lo + 0.05)
+}
+
+// pair is text in the colours of on the surface named back.
+type pair struct {
+	back  string
+	texts []string
+}
+
+// Every theme in every style keeps all text at 4.5:1 against the worst point
+// behind it. The colours are those of tokens.css and look.css.
+func TestRule52(t *testing.T) {
+	const need = 4.5
+	sheets := map[string][]cssRule{"tokens": cssFile(t, "shared/tokens.css"), "look": cssFile(t, "extra/look.css")}
+	six := []string{"text", "dim", "accent", "ok", "bad", "busy"}
+	solid := []pair{
+		{"key", six},
+		{"bg", []string{"text", "dim", "faint", "accent", "bad"}},
+		{"well", []string{"dim", "faint", "ok", "bad"}},
+		{"down", []string{"text"}},
+		{"accent", []string{"bg"}},
+		{"text", []string{"bg"}},
+	}
+	for _, theme := range []string{"graphite", "midnight", "moss", "paper"} {
+		// env holds the custom properties of an element: those of the theme, then
+		// of the given selectors, later ones winning as in the files.
+		env := func(selectors ...string) map[string]string {
+			t.Helper()
+			vars := map[string]string{}
+			add := func(file, selector string) {
+				found := false
+				for _, rule := range sheets[file] {
+					if rule.at != "" || rule.selector != selector {
+						continue
+					}
+					found = true
+					for _, decl := range rule.decls {
+						if name, custom := strings.CutPrefix(decl[0], "--"); custom {
+							vars[name] = decl[1]
+						}
+					}
+				}
+				if !found {
+					t.Fatalf("%s.css has no rule %s", file, selector)
+				}
+			}
+			add("tokens", ":root")
+			add("look", "[data-theme]")
+			add("look", `[data-theme="`+theme+`"]`)
+			for _, selector := range selectors {
+				add("look", selector)
+			}
+			return vars
+		}
+		get := func(vars map[string]string, name string) colour {
+			t.Helper()
+			value := vars[name]
+			for range len(vars) {
+				inner, ok := strings.CutPrefix(value, "var(--")
+				if !ok {
+					break
+				}
+				value = vars[strings.TrimSuffix(inner, ")")]
+			}
+			c, ok := hexColour(value)
+			if !ok {
+				t.Fatalf("%s: --%s is %q, not a colour", theme, name, value)
+			}
+			return c
+		}
+		lowest := map[string]float64{}
+		check := func(group, text, back string, fore, behind colour) {
+			t.Helper()
+			ratio := contrast(fore, behind)
+			if ratio < need {
+				t.Errorf("%s, %s: %s on %s is %.2f, under %.1f", theme, group, text, back, ratio, need)
+			}
+			if was, ok := lowest[group]; !ok || ratio < was {
+				lowest[group] = ratio
+			}
+		}
+		solidPairs := func(group string, vars map[string]string) {
+			t.Helper()
+			for _, p := range solid {
+				for _, text := range p.texts {
+					check(group, text, p.back, get(vars, text), get(vars, p.back))
+				}
+			}
+		}
+
+		solidPairs("solid", env())
+
+		soft := env(`[data-style="soft"]`)
+		sheen := get(soft, "sheen").over(get(soft, "key"))
+		for _, text := range six {
+			check("soft", text, "key under the sheen", get(soft, text), sheen)
+		}
+
+		key := env(`[data-style="glass"]`, `[data-style="glass"] :is(.key, .strip, .empty)`, `[data-style="glass"] .key`)
+		for _, behind := range []string{"bg", "pool-a", "pool-b"} {
+			wall := get(key, behind)
+			on := func(surface string, texts ...string) {
+				t.Helper()
+				for _, text := range texts {
+					check("glass", text, surface+" over "+behind, get(key, text), get(key, surface).over(wall))
+				}
+			}
+			// Faint is the text of a well only, so it is not measured on --glass:
+			// the pair never occurs. It is logged below.
+			on("key", "text", "dim", "accent", "ok", "bad", "busy") // --glass
+			on("well", "faint")                                     // --glass-well
+			t.Logf("%s: faint on --glass over %s would be %.2f", theme, behind,
+				contrast(get(key, "faint"), get(key, "key").over(wall)))
+			on("down", "text")       // --glass-down
+			on(behind, "dim", "bad") // the bare wall
+		}
+
+		solidPairs("contrast", env(`[data-style="contrast"]`, `[data-style="contrast"] .key`))
+		outlined := env(`[data-style="contrast"]`, `[data-style="contrast"] .key`)
+		t.Logf("%s: lowest on solid %.2f, soft %.2f, glass %.2f, contrast %.2f; contrast style: text %.2f, unavailable outline %.2f",
+			theme, lowest["solid"], lowest["soft"], lowest["glass"], lowest["contrast"],
+			contrast(get(outlined, "text"), get(outlined, "key")), contrast(get(outlined, "faint"), get(outlined, "well")))
+	}
+}
+
+// Gradients, shadows and blur are only in look.css, colour values only there
+// and in tokens.css, and look.css loads nothing.
+func TestRule53(t *testing.T) {
+	const looks, tokens = "extra/look.css", "shared/tokens.css"
+	effects := regexp.MustCompile(`(?i)gradient\(|shadow|blur\(|backdrop-filter`)
+	colours := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(`)
+	for _, name := range files(t, ".") {
+		if path.Ext(name) != ".css" || name == looks {
+			continue
+		}
+		src := cssComments.ReplaceAllString(readFile(t, name), "")
+		if found := effects.FindString(src); found != "" {
+			t.Errorf("%s has %q", name, found)
+		}
+		if found := colours.FindString(src); found != "" && name != tokens {
+			t.Errorf("%s has the colour %q", name, found)
+		}
+	}
+	if found := regexp.MustCompile(`(?i)url\(|@import|https?://`).FindString(readFile(t, looks)); found != "" {
+		t.Errorf("%s has %q", looks, found)
+	}
+}
+
+// A look can't hide or fake anything: it sets only custom properties and a few
+// of the surface, and never names a part of the approval screen.
+func TestRule54(t *testing.T) {
+	allowed := []string{
+		"color-scheme", "background", "background-image", "box-shadow", "border-top", "border-radius",
+		"backdrop-filter", "-webkit-backdrop-filter", "font-weight", "transform",
+	}
+	approval := regexp.MustCompile(`\.(ap[\w-]*|opt|ln)([^\w-]|$)`)
+	rules := cssFile(t, "extra/look.css")
+	if len(rules) == 0 {
+		t.Fatal("look.css has no rules")
+	}
+	for _, rule := range rules {
+		if found := approval.FindString(rule.selector); found != "" {
+			t.Errorf("%s names %q of the approval screen", rule.selector, found)
+		}
+		for _, decl := range rule.decls {
+			if !strings.HasPrefix(decl[0], "--") && !slices.Contains(allowed, decl[0]) {
+				t.Errorf("%s sets %s", rule.selector, decl[0])
+			}
 		}
 	}
 }

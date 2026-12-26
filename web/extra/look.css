@@ -1,0 +1,220 @@
+/* The looks of the deck. A theme sets colours, a style sets surfaces. Matte with
+   Graphite is the look of tokens.css and needs nothing from here. */
+
+[data-theme] {
+  --sheen: #FFFFFF0F;
+  --lift: #FFFFFF1F;
+  --shade: #00000080;
+  --edge: #FFFFFF1A;
+  --edge-top: #FFFFFF38;
+  --glass: #FFFFFF14;
+  --glass-down: #FFFFFF33;
+  --glass-well: #0000004D;
+  --g-accent: #FFA552;
+  --g-bad: #FF9F97;
+}
+
+[data-theme="graphite"] {
+  --sheet: #1C1C1CF2;
+  --pool-a: #1B3344;
+  --pool-b: #3A2A1E;
+  --g-dim: #C2C2BE;
+  --g-faint: #A09F9B;
+  --g-ok: #5BD896;
+  --g-busy: #8CC1FF;
+}
+
+[data-theme="midnight"] {
+  --bg: #070B14;
+  --key: #172033;
+  --down: #2C3A57;
+  --well: #0C1220;
+  --line: #2A3650;
+  --text: #EEF2FA;
+  --dim: #A3AEC4;
+  --faint: #8591AA;
+  --accent: #FF8A1F;
+  --ok: #3CCB7F;
+  --bad: #FF6E63;
+  --busy: #7AB8FF;
+  --sheet: #172033F2;
+  --pool-a: #1C3468;
+  --pool-b: #183C44;
+  --g-dim: #C0CADC;
+  --g-faint: #9AA5BB;
+  --g-ok: #5BD896;
+  --g-busy: #94C6FF;
+}
+
+[data-theme="moss"] {
+  --bg: #080C09;
+  --key: #1A231D;
+  --down: #324038;
+  --well: #0E1410;
+  --line: #2B372F;
+  --text: #F0F4EE;
+  --dim: #A3AFA5;
+  --faint: #87938A;
+  --accent: #FF8A1F;
+  --ok: #4ED08A;
+  --bad: #FF6E63;
+  --busy: #7AB8FF;
+  --sheet: #1A231DF2;
+  --pool-a: #1F402E;
+  --pool-b: #35391B;
+  --g-dim: #C0CBC2;
+  --g-faint: #9BA79E;
+  --g-ok: #66DB9C;
+  --g-busy: #94C6FF;
+}
+
+[data-theme="paper"] {
+  color-scheme: light;
+  --bg: #E9E7E1;
+  --key: #FBFAF7;
+  --down: #D3D0C7;
+  --well: #DEDBD3;
+  --line: #C4C0B5;
+  --text: #1B1B19;
+  --dim: #55544F;
+  --faint: #5C5B55;
+  --accent: #A84300;
+  --ok: #0F6B3C;
+  --bad: #B3261E;
+  --busy: #0B57A4;
+  --sheen: #FFFFFF00;
+  --lift: #FFFFFF;
+  --shade: #00000033;
+  --edge: #FFFFFF80;
+  --edge-top: #FFFFFFE6;
+  --glass: #FFFFFF8C;
+  --glass-down: #00000026;
+  --glass-well: #0000000F;
+  --sheet: #FBFAF7F2;
+  --pool-a: #C6DBE6;
+  --pool-b: #F0D8BC;
+  --g-accent: #9A3D00;
+  --g-dim: #4C4B47;
+  --g-faint: #53524D;
+  --g-bad: #A8231B;
+  --g-ok: #0D6136;
+  --g-busy: #0A5096;
+}
+
+/* Soft: slightly raised keys with a light upper edge. */
+[data-style="soft"] {
+  --radius: 12px;
+  --lamp-x: 14px;
+  --lamp-y: 2px;
+}
+
+[data-style="soft"] .key {
+  background-image: linear-gradient(var(--sheen), transparent 60%);
+  box-shadow: inset 0 1px 0 var(--lift), 0 1px 3px var(--shade);
+}
+
+[data-style="soft"] .key[data-fill] {
+  background-image: none;
+}
+
+[data-style="soft"] .key[data-fill="normal"] {
+  background-image: linear-gradient(var(--sheen), transparent 60%);
+}
+
+[data-style="soft"] .key[data-fill="well"] {
+  box-shadow: none;
+}
+
+[data-style="soft"] .key[data-press] {
+  background-image: none;
+  box-shadow: inset 0 1px 4px var(--shade);
+  transform: translateY(1px);
+}
+
+/* Glass: clear keys over two soft pools of colour. Only a sheet blurs. */
+[data-style="glass"] {
+  --radius: 14px;
+  --lamp-x: 16px;
+  --lamp-y: 2px;
+  --wall: radial-gradient(85% 50% at 12% 38%, var(--pool-a), transparent 72%),
+    radial-gradient(85% 50% at 92% 86%, var(--pool-b), transparent 72%), var(--bg);
+}
+
+[data-style="glass"] :is(.key, .strip, .empty) {
+  --accent: var(--g-accent);
+  --dim: var(--g-dim);
+  --faint: var(--g-faint);
+  --ok: var(--g-ok);
+  --bad: var(--g-bad);
+  --busy: var(--g-busy);
+}
+
+[data-style="glass"] .key {
+  --key: var(--glass);
+  --down: var(--glass-down);
+  --well: var(--glass-well);
+  box-shadow: inset 0 0 0 1px var(--edge), inset 0 1px 0 var(--edge-top);
+}
+
+[data-style="glass"] .key[data-press] {
+  box-shadow: inset 0 0 0 1px var(--edge-top);
+}
+
+[data-style="glass"] .sheet {
+  border-top: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--sheet);
+  box-shadow: inset 0 1px 0 var(--edge-top);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+
+/* The rounded ends of the lamp belong to the round keys. */
+:is([data-style="soft"], [data-style="glass"]) .key :is(.lamp, .fill) {
+  border-radius: 2px;
+}
+
+/* Contrast: outlines instead of surfaces. */
+[data-style="contrast"] {
+  --radius: 4px;
+  --lamp: 5px;
+  --lamp-x: 2px;
+  --lamp-y: 2px;
+  --name-y: 2px;
+  --dim: var(--text);
+}
+
+[data-style="contrast"] .key {
+  --key: var(--bg);
+  --well: var(--bg);
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+[data-style="contrast"] .key[data-fill="well"] {
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+
+[data-style="contrast"] .key :is(.label, .name) {
+  font-weight: 700;
+}
+
+[data-style="contrast"] .sheet {
+  border-top: 2px solid var(--text);
+}
+
+/* The system's own wish for less transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-style="glass"] {
+    --wall: var(--bg);
+  }
+
+  [data-style="glass"] .key {
+    --key: inherit;
+    --down: inherit;
+    --well: inherit;
+  }
+
+  [data-style="glass"] .sheet {
+    background: var(--key);
+  }
+}

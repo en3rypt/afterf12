@@ -11,10 +11,7 @@ import { createNet } from './net.js';
 import {
   isIOS, loadDevice, paint, store, unpaired,
 } from './pair.js';
-import {
-  mountChooser, mountHelp, mountHome, mountOutput, mountProfiles, mountSetup,
-} from './panels.js';
-import { mountSession } from './session.js';
+import { mountHelp } from './panels.js';
 
 const app = document.getElementById('app');
 const root = document.getElementById('layers');
@@ -22,6 +19,31 @@ const root = document.getElementById('layers');
 for (const type of ['contextmenu', 'gesturestart']) {
   document.addEventListener(type, (e) => e.preventDefault());
 }
+
+let looks;
+const tint = () => {
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement)
+    .getPropertyValue('--bg').trim();
+};
+// Dresses the page. The file with the looks is loaded only for one that isn't the default.
+function dress(look) {
+  const { dataset } = document.documentElement;
+  const plain = !look || (look.style === 'matte' && look.theme === 'graphite');
+  if (plain) {
+    delete dataset.style;
+    delete dataset.theme;
+  } else {
+    Object.assign(dataset, { style: look.style, theme: look.theme });
+    looks ??= document.head.appendChild(el('link', { rel: 'stylesheet', href: '/s/extra/look.css', onLoad: tint }));
+  }
+  tint();
+  store.set('deck.look', plain ? null : JSON.stringify(look));
+}
+
+// Only the fixed words make a look; anything else is the default one.
+const STYLES = ['matte', 'soft', 'glass', 'contrast'];
+const THEMES = ['graphite', 'midnight', 'moss', 'paper'];
+const wear = (look) => dress(STYLES.includes(look?.style) && THEMES.includes(look?.theme) ? look : null);
 
 function start(device) {
   const { hostname } = location;
@@ -37,6 +59,7 @@ function start(device) {
   let known = new Set(); // approval IDs
   let fresh = true; // at start and after being hidden, a waiting approval opens
   let awake = true; // false once the screen could not be kept on
+  let warmed = false; // the sheets' files have been asked for
   let deck;
   let net;
 
@@ -82,6 +105,30 @@ function start(device) {
     }
   });
 
+  // Fills a sheet from a file that is loaded when it is first needed.
+  const lazy = (file, mount) => (box, close) => {
+    let handle;
+    let last;
+    let gone = false;
+    import(`/s/extra/${file}.js`).then((module) => {
+      if (gone) return;
+      handle = mount(module, box, close);
+      if (last) handle.update?.(last);
+    }, () => {
+      if (!gone) box.append(el('div', { class: 'panel' }, el('p', { class: 'note' }, "Didn't load. Try again.")));
+    });
+    return {
+      update(value) {
+        last = value;
+        handle?.update?.(value);
+      },
+      destroy() {
+        gone = true;
+        handle?.destroy();
+      },
+    };
+  };
+
   // The chosen item comes first.
   const ordered = (first) => [...data.approvals.items].sort((a, b) => (b.id === first) - (a.id === first));
 
@@ -96,10 +143,11 @@ function start(device) {
   const sessionById = (id) => data.state.sessions.find((s) => s.id === id);
 
   function openSession(id) {
+    const opened = sessionById(id); // later states reach the sheet through update
     session = { id };
-    session.layer = openLayer('sheet', (box, close) => mountSession(box, {
-      session: sessionById(id), prompts: data.layout.prompts, act: net.act, close, buzz, can,
-    }));
+    session.layer = openLayer('sheet', lazy('session', (module, box, close) => module.mountSession(box, {
+      session: opened, prompts: data.layout.prompts, act: net.act, close, buzz, can,
+    })));
   }
 
   function setProfile(id) {
@@ -123,8 +171,18 @@ function start(device) {
     leave(unpaired);
   }
 
+  // Fetches those files ahead, so that no tap waits for them.
+  function warm() {
+    if (warmed) return;
+    warmed = true;
+    setTimeout(() => {
+      for (const file of ['sheets', 'session']) import(`/s/extra/${file}.js`).catch(() => {});
+    }, 3000);
+  }
+
+  // What each sheet of the sheets file is given.
   const panels = {
-    profiles: (box, close) => mountProfiles(box, {
+    profiles: (sheets, box, close) => sheets.mountProfiles(box, {
       profiles: data.layout.profiles,
       pin: store.get('deck.pin'),
       choose: (id) => {
@@ -140,25 +198,28 @@ function start(device) {
       disconnect,
       note: awake ? '' : 'Set the screen timeout to its longest while using the deck.',
     }),
-    chooser: (box, close, { promptId }) => mountChooser(box, {
+    chooser: (sheets, box, close, { promptId }) => sheets.mountChooser(box, {
       sessions: data.state.sessions,
       send: (s) => net.act('/api/session', {
         sessionId: s.id, op: 'prompt', promptId, held: false,
       }),
       close,
     }),
-    output: (box, close, {
+    output: (sheets, box, close, {
       name, runId, hold, again,
-    }) => mountOutput(box, {
+    }) => sheets.mountOutput(box, {
       name, hold, again, close, buzz, load: () => net.get(`/api/run?id=${encodeURIComponent(runId)}`),
     }),
-    help: (box, close) => mountHelp(box, { retry: net.retry, close }),
-    home: (box) => mountHome(box, { ios: isIOS, device }),
-    setup: (box, close, { port }) => mountSetup(box, { port, close }),
+    home: (sheets, box) => sheets.mountHome(box, { ios: isIOS, device }),
+    setup: (sheets, box, close, { port }) => sheets.mountSetup(box, { port, close }),
   };
 
   function openPanel(name, args) {
-    return openLayer('sheet', (box, close) => panels[name](box, close, args));
+    // Help is needed exactly when nothing can be loaded.
+    const fill = name === 'help'
+      ? (box, close) => mountHelp(box, { retry: net.retry, close })
+      : lazy('sheets', (sheets, box, close) => panels[name](sheets, box, close, args));
+    return openLayer('sheet', fill);
   }
 
   // Shows the notice once for each certificate setup, and ends it with the
@@ -192,6 +253,10 @@ function start(device) {
 
   function onEvent(name, value) {
     data[name] = value;
+    if (name === 'layout') {
+      wear(value.look);
+      warm();
+    }
     if (name === 'hello') {
       data.host = value.host;
       if (approval && !can('approve')) approval.layer.close();
@@ -241,5 +306,9 @@ function start(device) {
   net.start();
 }
 
+// The look of last time, so that a reload has it from the start.
+let stored;
+try { stored = JSON.parse(store.get('deck.look')); } catch { /* unreadable: the default look */ }
+wear(stored);
 const device = await loadDevice();
 if (device) start(device);
