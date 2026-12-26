@@ -2764,3 +2764,89 @@ Existing tests should keep passing. If one contradicts a rule above, change the 
 
 - S-fix: `go test -race ./internal/claude ./internal/sessions && make check`
 - F1-fix: `go test -race ./internal/model ./cmd/mockdeck`
+
+---
+
+## 15. Follow-ups 4
+
+This section wins over sections 1–14. The planner read `internal/store/`; the changes below have not been run.
+
+| Task | Files | Items | When |
+|---|---|---|---|
+| **A2-fix** | `internal/store/{store,files,validate}.go` and tests | 1, 2, 5, 6, 7, 8 | now; must be done before H1 and I1 |
+| **U5**, extra text | with U5 | 8 | with U5 |
+| **I1**, extra text | with I1 | 4, 5 | with I1 |
+
+### Gaps
+
+**1. `version`: change.** `Validate` checks it first: if `c.Version != model.ConfigVersion`, return path `version`, "Unknown value". `SaveConfig` therefore never writes another version. Loading is unchanged, because `migrate` has already brought the file to the current version.
+
+**2. Backups with keys: change.** Only `config.json` keeps a `.bak`. For the other files a backup could bring back a removed phone or an old token, and pairing again takes seconds.
+- `writeAtomic` gets a parameter `keep bool`; `true` only for `config.json`. `writeJSON` passes it on.
+- `load` gets a parameter `backup bool`; `true` only for `config.json`. When `false`, `.bak` is not read.
+- A damaged `devices.json` is moved to `devices.json.broken-<seconds>`. The store then starts with no devices and a new `inst`, and logs the warning.
+- `Open` deletes `devices.json.bak`, `hook.hdr.bak` and `control.token.bak` if they exist. If deleting fails for another reason than "not found", `Open` returns the error.
+
+### Readings
+
+**3. Using the backup:** confirmed, now for `config.json` only.
+
+**4. Fresh store returns a zero config:** confirmed. I1 must save `DefaultConfig` right after `Open` when `Fresh()` is true, before any server or watcher uses the store.
+
+**5. `control.token` without a newline:** confirmed. One addition is needed, because a second launch must read it **without** calling `Open`: `Open` deletes temp files that the running agent may be writing.
+
+```go
+// Peek reads what a second launch needs. It changes nothing on disk.
+func Peek(dir string) (controlToken string, adminPort int)
+```
+- `controlToken` is `""` if the file is missing or not a valid token.
+- `adminPort` comes from a lenient read of `settings.adminPort` in `config.json`. If the file is missing or unreadable, or the number is outside 1024–65535, it is 47801.
+
+*I1 start order, replacing the beginning of the list in 11.18:*
+1. Flags and data folder.
+2. `Peek`. The `-admin-port` flag overrides its port.
+3. If there is a token, POST `/admin/open` to that port with a 1 s limit. On 2xx, exit 0.
+4. **Bind the admin listener on that port.** This is also the lock against two agents starting together. If it fails, print "Port 47801 is in use" with the real number and exit 1.
+5. `store.Open`, then continue as in 11.18.
+
+I1 also ignores an `OnConfig` call whose revision is lower than the last one it handled, because watchers run outside the lock.
+
+**6. Enums and required fields:** confirmed, with two better messages:
+
+| Case | Path | Message |
+|---|---|---|
+| No profiles | `profiles` | "Add at least one profile" |
+| More than 10 extra hosts | `settings.extraHosts` | "Too many" (checked before the single hosts) |
+
+**7. 40 characters:** confirmed for names and for key and step labels. **Change for shortcut names** (action `shortcut` and step `shortcut.run`), because real shortcuts can have longer names. Path is the `name` field:
+
+| Case | Message |
+|---|---|
+| Empty after trimming | "Enter a name" |
+| More than 200 characters | "Too long" |
+| Starts with `-` | "Can't start with a dash" |
+
+The value is not trimmed when saved, because it must match the shortcut exactly.
+
+**8. `claude.new`:** confirmed: `project` and `mode` required, no inheritance, `value` only with `mic.mute`. One addition: with `mode` `background`, an empty or blank `prompt` gives path `prompt`, "Enter the prompt", for the action and the step. Otherwise it saves and then always fails.
+
+*U5:* when a "New Claude session" step is added, fill its project with the macro's project, else the first project, else leave it empty. Its mode starts as `terminal`.
+
+**9. Placeholders:** confirmed. Key actions use their text exactly as written, so a copied snippet may contain `${…}`.
+
+**10. `DefaultConfig`:** confirmed.
+
+**11. What `Open` does:** confirmed, plus the deletions of item 2.
+
+### Tests for A2-fix
+
+- `TestValidateTable`: add rows for `version` 0 and 2, no profiles, 11 hosts, the three shortcut-name cases for action and step, and background without a prompt for action and step. A shortcut name of 41 characters must pass.
+- `TestSaveRefusesVersion`: `SaveConfig` with version 2 returns the validation error, the file is unchanged, and `Open` still works.
+- `TestNoDeviceBackup`: put two devices, delete one, add one. No `devices.json.bak` exists, and the removed key appears in no file of the folder.
+- `TestBrokenDevices`: a damaged `devices.json` with an old `devices.json.bak` beside it gives no devices, `DeviceKey` finds nothing, the damaged file is moved aside, and the `.bak` is gone.
+- `TestOldBackupsRemoved`: the three `.bak` files disappear on `Open`; `config.json.bak` stays.
+- `TestPeek`: normal; empty folder; damaged config; port out of range; damaged token. The folder's file names, contents and modification times are the same afterwards, including a leftover temp file.
+
+Existing tests that expect a backup of `devices.json` or of a token file change to match item 2. Name them in the report.
+
+**Accept:** `go test -race ./internal/store && make check`.
