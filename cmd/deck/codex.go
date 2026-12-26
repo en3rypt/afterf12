@@ -26,6 +26,18 @@ func codexDir(dev bool, flag, home string) string {
 	return filepath.Join(home, ".codex")
 }
 
+// codexFound reports whether there is a Codex folder, as the editor's Codex page
+// means it. In developer mode a folder among the agents' own of the user's home
+// doesn't count, and isn't looked at.
+func (a *app) codexFound() bool {
+	dir := codexDir(a.opts.dev, a.opts.codexHome, a.home)
+	if !filepath.IsAbs(dir) || a.opts.dev && insideAgents(dir, a.home) {
+		return false
+	}
+	info, err := os.Stat(dir)
+	return err == nil && info.IsDir()
+}
+
 // hold returns how the permission requests of the agent source are held. Codex
 // shows no prompt while a hook runs, so it is asked phone first or not at all.
 func (a *app) hold(source string) string {

@@ -2124,6 +2124,7 @@ type menuProgram struct {
 func startMenu(t *testing.T, data string, port, tlsPort, setupPort int) *menuProgram {
 	t.Helper()
 	ownHome(t)
+	t.Setenv("CODEX_HOME", "") // a first run looks for the Codex folder
 	adminListener, err := listen(loopback, 0)
 	if err != nil {
 		t.Fatal(err)

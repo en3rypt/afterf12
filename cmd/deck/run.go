@@ -227,7 +227,7 @@ func (a *app) open(dataDir string) (fresh bool, err error) {
 		a.log.Warn("Dock apps not read", "err", err)
 	}
 	_, rev := a.store.Config()
-	_, err = a.store.SaveConfig(store.DefaultConfig(pinned, a.cli() != nil), rev)
+	_, err = a.store.SaveConfig(store.DefaultConfig(pinned, a.cli() != nil || a.codexFound()), rev)
 	return true, err
 }
 

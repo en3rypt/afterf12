@@ -214,6 +214,7 @@ func TestSecondStartKeepsConfig(t *testing.T) {
 // developer mode and without the network.
 func TestMenuAndEvents(t *testing.T) {
 	home := ownHome(t)
+	t.Setenv("CODEX_HOME", "") // a first run looks for the Codex folder
 	adminListener, err := listen(loopback, 0)
 	if err != nil {
 		t.Fatal(err)
