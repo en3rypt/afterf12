@@ -5800,3 +5800,32 @@ All other steps stay. Two notes for B: type the Mac's address without `http://`.
 ### 39.5 Still open for the user
 
 Unchanged from 38.11: whether the second scan stays (recommended), and where, if at all, the test page may be published.
+
+### 39.6 Acceptance, and two notes left open
+
+Added by the coordinator, not the planner.
+
+**Acceptance of the round**, in a `git archive` copy of commit `216e542`, 26 December 2026:
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 21 packages ok |
+| `make e2e`, three times | ok each time (16.0 s, 15.2 s, 15.4 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | 9,434,834 bytes of 10,485,760 (before the round: 9,434,818) |
+| Phone page | 31,624 bytes to download of 32,768; 82,759 of source of 83,968 |
+| Setup page | 2,935 bytes to download of 6,144; 6,952 of source of 16,384 |
+| Test page | 12,714 bytes, not in the program |
+
+Nothing was tried on a phone. The copy for the user's hand check is `bin/deck-setup`.
+
+**Two notes from E2b, not ruled on.** Neither was seen in a run; both come from reading the code and from how Chrome is known to behave.
+
+1. After "Not now", the notice's layer stays in `layers` until `popstate` arrives. An `approvals` event in that gap of a few milliseconds lets `offer()` forget the dismissal, so the notice could come back once after the approval is answered. Harmless; left as built.
+2. Chrome's own Back button can skip history entries that were added before the user tapped anything. The notice, and an approval that opens by itself, add such entries, so Back straight after a load might leave the page. This applies to the code before this round too. It needs a phone: hand check A gets step 1b below.
+
+*In A of 38.10,* add after step 1a:
+
+| # | Do this | You should see |
+|---|---|---|
+| 1b | Reload the deck's tab, touch nothing, and press the phone's Back button once while the notice is showing | The notice closes and the deck stays. Note it if Chrome leaves the page instead |
