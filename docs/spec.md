@@ -5829,3 +5829,335 @@ Nothing was tried on a phone. The copy for the user's hand check is `bin/deck-se
 | # | Do this | You should see |
 |---|---|---|
 | 1b | Reload the deck's tab, touch nothing, and press the phone's Back button once while the notice is showing | The notice closes and the deck stays. Note it if Chrome leaves the page instead |
+
+---
+
+## 40. Roadmap: six feature areas
+
+Design only. I read the four notes and the current code; I ran nothing. The notes were read through a tool that shortens pages, and nothing in them was tried. So each phase re-reads its key sources before it is designed.
+
+**Closed by the user on 27 December 2026:** 38.11. The pairing scan stays. No approval by code, no public certificate, no hosted page.
+
+### 40.1 Phases and order
+
+| Phase | Content | Why here |
+|---|---|---|
+| **1** | Permissions per phone, view-only | Everything after it needs it. Uses only what exists. Section 41 |
+| **2** | Keyboard shortcuts, stored text, media keys | The biggest missing piece. **Only if** hand test T1 (40.4) passes; otherwise skipped for now |
+| **3** | A boundary for several agents, then Codex | Later phases should be written once, for all agents |
+| **4** | Git, pull request, checks, last test run | No unstable file format, no system permission |
+| **5** | Conversation and usage limits | Last: most sensitive content, least stable sources |
+
+- **Changed from your proposal:** Git comes before history. Everything it reads is documented, and it needs no agent files.
+- Phase 2 depends on nothing in 3 to 5. If T1 is settled later, it is built then.
+- **Remote access (item 6) needs no code.** Tailscale mode is that feature. What is missing is the user's hand check of 29.7, which was never done, and the company's consent to a VPN on this Mac. A second kind of remote access would not be safer or simpler. One limit stays: own certificate and Tailscale exclude each other, and changing means pairing again.
+
+### 40.2 Rulings for all phases
+
+**1. Permissions.** A phone has a set of rights, chosen on the Mac and checked on the Mac at every request. What isn't granted is refused, and so is anything the program doesn't know.
+
+| Right | Covers | From |
+|---|---|---|
+| `keys` | Apps, links, sound, lock, copy text, bring a session to the front | Phase 1 |
+| `macros` | Macros and Shortcuts, stopping them, their output | Phase 1 |
+| `approve` | Seeing and answering agents' requests | Phase 1 |
+| `sessions` | Starting and stopping sessions, prompts | Phase 1 |
+| `type` | Keyboard shortcuts, stored text, media keys | Phase 2 |
+| `read` | Conversations, pull request titles, check names, test output | Phase 5, partly 4 |
+
+- No rights at all is "View only".
+- `type` and `read` are **never** part of "Full control". They are off until ticked, for every phone.
+- Rules 1 to 37 stay as they are. A right only narrows what a paired phone may do; it never replaces the signature.
+
+**2. Phone page size.** The limit of 32,768 bytes stays for what loads when the deck opens. New screens become separate files in `web/extra/`, loaded with `import()` when first opened.
+- Each at most 8,192 bytes to download and 24,576 of source; all together at most 32,768 to download.
+- If one doesn't load, the sheet says "Didn't load. Try again."
+- If the base page runs full, rarely used sheets (help, output, home screen, setup notice) move there first. The limit is not raised.
+
+**3. Several agents**
+
+| Common | Owned by each agent's adapter |
+|---|---|
+| Session table and its states, holding a request, time limits, tiers, approval screen, prompts, conversation view, limits view | Reading its events, writing its answer, finding sessions, its settings file (plan, install, uninstall), bringing to front, stopping, starting |
+
+- An adapter states what it can do: approve, deny with a message, "always", stop, start, limits. The phone shows only that.
+- `Session` and `Approval` get a field `source` (`claude`, `codex`). `Approval.agent` already means a subagent and stays.
+- Claude's hook addresses stay. Others use `/hook/v1/<source>/<event>`.
+- Phase 3 first moves Claude behind this boundary with **no change in behaviour**, checked by the existing tests. Codex follows.
+
+**4. Content and connection**
+
+| Content | Plain Wi-Fi | Encrypted |
+|---|---|---|
+| What is shown today, including commands and diffs of requests | Yes, as accepted earlier | Yes |
+| Branch name, counts, passed or failed | Yes | Yes |
+| `type` and `read` | **No. No switch to allow it** | If ticked |
+
+Encrypted means own certificate or Tailscale. It is checked per request.
+
+**5. The company Mac: who does what**
+
+| Need | Phase | By whom |
+|---|---|---|
+| Accessibility permission | 2 | User, in System Settings. The product asks only after a click on the Mac, never because of a phone |
+| Signing identity | 2 | User, by hand. `make app` gets an optional name; without it, it signs as today |
+| Codex's `hooks.json` | 3 | Product, on a click, with a preview, a backup and removal, as for Claude. The user then trusts it in Codex with `/hooks` |
+| `gh` and its login | 4 | User. The product only calls it, never reads or stores a token |
+| Claude's status line setting | 5 | Product, on a click, as for hooks |
+
+**Agents** never touch a keychain, a trust setting, or an agent's real settings or session files. They never run a real `claude`, `codex` or `gh` against the user's accounts, and never list other processes' command lines or environments. Tests use stand-ins in temporary folders.
+
+### 40.3 Verdicts
+
+| Item | Verdict |
+|---|---|
+| **Permissions, view-only** | Build as asked |
+| **Shortcuts, stored text** | Build, if T1 passes. Text comes from the editor, not from the phone. Line breaks are refused unless the key has "Press Return at the end". The program can't know that text arrived, so it reports only what it can check |
+| **Typing freely from the phone** | Not yet. It would let a phone run any command in a terminal and breaks rule 10. Needs decision 2 |
+| **Media keys** | Build with phase 2. Whether they need the same permission is unconfirmed; assume yes |
+| **Now playing** | Not yet. There is no public way for all apps. Music and Spotify alone could follow, through undocumented notifications |
+| **Codex** | Reduced: sessions, waiting state and approvals through its documented hooks. Left out: joining its background service (experimental) and starting sessions. **Unconfirmed:** whether requests still reach the hook when Codex reviews them itself, now the default for some sessions. T2 settles it |
+| **Other agents** | Not yet. Copilot CLI and opencode are next. Gemini CLI and the former Cursor CLI can block but not approve. Aider has no hooks |
+| **Git status** | Build as asked, only in folders where an agent session already runs, never with a lock. No fetch, so "behind" is as of the last one |
+| **Pull request, checks** | Build with one `gh` call per branch. Off until switched on. GitHub only. Left out: logs, merging, pushing |
+| **Test results** | Reduced: the last test command an agent ran, passed or failed, with its age. Not "all tests pass", because the result of a piped or background command is unreliable |
+| **Conversation** | Reduced: from the hooks we already receive, since the program started, kept in memory only, last 50 entries per session. Left out: older conversation, because the file format is internal and may change with any release |
+| **Usage limits** | Claude: through its status line, by wrapping the user's present command. Codex: from its session file, shown as unknown if unreadable. Always with the reading's age. No unpublished address is ever called |
+
+### 40.4 What only the user can settle
+
+| # | Decision | My recommendation | Blocks |
+|---|---|---|---|
+| 1 | May Sidekey get the Accessibility permission on this company Mac, and may you create a signing identity? It would be able to type into any app | Yes if IT agrees; do T1 first | Phase 2 |
+| 2 | Should a phone be able to type any text, not only stored text? | Not now | Part of phase 2 |
+| 3 | Do you use Codex, and may Sidekey add its hooks to Codex's settings? | Only if you use it. Otherwise phase 3 shrinks to the boundary | Phase 3 |
+| 4 | May Sidekey ask GitHub about your branches, with your `gh` login? | Yes, as a switch that is off at first | Part of phase 4 |
+| 5 | Does company policy allow agents' conversations on your personal phone? | Ask first | Phase 5 |
+| 6 | May Sidekey wrap your present Claude status line? | Yes; it shows the change first and can undo it | Limits in phase 5 |
+| 7 | Typing and conversations only over an encrypted connection? | Yes | Phases 2 and 5 |
+
+**None of them blocks phase 1.**
+
+**T1, now, two minutes.** System Settings, Privacy & Security, Accessibility. Click +, choose Sidekey, and switch it on.
+- Note whether it is refused, wants an administrator's password, or just works. Then remove the entry again. Nothing uses the permission yet.
+- Whether a self-made signing identity then keeps the permission across new builds is unconfirmed. It is tested at the start of phase 2.
+
+**T2, at the end of phase 3.** One real Codex session: does a request reach the phone, and does the answer count?
+
+### 40.5 Size budget
+
+| Phase | Binary, at most | Base page, download | Extra files, download |
+|---|---|---|---|
+| Now | 9,434,834 | 31,624 | none |
+| 1 | + 25,000 | + 350 | none |
+| 2 | + 80,000 | + 300 | none |
+| 3 | + 100,000 | + 150 | none |
+| 4 | + 100,000 | + 200 | 6,000 |
+| 5 | + 100,000 | + 100 | 8,000 |
+| **Sum** | **9,840,000 of 10,485,760** | **32,724 of 32,768** | **14,000 of 32,768** |
+
+The base page would end with 44 bytes left, so phase 2 starts by moving the rarely used sheets out. A phase that passes its own line stops and reports.
+
+---
+
+## 41. Phase 1: what each phone may do
+
+### 41.0 Decisions in short
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | Four rights: `keys`, `macros`, `approve`, `sessions`. None = view only | They match how much harm each can do |
+| 2 | Phones paired before keep all four | Nobody loses anything by updating |
+| 3 | A new phone gets "Full control" or "View only", chosen on the Mac **before** the code is shown and tied to that code | The phone has no say |
+| 4 | Keys a phone may not use look unavailable; the Mac refuses them anyway | The look is help, not protection |
+| 5 | A change ends the phone's stream, and it reconnects with the new rights | One path, effective at once |
+| 6 | Claude waits only for a phone that may answer | Otherwise a view-only phone would hold Claude up for nothing |
+
+**What every phone sees, view-only included:** the deck and its labels, which apps run, sound state, names and states of sessions and macros. **Not without the right:** the text of requests, the output of macros.
+
+### 41.1 Contracts
+
+*New `internal/model/access.go`:*
+```go
+const (
+	MayKeys     = "keys"
+	MayMacros   = "macros"
+	MayApprove  = "approve"
+	MaySessions = "sessions"
+)
+
+// FullControl returns all rights, in this order.
+func FullControl() List[string]
+// Allows reports whether may contains need. An empty or unknown need is never allowed.
+func Allows(may List[string], need string) bool
+// ValidMay reports whether may is not nil, holds only known rights and none twice.
+func ValidMay(may List[string]) bool
+// NeedOf returns the right an action type needs, "" for page and profile, which
+// the phone handles itself. ok is false for an unknown type.
+func NeedOf(action string) (need string, ok bool)
+```
+
+| Action type | Right |
+|---|---|
+| `ActApp`, `ActURL`, `ActSystem`, `ActClipboard` | `keys` |
+| `ActMacro`, `ActShortcut` | `macros` |
+| `ActClaudeNew`, `ActClaudePrompt` | `sessions` |
+| `ActClaudeApprovals` | `approve` |
+
+*Changed types:*
+```go
+Device.May      List[string] `json:"may"`
+DeviceView.May  List[string] `json:"may"`
+HelloDevice.May List[string] `json:"may"`
+KeyView.Need    string       `json:"need"` // the right this key needs, or ""
+
+type PairOfferRequest struct { May List[string] `json:"may"` }
+type DeviceUpdate struct { // exactly one is given
+	Name *string       `json:"name"`
+	May  *List[string] `json:"may"`
+}
+```
+
+**Routes on the editor's port**
+
+| Route | Change |
+|---|---|
+| `POST /admin/pair` | Body `PairOfferRequest`. An **empty body** means full control, as before. A body with missing or invalid `may`: 400 |
+| `PATCH /admin/devices/{id}` | Body `DeviceUpdate` instead of `RenameRequest`. None or both given, or invalid `may`: 400. Order for `may`: save, then end the streams with `Hub.Kick`, even if nothing changed |
+| `GET /admin/devices` | With `may` |
+
+**Phone port.** No new route or field in a request.
+
+| Request | Right |
+|---|---|
+| `POST /api/press` | By the key's action, from the same configuration that is then run |
+| `POST /api/session`: `jump` | `keys` |
+| `POST /api/session`: `stop`, `prompt`, `ack` | `sessions` |
+| `POST /api/approval` | `approve` |
+| `POST /api/run/cancel`, `GET /api/run` | `macros` |
+| `GET /api/events`, `POST /api/unpair` | none |
+
+- Refusal: 403, code `forbidden`, "Not allowed on this phone".
+- Order for a press: unknown key 404, then the right, then "Hold to run".
+- An unknown session operation stays 400. An action type for which `NeedOf` isn't `ok` is refused with 403.
+
+**Code**
+- `actions.Press(ctx, keyID, held, may)` and `actions.Session(ctx, r, may)` check the right themselves. `BuildLayout` sets `Need`.
+- `httpd` reads `Store.May(device)` once per request, after the signature.
+- **Stream:** before each `approvals` event, `httpd` reads the rights again. Without `approve` it sends the same `rev` with an empty list.
+- `store`: `May(id) List[string]` (none for an unknown phone) and `SetDeviceMay(id, may) (found bool, err error)`.
+- `auth.Pairing`: `New(may)` keeps the rights with the offer. `Complete` returns `(key, may, err)`, and the phone is stored with that `may`.
+- `hub.Devices() []string`: the device of each open stream.
+- `cmd/deck`: `approvers()` counts open streams whose device has `approve`. The broker gets it as `Phones`, and `phonesChanged` passes it to `PhonesChanged`. The roster poll, the menu and staying awake go on counting every phone.
+
+**`devices.json` becomes version 2.**
+- Version 1 is read as before, and every phone in it gets full control. The next write saves version 2.
+- In version 2, a missing `may` means no rights. An unknown name is kept in the file and grants nothing, so a later version's right survives.
+- An **older copy** of the program refuses to start on such a folder, as it does for any newer file.
+
+### 41.2 The editor (Phones page)
+
+**Before the code,** above "Show code": label "A new phone gets", a choice with "Full control" (preset) and "View only".
+- Changing it while a code is on screen takes the code back.
+- The code shown by itself after a certificate switch uses the present choice.
+- After pairing with "View only": "iPhone is connected. It can only view."
+
+**In the list,** a second line under each phone, with the button "Change…":
+
+| Rights | Text |
+|---|---|
+| All four | "Full control" |
+| None | "View only" |
+| Others | The short names, separated by commas, first letter capital: "Press keys, answer Claude" |
+
+**"Change…" opens under the row:**
+
+| Tick box | Short name | Dim text |
+|---|---|---|
+| "Press keys" | press keys | "Open apps and links, sound, lock, copy text, bring a session to the front" |
+| "Run macros and shortcuts" | run macros | "They can run commands on this Mac. Includes stopping them and seeing their output" |
+| "Answer Claude" | answer Claude | "See and answer Claude's requests, with the commands and changes in them" |
+| "Manage sessions" | manage sessions | "Start and stop sessions, send prompts" |
+
+- Below, dim: "Every phone sees the deck, which apps run, and the names and states of sessions."
+- Buttons: "Save", "Cancel", and as plain buttons "Tick all", "Untick all".
+- "Save" sends one `PATCH`, closes the box and reloads the list. An error shows in the row, and the box stays open.
+- Only one box is open at a time. Reloading the list for another reason keeps an open box and its ticks.
+
+### 41.3 The phone
+
+- `can(need)` in `app.js`: `!need || data.hello.device.may.includes(need)`. It is passed to `createDeck` and `mountSession`.
+- **Key without the right:** in `look()`, last: `fill: 'well'`, `lamp: 'none'`, words "not allowed". `disabled` already follows from `well`.
+- **Session sheet:** "Bring to front" only with `keys`; "Send a prompt" and "Stop" only with `sessions`. With neither, one line: "This phone can only view." `ack` is sent only with `sessions`.
+- Session tiles look the same for everyone. "Approve?" tells a view-only phone that somebody is needed.
+- After a change on the Mac, the phone reconnects by itself, and the keys change.
+
+### 41.4 Rules
+
+Rules 1–37 are unchanged.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **38** | Every action a phone asks for needs the right listed in 41.1, checked on the Mac at that request. Without it: 403 and no effect. An unknown kind of action is refused | `TestRule38`, `internal/httpd`: every request and every action type, with each right alone, with none and with all |
+| **39** | The text of a request goes only to phones with `approve`, macro output only to phones with `macros` | `TestRule39`, `internal/httpd`: two streams at once, only one with the right |
+| **40** | A change of rights ends the phone's streams within 1 s, and the next request follows the new rights | `TestRule40`, `internal/httpd` |
+| **41** | A phone can't choose or change its rights. They come from the code made on the Mac, or from the editor | `TestRule41`, `internal/httpd`: `PairRequest` has only `name` and `pairId`; an added `may` gives 400; a "View only" code gives a phone without rights |
+| **42** | Claude is held only while a phone that may answer is connected | `TestRule42`, `cmd/deck`: view-only alone, both, then the other leaves, then the right is taken away |
+| **43** | A missing or unknown right in the file grants nothing. A version 1 file gives each phone full control | `TestRule43`, `internal/store` |
+
+### 41.5 Sizes, estimated before building
+
+| | Now | Expected | Limit |
+|---|---|---|---|
+| Binary | 9,434,834 | below 9,455,000 | stop and report above 9,460,000 |
+| Phone page, download | 31,624 | about 31,900 | 32,768 |
+| Phone page, source | 82,759 | about 83,400 | 83,968 |
+
+If the source limit is hit, the line "This phone can only view." goes first. After that, stop and report.
+
+### 41.6 Tasks
+
+| Task | Owns | Needs |
+|---|---|---|
+| **G0** Contracts | `internal/model/*` with its test data (`hello.json` with all rights, `layout.json` with `need`). `RenameRequest` stays for now | nothing |
+| **G1** Store, pairing, hub | `internal/store/*`, `internal/auth/*`, `internal/hub/*` | G0 |
+| **G2** Servers | `internal/actions/*`, `internal/httpd/*` | G1 |
+| **G3** Program | `cmd/deck/*` | G2 |
+| **G4** Editor and mock | `web/admin/phones.js`, `web/admin/admin.css`, `cmd/mockdeck/*` | G0 |
+| **G5** Phone | `web/phone/{app,deck,session}.js` | G0 |
+| **G6** End-to-end | `test/e2e/*` | G3 |
+| **G0b** | `internal/model/admin.go`: remove `RenameRequest` | G2, G4 |
+
+Order: G0; then G1, G4 and G5 together; then G2; then G3 and G0b; then G6. `make check` is red between G1 and G3, because signatures change. That is expected.
+
+**Checks**
+- **G0:** `go test ./internal/model`. A test goes through all action types, so a new one can't be added without a right.
+- **G1:** rule 43; `Complete` returns the offer's rights; `SetDeviceMay` changes nothing if the file can't be written.
+- **G2:** rules 38 to 41. All older rule tests pass; only their helper that adds a phone now gives full control. A 403 doesn't count as a failed signature (rule 8).
+- **G3:** rule 42 and all older tests.
+- **G4:** the mock gets `-may full|view|<rights with commas>`, default `full`, for its paired phone: `hello`, an empty approvals list and 403 as in the program. It also handles `PATCH` and the offer's rights. In Chrome: every text of 41.2, one box at a time, no overflow of the column.
+- **G5:** `make lint-web size-web`. In Chrome at 360 px against the mock with `full`, `view`, `keys` and `approve`: every key kind, the session sheet, no error in the console.
+- **G6:**
+  - `TestViewOnly`: pair with a "View only" code. A press, a macro and a session operation each give 403 and nothing happens. With only this phone connected, a request goes back to the computer without waiting. With a second, full phone, that one gets the request and the first gets an empty list.
+  - `TestRightsChange`: `PATCH` ends the stream; after reconnecting, `hello` has the new rights and the press works.
+  - `TestOldDevices`: a paired phone, program stopped, file set back to version 1 without `may`: the phone still works fully, and the file becomes version 2 at the next write.
+- **Whole:** `make check && make e2e && make app`, with the measured sizes in the report.
+
+**All agents:** never start or stop the user's copy. Never use ports 47800–47804 or `/tmp/deck-try`. No key or certificate text in any file or report. No trust setting. Never list other processes' command lines or environments. Do nothing for later phases. A blocked tool call means stop and report.
+
+### 41.7 Hand check by the user
+
+Before starting: older copies of Sidekey will refuse to start on this data folder afterwards. That is intended.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Quit Sidekey, start the new copy, open the Phones page | Your phone is still there, with "Full control" |
+| 2 | Press a few keys and answer one Claude request on the phone | Works as before |
+| 3 | "Change…", untick "Run macros and shortcuts", "Save" | The phone reconnects by itself. Macro keys look unavailable, the others work |
+| 4 | "Change…", "Untick all", "Save" | The list says "View only". All keys that do something on the Mac look unavailable; changing pages still works |
+| 5 | Let Claude ask for a permission | It asks in the terminal straight away. The phone's session tile says "Approve?" but shows no text of the request |
+| 6 | Tap that session on the phone | "This phone can only view." |
+| 7 | "Change…", "Tick all", "Save" | Everything works again |
+| 8 | If you have a second phone or a tablet: choose "View only", "Show code", scan. Then let Claude ask again | "… is connected. It can only view." Only the first phone shows the request |
+
+**Please also do T1** of 40.4 when it suits you. Its result decides whether phase 2 or phase 3 comes next.
