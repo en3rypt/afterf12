@@ -12,6 +12,9 @@ const BROKEN = 'Private, but not reachable: Tailscale is off, or its rule is mis
   + 'Phones can\'t connect. The Wi-Fi port stays closed.';
 const EXPOSED = 'A Tailscale rule points at the editor\'s port. '
   + 'Remove it: the editor is meant for this Mac only.';
+const WORKING = 'Switching the connection. This can take a minute.';
+// The program's message while it is off and its Tailscale rule is still there.
+const RULE_LEFT = 'Tailscale still has the rule. To remove it, run: tailscale serve --https=47802 off';
 
 // Why the connection can't be made private yet, by state.
 const BLOCKERS = {
@@ -48,6 +51,10 @@ function lastSeen(ms) {
   return `Last seen ${relative.format(-Math.floor(s / size), unit)}`;
 }
 
+// "Go back to Wi-Fi" or "Try again" is under way. Kept outside mount, so that
+// leaving the page and coming back ends as staying would have.
+let goingBack = false;
+
 export function mount(root, { api }) {
   const product = document.documentElement.dataset.name;
   let alive = true;
@@ -58,6 +65,7 @@ export function mount(root, { api }) {
   let offer = null;
   let pollTimer = 0;
   let tickTimer = 0;
+  let askTimer = 0; // asks again while the connection is being switched
 
   const qr = el('img', { alt: 'Pairing code', width: 240, height: 240 });
   const address = el('p', { class: 'address fill' });
@@ -122,6 +130,8 @@ export function mount(root, { api }) {
   function connectionParts() {
     const state = view === null ? 'wifi' : view.state;
     switch (state) {
+      case 'working':
+        return [el('p', {}, WORKING), []];
       case 'wifi':
         return [el('p', {}, WIFI), [button('Make it private…', () => ask())]];
       case 'ready':
@@ -146,10 +156,53 @@ export function mount(root, { api }) {
     for (const note of notes) note.hidden = view !== null;
     if (view === undefined) return;
     const [text, buttons] = connectionParts();
+    if (view && !view.on && view.message === RULE_LEFT) {
+      buttons.push(button('Try again', () => ask(false)));
+    }
     clear(connectionText).append(...[text].flat());
     clear(actions).append(...buttons);
     exposed.textContent = view?.exposed ? EXPOSED : '';
     message.textContent = view?.message ?? '';
+  }
+
+  // Takes an answer about the private connection; null is the state "wifi". While
+  // the connection is being switched, it is asked for again until that is done.
+  function take(next) {
+    const was = view?.state === 'working';
+    const now = next?.state === 'working';
+    clearTimeout(askTimer);
+    if (now && !was) {
+      resetCode();
+      again.disabled = true;
+    } else if (was && !now) {
+      again.disabled = false;
+      loadDevices(); // switching removes the paired phones
+    }
+    view = next;
+    if (now) {
+      askTimer = setTimeout(follow, POLL);
+      return;
+    }
+    // Back on Wi-Fi with nothing left to say.
+    if (goingBack && next && !next.on && !next.message) view = null;
+    goingBack = false;
+  }
+
+  async function follow() {
+    let next;
+    try {
+      next = await api.get('/admin/private');
+    } catch (err) {
+      if (!alive) return;
+      connectionError.textContent = err.message;
+      askTimer = setTimeout(follow, POLL);
+      return;
+    }
+    if (!alive) return;
+    connectionError.textContent = '';
+    take(next);
+    // Left as it is while nothing changes, so that it is not announced again.
+    if (next.state !== 'working') render();
   }
 
   // Asks for the state of the private connection, or turns it on or off.
@@ -161,8 +214,8 @@ export function mount(root, { api }) {
         ? await api.get('/admin/private')
         : await api.post('/admin/private', { on });
       if (!alive) return;
-      view = next;
-      if (on !== undefined) loadDevices(); // switching removes the paired phones
+      if (on !== undefined) goingBack = !on;
+      take(next);
     } catch (err) {
       if (!alive) return;
       connectionError.textContent = err.message;
@@ -176,7 +229,7 @@ export function mount(root, { api }) {
       const system = await api.get('/admin/system');
       const next = system.private ? await api.get('/admin/private') : null;
       if (!alive) return;
-      view = next;
+      take(next);
     } catch (err) {
       if (!alive) return;
       connectionError.textContent = err.message;
@@ -187,6 +240,18 @@ export function mount(root, { api }) {
   function stop() {
     clearTimeout(pollTimer);
     clearInterval(tickTimer);
+  }
+
+  // Takes back a code on screen.
+  function resetCode() {
+    asked++;
+    stop();
+    offer = null;
+    code.hidden = true;
+    paired.hidden = true;
+    codeError.textContent = '';
+    again.textContent = 'Show code';
+    again.setAttribute('data-main', '');
   }
 
   async function newCode() {
@@ -316,6 +381,7 @@ export function mount(root, { api }) {
     destroy() {
       alive = false;
       stop();
+      clearTimeout(askTimer);
       box.remove();
     },
   };

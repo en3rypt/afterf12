@@ -195,6 +195,7 @@ func TestPrivateSwitches(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newMock(fx, webDir)
+	m.switchTime = 600 * time.Millisecond // longer than the three requests of set
 	s := httptest.NewServer(m.adminHandler())
 	t.Cleanup(s.Close)
 
@@ -216,6 +217,31 @@ func TestPrivateSwitches(t *testing.T) {
 		}
 		return view
 	}
+	// set posts, expects "working" with the present state, and waits for the end.
+	set := func(on bool) model.PrivateView {
+		t.Helper()
+		body := fmt.Sprintf(`{"on":%v}`, on)
+		before := call("GET", "")
+		for _, view := range []model.PrivateView{call("POST", body), call("GET", ""), call("POST", body)} {
+			if view.State != "working" || view.On != before.On || view.Address != "" || view.Message != "" {
+				t.Errorf("during a switch to %v: %+v", on, view)
+			}
+		}
+		m.mu.Lock()
+		known := m.systemInfo().Private
+		m.mu.Unlock()
+		if !known {
+			t.Errorf("during a switch to %v: not known", on)
+		}
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if view := call("GET", ""); view.State != "working" {
+				return view
+			}
+			if time.Now().After(end) {
+				t.Fatalf("the switch to %v did not end", on)
+			}
+		}
+	}
 	check := func(when string, view model.PrivateView, state string, on bool, devices int) {
 		t.Helper()
 		m.mu.Lock()
@@ -227,17 +253,48 @@ func TestPrivateSwitches(t *testing.T) {
 		if view.State != state || view.On != on || view.Address != address || m.systemInfo().Private != on {
 			t.Errorf("%s: %+v, want state %q, on %v", when, view, state, on)
 		}
+		if view.Message != "" {
+			t.Errorf("%s: message %q", when, view.Message)
+		}
 		if len(m.devices) != devices {
 			t.Errorf("%s: %d phones, want %d", when, len(m.devices), devices)
 		}
 	}
+	start := func(state string) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.privateStart = state
+		m.reset()
+	}
 
 	check("start", call("GET", ""), "missing", false, 2)
-	check("on while missing", call("POST", `{"on":true}`), "missing", false, 2)
+	check("on while missing", set(true), "missing", false, 2)
+	start("broken")
+	check("repair", set(true), "on", true, 2)
+	check("back", set(false), "ready", false, 0)
+	check("on", set(true), "on", true, 0)
+
+	start("left")
+	left := call("GET", "")
 	m.mu.Lock()
-	m.private = "broken"
+	known := m.systemInfo().Private
 	m.mu.Unlock()
-	check("repair", call("POST", `{"on":true}`), "on", true, 2)
-	check("back", call("POST", `{"on":false}`), "ready", false, 0)
-	check("on", call("POST", `{"on":true}`), "on", true, 0)
+	if left.On || left.State != "ready" || left.Message != msgRuleLeft || !known {
+		t.Errorf("left: %+v, known %v", left, known)
+	}
+	check("try again", set(false), "ready", false, 2)
+
+	start("working")
+	call("POST", `{"on":true}`)
+	time.Sleep(2 * m.switchTime)
+	if view := call("GET", ""); view.State != "working" || view.On {
+		t.Errorf("working: %+v", view)
+	}
+}
+
+func TestUnknownPrivateState(t *testing.T) {
+	err := run(context.Background(), "127.0.0.1:0", "127.0.0.1:0", webDir, dataDir, "ok", "off")
+	if err == nil || !strings.Contains(err.Error(), "-private must be") {
+		t.Errorf("run = %v", err)
+	}
 }

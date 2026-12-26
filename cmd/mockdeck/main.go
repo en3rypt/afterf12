@@ -28,7 +28,7 @@ func main() {
 	dataDir := flag.String("data", "internal/model/testdata", "folder with the fixtures")
 	policy := flag.String("policy", "ok", "Claude policy shown by the editor: ok, managed or blocked")
 	private := flag.String("private", "missing",
-		"private connection shown by the editor: ready, missing, stopped, nohttps, busy, on or broken")
+		"private connection shown by the editor: ready, missing, stopped, nohttps, busy, on, broken, working or left")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -45,7 +45,8 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 		return fmt.Errorf("-policy must be ok, managed or blocked, not %q", policy)
 	}
 	if !slices.Contains(privateStates, private) {
-		return fmt.Errorf("-private must be ready, missing, stopped, nohttps, busy, on or broken, not %q", private)
+		return fmt.Errorf("-private must be ready, missing, stopped, nohttps, busy, on, broken, working or left, not %q",
+			private)
 	}
 	fx, err := loadFixtures(dataDir)
 	if err != nil {

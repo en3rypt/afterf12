@@ -31,10 +31,15 @@ const (
 
 	// The mock's name in a tailnet that does not exist.
 	privateAddress = "https://macbook.example-tailnet.ts.net:47802"
+	// How long a switch of the private connection takes.
+	switchTime = 2 * time.Second
+	// The program's message while it is off and its rule is still there.
+	msgRuleLeft = "Tailscale still has the rule. To remove it, run: tailscale serve --https=47802 off"
 )
 
-// The values of -private.
-var privateStates = []string{"ready", "missing", "stopped", "nohttps", "busy", "on", "broken"}
+// The values of -private. "left" is off with our rule still there; "working" is
+// a switch that never ends.
+var privateStates = []string{"ready", "missing", "stopped", "nohttps", "busy", "on", "broken", "working", "left"}
 
 var hookEvents = []string{
 	"PermissionRequest", "PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit",
@@ -416,7 +421,7 @@ func (m *mock) systemInfo() model.SystemInfo {
 		Login:     m.login,
 		Addresses: model.List[string]{"192.168.0.10", "macbook.local"},
 		Version:   brand.Version,
-		Private:   m.privateOn(),
+		Private:   m.privateKnown(),
 	}
 }
 
@@ -438,12 +443,25 @@ func (m *mock) putSystem(_ *http.Request, req model.SystemUpdate) reply {
 // caller holds the lock.
 func (m *mock) privateOn() bool { return m.private == "on" || m.private == "broken" }
 
+// privateKnown reports whether the connection is on, being switched, or a rule
+// is left. The caller holds the lock.
+func (m *mock) privateKnown() bool {
+	return m.privateOn() || m.switching || m.private == "working" || m.private == "left"
+}
+
 // privateView describes the private connection. The caller holds the lock.
 func (m *mock) privateView() model.PrivateView {
 	view := model.PrivateView{
 		On:      m.privateOn(),
 		State:   m.private,
 		Command: fmt.Sprintf("tailscale serve --bg --https=47802 http://127.0.0.1:%d", m.config.Config.Settings.Port),
+	}
+	if m.switching {
+		view.State = "working"
+		return view
+	}
+	if m.private == "left" {
+		view.State, view.Message = "ready", msgRuleLeft
 	}
 	// The plan names the address before it is turned on.
 	if view.On || view.State == "ready" {
@@ -460,17 +478,36 @@ func (m *mock) getPrivate(w http.ResponseWriter, _ *http.Request) {
 }
 
 // putPrivate only changes the state: the mock runs no command. As in the
-// program, switching removes the paired phones; a repair does not.
+// program, the answer is "working" and the new state comes later.
 func (m *mock) putPrivate(_ *http.Request, req model.PrivateRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	switch {
-	case req.On && m.private == "ready":
-		m.private, m.devices = "on", nil
-	case req.On && m.private == "broken":
-		m.private = "on"
-	case !req.On && m.privateOn():
-		m.private, m.devices = "ready", nil
+	if !m.switching && m.private != "working" {
+		m.switching = true
+		gen := m.gen
+		time.AfterFunc(m.switchTime, func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if gen == m.gen {
+				m.switchPrivate(req.On)
+			}
+		})
 	}
 	return ok(m.privateView())
+}
+
+// switchPrivate ends a switch. As in the program, switching removes the paired
+// phones; a repair does not. The caller holds the lock.
+func (m *mock) switchPrivate(on bool) {
+	m.switching = false
+	switch {
+	case on && (m.private == "ready" || m.private == "left"):
+		m.private, m.devices = "on", nil
+	case on && m.private == "broken":
+		m.private = "on"
+	case !on && m.privateOn():
+		m.private, m.devices = "ready", nil
+	case !on && m.private == "left":
+		m.private = "ready"
+	}
 }
