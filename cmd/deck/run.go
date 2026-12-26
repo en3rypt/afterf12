@@ -240,7 +240,7 @@ func (a *app) assemble(cacheDir string) {
 			config, _ := a.store.Config()
 			return config.Settings.Claude.Hold
 		},
-		Phones:   a.hub.Phones,
+		Phones:   a.approvers,
 		Describe: a.table.Describe,
 		OnChange: a.approvalsChanged,
 		OnEvent: func(e claude.Event) {
@@ -421,12 +421,24 @@ func (a *app) approvalsChanged(items []model.Approval) {
 	a.keepAwake(func() { a.pending = len(items) > 0 })
 }
 
+// approvers returns the number of open streams of phones that may answer
+// Claude. A request is held only while there is one.
+func (a *app) approvers() int {
+	n := 0
+	for _, id := range a.hub.Devices() {
+		if model.Allows(a.store.May(id), model.MayApprove) {
+			n++
+		}
+	}
+	return n
+}
+
 // phonesChanged takes the number of open streams. The hub calls it one call at
 // a time.
 func (a *app) phonesChanged(n int) {
 	first := a.streams == 0 && n > 0
 	a.streams = n
-	a.broker.PhonesChanged(n)
+	a.broker.PhonesChanged(a.approvers())
 	a.keepAwake(func() { a.phones = n > 0 })
 	if first {
 		a.installed.Store(a.hooksInstalled())
