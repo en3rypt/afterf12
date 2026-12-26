@@ -74,6 +74,30 @@ code {
   color: var(--faint);
 }
 
+/* The words to search for in Settings, and their button. */
+.words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.words code {
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.words button {
+  min-height: 48px;
+  padding: 0 var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.words button:active {
+  background: var(--down);
+}
+
 .status {
   margin-top: var(--s5);
   padding-top: var(--s4);

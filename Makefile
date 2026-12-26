@@ -5,7 +5,7 @@ export CGO_CFLAGS CGO_LDFLAGS
 BIN       := bin/deck
 MAX_BIN   := 10485760
 MAX_PHONE     := 32768
-MAX_PHONE_SRC := 81920
+MAX_PHONE_SRC := 83968
 MAX_SETUP     := 6144
 MAX_SETUP_SRC := 16384
 SRC       := cmd internal web test

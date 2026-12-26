@@ -1,4 +1,5 @@
-// The sheets of the deck: profiles, session chooser, output, help, home screen.
+// The sheets of the deck: profiles, session chooser, output, help, home screen,
+// certificate setup.
 
 import { el } from '/s/shared/dom.js';
 import { attachPress } from '/s/shared/press.js';
@@ -152,4 +153,15 @@ export function mountHome(root, { ios, device }) {
       own.destroy();
     },
   };
+}
+
+export function mountSetup(root, { port, close }) {
+  return panel(root,
+    el('div', { class: 'head' }, el('h2', {}, 'Your Mac wants to encrypt this connection')),
+    el('p', { class: 'note' }, 'You install a certificate on this phone once. The steps open in a new tab.'),
+    el('div', { class: 'actions' },
+      el('a', {
+        class: 'btn', href: `http://${location.hostname}:${port}/`, target: '_blank', rel: 'noopener',
+      }, 'Open the steps'),
+      button('btn', 'Not now', { onTap: close })));
 }

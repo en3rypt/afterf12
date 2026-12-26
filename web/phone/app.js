@@ -12,7 +12,7 @@ import {
   isIOS, loadDevice, paint, store, unpaired,
 } from './pair.js';
 import {
-  mountChooser, mountHelp, mountHome, mountOutput, mountProfiles,
+  mountChooser, mountHelp, mountHome, mountOutput, mountProfiles, mountSetup,
 } from './panels.js';
 import { mountSession } from './session.js';
 
@@ -33,6 +33,7 @@ function start(device) {
   const layers = [];
   let approval = null; // {layer, first}
   let session = null; // {layer, id}
+  let offered = null; // the setup notice's layer, kept once closed
   let known = new Set(); // approval IDs
   let fresh = true; // at start and after being hidden, a waiting approval opens
   let awake = true; // false once the screen could not be kept on
@@ -74,6 +75,7 @@ function start(device) {
         layer.handle.destroy();
         layer.node.remove();
         refresh();
+        offer();
       }, 120);
     }
   });
@@ -150,10 +152,22 @@ function start(device) {
     }),
     help: (box, close) => mountHelp(box, { retry: net.retry, close }),
     home: (box) => mountHome(box, { ios: isIOS, device }),
+    setup: (box, close, { port }) => mountSetup(box, { port, close }),
   };
 
   function openPanel(name, args) {
-    openLayer('sheet', (box, close) => panels[name](box, close, args));
+    return openLayer('sheet', (box, close) => panels[name](box, close, args));
+  }
+
+  // Shows the notice once for each certificate setup, and ends it with the setup.
+  function offer() {
+    const port = data.state?.setup;
+    if (!port) {
+      offered?.close();
+      offered = null;
+    } else if (!offered && !layers.length && !document.hidden) {
+      offered = openPanel('setup', { port });
+    }
   }
 
   function arrived() {
@@ -176,6 +190,7 @@ function start(device) {
       if (next) session.layer.handle.update(next);
       else session.layer.close();
     }
+    if (name === 'state') offer();
   }
 
   net = createNet({

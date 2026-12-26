@@ -501,7 +501,14 @@ body {
   min-width: 0;
 }
 
-.panel .row[data-press], .panel .btn[data-press] {
+.panel a.btn {
+  display: grid;
+  place-content: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+.panel .row[data-press], .panel .btn[data-press], .panel a.btn:active {
   background: var(--down);
 }
 
