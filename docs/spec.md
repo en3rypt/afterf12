@@ -6683,3 +6683,555 @@ I read the committed code of K1 and Codex's source at tag `rust-v0.180.0`. I ran
 - **K3** sets `source` and `stop`, and doesn't touch `internal/httpd/testdata/boundary/`.
 - **K4** makes the new recording, once, after K3. It reports the difference in counts: files, lines with `source`, lines with `stop`, other lines. The last must be 0.
 - No new task. The changes above belong to K3, whose files stay as in 43.10.
+
+---
+
+## 45. Backlog
+
+Design only. I read the report, the notes I rely on, the current code and, for note 2, Codex's source at `rust-v0.180.0`. I ran no agent. All contrast figures in section 46 are calculated.
+
+### 45.1 Notes of phase 3
+
+| # | Ruling |
+|---|---|
+| 1 | Accepted. Codex waits while we hold, so nothing else can answer there |
+| 2 | **Change** (K9). Both lines are valid in Codex's own parser. A line that is `@@` after trimming its end shows as ` @@`. A completely empty line is an empty context line and shows as one space, but only inside an `Update File` section. After `Add File` or `Delete File` it stays invalid, and the whole patch is shown as JSON |
+| 3 | Accepted |
+| 4 | **Change** (K9). Any other value of `sandbox_permissions` shows the whole input as JSON, as rule 47 demands. The escalated title winning is accepted |
+| 5–14 | Accepted |
+| 15 | **Change,** with section 46 (L0, L4): the default page is called "Sessions" and is added if Claude or Codex is found |
+| 16 | Accepted, both points |
+| 17 | Accepted. 43.11 A now reads: "Older copies refuse the data folder once the new copy has saved something" |
+
+**K9:** `internal/codex/{patch,approval}.go` and their tests. Can run beside K8. *Check:* a patch with several bare `@@` parts and empty context lines shows as a diff; an empty line after `Add File` doesn't.
+
+### 45.2 The list, in order
+
+| # | Item | Verdict | Why here |
+|---|---|---|---|
+| **1** | Room on the first load; styles and themes (section 46) | Build | Everything on the phone needs the room; most visible |
+| **2** | Git, pull request, checks, last test run | Reduced, as in 40.3. Asking GitHub is off until switched on | Asked for twice; feeds the widgets |
+| **3** | Key sizes, volume slider, widget keys (Git, sessions) | Reduced: 1×1, 2×1, 1×2, 2×2; one slider; a widget is a key. No free sizes, dashboards or charts | Changes the layout format, so before templates |
+| **4** | Alerts in the open page; switching on agent state | Build. Switching is off at first | **Moved before 5:** small, no private content, useful at once |
+| **5** | Usage limits with widget; conversation view | Reduced, as in 40.3. The status line is wrapped only after a click; `read` is never given by itself | Largest and least stable sources |
+| **6** | Follow-ups to an agent | Reduced: deny with a stored reason; then stored prompts to a waiting Claude session, off at first. No free typing | Needs new hooks, so after the other Claude work |
+| **7** | Script key (instead of a plugin SDK) | Reduced: a command written on the Mac, run on a press or at an interval, with text, value and state | Uses the widgets of 3 |
+| **8** | Templates | Reduced: one readable file, imported switched off. No gallery, no links | Must know every kind of key |
+| **9** | Locked-phone notifications | Reduced, off by default, neutral texts, only over an encrypted connection | New outside contact; can't be proven here |
+| **10** | Keyboard, stored text, media keys | As in 40.3, behind the permission check | May never be usable on this Mac |
+
+**Not in this run**
+
+| Item | Why |
+|---|---|
+| Marketplace, running other products' plugins | Needs review and a service; other people's code with full rights |
+| Smart home, streaming | No device to test with. Apple Shortcuts, and later the script key, cover part of it |
+| Free typing from the phone | Would let a phone run any command. Breaks rule 10 |
+| **Windows** | **Not even the self-test.** `make windows` already proves that it compiles. A self-test needs the Windows functions first, and those can't be checked here at all. It would be the least reliable code in the product and nobody would see it. Start when a person with a Windows PC exists |
+
+### 45.3 Rulings for the later sections
+
+**Layout format** (item 3)
+- A key keeps `slot`, the top left cell in the upright 4×6 grid, and gets `w` and `h`, each 1 or 2. Keys may not overlap or leave the grid; the editor refuses it and moves nothing aside.
+- Sideways, the phone places the keys in reading order into 6×4, each in the first free place. If one doesn't fit, that page shows its upright grid instead. The result is never saved.
+
+**Look:** two independent words in the configuration, `style` and `theme`, chosen on the Mac for all phones. Only `web/extra/look.css` may hold gradients, shadows and blur. No custom CSS, no pictures.
+
+**Files loaded when needed**
+
+| File | From |
+|---|---|
+| `sheets.js`, `session.js`, `look.css` | Item 1 |
+| `git.js` | 2 |
+| `widgets.js` (with the slider), only if a page has one | 3 |
+| `talk.js` | 5 |
+| `push.js` and `/sw.js` | 9 |
+
+**Rights:** none beyond `type` and `read`. Script keys need `macros`; follow-ups need `sessions`; the slider needs `keys`. Counts, percentages and passed/failed are for everyone; titles, names of checks, output and conversation need `read`.
+
+**Encrypted connection only:** `type`, `read`, and signing up for locked-phone notifications. No switch to allow it otherwise.
+
+**A widget key** is an ordinary key with an action `widget.<kind>` or `slider.volume`. Its content comes in `state.widgets[<key ID>]`: `text`, `value` (0 to 100 or none), `state` (`ok`, `warn`, `bad` or none) and `at`. The Mac works it out only while the key is in the layout and a phone is connected. Old values are shown dimmed, with their age.
+
+**Secrets of later features** go into files of their own in the data folder, 0600, never into `config.json`, a template or the log. `gh`'s token is never read.
+
+### 45.4 Budget
+
+Binary counted from the line of phase 3 (9,615,474). 53 steps are left to the limit.
+
+| # | Binary, steps at most | First load, download | Extra files, download |
+|---|---|---|---|
+| Now | | 32,028 | 0 |
+| 1 | 2 | −2,100 | 5,300 |
+| 2 | 6 | + 150 | 1,800 |
+| 3 | 5 | + 700 | 2,000 |
+| 4 | 2 | + 350 | 0 |
+| 5 | 8 | + 100 | 3,000 |
+| 6 | 4 | + 100 | 300 |
+| 7 | 3 | + 50 | 0 |
+| 8 | 5 | 0 | 0 |
+| 9 | 6 | + 250 | 1,000 |
+| 10 | 8 | + 100 | 0 |
+| **Sum** | **49 of 53: 10,418,290** | **about 31,730 of 32,768** | **about 13,400 of 32,768** |
+
+A task that passes its own line stops and reports. Unused steps are not handed on.
+
+### 45.5 What only a phone, a real agent or the user can show
+
+| # | Points for the morning list |
+|---|---|
+| 1 | Legibility in daylight, above all Glass. Smooth paging with Glass |
+| 2 | One real branch with a pull request: the same state as on GitHub |
+| 3 | Whether the slider feels right and never moves while paging |
+| 4 | Sound and vibration. Whether switching pages helps or annoys |
+| 5 | Percentages the same as Claude's and Codex's own display. The old status line looks unchanged |
+| 6 | Whether Claude acts on a stored prompt it is woken with, and what Escape does |
+| 7 | Nothing; optional: a script of your own |
+| 8 | Import on a second computer |
+| 9 | Whether anything arrives on the locked phone, and with the own certificate at all |
+| 10 | T1; then whether text arrives, and whether the permission survives a new build |
+
+---
+
+## 46. Room on the first load; styles and themes
+
+### 46.0 Decisions in short
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | Sheets opened by a tap move to `web/extra/` and are fetched quietly 3 s after the deck is up | No waiting on the tap, and a light first load |
+| 2 | The help sheet stays in the first load | It is needed exactly when nothing can be loaded |
+| 3 | Four styles (Matte, Soft, Glass, Contrast) and four themes (Graphite, Midnight, Moss, Paper), in any combination | Real choice, and every combination can be checked |
+| 4 | Matte with Graphite stays the default and loads nothing extra | Today's look costs nobody anything |
+| 5 | Glass is a tint over two soft pools of colour, without blur on keys. The only blur is on a sheet | It looks frosted, costs nothing, and its contrast can be calculated |
+| 6 | Orange means "needs you" in every look | The one rule that holds the design together |
+| 7 | The key's styles move to `web/shared/keys.css` | The editor's preview then shows the real thing |
+
+### 46.1 Contracts
+
+```go
+type LookSettings struct {
+	Style string `json:"style"` // matte | soft | glass | contrast
+	Theme string `json:"theme"` // graphite | midnight | moss | paper
+}
+Settings.Look LookSettings `json:"look"`
+Layout.Look   LookSettings `json:"look"`
+```
+- `ConfigVersion` 3. The step from 2 adds `matte`, `graphite`. Any other word: "Unknown value" at `settings.look.style` or `.theme`.
+- `store.DefaultConfig(pinned, hasAgent bool)`: page `{ID: "sessions", Name: "Sessions"}`. `cmd/deck` passes true if Claude's program or the Codex folder is found.
+- `BuildLayout` copies the look. No new route.
+- `loadStatic(files, page, log, folders...)`: the phone gets `shared`, `phone`, `extra`; the editor `shared`, `admin`, `extra`; the setup page `shared`, `setup` only.
+
+### 46.2 The move
+
+| File | Content |
+|---|---|
+| `web/phone/panels.js` | `button`, `holdButton`, `panel`, `complain` (exported) and `mountHelp` |
+| `web/extra/sheets.js` | `mountProfiles`, `mountChooser`, `mountOutput`, `mountHome`, `mountSetup`, unchanged |
+| `web/extra/session.js` | Today's `web/phone/session.js`, unchanged but for its import paths |
+| `web/shared/keys.css` | Everything between "Keys" and "Layers" in `app.css`, without the parts for `.panel`, plus the changes below |
+
+*In `app.js`:*
+```js
+  // Fills a sheet from a file that is loaded when it is first needed.
+  const lazy = (file, mount) => (box, close) => {
+    let handle;
+    let last;
+    let gone = false;
+    import(`/s/extra/${file}.js`).then((module) => {
+      if (gone) return;
+      handle = mount(module, box, close);
+      if (last) handle.update?.(last);
+    }, () => {
+      if (!gone) box.append(el('div', { class: 'panel' }, el('p', { class: 'note' }, "Didn't load. Try again.")));
+    });
+    return {
+      update(value) {
+        last = value;
+        handle?.update?.(value);
+      },
+      destroy() {
+        gone = true;
+        handle?.destroy();
+      },
+    };
+  };
+```
+- Every sheet but `help` opens through it.
+- 3 s after the first `layout` event, both files are imported once. A failure there is ignored.
+
+*In `keys.css`:*
+- `.key .lamp` and `.key .fill`: `top: var(--lamp-y, 0px); left: var(--lamp-x, 6px); right: var(--lamp-x, 6px)`.
+- `.key .name`: `top: calc(clamp(3px, 100cqh - 66px, 8px) + var(--name-y, 0px))`.
+- New: `.wall { background: var(--wall, var(--bg)); }`. The phone's `<body>` gets the class `wall`.
+
+### 46.3 Putting on a look
+
+```js
+let looks;
+const tint = () => {
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement)
+    .getPropertyValue('--bg').trim();
+};
+// Dresses the page. The file with the looks is loaded only for one that isn't the default.
+function dress(look) {
+  const { dataset } = document.documentElement;
+  const plain = !look || (look.style === 'matte' && look.theme === 'graphite');
+  if (plain) {
+    delete dataset.style;
+    delete dataset.theme;
+  } else {
+    Object.assign(dataset, { style: look.style, theme: look.theme });
+    looks ??= document.head.appendChild(el('link', { rel: 'stylesheet', href: '/s/extra/look.css', onLoad: tint }));
+  }
+  tint();
+  store.set('deck.look', plain ? null : JSON.stringify(look));
+}
+```
+- Called before the device is loaded, with the stored look (nothing, if it can't be read), and at every `layout` event.
+- If the file doesn't load, the deck simply stays in the default look.
+
+### 46.4 `web/extra/look.css`, complete
+
+The coder copies this and changes no value. It holds the only gradients, shadows and blur in the product.
+
+```css
+/* The looks of the deck. A theme sets colours, a style sets surfaces. Matte with
+   Graphite is the look of tokens.css and needs nothing from here. */
+
+[data-theme] {
+  --sheen: #FFFFFF0F;
+  --lift: #FFFFFF1F;
+  --shade: #00000080;
+  --edge: #FFFFFF1A;
+  --edge-top: #FFFFFF38;
+  --glass: #FFFFFF14;
+  --glass-down: #FFFFFF33;
+  --glass-well: #0000004D;
+  --g-accent: #FFA552;
+  --g-bad: #FF9F97;
+}
+
+[data-theme="graphite"] {
+  --sheet: #1C1C1CF2;
+  --pool-a: #1B3344;
+  --pool-b: #3A2A1E;
+  --g-dim: #C2C2BE;
+  --g-faint: #A09F9B;
+  --g-ok: #5BD896;
+  --g-busy: #8CC1FF;
+}
+
+[data-theme="midnight"] {
+  --bg: #070B14;
+  --key: #172033;
+  --down: #2C3A57;
+  --well: #0C1220;
+  --line: #2A3650;
+  --text: #EEF2FA;
+  --dim: #A3AEC4;
+  --faint: #8591AA;
+  --accent: #FF8A1F;
+  --ok: #3CCB7F;
+  --bad: #FF6E63;
+  --busy: #7AB8FF;
+  --sheet: #172033F2;
+  --pool-a: #1C3468;
+  --pool-b: #183C44;
+  --g-dim: #C0CADC;
+  --g-faint: #9AA5BB;
+  --g-ok: #5BD896;
+  --g-busy: #94C6FF;
+}
+
+[data-theme="moss"] {
+  --bg: #080C09;
+  --key: #1A231D;
+  --down: #324038;
+  --well: #0E1410;
+  --line: #2B372F;
+  --text: #F0F4EE;
+  --dim: #A3AFA5;
+  --faint: #87938A;
+  --accent: #FF8A1F;
+  --ok: #4ED08A;
+  --bad: #FF6E63;
+  --busy: #7AB8FF;
+  --sheet: #1A231DF2;
+  --pool-a: #1F402E;
+  --pool-b: #35391B;
+  --g-dim: #C0CBC2;
+  --g-faint: #9BA79E;
+  --g-ok: #66DB9C;
+  --g-busy: #94C6FF;
+}
+
+[data-theme="paper"] {
+  color-scheme: light;
+  --bg: #E9E7E1;
+  --key: #FBFAF7;
+  --down: #D3D0C7;
+  --well: #DEDBD3;
+  --line: #C4C0B5;
+  --text: #1B1B19;
+  --dim: #55544F;
+  --faint: #5C5B55;
+  --accent: #A84300;
+  --ok: #0F6B3C;
+  --bad: #B3261E;
+  --busy: #0B57A4;
+  --sheen: #FFFFFF00;
+  --lift: #FFFFFF;
+  --shade: #00000033;
+  --edge: #FFFFFF80;
+  --edge-top: #FFFFFFE6;
+  --glass: #FFFFFF8C;
+  --glass-down: #00000026;
+  --glass-well: #0000000F;
+  --sheet: #FBFAF7F2;
+  --pool-a: #C6DBE6;
+  --pool-b: #F0D8BC;
+  --g-accent: #9A3D00;
+  --g-dim: #4C4B47;
+  --g-faint: #53524D;
+  --g-bad: #A8231B;
+  --g-ok: #0D6136;
+  --g-busy: #0A5096;
+}
+
+/* Soft: slightly raised keys with a light upper edge. */
+[data-style="soft"] {
+  --radius: 12px;
+  --lamp-x: 14px;
+  --lamp-y: 2px;
+}
+
+[data-style="soft"] .key {
+  background-image: linear-gradient(var(--sheen), transparent 60%);
+  box-shadow: inset 0 1px 0 var(--lift), 0 1px 3px var(--shade);
+}
+
+[data-style="soft"] .key[data-fill] {
+  background-image: none;
+}
+
+[data-style="soft"] .key[data-fill="normal"] {
+  background-image: linear-gradient(var(--sheen), transparent 60%);
+}
+
+[data-style="soft"] .key[data-fill="well"] {
+  box-shadow: none;
+}
+
+[data-style="soft"] .key[data-press] {
+  background-image: none;
+  box-shadow: inset 0 1px 4px var(--shade);
+  transform: translateY(1px);
+}
+
+/* Glass: clear keys over two soft pools of colour. Only a sheet blurs. */
+[data-style="glass"] {
+  --radius: 14px;
+  --lamp-x: 16px;
+  --lamp-y: 2px;
+  --wall: radial-gradient(85% 50% at 12% 38%, var(--pool-a), transparent 72%),
+    radial-gradient(85% 50% at 92% 86%, var(--pool-b), transparent 72%), var(--bg);
+}
+
+[data-style="glass"] :is(.key, .strip, .empty) {
+  --accent: var(--g-accent);
+  --dim: var(--g-dim);
+  --faint: var(--g-faint);
+  --ok: var(--g-ok);
+  --bad: var(--g-bad);
+  --busy: var(--g-busy);
+}
+
+[data-style="glass"] .key {
+  --key: var(--glass);
+  --down: var(--glass-down);
+  --well: var(--glass-well);
+  box-shadow: inset 0 0 0 1px var(--edge), inset 0 1px 0 var(--edge-top);
+}
+
+[data-style="glass"] .key[data-press] {
+  box-shadow: inset 0 0 0 1px var(--edge-top);
+}
+
+[data-style="glass"] .sheet {
+  border-top: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--sheet);
+  box-shadow: inset 0 1px 0 var(--edge-top);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+
+/* The rounded ends of the lamp belong to the round keys. */
+:is([data-style="soft"], [data-style="glass"]) .key :is(.lamp, .fill) {
+  border-radius: 2px;
+}
+
+/* Contrast: outlines instead of surfaces. */
+[data-style="contrast"] {
+  --radius: 4px;
+  --lamp: 5px;
+  --lamp-x: 2px;
+  --lamp-y: 2px;
+  --name-y: 2px;
+  --dim: var(--text);
+}
+
+[data-style="contrast"] .key {
+  --key: var(--bg);
+  --well: var(--bg);
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+[data-style="contrast"] .key[data-fill="well"] {
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+
+[data-style="contrast"] .key :is(.label, .name) {
+  font-weight: 700;
+}
+
+[data-style="contrast"] .sheet {
+  border-top: 2px solid var(--text);
+}
+
+/* The system's own wish for less transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-style="glass"] {
+    --wall: var(--bg);
+  }
+
+  [data-style="glass"] .key {
+    --key: inherit;
+    --down: inherit;
+    --well: inherit;
+  }
+
+  [data-style="glass"] .sheet {
+    background: var(--key);
+  }
+}
+```
+
+**Lowest calculated contrast,** always against the worst point behind the text (4.5 is needed):
+
+| Theme | On solid surfaces | Soft | Glass |
+|---|---|---|---|
+| Graphite | 5.7 | 4.9 | 5.2 |
+| Midnight | 5.9 | 5.0 | 4.7 |
+| Moss | 5.8 | 4.9 | 4.6 |
+| Paper | 4.7 | 5.8 | 4.8 |
+
+Contrast style: at least 13.9 for text, 5.5 for the outline of an unavailable key.
+
+### 46.5 The editor: page "Look"
+
+New entry "Look" after "Layout" (`web/admin/look.js`, `web/admin/look.css`). It loads `keys.css` in `index.html`, and `/s/extra/look.css` when the page opens.
+
+- **Left:** the preview, a box of 360 px with 12 real keys (4 across, 92 px high, gap and padding as on the phone). Class `deck wall`, with the chosen `data-style` and `data-theme`; its text colour is `var(--text)`.
+- **Right:** two groups of four choices, "Style" and "Theme". Each choice is a radio button drawn as one real key in a small box of 112×104 px, with its name and a dim line below. Style choices show the present theme; theme choices show the present style.
+- **Chosen:** a 2 px outline in `var(--text)`, 2 px outside the box. Keyboard focus shows the usual outline on the same box.
+- A click saves like every other setting, and all phones change at once.
+
+| Style | Line | Theme | Line |
+|---|---|---|---|
+| Matte | "Solid keys, dark seams" | Graphite | "Neutral, on black" |
+| Soft | "Slightly raised, light edge" | Midnight | "Dark blue" |
+| Glass | "Clear keys, soft colour" | Moss | "Dark green" |
+| Contrast | "Strong outlines, bold text" | Paper | "Light, for bright rooms" |
+
+Below, dim: "Orange means that something needs you, in every look." Only with Glass, a second dim line: "Phones that ask for less transparency show solid keys."
+
+**The 12 preview keys**
+
+| # | Key | State |
+|---|---|---|
+| 1 | "Browser", letters `Br` | In front: full lamp |
+| 2 | "Mail", `Ma` | Running: short lamp |
+| 3 | "Notes", `No` | Normal |
+| 4 | "Lock", symbol `lock` | Normal |
+| 5 | "Mute", `vol-mute` | On |
+| 6 | "Approvals", count 2 | Needs you |
+| 7 | "Start day", `day` | Running macro, step 2 of 3 |
+| 8 | "Deploy", `run` | Failed: red lamp |
+| 9 | Session "web", "Working", "Claude" | Busy |
+| 10 | Session "api", "Done", "Codex" | Done |
+| 11 | Session "docs", "At computer", "Claude" | Waiting |
+| 12 | "Mic", `mic` | Unavailable |
+
+Hovering changes nothing. Holding the mouse on a key shows its pressed state.
+
+### 46.6 Rules
+
+Rules 1–50 are unchanged. The test of rule 37 now expects `admin`, `extra`, `phone`, `setup`, `shared`.
+
+| Rule | Statement | Test (package `web` unless noted) |
+|---|---|---|
+| **51** | The first load consists of `web/phone` and `web/shared` only. Nothing there names a file in `web/extra` outside a dynamic `import()` or the look's link | `TestRule51` |
+| **52** | In every theme and style, all text reaches 4.5:1 against the worst point behind it | `TestRule52`: calculates it from `tokens.css` and `look.css`, with the pairs below |
+| **53** | Gradients, shadows and blur are only in `look.css`, and colour values only there and in `tokens.css`. `look.css` has no `url(`, `@import` or address | `TestRule53`; `make lint-web` as well |
+| **54** | A look can't hide or fake anything. `look.css` uses only custom properties and these: `color-scheme`, `background`, `background-image`, `box-shadow`, `border-top`, `border-radius`, `backdrop-filter` with its prefix, `font-weight`, `transform`. It never names a class of the approval screen (`.ap…`, `.opt`, `.ln`) | `TestRule54` |
+| **55** | Only the fixed words are accepted as a look. The phone treats anything else as the default look | `TestRule55`, `internal/store`; the phone's part in Chrome |
+
+**Pairs for rule 52**
+- *Solid:* text, dim, accent, ok, bad, busy on `key`; text, dim, faint, accent, bad on `bg`; dim, faint, ok, bad on `well`; text on `down`; `bg` on `accent` and on `text`.
+- *Soft:* the six on `key` with `--sheen` over it.
+- *Glass:* the six `--g-…` colours and text on `--glass`, faint on `--glass-well`, text on `--glass-down`, dim and bad on the bare wall; each over `bg`, `--pool-a` and `--pool-b`.
+
+### 46.7 Sizes
+
+| | Now | Expected | Line |
+|---|---|---|---|
+| Binary | see 45.4 | + 1 step | + 2 steps |
+| First load, download | 32,028 | about 29,900 | 32,768 |
+| First load, source | 83,849 | about 77,000 | 83,968 |
+| `sheets.js`, download | | about 2,000 | 8,192 |
+| `session.js`, download | | about 1,500 | 8,192 |
+| `look.css`, download | | about 1,500 | 8,192 |
+
+`make size-web` also checks `web/extra`: each file at most 8,192 to download and 24,576 of source, all together at most 32,768 to download.
+
+`make lint-web`: `look.css` is left out of the two checks for effects and colours and gets its own: no `https?://`, `@import` or `url(`. `web/extra` joins the colour check for its other files.
+
+### 46.8 Tasks
+
+| Task | Owns | Needs |
+|---|---|---|
+| **L0** Contracts | `internal/model/*`, `internal/store/*` | K8 done |
+| **L1** Phone, looks | `web/phone/*`, `web/extra/*`, `web/shared/keys.css`, `web/embed.go`, `web/web_test.go`, `Makefile` | L0 |
+| **L2** Servers | `internal/httpd/*`, `internal/actions/layout.go` and its test | L1 |
+| **L3** Editor and mock | `web/admin/*`, `cmd/mockdeck/*` | L1 |
+| **L4** Program | `cmd/deck/*` | L2 |
+| **L5** End-to-end | `test/e2e/*` | L4 |
+
+Order: L0, L1; then L2 and L3 together; then L4, L5.
+
+**Checks**
+- **L0:** versions 1 and 2 become 3 with the default look; rule 55.
+- **L1:** rules 51 to 54, `make lint-web size-web`. In Chrome at 360 px against the mock: every sheet opens; with `web/extra` blocked, the sheet says "Didn't load. Try again." and help still opens; a stored look shows from the first moment after a reload. With the default look, screenshots before and after are the same.
+- **L2:** the phone and the editor serve `/s/extra/…`; the setup page answers 404 there.
+- **L3:** the mock serves `extra` and sends the look of its configuration. In Chrome at 960 and 1400 px: all choices, keyboard use of both groups, nothing cut off. The new styles change nothing on the other pages; if a class name collides, stop and report.
+- **L4:** the "Sessions" page with Claude only, Codex only, both, neither.
+- **L5:** `TestLook`: save Glass with Moss through the editor; the open stream gets a `layout` event with both words, without a reconnect. An unknown word gives 422.
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, the measured sizes, and screenshots of all 16 combinations at 360×740 with keys, sessions, an open sheet and an approval. Look for: text cut by round corners, lamps touching text on low keys, pale app icons on Paper, sheets readable over Glass. If something looks wrong, it comes back to me; no coder changes a value.
+
+**All agents:** the standing rules of 43.10, and never contact any device or service on the network.
+
+### 46.9 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Start the new copy, open the deck | It looks exactly as before |
+| 2 | Tap the top line, a session, "Add to home screen" | Every sheet opens at once |
+| 3 | Editor, "Look": click through the styles with the deck in view | The phone changes within a second |
+| 4 | Glass: swipe between pages | Smooth. **Note it if it stutters** |
+| 5 | Glass and Paper in a bright room, and at the lowest brightness at night | **Note** which texts are hard to read |
+| 6 | Let Claude ask for something, in your favourite look | Orange, and as clear as before |
+| 7 | Reload the page | The look is there from the start |
+| 8 | Turn the phone sideways in each style | Nothing cut off |
