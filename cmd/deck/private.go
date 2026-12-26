@@ -146,7 +146,7 @@ func (p *privateConn) View(ctx context.Context) model.PrivateView {
 	if working, busy := p.changing(); busy {
 		return working
 	}
-	view.Message = p.said(view.On)
+	view.Message, view.Left = p.said(view.On), p.left(view.On)
 	return view
 }
 
@@ -160,7 +160,7 @@ func (p *privateConn) unanswered() model.PrivateView {
 	if on {
 		view.State, view.Address = stateBroken, address(name)
 	}
-	view.Message = p.said(on)
+	view.Message, view.Left = p.said(on), p.left(on)
 	return view
 }
 
@@ -207,12 +207,17 @@ func (p *privateConn) changing() (model.PrivateView, bool) {
 	return p.working(), true
 }
 
+// left reports whether the connection is off and the rule we set may still be
+// there.
+func (p *privateConn) left(on bool) bool {
+	_, recorded := p.store.PrivateRule()
+	return !on && recorded
+}
+
 // said is the message of a view.
 func (p *privateConn) said(on bool) string {
-	if !on {
-		if _, recorded := p.store.PrivateRule(); recorded {
-			return msgRuleLeft
-		}
+	if p.left(on) {
+		return msgRuleLeft
 	}
 	p.jobMu.Lock()
 	defer p.jobMu.Unlock()

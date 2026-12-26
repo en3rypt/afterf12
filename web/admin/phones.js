@@ -13,8 +13,6 @@ const BROKEN = 'Private, but not reachable: Tailscale is off, or its rule is mis
 const EXPOSED = 'A Tailscale rule points at the editor\'s port. '
   + 'Remove it: the editor is meant for this Mac only.';
 const WORKING = 'Switching the connection. This can take a minute.';
-// The program's message while it is off and its Tailscale rule is still there.
-const RULE_LEFT = 'Tailscale still has the rule. To remove it, run: tailscale serve --https=47802 off';
 
 // Why the connection can't be made private yet, by state.
 const BLOCKERS = {
@@ -58,8 +56,9 @@ let goingBack = false;
 export function mount(root, { api }) {
   const product = document.documentElement.dataset.name;
   let alive = true;
-  // The private connection as last answered. null is the state "wifi": off, and
-  // not asked yet. Until the program has said which, it is undefined.
+  // The private connection as last answered. The state "wifi" is off: null when
+  // not asked yet, else an answer shown that way, with what is left to say. Until
+  // the program has said which, it is undefined.
   let view;
   let asked = 0; // counts codes, so that late answers for an old one are dropped
   let offer = null;
@@ -138,7 +137,7 @@ export function mount(root, { api }) {
         return [plan(view, product), [
           button('Make private', () => ask(true)),
           button('Cancel', () => {
-            view = null;
+            view = view.left ? { ...view, state: 'wifi' } : null;
             connectionError.textContent = '';
             render();
           }),
@@ -153,16 +152,17 @@ export function mount(root, { api }) {
   }
 
   function render() {
-    for (const note of notes) note.hidden = view !== null;
+    const wifi = view === null || view?.state === 'wifi';
+    for (const note of notes) note.hidden = !wifi;
     if (view === undefined) return;
     const [text, buttons] = connectionParts();
-    if (view && !view.on && view.message === RULE_LEFT) {
-      buttons.push(button('Try again', () => ask(false)));
-    }
+    // A rule that is left shows on the Wi-Fi view and not on the plan.
+    const onPlan = view?.left && view.state === 'ready';
+    if (view?.left && !onPlan) buttons.push(button('Try again', () => ask(false)));
     clear(connectionText).append(...[text].flat());
     clear(actions).append(...buttons);
     exposed.textContent = view?.exposed ? EXPOSED : '';
-    message.textContent = view?.message ?? '';
+    message.textContent = onPlan ? '' : view?.message ?? '';
   }
 
   // Takes an answer about the private connection; null is the state "wifi". While
@@ -183,8 +183,12 @@ export function mount(root, { api }) {
       askTimer = setTimeout(follow, POLL);
       return;
     }
-    // Back on Wi-Fi with nothing left to say.
-    if (goingBack && next && !next.on && !next.message) view = null;
+    if (next && !next.on) {
+      // A change that ends off says what is left to say on the Wi-Fi view.
+      if (was && (next.left || next.message)) view = { ...next, state: 'wifi' };
+      // Back on Wi-Fi with nothing left to say.
+      else if (goingBack && !next.message) view = null;
+    }
     goingBack = false;
   }
 
@@ -229,7 +233,8 @@ export function mount(root, { api }) {
       const system = await api.get('/admin/system');
       const next = system.private ? await api.get('/admin/private') : null;
       if (!alive) return;
-      take(next);
+      // Off shows as Wi-Fi: the plan comes only after "Make it private…".
+      take(next && !next.on && next.state !== 'working' ? { ...next, state: 'wifi' } : next);
     } catch (err) {
       if (!alive) return;
       connectionError.textContent = err.message;

@@ -123,7 +123,7 @@ type SystemInfo struct {
 	Login     bool         `json:"login"`
 	Addresses List[string] `json:"addresses"`
 	Version   string       `json:"version"`
-	Private   bool         `json:"private"` // the private connection is on
+	Private   bool         `json:"private"` // the private connection is on, being changed, or a rule may be left
 }
 
 // SystemUpdate changes system options.

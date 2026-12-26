@@ -223,7 +223,7 @@ func TestPrivateSwitches(t *testing.T) {
 		body := fmt.Sprintf(`{"on":%v}`, on)
 		before := call("GET", "")
 		for _, view := range []model.PrivateView{call("POST", body), call("GET", ""), call("POST", body)} {
-			if view.State != "working" || view.On != before.On || view.Address != "" || view.Message != "" {
+			if view.State != "working" || view.On != before.On || view.Address != "" || view.Message != "" || view.Left {
 				t.Errorf("during a switch to %v: %+v", on, view)
 			}
 		}
@@ -253,8 +253,8 @@ func TestPrivateSwitches(t *testing.T) {
 		if view.State != state || view.On != on || view.Address != address || m.systemInfo().Private != on {
 			t.Errorf("%s: %+v, want state %q, on %v", when, view, state, on)
 		}
-		if view.Message != "" {
-			t.Errorf("%s: message %q", when, view.Message)
+		if view.Message != "" || view.Left {
+			t.Errorf("%s: message %q, left %v", when, view.Message, view.Left)
 		}
 		if len(m.devices) != devices {
 			t.Errorf("%s: %d phones, want %d", when, len(m.devices), devices)
@@ -279,7 +279,7 @@ func TestPrivateSwitches(t *testing.T) {
 	m.mu.Lock()
 	known := m.systemInfo().Private
 	m.mu.Unlock()
-	if left.On || left.State != "ready" || left.Message != msgRuleLeft || !known {
+	if left.On || left.State != "ready" || left.Message != msgRuleLeft || !left.Left || !known {
 		t.Errorf("left: %+v, known %v", left, known)
 	}
 	check("try again", set(false), "ready", false, 2)

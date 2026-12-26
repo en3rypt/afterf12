@@ -461,7 +461,7 @@ func (m *mock) privateView() model.PrivateView {
 		return view
 	}
 	if m.private == "left" {
-		view.State, view.Message = "ready", msgRuleLeft
+		view.State, view.Message, view.Left = "ready", msgRuleLeft, true
 	}
 	// The plan names the address before it is turned on.
 	if view.On || view.State == "ready" {

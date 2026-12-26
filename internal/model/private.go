@@ -8,6 +8,7 @@ type PrivateView struct {
 	Command string `json:"command"` // what turning on runs
 	Exposed bool   `json:"exposed"` // a Tailscale rule points at the editor
 	Message string `json:"message,omitempty"`
+	Left    bool   `json:"left"` // off, but the rule we set may still be there
 }
 
 // PrivateRequest turns the private connection on or off.

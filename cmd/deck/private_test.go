@@ -1416,6 +1416,95 @@ func TestFailedOnUnreadableRules(t *testing.T) {
 	r.wantPhones(true)
 }
 
+// Left says that the connection is off and our rule may still be there: the page
+// offers to try again then.
+func TestPrivateLeft(t *testing.T) {
+	r := newPrivateRig(t, 0)
+	r.phone.start(false)
+	check := func(when string, view model.PrivateView, left bool) {
+		t.Helper()
+		if view.Left != left {
+			t.Errorf("%s: left %v, want %v: %+v", when, view.Left, left, view)
+		}
+	}
+	// While a rule is being set or removed, it is recorded, and left stays false.
+	during := 0
+	working := func() {
+		during++
+		view := r.view()
+		if view.State != stateWorking {
+			t.Errorf("during a change: %+v", view)
+		}
+		check("working", view, false)
+		if _, recorded := r.store.PrivateRule(); !recorded {
+			t.Error("no rule is recorded during the change")
+		}
+	}
+	reopen := func() {
+		t.Helper()
+		var err error
+		if r.store, err = store.Open(r.dir); err != nil {
+			t.Fatal(err)
+		}
+		r.restart(true)
+	}
+
+	check("before", r.view(), false)
+	r.ts.onOn = working
+	check("Set", r.p.Set(true), false)
+	r.p.workers.Wait()
+	view := r.view()
+	if !view.On {
+		t.Fatalf("not turned on: %+v", view)
+	}
+	check("on", view, false)
+
+	// The rule cannot be removed.
+	r.ts.onOn, r.ts.onOff, r.ts.offErr = nil, working, errTest
+	view = r.set(false)
+	if view.On || view.Message != msgRuleLeft {
+		t.Errorf("after turning off: %+v", view)
+	}
+	check("turned off, rule kept", view, true)
+	check("tried again, in vain", r.set(false), true)
+
+	shorten(t, &lookLimit, 200*time.Millisecond)
+	r.p.mu <- struct{}{} // another look has the turn
+	check("a look without an answer", r.view(), true)
+	<-r.p.mu
+	lookLimit = time.Minute
+
+	reopen()
+	check("after a restart", r.view(), true)
+
+	r.ts.offErr, r.ts.onOff = nil, working
+	view = r.set(false)
+	if view.On || view.Message != "" || r.ts.serving != "" {
+		t.Errorf("tried again: %+v, rule %q", view, r.ts.serving)
+	}
+	check("tried again", view, false)
+	if during != 4 { // On, two Offs that fail, one that works
+		t.Errorf("looked %d times during a change", during)
+	}
+
+	// With a damaged file nothing is recorded, so there is nothing to try.
+	r.ts.onOff = nil
+	if err := os.WriteFile(filepath.Join(r.dir, "private.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	view = r.view()
+	if !view.On {
+		t.Errorf("damaged: %+v", view)
+	}
+	check("damaged, on", view, false)
+	view = r.set(false)
+	if view.On || view.Message != msgRuleLeft {
+		t.Errorf("damaged, turned off: %+v", view)
+	}
+	check("damaged, turned off", view, false)
+}
+
 // With a device file that cannot be written, a switch in either direction
 // changes nothing, also after a restart.
 func TestDevicesNotWritable(t *testing.T) {
