@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -121,33 +122,41 @@ func checkInstalled(t *testing.T, content string) {
 }
 
 var logiEvents = []string{
-	"PermissionRequest", "PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit",
-	"Stop", "SessionStart", "SessionEnd", "Notification", "SubagentStop",
+	"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
+	"Notification", "Stop", "StopFailure", "SessionEnd", "PermissionRequest",
 }
 
 // logiFile has ten handlers shaped like those of another tool, among other
 // settings.
 func logiFile() string {
 	var b strings.Builder
-	b.WriteString("{\n  \"model\": \"opus\",\n  \"permissions\": {\"allow\": [\"Bash(ls:*)\"], \"deny\": []},\n  \"hooks\": {\n")
+	b.WriteString("{\n  \"model\": \"opus\",\n  \"hooks\": {\n")
 	for i, event := range logiEvents {
 		if i > 0 {
 			b.WriteString(",\n")
 		}
+		matcher := ""
+		switch event {
+		case "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest":
+			matcher = "        \"matcher\": \"*\",\n"
+		}
+		seconds, path := "5", "/hook"
+		if event == "PermissionRequest" {
+			seconds, path = "330", "/permission"
+		}
 		b.WriteString(`    "` + event + `": [
       {
-        "matcher": "*",
-        "hooks": [
+` + matcher + `        "hooks": [
           {
             "type": "command",
-            "command": "\"/Applications/Utilities/logi-agent.app/Contents/MacOS/logi-hook\" --event ` + event + ` <in> & wait",
-            "timeout": 600
+            "command": "curl -s --connect-timeout 0.5 -m ` + seconds + ` -X POST --data-binary @- \"http://localhost:8765` + path + `?event=` + event + `&client=logi-claude-desktop\"; exit 0",
+            "timeout": ` + seconds + `
           }
         ]
       }
     ]`)
 	}
-	b.WriteString("\n  },\n  \"env\": {\"A\": \"\\u00e9\\/\"}\n}\n")
+	b.WriteString("\n  },\n  \"permissions\": {\"allow\": [\"Bash(ls:*)\"], \"deny\": []},\n  \"env\": {\"A\": \"\\u00e9\\/\"}\n}\n")
 	return b.String()
 }
 
@@ -251,8 +260,8 @@ func TestInstallIntoEmpty(t *testing.T) {
 			t.Errorf("%q: installed bytes differ from the plan", content)
 		}
 		checkInstalled(t, got)
-		if !strings.HasPrefix(got, `{"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"/usr/bin/curl `) {
-			t.Errorf("%q: not compact: %s", content, got)
+		if !strings.HasPrefix(got, "{\n  \"hooks\": {\n    \"PermissionRequest\": [") {
+			t.Errorf("%q: not indented: %s", content, got)
 		}
 		if strings.Contains(got, `\u0026`) || strings.Contains(got, `\u003c`) {
 			t.Errorf("command was HTML escaped: %s", got)
@@ -349,6 +358,8 @@ func TestRoundTripBytes(t *testing.T) {
 		"no final newline": strings.TrimSuffix(two, "\n"),
 		"no hooks":         "{\n    \"a\": {}\n}\n",
 		"empty object":     "{}\n",
+		"bare braces":      "{}",
+		"one member":       `{"a":1}`,
 		"inline array":     "{\n  \"hooks\": {\n    \"Stop\": [{\"hooks\": []}]\n  }\n}\n",
 		"Windows lines":    strings.ReplaceAll(two, "\n", "\r\n"),
 		"ten foreign":      logiFile(),
@@ -359,7 +370,8 @@ func TestRoundTripBytes(t *testing.T) {
 			install(t, path)
 			installed := read(t, path)
 			checkInstalled(t, installed)
-			if strings.Count(strings.TrimSpace(original), "\n") == 0 && strings.Count(strings.TrimSpace(installed), "\n") != 0 {
+			oneLine := strings.Count(strings.TrimSpace(original), "\n") == 0 && strings.TrimSpace(original) != "{}"
+			if oneLine && strings.Count(strings.TrimSpace(installed), "\n") != 0 {
 				t.Errorf("a one-line file gained lines:\n%s", installed)
 			}
 			if name == "four spaces" && !strings.Contains(installed, "\n    \"hooks\": {\n        \"Stop\"") {
@@ -375,6 +387,40 @@ func TestRoundTripBytes(t *testing.T) {
 				t.Errorf("got:\n%q\nwant:\n%q", got, original)
 			}
 		})
+	}
+}
+
+// Uninstall removes a hooks object or an event array that it empties, even one
+// that was there, empty, before the install. The meaning is the same and there
+// is a backup.
+func TestEmptyContainersRemoved(t *testing.T) {
+	others := func(content string) map[string]any {
+		t.Helper()
+		var file map[string]any
+		if err := json.Unmarshal([]byte(content), &file); err != nil {
+			t.Fatalf("%v in:\n%s", err, content)
+		}
+		delete(file, "hooks")
+		return file
+	}
+	for _, original := range []string{
+		`{"hooks":{}}`,
+		`{"hooks":{"Stop":[]}}`,
+		`{"model":"opus","hooks":{},"env":{"A":"1"}}`,
+		`{"model":"opus","hooks":{"Stop":[]},"env":{"A":"1"}}`,
+	} {
+		path := tempFile(t, original)
+		install(t, path)
+		if n := uninstall(t, path); n != 11 {
+			t.Errorf("%s: removed %d", original, n)
+		}
+		got := read(t, path)
+		if !json.Valid([]byte(got)) || strings.Contains(got, marker(testPort)) {
+			t.Errorf("%s: got %s", original, got)
+		}
+		if want := others(original); !reflect.DeepEqual(others(got), want) {
+			t.Errorf("%s: other members changed: %s", original, got)
+		}
 	}
 }
 

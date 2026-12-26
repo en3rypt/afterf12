@@ -118,11 +118,14 @@ type layout struct {
 	unit    string
 }
 
-// layoutOf copies the file's first indented line; a one-line file gets compact
-// text.
+// layoutOf copies the file's first indented line. A one-line file gets compact
+// text, unless its root object is empty.
 func layoutOf(data []byte) layout {
 	if !bytes.ContainsRune(bytes.TrimSpace(data), '\n') {
-		return layout{compact: true}
+		// Invalid JSON is reported by the caller's own parse.
+		if root, err := parseJSON(data); err == nil && len(root.items) > 0 {
+			return layout{compact: true}
+		}
 	}
 	lines := bytes.Split(data, []byte("\n"))
 	for _, line := range lines[1:] {
