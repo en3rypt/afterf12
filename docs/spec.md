@@ -4628,3 +4628,72 @@ In `change`: `if (first) lost = remember();` in place of the local constant, and
 *P6 and U4-fix4,* in Chrome under mockdeck: all states including `working` and `left`; leaving the page during `working` and coming back; a code on screen disappears when switching. For the layout: a key held over the last visible tab for 5 s changes the page once; at 960×620 with scroll bars always shown, the grid does not scroll; "Move right" six times keeps the tab in view.
 
 **Accept:** `make check && make e2e && make app`.
+
+---
+
+## 31. Follow-ups 18
+
+This section wins over sections 1–30. The changes below have not been run.
+
+Two small tasks, which can run at the same time:
+
+| Task | Files | Items |
+|---|---|---|
+| **P7** | `internal/model/{private,admin}.go`, `cmd/deck/private.go` and tests, `cmd/mockdeck/*`, `web/admin/phones.js` | 9, 10, 11 |
+| **U4-fix5** | `web/admin/layout.js` | 13, 14 |
+
+### Program side
+
+1. **Confirmed.** `removeLatecomers` (a second removal of phones after the switch, for a pairing that landed in between) is right; keep it and its test.
+2. **Keep it.** `turnOff` with no rule recorded answers the "still has the rule" message without running anything. No connection from before the record exists anywhere, and the message names the command that removes the rule.
+3. **Confirmed.** Signed out is not a rename.
+4. **Confirmed.** The old record must not be lost.
+5. **Confirmed,** the lock included.
+6. **Confirmed.** A leftover rule leads nowhere, so Wi-Fi pairing may go on.
+7. **Confirmed.** Losing the pairings is the safe side of such a failure.
+8. **Confirmed.**
+9. **Change the comment** on `SystemInfo.Private` to `// the private connection is on, being changed, or a rule may be left`.
+
+### Pages
+
+10. **Change: add a field,** so the page doesn't compare texts. In `PrivateView`:
+```go
+	Left bool `json:"left"` // off, but the rule we set may still be there
+```
+   - True when the connection is off and a rule is recorded; false while `working`.
+   - "Try again" shows for `view.left`. Remove `RULE_LEFT` from `phones.js`.
+   - With a damaged `private.json` nothing is recorded, so only the message with the command shows. "Try again" could do nothing there.
+   - The mock sets it for `left`.
+
+11. **Change: a leftover shows on the Wi-Fi view, not on the plan.** The plan should appear only after "Make it private…".
+   - The page may hold a view with `state: 'wifi'`. It shows like `null` (Wi-Fi text, notes, "Make it private…"), plus the message and, for `left`, "Try again".
+   - Use it in three places, as `{ ...next, state: 'wifi' }`:
+     - in `open()`, when the answer is off and not `working`
+     - after a change that ends off and has `left` or a message
+     - for "Cancel", when `view.left`; otherwise `null` as today
+   - A turn-on that ends off **without** a message keeps its state (`missing`, `stopped` and so on), since that says what is needed.
+   - The notes are hidden by state: shown for `null` and `wifi`.
+
+12. **Confirmed.** The mock is good enough for these.
+
+### Layout editor
+
+13. **Change.** In the draft branch of `change`, `remember();` becomes `lost = remember();`. The erase that follows then puts the step back, as in the other branch.
+14. **Chrome's own scrolling: confirmed.** A page opens only after 600 ms of rest, and it is then the tab under the pointer. **Change for the end of a drag:** set `inView = null;` in `endDrag`, so the following `render` always brings the current tab into view.
+
+### End-to-end
+
+**Enough.** Opening a real network port in an automated run would raise the firewall dialog on the user's Mac, and the check with the fake listener covers the logic. The user's hand check stays as written in 29.7, steps 5 and 9. Add one to step 9: after "Go back to Wi-Fi" and "Show code", `http://<Mac's IP>:47800` loads again.
+
+### Tests
+
+*P7*
+- `TestPrivateLeft`: true after a turn-off whose rule could not be removed, also after a restart; false while `working`, while on, after a successful "Try again", and with a damaged file.
+- In Chrome under mockdeck with `-private left`: the page opens with the Wi-Fi text, the notes, the message and "Try again". "Make it private…" shows the plan; "Cancel" returns to the same view with the message. "Try again" clears it.
+- With `-private stopped`: "Make it private…" shows the Tailscale text as before.
+
+*U4-fix5,* in Chrome under mockdeck with 50 undo steps:
+- Erase, type and erase an address in one visit, then leave: 50 steps remain. The same after placing "Open address", filling and erasing it in one visit.
+- Drag a key along a scrolled tab row and give up: the current tab is in view afterwards.
+
+**Accept:** `make check && make e2e`.
