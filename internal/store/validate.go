@@ -1,0 +1,616 @@
+package store
+
+import (
+	"fmt"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"deck/internal/model"
+)
+
+// The messages of a ValidationError.
+const (
+	msgBadID              = "Not a valid ID"
+	msgUsedTwice          = "Used twice"
+	msgNoName             = "Enter a name"
+	msgLong               = "Use at most 40 characters"
+	msgPortRange          = "Choose a port from 1024 to 65535"
+	msgPortsDiffer        = "Ports must differ"
+	msgUnknownValue       = "Unknown value"
+	msgBadHost            = "Not a valid host name"
+	msgFullPath           = "Enter a full path"
+	msgNoPrompt           = "Enter the prompt"
+	msgTooLong            = "Too long"
+	msgDash               = "Can't start with a dash"
+	msgTooMany            = "Too many"
+	msgNoPage             = "Add at least one page"
+	msgSlotTaken          = "Slot is taken"
+	msgBadSlot            = "Not a valid slot"
+	msgSessionsPage       = "This page fills itself"
+	msgBadIcon            = "Unknown icon"
+	msgBadAction          = "Unknown action"
+	msgLater              = "Not available in this version"
+	msgMissing            = "Missing"
+	msgNotUsed            = "Not used here"
+	msgGone               = "No longer exists"
+	msgNoAddress          = "Enter a full address"
+	msgBadAddress         = "This kind of address isn't allowed"
+	msgNoScript           = "Enter a script"
+	msgBadPort            = "Not a valid port"
+	msgNoProject          = "Choose a project for this macro"
+	msgUnknownPlaceholder = "Unknown placeholder"
+	msgNoText             = "Enter the text"
+)
+
+const (
+	maxName      = 40
+	maxLabel     = 40
+	maxPrompt    = 5000
+	maxScript    = 10000
+	maxClipboard = 100000
+	maxHosts     = 10
+	maxIconText  = 3
+	maxDelayMs   = 60000
+	maxTimeoutMs = 3600000
+	minPort      = 1024
+	maxPortNum   = 65535
+)
+
+var (
+	placeholder = regexp.MustCompile(`\$\{([^}]*)\}`)
+	hostLabel   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+	allDigits   = regexp.MustCompile(`^[0-9]+$`)
+)
+
+type ids map[string]bool
+
+// validator holds what the references and the uniqueness rules need.
+type validator struct {
+	projects, prompts, profiles, macros ids
+	keys                                ids // seen so far, across the configuration
+}
+
+// Validate returns the first problem of c in file order, or nil.
+func Validate(c model.Config) *ValidationError {
+	v := validator{projects: ids{}, prompts: ids{}, profiles: ids{}, macros: ids{}, keys: ids{}}
+	for _, p := range c.Projects {
+		v.projects[p.ID] = true
+	}
+	for _, p := range c.Prompts {
+		v.prompts[p.ID] = true
+	}
+	for _, p := range c.Profiles {
+		v.profiles[p.ID] = true
+	}
+	for _, m := range c.Macros {
+		v.macros[m.ID] = true
+	}
+	for _, check := range []func(model.Config) *ValidationError{
+		v.settings, v.projectList, v.promptList, v.profileList, v.macroList,
+	} {
+		if err := check(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func invalid(path, message string) *ValidationError {
+	return &ValidationError{Path: path, Message: message}
+}
+
+// at returns the error for path if message is not empty.
+func at(path, message string) *ValidationError {
+	if message == "" {
+		return nil
+	}
+	return invalid(path, message)
+}
+
+func (v *validator) settings(c model.Config) *ValidationError {
+	s := c.Settings
+	if s.Port < minPort || s.Port > maxPortNum {
+		return invalid("settings.port", msgPortRange)
+	}
+	if s.AdminPort < minPort || s.AdminPort > maxPortNum {
+		return invalid("settings.adminPort", msgPortRange)
+	}
+	if s.Port == s.AdminPort {
+		return invalid("settings.adminPort", msgPortsDiffer)
+	}
+	for i, h := range s.ExtraHosts {
+		if i >= maxHosts || !validHost(h) {
+			return invalid(fmt.Sprintf("settings.extraHosts[%d]", i), msgBadHost)
+		}
+	}
+	if s.Claude.Hold != model.HoldRace && s.Claude.Hold != model.HoldHandoff {
+		return invalid("settings.claude.hold", msgUnknownValue)
+	}
+	return nil
+}
+
+// validHost reports whether h is a host name or an IP address without a port.
+func validHost(h string) bool {
+	if addr, err := netip.ParseAddr(h); err == nil {
+		return addr.Zone() == ""
+	}
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	labels := strings.Split(h, ".")
+	for _, l := range labels {
+		if !hostLabel.MatchString(l) {
+			return false
+		}
+	}
+	// A numeric last label would be a mistyped IP address.
+	return !allDigits.MatchString(labels[len(labels)-1])
+}
+
+// checkID checks the id of the item at path and adds it to seen.
+func checkID(path, id string, seen ids) *ValidationError {
+	if !model.ValidID(id) {
+		return invalid(path+".id", msgBadID)
+	}
+	if seen[id] {
+		return invalid(path+".id", msgUsedTwice)
+	}
+	seen[id] = true
+	return nil
+}
+
+func nameProblem(name string) string {
+	switch n := utf8.RuneCountInString(strings.TrimSpace(name)); {
+	case n == 0:
+		return msgNoName
+	case n > maxName:
+		return msgLong
+	}
+	return ""
+}
+
+// checkHead checks the id and the name that most items start with.
+func checkHead(path, id, name string, seen ids) *ValidationError {
+	if err := checkID(path, id, seen); err != nil {
+		return err
+	}
+	return at(path+".name", nameProblem(name))
+}
+
+// promptProblem checks the length and the start of a prompt. An empty prompt
+// passes.
+func promptProblem(text string) string {
+	switch {
+	case utf8.RuneCountInString(text) > maxPrompt:
+		return msgTooLong
+	case strings.HasPrefix(text, "-"):
+		return msgDash
+	}
+	return ""
+}
+
+func pathProblem(path string) string {
+	for _, prefix := range []string{"/", "~/", "${project.path}"} {
+		if strings.HasPrefix(path, prefix) {
+			return ""
+		}
+	}
+	return msgFullPath
+}
+
+// urlProblem checks an address. Placeholders are filled with a dummy first, so
+// none of them can supply the scheme.
+func urlProblem(address string, httpOnly bool) string {
+	scheme, _, _ := strings.Cut(address, ":")
+	if strings.Contains(scheme, "${") {
+		return msgNoAddress
+	}
+	u, err := url.Parse(placeholder.ReplaceAllLiteralString(address, "x"))
+	if err != nil || u.Scheme == "" {
+		return msgNoAddress
+	}
+	switch {
+	case u.Scheme == "file" || u.Scheme == "javascript" || u.Scheme == "data":
+		return msgBadAddress
+	case httpOnly && u.Scheme != "http" && u.Scheme != "https":
+		return msgBadAddress
+	}
+	return ""
+}
+
+// placeholderProblem checks every ${…} of a macro step.
+func placeholderProblem(s string, hasProject bool) string {
+	for _, m := range placeholder.FindAllStringSubmatch(s, -1) {
+		if m[1] != "project.path" && m[1] != "project.name" {
+			return msgUnknownPlaceholder
+		}
+		if !hasProject {
+			return msgNoProject
+		}
+	}
+	return ""
+}
+
+func clipboardProblem(text string) string {
+	if n := utf8.RuneCountInString(text); n < 1 || n > maxClipboard {
+		return msgNoText
+	}
+	return ""
+}
+
+func oneOf(value string, known ...string) string {
+	if slices.Contains(known, value) {
+		return ""
+	}
+	return msgUnknownValue
+}
+
+func refProblem(id string, known ids) string {
+	if known[id] {
+		return ""
+	}
+	return msgGone
+}
+
+func opProblem(op string) string {
+	return oneOf(op, model.OpVolumeUp, model.OpVolumeDown, model.OpVolumeMute, model.OpMicMute, model.OpLock)
+}
+
+func modeProblem(mode string) string {
+	return oneOf(mode, model.ModeTerminal, model.ModeBackground)
+}
+
+func (v *validator) projectList(c model.Config) *ValidationError {
+	seen := ids{}
+	for i, p := range c.Projects {
+		path := fmt.Sprintf("projects[%d]", i)
+		if err := checkHead(path, p.ID, p.Name, seen); err != nil {
+			return err
+		}
+		if err := at(path+".path", pathProblem(p.Path)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (v *validator) promptList(c model.Config) *ValidationError {
+	seen := ids{}
+	for i, p := range c.Prompts {
+		path := fmt.Sprintf("prompts[%d]", i)
+		if err := checkHead(path, p.ID, p.Name, seen); err != nil {
+			return err
+		}
+		if p.Text == "" {
+			return invalid(path+".text", msgNoPrompt)
+		}
+		if err := at(path+".text", promptProblem(p.Text)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (v *validator) profileList(c model.Config) *ValidationError {
+	switch {
+	case len(c.Profiles) == 0:
+		return invalid("profiles", msgNoPage)
+	case len(c.Profiles) > model.MaxProfiles:
+		return invalid("profiles", msgTooMany)
+	}
+	seen := ids{}
+	for i, p := range c.Profiles {
+		path := fmt.Sprintf("profiles[%d]", i)
+		if err := checkHead(path, p.ID, p.Name, seen); err != nil {
+			return err
+		}
+		if err := v.pageList(path, p.Pages); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (v *validator) pageList(profile string, pages []model.Page) *ValidationError {
+	switch {
+	case len(pages) == 0:
+		return invalid(profile+".pages", msgNoPage)
+	case len(pages) > model.MaxPages:
+		return invalid(profile+".pages", msgTooMany)
+	}
+	// A key may point at a later page of its profile.
+	targets := ids{}
+	for _, p := range pages {
+		targets[p.ID] = true
+	}
+	seen := ids{}
+	for i, p := range pages {
+		path := fmt.Sprintf("%s.pages[%d]", profile, i)
+		if err := checkHead(path, p.ID, p.Name, seen); err != nil {
+			return err
+		}
+		if err := at(path+".kind", oneOf(p.Kind, model.PageKeys, model.PageSessions)); err != nil {
+			return err
+		}
+		slots := map[int]bool{}
+		for j, k := range p.Keys {
+			key := fmt.Sprintf("%s.keys[%d]", path, j)
+			if err := checkID(key, k.ID, v.keys); err != nil {
+				return err
+			}
+			switch {
+			case p.Kind == model.PageSessions:
+				return invalid(key+".slot", msgSessionsPage)
+			case k.Slot < 0 || k.Slot >= model.SlotsPerPage:
+				return invalid(key+".slot", msgBadSlot)
+			case slots[k.Slot]:
+				return invalid(key+".slot", msgSlotTaken)
+			}
+			slots[k.Slot] = true
+			if utf8.RuneCountInString(k.Label) > maxLabel {
+				return invalid(key+".label", msgLong)
+			}
+			if err := checkIcon(key+".icon", k.Icon); err != nil {
+				return err
+			}
+			if err := v.action(key+".action", k.Action, targets); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkIcon(path string, icon model.Icon) *ValidationError {
+	var ok bool
+	switch icon.Type {
+	case model.IconAuto:
+		ok = icon.Value == ""
+	case model.IconApp:
+		ok = icon.Value != ""
+	case model.IconSymbol:
+		ok = slices.Contains(model.Symbols, icon.Value)
+	case model.IconText:
+		n := utf8.RuneCountInString(icon.Value)
+		ok = n >= 1 && n <= maxIconText
+	}
+	if !ok {
+		return invalid(path, msgBadIcon)
+	}
+	return nil
+}
+
+// presence says whether a type of action or step takes a field.
+type presence int
+
+const (
+	unused presence = iota
+	optional
+	required
+)
+
+// field is one field of an action or a step.
+type field struct {
+	name    string
+	set     bool
+	missing string        // message when a required field is not set
+	check   func() string // nil if any value will do
+}
+
+// checkFields checks that exactly the fields of takes are set, then their
+// values, in the order of fields.
+func checkFields(path string, fields []field, takes map[string]presence) *ValidationError {
+	for _, f := range fields {
+		var message string
+		switch {
+		case !f.set:
+			if takes[f.name] == required {
+				message = f.missing
+			}
+		case takes[f.name] == unused:
+			message = msgNotUsed
+		case f.check != nil:
+			message = f.check()
+		}
+		if message != "" {
+			return invalid(path+"."+f.name, message)
+		}
+	}
+	return nil
+}
+
+// actionFields returns the fields a type of action takes.
+func actionFields(typ string) (map[string]presence, bool) {
+	switch typ {
+	case model.ActApp:
+		return map[string]presence{"app": required}, true
+	case model.ActURL:
+		return map[string]presence{"url": required}, true
+	case model.ActMacro:
+		return map[string]presence{"macro": required}, true
+	case model.ActSystem:
+		return map[string]presence{"op": required}, true
+	case model.ActClipboard:
+		return map[string]presence{"text": required}, true
+	case model.ActShortcut:
+		return map[string]presence{"name": required}, true
+	case model.ActPage:
+		return map[string]presence{"page": required}, true
+	case model.ActProfile:
+		return map[string]presence{"profile": required}, true
+	case model.ActClaudeApprovals:
+		return map[string]presence{}, true
+	case model.ActClaudeNew:
+		return map[string]presence{"project": required, "prompt": optional, "mode": required}, true
+	case model.ActClaudePrompt:
+		return map[string]presence{"prompt": required}, true
+	}
+	return nil, false
+}
+
+func (v *validator) action(path string, a model.Action, pages ids) *ValidationError {
+	if a.Type == model.ActInputKeys || a.Type == model.ActInputText {
+		return invalid(path+".type", msgLater)
+	}
+	takes, known := actionFields(a.Type)
+	if !known {
+		return invalid(path+".type", msgBadAction)
+	}
+	return checkFields(path, []field{
+		{"app", a.App != "", msgMissing, nil},
+		{"url", a.URL != "", msgNoAddress, func() string { return urlProblem(a.URL, false) }},
+		{"macro", a.Macro != "", msgMissing, func() string { return refProblem(a.Macro, v.macros) }},
+		{"op", a.Op != "", msgMissing, func() string { return opProblem(a.Op) }},
+		{"text", a.Text != "", msgNoText, func() string { return clipboardProblem(a.Text) }},
+		{"name", a.Name != "", msgNoName, func() string { return nameProblem(a.Name) }},
+		{"page", a.Page != "", msgMissing, func() string { return refProblem(a.Page, pages) }},
+		{"profile", a.Profile != "", msgMissing, func() string { return refProblem(a.Profile, v.profiles) }},
+		{"project", a.Project != "", msgMissing, func() string { return refProblem(a.Project, v.projects) }},
+		{"prompt", a.Prompt != "", msgMissing, func() string {
+			if a.Type == model.ActClaudePrompt {
+				return refProblem(a.Prompt, v.prompts)
+			}
+			return promptProblem(a.Prompt)
+		}},
+		{"mode", a.Mode != "", msgMissing, func() string { return modeProblem(a.Mode) }},
+	}, takes)
+}
+
+func (v *validator) macroList(c model.Config) *ValidationError {
+	if len(c.Macros) > model.MaxMacros {
+		return invalid("macros", msgTooMany)
+	}
+	seen := ids{}
+	for i, m := range c.Macros {
+		path := fmt.Sprintf("macros[%d]", i)
+		if err := checkHead(path, m.ID, m.Name, seen); err != nil {
+			return err
+		}
+		if m.Project != "" {
+			if err := at(path+".project", refProblem(m.Project, v.projects)); err != nil {
+				return err
+			}
+		}
+		if err := checkIcon(path+".icon", m.Icon); err != nil {
+			return err
+		}
+		if len(m.Steps) > model.MaxSteps {
+			return invalid(path+".steps", msgTooMany)
+		}
+		for j, s := range m.Steps {
+			if err := v.step(fmt.Sprintf("%s.steps[%d]", path, j), s, m.Project != ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// stepFields returns the fields a type of step takes, apart from the common
+// ones.
+func stepFields(s model.Step) (map[string]presence, bool) {
+	switch s.Type {
+	case model.StepAppOpen:
+		return map[string]presence{"app": required, "wait": optional}, true
+	case model.StepPathOpen:
+		return map[string]presence{"path": required, "app": optional}, true
+	case model.StepURLOpen:
+		return map[string]presence{"url": required}, true
+	case model.StepShell:
+		return map[string]presence{"script": required, "cwd": optional, "detach": optional, "unlessPort": optional}, true
+	case model.StepWaitPort:
+		return map[string]presence{"port": required}, true
+	case model.StepWaitHTTP:
+		return map[string]presence{"url": required}, true
+	case model.StepWaitApp:
+		return map[string]presence{"app": required}, true
+	case model.StepDelay:
+		return map[string]presence{"ms": required}, true
+	case model.StepClipboard:
+		return map[string]presence{"text": required}, true
+	case model.StepShortcut:
+		return map[string]presence{"name": required}, true
+	case model.StepSystem:
+		takes := map[string]presence{"op": required}
+		if s.Op == model.OpMicMute {
+			takes["value"] = optional
+		}
+		return takes, true
+	case model.StepClaudeNew:
+		return map[string]presence{"project": required, "prompt": optional, "mode": required}, true
+	}
+	return nil, false
+}
+
+func (v *validator) step(path string, s model.Step, hasProject bool) *ValidationError {
+	if s.Type == model.ActInputKeys || s.Type == model.ActInputText {
+		return invalid(path+".type", msgLater)
+	}
+	takes, known := stepFields(s)
+	if !known {
+		return invalid(path+".type", msgBadAction)
+	}
+	if utf8.RuneCountInString(s.Label) > maxLabel {
+		return invalid(path+".label", msgLong)
+	}
+	if s.TimeoutMs < 0 || s.TimeoutMs > maxTimeoutMs {
+		return invalid(path+".timeoutMs", msgTooLong)
+	}
+	if s.OnError != "" {
+		if err := at(path+".onError", oneOf(s.OnError, model.OnErrorStop, model.OnErrorContinue)); err != nil {
+			return err
+		}
+	}
+
+	holders := func(value string) string { return placeholderProblem(value, hasProject) }
+	// then returns the first problem of the value rule and the placeholders.
+	then := func(problem, value string) string {
+		if problem != "" {
+			return problem
+		}
+		return holders(value)
+	}
+	portProblem := func(port int) string {
+		if port < 1 || port > maxPortNum {
+			return msgBadPort
+		}
+		return ""
+	}
+	return checkFields(path, []field{
+		{"app", s.App != "", msgMissing, nil},
+		{"wait", s.Wait != "", msgMissing, func() string {
+			return oneOf(s.Wait, model.WaitNone, model.WaitRunning, model.WaitFront)
+		}},
+		{"path", s.Path != "", msgFullPath, func() string { return then(pathProblem(s.Path), s.Path) }},
+		{"url", s.URL != "", msgNoAddress, func() string {
+			return then(urlProblem(s.URL, s.Type == model.StepWaitHTTP), s.URL)
+		}},
+		{"script", s.Script != "", msgNoScript, func() string {
+			if utf8.RuneCountInString(s.Script) > maxScript {
+				return msgNoScript
+			}
+			return ""
+		}},
+		{"cwd", s.Cwd != "", msgMissing, func() string { return then(pathProblem(s.Cwd), s.Cwd) }},
+		{"detach", s.Detach, msgMissing, nil},
+		{"unlessPort", s.UnlessPort != 0, msgMissing, func() string { return portProblem(s.UnlessPort) }},
+		{"port", s.Port != 0, msgMissing, func() string { return portProblem(s.Port) }},
+		{"ms", s.Ms != 0, msgMissing, func() string {
+			if s.Ms < 1 || s.Ms > maxDelayMs {
+				return msgTooLong
+			}
+			return ""
+		}},
+		{"text", s.Text != "", msgNoText, func() string { return then(clipboardProblem(s.Text), s.Text) }},
+		{"name", s.Name != "", msgNoName, func() string { return nameProblem(s.Name) }},
+		{"op", s.Op != "", msgMissing, func() string { return opProblem(s.Op) }},
+		{"value", s.Value != nil, msgMissing, nil},
+		{"project", s.Project != "", msgMissing, func() string { return refProblem(s.Project, v.projects) }},
+		{"prompt", s.Prompt != "", msgMissing, func() string { return then(promptProblem(s.Prompt), s.Prompt) }},
+		{"mode", s.Mode != "", msgMissing, func() string { return modeProblem(s.Mode) }},
+	}, takes)
+}

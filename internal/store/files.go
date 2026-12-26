@@ -1,0 +1,195 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	dirMode  = 0o700
+	fileMode = 0o600
+
+	bakSuffix    = ".bak"
+	brokenSuffix = ".broken-"
+	tempInfix    = ".tmp-"
+)
+
+// ownFiles are the files this package writes, without their backups.
+var ownFiles = []string{configName, devicesName, hookName, controlName}
+
+func makeDir(dir string) error {
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return err
+	}
+	return os.Chmod(dir, dirMode)
+}
+
+// removeTemps deletes the temporary files that an interrupted write left.
+func removeTemps(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		rest, hidden := strings.CutPrefix(e.Name(), ".")
+		name, _, temp := strings.Cut(rest, tempInfix)
+		if !hidden || !temp || !slices.Contains(ownFiles, strings.TrimSuffix(name, bakSuffix)) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func restrictFiles(dir string) error {
+	for _, name := range ownFiles {
+		for _, n := range []string{name, name + bakSuffix} {
+			err := os.Chmod(filepath.Join(dir, n), fileMode)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// load reads and parses the file name. ok is false if there is no usable
+// content. A file that does not parse is moved aside and its backup is used
+// instead. A file from a newer version is left alone and gives ErrNewer.
+func load[T any](dir, name string, parse func([]byte) (T, error)) (value T, ok bool, err error) {
+	var none T
+	path := filepath.Join(dir, name)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return none, false, nil
+	}
+	if err != nil {
+		return none, false, err
+	}
+	value, perr := parse(data)
+	if perr == nil {
+		return value, true, nil
+	}
+	if errors.Is(perr, ErrNewer) {
+		return none, false, fmt.Errorf("%s: %w", name, ErrNewer)
+	}
+
+	// The backup is read before anything is moved, so that a newer backup
+	// leaves the folder as it was.
+	backup, err := os.ReadFile(path + bakSuffix)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return none, false, err
+	}
+	if err == nil {
+		v, berr := parse(backup)
+		if errors.Is(berr, ErrNewer) {
+			return none, false, fmt.Errorf("%s: %w", name+bakSuffix, ErrNewer)
+		}
+		value, ok = v, berr == nil
+	}
+
+	broken := fmt.Sprintf("%s%s%d", path, brokenSuffix, time.Now().Unix())
+	if err := os.Rename(path, broken); err != nil {
+		return none, false, err
+	}
+	if err := os.Chmod(broken, fileMode); err != nil {
+		return none, false, err
+	}
+	if !ok {
+		slog.Warn("store: file and backup are unusable, starting fresh", "file", name, "movedTo", filepath.Base(broken), "err", perr)
+		return none, false, nil
+	}
+	slog.Warn("store: file is unusable, using the backup", "file", name, "movedTo", filepath.Base(broken), "err", perr)
+	if err := writeAtomic(dir, name, backup); err != nil {
+		return none, false, err
+	}
+	return value, true, nil
+}
+
+// writeJSON writes v to the file name as indented JSON.
+func writeJSON(dir, name string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(dir, name, append(data, '\n'))
+}
+
+// writeAtomic replaces the file name with data and keeps the previous content
+// as name.bak. At every moment the file is either the old or the new one.
+func writeAtomic(dir, name string, data []byte) error {
+	path := filepath.Join(dir, name)
+	temp, err := writeTemp(dir, name, data)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp) // does nothing after the rename
+
+	old, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		bak, err := writeTemp(dir, name+bakSuffix, old)
+		if err != nil {
+			return err
+		}
+		if err := os.Rename(bak, path+bakSuffix); err != nil {
+			os.Remove(bak)
+			return err
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	if err := os.Rename(temp, path); err != nil {
+		return err
+	}
+	syncDir(dir)
+	return nil
+}
+
+// writeTemp writes data to a new synced file next to name and returns its path.
+func writeTemp(dir, name string, data []byte) (path string, err error) {
+	f, err := os.CreateTemp(dir, "."+name+tempInfix+"*")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			os.Remove(f.Name())
+			path = ""
+		}
+	}()
+	if err := f.Chmod(fileMode); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return "", err
+	}
+	if _, err := f.Write(data); err != nil {
+		return "", err
+	}
+	if err := f.Sync(); err != nil {
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// syncDir makes a rename durable where the system allows it. Its errors are
+// ignored: the new file is already in place, so the write has happened.
+func syncDir(dir string) {
+	d, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	defer d.Close()
+	_ = d.Sync()
+}

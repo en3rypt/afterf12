@@ -1,0 +1,377 @@
+// Package store keeps the configuration, the paired devices and the local
+// tokens in one folder.
+package store
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"deck/internal/model"
+)
+
+// The errors of the package.
+var (
+	ErrConflict = errors.New("changed in another window")
+	ErrNewer    = errors.New("settings were made by a newer version")
+)
+
+// ValidationError says which part of a configuration is wrong.
+type ValidationError struct{ Path, Message string }
+
+// Error returns the path and the message.
+func (e *ValidationError) Error() string { return e.Path + ": " + e.Message }
+
+const (
+	configName  = "config.json"
+	devicesName = "devices.json"
+	hookName    = "hook.hdr"
+	controlName = "control.token"
+	logsName    = "logs"
+
+	hookPrefix     = "X-Deck-Hook: "
+	tokenBytes     = 32
+	devicesVersion = 1
+	touchInterval  = 10 * time.Minute
+)
+
+type devicesFile struct {
+	Version int                      `json:"version"`
+	Inst    string                   `json:"inst"`
+	Devices model.List[model.Device] `json:"devices"`
+}
+
+// Store holds the files of one data folder. It is safe for concurrent use.
+type Store struct {
+	dir     string
+	hook    string
+	control string
+	now     func() time.Time
+
+	mu       sync.Mutex
+	config   []byte // the current configuration as JSON
+	rev      int
+	fresh    bool
+	watchers []func(model.Config, int)
+	devices  devicesFile
+	dirty    bool      // a LastSeen is not yet on disk
+	written  time.Time // last write of devices.json
+}
+
+// Open reads the data folder dir and creates what is missing, except
+// config.json.
+func Open(dir string) (*Store, error) {
+	if dir == "" {
+		return nil, errors.New("store: no data folder")
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range []string{dir, filepath.Join(dir, logsName)} {
+		if err := makeDir(d); err != nil {
+			return nil, err
+		}
+	}
+	if err := removeTemps(dir); err != nil {
+		return nil, err
+	}
+	if err := restrictFiles(dir); err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, now: time.Now, rev: 1}
+	if err := s.openConfig(); err != nil {
+		return nil, err
+	}
+	if err := s.openDevices(); err != nil {
+		return nil, err
+	}
+	if s.hook, err = openToken(dir, hookName, hookPrefix, "\n"); err != nil {
+		return nil, err
+	}
+	if s.control, err = openToken(dir, controlName, "", ""); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) openConfig() error {
+	c, ok, err := load(s.dir, configName, parseConfig)
+	if err != nil {
+		return err
+	}
+	s.fresh = !ok
+	s.config, err = json.Marshal(c)
+	return err
+}
+
+func (s *Store) openDevices() error {
+	d, ok, err := load(s.dir, devicesName, parseDevices)
+	if err != nil {
+		return err
+	}
+	if ok {
+		s.devices = d
+		return nil
+	}
+	return s.writeDevices(devicesFile{Version: devicesVersion, Inst: model.NewID("i")})
+}
+
+func parseConfig(data []byte) (model.Config, error) {
+	var c model.Config
+	version, err := readVersion(data)
+	if err != nil {
+		return c, err
+	}
+	if version > model.ConfigVersion {
+		return c, ErrNewer
+	}
+	if version < model.ConfigVersion {
+		if data, err = migrate(data, int(version)); err != nil {
+			return c, err
+		}
+	}
+	if err := model.DecodeStrict(bytes.NewReader(data), &c); err != nil {
+		return c, err
+	}
+	if verr := Validate(c); verr != nil {
+		return c, verr
+	}
+	return c, nil
+}
+
+// parseDevices never puts the content of the file into an error, because the
+// file holds device keys.
+func parseDevices(data []byte) (devicesFile, error) {
+	var d devicesFile
+	version, err := readVersion(data)
+	if err != nil {
+		return d, errors.New("not valid JSON")
+	}
+	if version > devicesVersion {
+		return d, ErrNewer
+	}
+	if model.DecodeStrict(bytes.NewReader(data), &d) != nil || d.Version != devicesVersion || d.Inst == "" {
+		return d, errors.New("not a device list")
+	}
+	return d, nil
+}
+
+// readVersion reads only the version and ignores everything else.
+func readVersion(data []byte) (float64, error) {
+	var head struct {
+		Version float64 `json:"version"`
+	}
+	err := json.Unmarshal(data, &head)
+	return head.Version, err
+}
+
+// openToken returns the token in the file name, which holds prefix, the token
+// and suffix. A missing or damaged file gets a new token.
+func openToken(dir, name, prefix, suffix string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if token, ok := strings.CutPrefix(strings.TrimSpace(string(data)), prefix); ok {
+		if raw, err := base64.RawURLEncoding.DecodeString(token); err == nil && len(raw) == tokenBytes {
+			return token, nil
+		}
+	}
+	token := model.NewToken(tokenBytes)
+	if err := writeAtomic(dir, name, []byte(prefix+token+suffix)); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// Fresh reports whether there is no config.json yet.
+func (s *Store) Fresh() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fresh
+}
+
+// Config returns a copy of the configuration and its revision.
+func (s *Store) Config() (model.Config, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return decodeConfig(s.config), s.rev
+}
+
+// decodeConfig decodes JSON that this package encoded itself.
+func decodeConfig(data []byte) model.Config {
+	var c model.Config
+	if err := json.Unmarshal(data, &c); err != nil {
+		panic(fmt.Sprintf("store: decode own configuration: %v", err))
+	}
+	return c
+}
+
+// SaveConfig validates and writes c, if rev is the current revision, and
+// returns the new revision.
+func (s *Store) SaveConfig(c model.Config, rev int) (int, error) {
+	if verr := Validate(c); verr != nil {
+		return 0, verr
+	}
+	data, newRev, watchers, err := s.saveConfig(c, rev)
+	if err != nil {
+		return 0, err
+	}
+	for _, fn := range watchers {
+		fn(decodeConfig(data), newRev)
+	}
+	return newRev, nil
+}
+
+func (s *Store) saveConfig(c model.Config, rev int) ([]byte, int, []func(model.Config, int), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rev != s.rev {
+		return nil, 0, nil, ErrConflict
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	if err := writeJSON(s.dir, configName, c); err != nil {
+		return nil, 0, nil, err
+	}
+	s.config = data
+	s.fresh = false
+	s.rev++
+	return data, s.rev, slices.Clone(s.watchers), nil
+}
+
+// OnConfig adds a function that is called after each save.
+func (s *Store) OnConfig(fn func(model.Config, int)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.watchers = append(s.watchers, fn)
+}
+
+// Inst returns the ID of this installation.
+func (s *Store) Inst() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.devices.Inst
+}
+
+// Devices returns a copy of the paired devices.
+func (s *Store) Devices() []model.Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]model.Device{}, s.devices.Devices...)
+}
+
+// DeviceKey returns the key of a paired device.
+func (s *Store) DeviceKey(id string) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.deviceIndex(id)
+	if i < 0 {
+		return nil, false
+	}
+	key, err := base64.RawURLEncoding.DecodeString(s.devices.Devices[i].Key)
+	if err != nil || len(key) == 0 {
+		return nil, false
+	}
+	return key, true
+}
+
+// PutDevice adds d, or replaces the device with the same ID.
+func (s *Store) PutDevice(d model.Device) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.devices
+	next.Devices = slices.Clone(next.Devices)
+	if i := s.deviceIndex(d.ID); i >= 0 {
+		next.Devices[i] = d
+	} else {
+		next.Devices = append(next.Devices, d)
+	}
+	return s.writeDevices(next)
+}
+
+// DeleteDevice removes a device. An unknown ID is not an error.
+func (s *Store) DeleteDevice(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.deviceIndex(id)
+	if i < 0 {
+		return nil
+	}
+	next := s.devices
+	next.Devices = slices.Delete(slices.Clone(next.Devices), i, i+1)
+	return s.writeDevices(next)
+}
+
+// Touch records when a device was last seen. It is written at most every ten
+// minutes and on Close.
+func (s *Store) Touch(id string, t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.deviceIndex(id)
+	if i < 0 {
+		return
+	}
+	s.devices.Devices[i].LastSeen = model.Ms(t)
+	s.dirty = true
+	now := s.now()
+	if now.Sub(s.written) < touchInterval {
+		return
+	}
+	if err := s.writeDevices(s.devices); err != nil {
+		s.written = now
+		slog.Warn("store: could not write "+devicesName, "err", err)
+	}
+}
+
+// deviceIndex must be called with s.mu held.
+func (s *Store) deviceIndex(id string) int {
+	return slices.IndexFunc(s.devices.Devices, func(d model.Device) bool { return d.ID == id })
+}
+
+// writeDevices writes next and then makes it current. It must be called with
+// s.mu held, or before the Store is shared.
+func (s *Store) writeDevices(next devicesFile) error {
+	if err := writeJSON(s.dir, devicesName, next); err != nil {
+		return err
+	}
+	s.devices = next
+	s.dirty = false
+	s.written = s.now()
+	return nil
+}
+
+// HookToken returns the token that Claude hooks must send.
+func (s *Store) HookToken() string { return s.hook }
+
+// HookHeaderPath returns the file that holds the hook header line.
+func (s *Store) HookHeaderPath() string { return filepath.Join(s.dir, hookName) }
+
+// ControlToken returns the token of the local control requests.
+func (s *Store) ControlToken() string { return s.control }
+
+// LogDir returns the folder for log files.
+func (s *Store) LogDir() string { return filepath.Join(s.dir, logsName) }
+
+// Close writes what is still only in memory.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.dirty {
+		return nil
+	}
+	return s.writeDevices(s.devices)
+}
