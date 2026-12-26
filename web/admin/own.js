@@ -76,7 +76,7 @@ export function createOwn({
   let alive = true;
   let view = null; // the last OwnView; null until the program was asked
   let step = null; // 'choice' or 'plan', while nothing is set up
-  let adding = false; // "Install the certificate on another phone", while the mode is on
+  let adding = false; // "Install on another phone", while the mode is on
   let message = ''; // what the program says has failed
   let asked = 0; // so that a late answer to an earlier question is dropped
   let pollTimer = 0;
@@ -266,7 +266,7 @@ export function createOwn({
         ? el('p', {}, `The certificate ends on ${ends}. To make a new one, go back to Wi-Fi and set it up again.`)
         : null,
     ], [
-      button('Install the certificate on another phone', () => act('open', () => { adding = true; })),
+      button('Install on another phone', () => act('open', () => { adding = true; })),
       goBack(off),
     ]];
   }
