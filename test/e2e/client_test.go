@@ -164,6 +164,7 @@ type (
 		} `json:"audio"`
 		Sessions []sessionView `json:"sessions"`
 		Runs     []runView     `json:"runs"`
+		Setup    *int          `json:"setup"` // nil if the event has none
 	}
 	approvalView struct {
 		ID        string `json:"id"`

@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -69,6 +70,8 @@ type ownView struct {
 		QR     string `json:"qr"`
 		EndsAt int64  `json:"endsAt"`
 		Seen   bool   `json:"seen"`
+		File   string `json:"file"`
+		Phone  string `json:"phone"`
 	} `json:"setup"`
 	Remove  bool   `json:"remove"`
 	Message string `json:"message"`
@@ -125,6 +128,7 @@ func (d *deck) about(t *testing.T) (setupInfo, []byte) {
 	if status != http.StatusOK {
 		t.Fatalf("about: %d %s", status, data)
 	}
+	wantAboutFields(t, data)
 	info := decode[setupInfo](t, data)
 	if info.Tag == "" || info.File != brand.ID+"-"+info.Tag+".crt" ||
 		!strings.HasPrefix(info.Check, d.tlsURL("/ping?setup=")) || strings.HasSuffix(info.Check, "=") {
@@ -135,6 +139,27 @@ func (d *deck) about(t *testing.T) (setupInfo, []byte) {
 		t.Fatalf("the certificate: %d %q %q", status, header.Get("Content-Type"), header.Get("Content-Disposition"))
 	}
 	return info, authority
+}
+
+// aboutAs asks as the setup page does on a phone of the system, which it names.
+func (d *deck) aboutAs(t *testing.T, system string) setupInfo {
+	t.Helper()
+	status, data := send(t, d.client, "GET", d.setupURL("/about?system="+system), nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("about for %s: %d %s", system, status, data)
+	}
+	wantAboutFields(t, data)
+	return decode[setupInfo](t, data)
+}
+
+// wantAboutFields checks that "about" answers tag, file and check and no other
+// field, so no fingerprint (rule 36).
+func wantAboutFields(t *testing.T, data []byte) {
+	t.Helper()
+	got := slices.Sorted(maps.Keys(decode[map[string]json.RawMessage](t, data)))
+	if want := []string{"check", "file", "tag"}; !slices.Equal(got, want) {
+		t.Fatalf("about has the fields %v, want %v", got, want)
+	}
 }
 
 // clientFor is a client that trusts roots and nothing else. It follows no
@@ -298,6 +323,8 @@ func TestOwnPairAndPress(t *testing.T) {
 		!strings.HasPrefix(view.Setup.QR, "<svg ") || view.Setup.Seen {
 		t.Fatalf("prepare: %+v", view)
 	}
+	// The connected phone is told where the setup page is.
+	await(t, old, "state", "the setup port", func(st stateEvent) bool { return st.Setup != nil && *st.Setup == d.setupPort })
 
 	// Wi-Fi goes on during the setup: that phone can still press.
 	if answer := wifi.press(t, newRID(), calendarKey, false); answer.Status != "ok" {
@@ -338,6 +365,16 @@ func TestOwnPairAndPress(t *testing.T) {
 	info, authority := d.about(t)
 	if info.Tag != view.Tag {
 		t.Fatalf("about names %q, the view %q", info.Tag, view.Tag)
+	}
+	// The view names the same file, and the phone's system once its page does.
+	if v := d.ownState(t); v.Setup == nil || v.Setup.File != info.File || v.Setup.Phone != "" {
+		t.Fatalf("before the system is named: %+v", v.Setup)
+	}
+	if named := d.aboutAs(t, "android"); named != info {
+		t.Fatalf("about for android: %+v, without a system %+v", named, info)
+	}
+	if v := d.ownState(t); v.Setup == nil || v.Setup.File != info.File || v.Setup.Phone != "android" {
+		t.Fatalf("after about for android: %+v", v.Setup)
 	}
 	client := trusting(t, authority)
 
@@ -678,6 +715,17 @@ func TestOwnBackToWifi(t *testing.T) {
 		t.Fatalf("press over Wi-Fi: %+v", answer)
 	}
 	wantClosed(t, "the encrypted port at the end", d.tlsPort)
+
+	// A further setup that is given up: the phone hears of it, and then no more.
+	later := wifi.open(t)
+	if v := d.ownDo(t, "prepare"); v.State != "setup" || v.Message != "" {
+		t.Fatalf("a further prepare: %+v", v)
+	}
+	await(t, later, "state", "the setup port", func(st stateEvent) bool { return st.Setup != nil && *st.Setup == d.setupPort })
+	if v := d.ownDo(t, "cancel"); v.State != "off" || v.Message != "" || v.Setup != nil {
+		t.Fatalf("cancel: %+v", v)
+	}
+	await(t, later, "state", "no setup port", func(st stateEvent) bool { return st.Setup == nil })
 }
 
 // TestOwnSurvivesRestart: the mode, its certificate and its phones are kept.
@@ -791,7 +839,8 @@ func keptKey(t *testing.T, d *deck) (number, file []byte) {
 var byChance = regexp.MustCompile(`\b(time|level|port|editor|address|device|version|count)=\S+`)
 
 // TestOwnNoSecrets: after a whole round, no answer holds the server key, and the
-// log holds no key, tag, fingerprint, name or address of the mode.
+// log holds no key, tag, fingerprint, name or address of the mode, nor the
+// phone's system.
 func TestOwnNoSecrets(t *testing.T) {
 	logTime(t)
 	d := startDeck(t)
@@ -859,9 +908,15 @@ func TestOwnNoSecrets(t *testing.T) {
 	setupFiles := []string{
 		"/", "/s/setup/setup.js", "/s/setup/setup.css", "/s/shared/tokens.css", "/about",
 		"/" + info.File, "/" + certificateName,
+		// Both systems are named, so that the log could hold either.
+		"/about?system=android", "/about?system=iphone",
 	}
 	for _, path := range setupFiles {
 		keep(d.client, "GET", d.setupURL(path), nil, nil)
+	}
+	// The program took the system, so it had it to log.
+	if v := d.ownState(t); v.Setup == nil || v.Setup.Phone != "iphone" {
+		t.Fatalf("after about for both systems: %+v", v.Setup)
 	}
 	client := trusting(t, authority)
 	for _, url := range []string{info.Check, d.tlsURL("/ping"), d.tlsURL("/"), d.tlsURL("/" + certificateName)} {
@@ -968,6 +1023,12 @@ func TestOwnNoSecrets(t *testing.T) {
 	for name, text := range logs {
 		if tag.MatchString(byChance.ReplaceAllString(text, "")) {
 			t.Errorf("%s holds the tag", name)
+		}
+		lower := strings.ToLower(text)
+		for _, system := range []string{"android", "iphone"} {
+			if strings.Contains(lower, system) {
+				t.Errorf("%s holds the phone's system, %s", name, system)
+			}
 		}
 		upper := strings.ToUpper(text)
 		if strings.Contains(upper, on.Fingerprint) || strings.Contains(upper, plainFingerprint) {
