@@ -30,7 +30,8 @@ func main() {
 	private := flag.String("private", "missing",
 		"private connection shown by the editor: ready, missing, stopped, nohttps, busy, on, broken, working or left")
 	own := flag.String("own", "off",
-		"own-certificate connection shown by the editor: off, setup, seen, closed, on, moved, ended or broken")
+		"own-certificate connection shown by the editor: "+
+			"off, setup, seen, closed, android, iphone, on, moved, ended or broken")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -51,7 +52,8 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 			private)
 	}
 	if !slices.Contains(ownStates, own) {
-		return fmt.Errorf("-own must be off, setup, seen, closed, on, moved, ended or broken, not %q", own)
+		return fmt.Errorf("-own must be off, setup, seen, closed, android, iphone, on, moved, ended or broken, not %q",
+			own)
 	}
 	fx, err := loadFixtures(dataDir)
 	if err != nil {

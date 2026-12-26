@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"deck/internal/brand"
 	"deck/internal/model"
 	"deck/internal/platform/fake"
 )
@@ -15,18 +16,23 @@ const (
 	ownHost     = "macbook.local"
 	ownNetwork  = "192.168.1"
 	ownTag      = "TEST"
+	ownFile     = brand.ID + "-" + ownTag + ".crt"
 	ownAddress  = "https://192.168.1.20:47803"
 	ownSetupURL = "http://192.168.1.20:47804/"
-	ownValidity = 800 * 24 * time.Hour
-	ownWindow   = 15 * time.Minute // how long the setup page stays open
+	// The port in ownSetupURL, as the phones' state names it. The mock does not
+	// listen on it.
+	ownSetupPort = 47804
+	ownValidity  = 800 * 24 * time.Hour
+	ownWindow    = 15 * time.Minute // how long the setup page stays open
 )
 
 // ownFingerprint is 32 pairs that are plainly no fingerprint of anything.
 var ownFingerprint = strings.TrimSuffix(strings.Repeat("AB:CD:", 16), ":")
 
 // The values of -own. "seen" and "closed" are a setup that a phone has seen and
-// one whose time is over.
-var ownStates = []string{"off", "setup", "seen", "closed", "on", "moved", "ended", "broken"}
+// one whose time is over; "android" and "iphone" are a setup whose page a phone
+// of that system has opened.
+var ownStates = []string{"off", "setup", "seen", "closed", "android", "iphone", "on", "moved", "ended", "broken"}
 
 // Why "Show code" fails while the certificate can't be used.
 var ownNoCode = map[string]string{
@@ -42,6 +48,7 @@ type ownMock struct {
 	ends   time.Time // when the certificate ends
 	until  time.Time // when the setup page closes; zero if it was not opened
 	seenAt time.Time // when the pretend phone accepts it; zero for never
+	phone  string    // the system that opened the setup page: "", "android" or "iphone"
 	remove bool
 }
 
@@ -54,9 +61,13 @@ func (m *mock) resetOwn() {
 	case "off":
 		m.own.tag, m.own.ends = "", time.Time{}
 	case "setup": // stays waiting, so that the view can be looked at
-		m.own.until = now.Add(ownWindow)
+		m.openWindow()
 	case "seen":
-		m.own.state, m.own.until, m.own.seenAt = "setup", now.Add(ownWindow), now
+		m.openWindow()
+		m.own.state, m.own.seenAt = "setup", now
+	case "android", "iphone": // waits like "setup"
+		m.openWindow()
+		m.own.state, m.own.phone = "setup", m.ownStart
 	case "closed":
 		m.own.state = "setup"
 	case "ended":
@@ -66,10 +77,30 @@ func (m *mock) resetOwn() {
 	}
 }
 
+// openWindow opens the setup page for its time, and tells the phones when that
+// is over. A new window starts with no phone.
+func (m *mock) openWindow() {
+	m.own.until, m.own.phone = time.Now().Add(ownWindow), ""
+	time.AfterFunc(ownWindow, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.publish(true, false)
+	})
+}
+
 // openSetup opens the setup page. A phone is seen a moment later.
 func (m *mock) openSetup() {
-	now := time.Now()
-	m.own.until, m.own.seenAt = now.Add(ownWindow), now.Add(m.seenAfter)
+	m.openWindow()
+	m.own.seenAt = time.Now().Add(m.seenAfter)
+}
+
+// setupPort is what the phones' state says: the port of the setup page while a
+// certificate is being set up, else 0. The caller holds the lock.
+func (m *mock) setupPort() int {
+	if m.own.state == "setup" && m.setupOpen() {
+		return ownSetupPort
+	}
+	return 0
 }
 
 func (m *mock) setupOpen() bool { return time.Now().Before(m.own.until) }
@@ -100,7 +131,12 @@ func (m *mock) ownView() model.OwnView {
 		view.Address = ownAddress
 	}
 	if (m.own.state == "setup" || m.own.state == "on") && m.setupOpen() {
-		view.Setup = &model.OwnSetup{URL: ownSetupURL, EndsAt: model.Ms(m.own.until), Seen: m.setupSeen()}
+		view.Setup = &model.OwnSetup{URL: ownSetupURL, EndsAt: model.Ms(m.own.until), Seen: m.setupSeen(),
+			File: ownFile, Phone: m.own.phone}
+		// A phone that was seen has opened the page; the pretend one is an Android.
+		if view.Setup.Seen && view.Setup.Phone == "" {
+			view.Setup.Phone = "android"
+		}
 		if matrix, err := fake.New().QRMatrix(ownSetupURL); err == nil {
 			view.Setup.QR = qrSVG(matrix)
 		}
@@ -153,5 +189,6 @@ func (m *mock) postOwn(_ *http.Request, req model.OwnRequest) reply {
 	if !m.doOwn(req.Do) {
 		return fail(model.ErrConflict, "Changed in another window")
 	}
+	m.publish(true, false) // the phones' state names the setup page
 	return ok(m.ownView())
 }

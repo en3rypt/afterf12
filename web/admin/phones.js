@@ -14,6 +14,9 @@ const BROKEN = 'Private, but not reachable: Tailscale is off, or its rule is mis
 const EXPOSED = 'A Tailscale rule points at the editor\'s port. '
   + 'Remove it: the editor is meant for this Mac only.';
 const WORKING = 'Switching the connection. This can take a minute.';
+// Above and below a pairing code while the own-certificate mode is on.
+const ENCRYPTED = 'Scan this with the phone. The deck opens encrypted.';
+const NO_WARNING = 'If the phone shows a warning, stop there: it doesn\'t have this certificate yet.';
 
 // Why the connection can't be made private yet, by state.
 const BLOCKERS = {
@@ -70,7 +73,9 @@ export function mount(root, { api }) {
   const qr = el('img', { alt: 'Pairing code', width: 240, height: 240 });
   const address = el('p', { class: 'address fill' });
   const countdown = el('p', { class: 'dim' });
-  const code = el('div', { class: 'stack fill', hidden: true }, qr, address, countdown);
+  const encrypted = el('p', { hidden: true }, ENCRYPTED);
+  const noWarning = el('p', { class: 'dim', hidden: true }, NO_WARNING);
+  const code = el('div', { class: 'stack fill', hidden: true }, encrypted, qr, address, countdown, noWarning);
   const connectionText = el('div', { role: 'status' });
   const exposed = el('p', { class: 'error', role: 'alert' });
   const message = el('p', { class: 'error', role: 'alert' });
@@ -91,6 +96,7 @@ export function mount(root, { api }) {
       again.disabled = false;
       loadDevices(); // switching removes the paired phones
     },
+    onConnect: newCode,
   });
   const connection = el('div', { class: 'connection field fill' },
     el('label', {}, 'Connection'),
@@ -160,6 +166,8 @@ export function mount(root, { api }) {
     const wifi = !theirs && (view === null || view?.state === 'wifi');
     for (const note of notes) note.hidden = !wifi;
     pairing.hidden = own.guided;
+    encrypted.hidden = !own.on;
+    noWarning.hidden = !own.on;
     connectionText.hidden = theirs;
     actions.hidden = theirs;
     message.hidden = theirs;

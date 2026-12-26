@@ -214,6 +214,7 @@ func (m *mock) closeStreams(device string) {
 // the lock.
 func (m *mock) snapshot() (model.State, model.Approvals) {
 	state := m.state
+	state.Setup = m.setupPort()
 	state.Running = slices.Clone(m.state.Running)
 	state.Sessions = slices.Clone(m.state.Sessions)
 	state.Runs = slices.Clone(m.state.Runs)

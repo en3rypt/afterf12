@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"deck/internal/brand"
 	"deck/internal/model"
 )
 
@@ -56,6 +57,8 @@ func TestOwnStates(t *testing.T) {
 		{start: "setup", state: "setup", certificate: true, window: true, known: true},
 		{start: "seen", state: "setup", certificate: true, window: true, seen: true, known: true},
 		{start: "closed", state: "setup", certificate: true, known: true},
+		{start: "android", state: "setup", certificate: true, window: true, known: true},
+		{start: "iphone", state: "setup", certificate: true, window: true, known: true},
 		{start: "on", state: "on", certificate: true, address: true, known: true},
 		{start: "moved", state: "moved", certificate: true, known: true},
 		{start: "ended", state: "ended", certificate: true, known: true},
@@ -179,6 +182,65 @@ func TestOwnShowCode(t *testing.T) {
 			!strings.HasPrefix(offer.URL, want) {
 			t.Errorf("-own %s: %d %q", start, status, offer.URL)
 		}
+	}
+}
+
+func TestOwnSetupPage(t *testing.T) {
+	for start, phone := range map[string]string{
+		"setup": "", "android": "android", "iphone": "iphone", "seen": "android",
+	} {
+		_, call := ownServer(t, start)
+		var view model.OwnView
+		call("GET", "/admin/own", "", &view)
+		if view.Setup == nil || view.Setup.Phone != phone || view.Setup.File != brand.ID+"-"+ownTag+".crt" {
+			t.Errorf("-own %s: %+v", start, view.Setup)
+		}
+	}
+}
+
+// The phones' state names the setup page exactly while a certificate is being
+// set up and its window is open, and each change is sent.
+func TestOwnPhoneState(t *testing.T) {
+	m, call := ownServer(t, "off")
+	rev := 0
+	check := func(when string, want int) {
+		t.Helper()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		state, _ := m.snapshot()
+		if state.Setup != want || state.Rev == rev {
+			t.Errorf("%s: setup %d, want %d; revision %d after %d", when, state.Setup, want, state.Rev, rev)
+		}
+		rev = state.Rev
+	}
+	do := func(action string) {
+		t.Helper()
+		if status := call("POST", "/admin/own", fmt.Sprintf(`{"do":%q}`, action), nil); status != http.StatusOK {
+			t.Fatalf("%s: status %d", action, status)
+		}
+	}
+	check("at the start", 0)
+	m.seenAfter = 0
+	do("prepare")
+	check("after prepare", 47804)
+	do("cancel")
+	check("after cancel", 0)
+	do("prepare")
+	check("after a new prepare", 47804)
+	do("switch")
+	check("after switch", 0)
+	do("open")
+	check("while a phone is added", 0)
+
+	m, _ = ownServer(t, "android")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if state, _ := m.snapshot(); state.Setup != 47804 {
+		t.Errorf("-own android: setup %d", state.Setup)
+	}
+	m.own.until = time.Now()
+	if state, _ := m.snapshot(); state.Setup != 0 {
+		t.Errorf("after the time is over: setup %d", state.Setup)
 	}
 }
 

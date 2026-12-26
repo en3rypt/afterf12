@@ -13,10 +13,19 @@ const OWN_CHOICE = 'Encrypts on your own Wi-Fi. You install a certificate once o
 const TAILSCALE_CHOICE = 'Encrypts anywhere, also away from home. '
   + 'Needs the Tailscale app on this Mac and on the phone.';
 const NO_NETWORK = 'Connect this computer to Wi-Fi first';
-const SCAN = 'Scan this with the phone and follow the steps there.';
+const SCAN = 'Open the setup page on the phone: scan this code, or tap "Open the steps" '
+  + 'on a phone that is already connected.';
+const NO_LOAD = 'Doesn\'t it load? Check that the phone is on this Wi-Fi. On Android 17, Chrome may also need '
+  + 'the "Nearby devices" permission: in the phone\'s Settings, open Apps, Chrome, Permissions.';
+const OPENED = 'The phone has opened the setup page.';
+const INSTALL = 'Install the certificate. The phone\'s page shows the same steps.';
+const NOT_OPENED = 'The steps appear here once the phone has opened the page.';
+const COMPARE_IPHONE = 'Open the certificate\'s details in the phone\'s Settings. '
+  + 'Compare all 32 pairs of its SHA-256 fingerprint with these:';
+// The time is over: the fingerprint is still there to compare.
 const COMPARE = 'Compare this SHA-256 fingerprint with the one in the phone\'s settings.';
-const WAITING = 'Waiting for the phone';
-const SEEN = 'A phone trusts the certificate.';
+const WAITING = 'Waiting for the phone to trust the certificate';
+const SEEN = 'A phone trusts the certificate. Now compare the numbers.';
 const CLOSED = 'The setup page has closed.';
 const ON = 'Own certificate: phones connect encrypted on this network. The Wi-Fi port is closed.';
 const UNUSABLE = {
@@ -61,11 +70,13 @@ function inLines(fingerprint) {
 // staying would have.
 let differed = null; // {tag}
 
-export function createOwn({ api, product, onRender, onError, onTailscale, onSwitching, onSwitched }) {
+export function createOwn({
+  api, product, onRender, onError, onTailscale, onSwitching, onSwitched, onConnect,
+}) {
   let alive = true;
   let view = null; // the last OwnView; null until the program was asked
   let step = null; // 'choice' or 'plan', while nothing is set up
-  let adding = false; // "Set up another phone", while the mode is on
+  let adding = false; // "Install the certificate on another phone", while the mode is on
   let message = ''; // what the program says has failed
   let asked = 0; // so that a late answer to an earlier question is dropped
   let pollTimer = 0;
@@ -165,7 +176,8 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
   }
 
   // Sends one action. then runs if it was answered, also after the page is left.
-  async function act(what, then) {
+  // connect says that a pairing code is wanted if the mode is then on.
+  async function act(what, then, connect = false) {
     const switches = what === 'switch' || what === 'off';
     disable();
     stop();
@@ -189,6 +201,7 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
     }
     if (switches) onSwitched();
     onRender();
+    if (connect && next?.state === 'on' && !next.message) onConnect();
   }
 
   const off = () => act('off', () => { differed = null; });
@@ -230,6 +243,7 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
         '. The key that signs it is destroyed right away.'),
       el('li', {}, 'You install it once on each phone. Android then says the network may be monitored, '
         + 'as for any certificate you add yourself.'),
+      el('li', {}, 'Phones that are connected now show a notice that leads to the steps.'),
       el('li', {}, 'While you do that, a page with the certificate is open on port 47804, '
         + 'for 15 minutes at most.'),
       el('li', {}, 'Nothing changes for your phones until you click Switch. '
@@ -245,13 +259,14 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
     return [[
       el('p', {}, ON),
       view.address ? el('p', { class: 'address' }, view.address) : null,
-      el('p', { class: 'dim' },
-        `Certificate ${view.tag}, valid until ${ends}. A phone that has it only needs Show code.`),
+      el('p', { class: 'dim' }, `Certificate ${view.tag}, valid until ${ends}.`),
+      el('p', {}, `A phone that already has certificate ${view.tag} only needs Show code, `
+        + 'also if it was removed here. Don\'t install it again.'),
       view.ends - Date.now() <= LAST_DAYS
         ? el('p', {}, `The certificate ends on ${ends}. To make a new one, go back to Wi-Fi and set it up again.`)
         : null,
     ], [
-      button('Set up another phone', () => act('open', () => { adding = true; })),
+      button('Install the certificate on another phone', () => act('open', () => { adding = true; })),
       goBack(off),
     ]];
   }
@@ -297,6 +312,31 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
     }
   }
 
+  // What to do on the phone, which depends on its system.
+  function installSteps(phone) {
+    if (!phone) return el('p', { class: 'dim' }, NOT_OPENED);
+    const steps = phone === 'iphone' ? [
+      'On the setup page, tap Download certificate. If Safari asks, choose Allow.',
+      'Within 8 minutes, open Settings, tap Profile Downloaded, then Install.',
+      ['Open General, About, Certificate Trust Settings, and turn on ', listed(view.tag), '.'],
+    ] : [
+      'On the setup page, tap Download certificate, then Keep.',
+      'Open the phone\'s Settings, search for "CA certificate", tap it, then Install anyway.',
+      ['Enter the phone\'s screen lock and choose ', el('code', {}, view.setup.file), '.'],
+    ];
+    return el('ul', {}, steps.map((step) => el('li', {}, step)));
+  }
+
+  // Where to find the fingerprint. An unknown phone is told as an Android.
+  function compareText(phone) {
+    if (phone === 'iphone') return [COMPARE_IPHONE];
+    return [
+      'In the phone\'s Settings, search for "Trusted credentials", open User and tap ',
+      ...listed(view.tag),
+      '. Compare all 32 pairs of its SHA-256 fingerprint with these:',
+    ];
+  }
+
   // The open setup. It is built once and then updated in place, so that asking
   // every second keeps the focus and announces only what changes.
   function buildSetup() {
@@ -304,18 +344,26 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
     const code = el('img', { alt: '', width: 240, height: 240 });
     const address = el('p', { class: 'address' });
     const left = el('p', { class: 'dim' });
+    const opened = el('p', { role: 'status' });
+    const intro = el('p', {}, INSTALL);
+    const install = el('li', {}, intro);
+    const compare = el('p', {});
     const fingerprint = el('p', { class: 'fingerprint' });
     const status = el('p', { role: 'status' });
     const list = el('ol', {},
-      el('li', {}, el('p', {}, SCAN), code, address, left),
-      el('li', {}, el('p', {}, COMPARE), fingerprint),
+      el('li', {}, el('p', {}, SCAN), code, address, left, opened),
+      install,
+      el('li', {}, compare, fingerprint),
       el('li', {}, status));
-    const confirm = button('Numbers match, switch now',
-      () => act('switch', () => { differed = null; }));
-    const buttons = state === 'on'
-      ? [button('Done', () => act('done', () => { adding = false; })), button('Numbers differ', differ)]
-      : [confirm, button('Numbers differ', differ),
-        button('Cancel', () => act('cancel', () => { differed = null; }))];
+    const added = () => { adding = false; };
+    const confirm = state === 'on'
+      ? button('Numbers match, show code', () => act('done', added, true))
+      : button('Numbers match, switch now', () => act('switch', () => { differed = null; }, true));
+    const buttons = [confirm, button('Numbers differ', differ),
+      state === 'on'
+        ? button('Cancel', () => act('done', added))
+        : button('Cancel', () => act('cancel', () => { differed = null; }))];
+    let system; // the phone's system that the texts are for
 
     const say = (target, value) => {
       if (target.textContent !== value) target.textContent = value;
@@ -327,7 +375,14 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
     }
 
     function update() {
-      const { url, qr, seen } = view.setup;
+      const { url, qr, seen, phone } = view.setup;
+      if (phone !== system) {
+        system = phone;
+        opened.textContent = phone ? OPENED : NO_LOAD;
+        opened.className = phone ? '' : 'dim';
+        install.replaceChildren(intro, installSteps(phone));
+        compare.replaceChildren(...compareText(phone));
+      }
       const source = `data:image/svg+xml,${encodeURIComponent(qr)}`;
       if (code.getAttribute('src') !== source) code.src = source;
       say(address, url);
@@ -391,6 +446,8 @@ export function createOwn({ api, product, onRender, onError, onTailscale, onSwit
     get shown() { return screen() !== null; },
     // Whether pairing and the phones are hidden.
     get guided() { return GUIDED.includes(screen()); },
+    // Whether the mode is on.
+    get on() { return view?.state === 'on'; },
     choose() {
       step = 'choice';
       message = '';
