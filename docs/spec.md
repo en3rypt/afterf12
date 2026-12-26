@@ -709,3 +709,847 @@ The UI can be tried against fake data before M1 with `make mock`.
 - **Budgets:** binary under 10 MB (`-trimpath -ldflags "-s -w"`); phone page files under 50 KB in total before compression, excluding app icons; idle CPU under 0.1% over 5 minutes with no phone and under 1% with one connected; memory under 60 MB.
 - **Security review** of `auth`, `httpd`, `claude`, `claudecli` before M4.
 
+
+---
+
+## 10. Foundation details
+
+Where this section conflicts with sections 1–9, this section wins.
+
+### 10.0 Corrections to earlier sections
+
+| # | Correction | Why |
+|---|---|---|
+| A | Platform composition moves out of `internal/platform`. `internal/platform/darwin.go` and `windows.go` become `internal/native/native_darwin.go` and `internal/native/native_windows.go` | `osx/*` imports `platform`, so `platform` importing `osx/*` would be an import cycle |
+| B | mockdeck uses **two ports**: phone `127.0.0.1:47900`, admin `127.0.0.1:47901` | Same URL paths as the real servers, so files need no changes |
+| C | `/ping` returns an extra `"local":"name.local"` (or `""`) | The phone page otherwise cannot know which `.local` name to try |
+| D | `hello` gains `"host":"MacBook"` (`Hostname()` without `.local`; `"your computer"` if empty) | Needed for "Can't reach …" |
+| E | `layout` gains `"followApp":true` | The phone needs it to choose a profile |
+| F | Key IDs are unique across the **whole config**, not per list | `/api/press` sends only `keyId` |
+| G | The admin server also serves `GET /icon/{hash}.png`, no auth | `<img>` cannot send a header |
+| H | `POST /admin/claude/plan` returns an extra `"id"`; install takes `{"planId"}` | Guarantees that what was shown is what is written |
+| I | New shared file `web/shared/press.js` | Tap and hold are needed by both U1 and U2 |
+| J | Vector page is `http://127.0.0.1:47901/vectors.html` and does not ship | It lives in `cmd/mockdeck` |
+| K | QR SVG is shown with `img.src = 'data:image/svg+xml,' + encodeURIComponent(qr)` | `innerHTML` is banned |
+| L | F1 also creates `cmd/brandinfo`, `cmd/deck/main.go` (placeholder), `internal/native`, `internal/osx/*/doc.go`, `test/e2e/doc.go` | Keeps every build green before later tasks |
+
+**Ownership after F1:** I1 takes `cmd/deck` and `internal/native/native_darwin.go`. D1–D3 take their `internal/osx/*` folder including `doc.go`. T1 takes `test/e2e`. U1 and U3 take their `index.html`. All other F1 files are frozen.
+
+### 10.1 `internal/brand/brand.go`
+
+```go
+package brand
+
+const (
+	Name        = "Sidekey"             // shown to users; also the config and cache folder name
+	ID          = "sidekey"             // file names, log prefix
+	BundleID    = "local.sidekey"       // app bundle
+	LaunchAgent = "local.sidekey.agent" // LaunchAgent label
+	Version     = "0.1.0"
+)
+```
+
+`cmd/brandinfo/main.go` prints exactly these lines, for shell `eval`:
+
+```
+NAME='Sidekey'
+ID='sidekey'
+BUNDLE_ID='local.sidekey'
+LAUNCH_AGENT='local.sidekey.agent'
+VERSION='0.1.0'
+```
+
+### 10.2 `go.mod`
+
+```
+module deck
+
+go 1.27
+```
+
+No `toolchain` line, no `require`, no `go.sum`. Do not use `encoding/json/v2` or `jsontext`.
+
+### 10.3 `internal/model`
+
+Files: `model.go` (helpers), `config.go`, `wire.go`, `requests.go`, `admin.go`, `hook.go`, `model_test.go`.
+
+**Rules**
+- JSON names are exactly those in the tags below. Times are Unix milliseconds in `int64`.
+- Tagged unions are **one flat struct** with a `Type` field and every variant's fields as `omitempty`. No interfaces, no custom unmarshalling. `store.Validate` (task A2) checks that each type has its required fields and no others.
+- All slices use `List[T]`, so an empty list is always `[]` and never `null`.
+- `model` holds no validation beyond `ValidID`.
+
+```go
+// model.go
+type List[T any] []T
+func (l List[T]) MarshalJSON() ([]byte, error) // nil → []; else json.Marshal([]T(l))
+func ValidID(s string) bool                    // ^[a-z0-9_-]{1,32}$
+func NewID(prefix string) string               // prefix + "_" + 16 hex chars, crypto/rand
+func NewToken(n int) string                    // n random bytes, base64url without padding
+func Ms(t time.Time) int64                     // UnixMilli
+func DecodeStrict(r io.Reader, v any) error    // DisallowUnknownFields; error on trailing data
+var Symbols = []string{...}                    // the 26 names of 4.9, in that order
+```
+
+`DecodeStrict` is used for `config.json`, `devices.json` and every phone and admin request body. Hook input is decoded with plain `json.Unmarshal`, so unknown fields are ignored.
+
+```go
+// config.go
+const (
+	ConfigVersion = 1
+	MaxProfiles = 8; MaxPages = 10; MaxMacros = 64; MaxSteps = 30; SlotsPerPage = 24
+)
+type Config struct {
+	Version  int           `json:"version"`
+	Settings Settings      `json:"settings"`
+	Projects List[Project] `json:"projects"`
+	Prompts  List[Prompt]  `json:"prompts"`
+	Profiles List[Profile] `json:"profiles"`
+	Macros   List[Macro]   `json:"macros"`
+}
+type Settings struct {
+	Port       int            `json:"port"`
+	AdminPort  int            `json:"adminPort"`
+	FollowApp  bool           `json:"followApp"`
+	KeepAwake  bool           `json:"keepAwake"`
+	ExtraHosts List[string]   `json:"extraHosts"`
+	Claude     ClaudeSettings `json:"claude"`
+}
+type ClaudeSettings struct {
+	Hold       string `json:"hold"`       // HoldRace | HoldHandoff
+	ClaudePath string `json:"claudePath"` // "" = find on PATH
+}
+type Project struct { ID string `json:"id"`; Name string `json:"name"`; Path string `json:"path"` }
+type Prompt  struct { ID string `json:"id"`; Name string `json:"name"`; Text string `json:"text"` }
+type Profile struct {
+	ID    string       `json:"id"`
+	Name  string       `json:"name"`
+	Apps  List[string] `json:"apps"`
+	Pages List[Page]   `json:"pages"`
+}
+type Page struct {
+	ID   string    `json:"id"`
+	Name string    `json:"name"`
+	Kind string    `json:"kind"` // PageKeys | PageSessions
+	Keys List[Key] `json:"keys"`
+}
+type Key struct {
+	ID     string `json:"id"`
+	Slot   int    `json:"slot"`
+	Label  string `json:"label"`
+	Icon   Icon   `json:"icon"`
+	Hold   bool   `json:"hold"`
+	Action Action `json:"action"`
+}
+type Icon struct {
+	Type  string `json:"type"`            // IconAuto | IconApp | IconSymbol | IconText
+	Value string `json:"value,omitempty"` // app ID | symbol name | 1–3 characters
+}
+type Action struct {
+	Type     string `json:"type"`
+	App      string `json:"app,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Macro    string `json:"macro,omitempty"`
+	Op       string `json:"op,omitempty"`
+	Text     string `json:"text,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Page     string `json:"page,omitempty"`    // page ID in the same profile
+	Profile  string `json:"profile,omitempty"`
+	Project  string `json:"project,omitempty"`
+	Prompt   string `json:"prompt,omitempty"`  // claude.prompt: prompt ID. claude.new: literal text
+	Mode     string `json:"mode,omitempty"`    // terminal | background
+}
+type Macro struct {
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Project string     `json:"project,omitempty"`
+	Icon    Icon       `json:"icon"`
+	Steps   List[Step] `json:"steps"`
+}
+type Step struct {
+	Type       string `json:"type"`
+	Label      string `json:"label,omitempty"`
+	TimeoutMs  int    `json:"timeoutMs,omitempty"`  // 0 = default
+	OnError    string `json:"onError,omitempty"`    // "" = stop
+	App        string `json:"app,omitempty"`
+	Wait       string `json:"wait,omitempty"`       // "" = none
+	Path       string `json:"path,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Script     string `json:"script,omitempty"`
+	Cwd        string `json:"cwd,omitempty"`
+	Detach     bool   `json:"detach,omitempty"`
+	UnlessPort int    `json:"unlessPort,omitempty"`
+	Port       int    `json:"port,omitempty"`
+	Ms         int    `json:"ms,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Op         string `json:"op,omitempty"`
+	Value      *bool  `json:"value,omitempty"`      // nil = toggle
+	Project    string `json:"project,omitempty"`
+	Prompt     string `json:"prompt,omitempty"`     // literal text
+	Mode       string `json:"mode,omitempty"`
+}
+type Device struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Key       string `json:"key"` // base64url device key; never leaves the store and auth
+	CreatedAt int64  `json:"createdAt"`
+	LastSeen  int64  `json:"lastSeen"`
+}
+```
+
+String constants, in `config.go`:
+
+| Group | Names = values |
+|---|---|
+| Hold | `HoldRace="race"`, `HoldHandoff="handoff"` |
+| Page | `PageKeys="keys"`, `PageSessions="sessions"` |
+| Icon | `IconAuto="auto"`, `IconApp="app"`, `IconSymbol="symbol"`, `IconText="text"` |
+| Action | `ActApp="app"`, `ActURL="url"`, `ActMacro="macro"`, `ActSystem="system"`, `ActClipboard="clipboard"`, `ActShortcut="shortcut"`, `ActPage="page"`, `ActProfile="profile"`, `ActClaudeApprovals="claude.approvals"`, `ActClaudeNew="claude.new"`, `ActClaudePrompt="claude.prompt"`, `ActInputKeys="input.keys"`, `ActInputText="input.text"` |
+| Op | `OpVolumeUp="volume.up"`, `OpVolumeDown="volume.down"`, `OpVolumeMute="volume.mute"`, `OpMicMute="mic.mute"`, `OpLock="lock"` |
+| Step | `StepAppOpen="app.open"`, `StepPathOpen="path.open"`, `StepURLOpen="url.open"`, `StepShell="shell"`, `StepWaitPort="wait.port"`, `StepWaitHTTP="wait.http"`, `StepWaitApp="wait.app"`, `StepDelay="delay"`, `StepClipboard="clipboard.set"`, `StepShortcut="shortcut.run"`, `StepSystem="system"`, `StepClaudeNew="claude.new"` |
+| Wait | `WaitNone="none"`, `WaitRunning="running"`, `WaitFront="front"` |
+| OnError | `OnErrorStop="stop"`, `OnErrorContinue="continue"` |
+| Mode | `ModeTerminal="terminal"`, `ModeBackground="background"` |
+
+```go
+// wire.go: server → phone
+type Hello struct {
+	Inst      string      `json:"inst"`
+	Name      string      `json:"name"`
+	Host      string      `json:"host"`
+	OS        string      `json:"os"`
+	Version   string      `json:"version"`
+	Now       int64       `json:"now"`
+	Device    HelloDevice `json:"device"`
+	KeepAwake bool        `json:"keepAwake"`
+}
+type HelloDevice struct { ID string `json:"id"`; Name string `json:"name"` }
+type Layout struct {
+	Rev       int               `json:"rev"`
+	FollowApp bool              `json:"followApp"`
+	Profiles  List[ProfileView] `json:"profiles"`
+	Prompts   List[PromptView]  `json:"prompts"`
+}
+type ProfileView struct { ID string `json:"id"`; Name string `json:"name"`; Apps List[string] `json:"apps"`; Pages List[PageView] `json:"pages"` }
+type PageView    struct { ID string `json:"id"`; Name string `json:"name"`; Kind string `json:"kind"`; Keys List[KeyView] `json:"keys"` }
+type PromptView  struct { ID string `json:"id"`; Name string `json:"name"` }
+type KeyView struct {
+	ID    string   `json:"id"`
+	Slot  int      `json:"slot"`
+	Label string   `json:"label"`
+	Icon  IconView `json:"icon"`
+	Kind  string   `json:"kind"` // an Act* value
+	Ref   string   `json:"ref"`
+	Hold  bool     `json:"hold"`
+}
+type IconView struct { App string `json:"app,omitempty"`; Symbol string `json:"symbol,omitempty"`; Text string `json:"text,omitempty"` } // exactly one set
+type State struct {
+	Rev      int           `json:"rev"`
+	Front    string        `json:"front"`
+	Running  List[string]  `json:"running"`
+	Audio    AudioState    `json:"audio"`
+	Claude   ClaudeState   `json:"claude"`
+	Sessions List[Session] `json:"sessions"`
+	Runs     List[Run]     `json:"runs"`
+}
+type AudioState  struct { Volume int `json:"volume"`; Muted bool `json:"muted"`; MicMuted bool `json:"micMuted"`; HasMic bool `json:"hasMic"` }
+type ClaudeState struct { Installed bool `json:"installed"`; Roster string `json:"roster"` } // ok | unavailable | off
+type Session struct {
+	ID        string `json:"id"`
+	Slot      int    `json:"slot"` // global, from 0; page index = slot / 24
+	Name      string `json:"name"`
+	Project   string `json:"project"`
+	Kind      string `json:"kind"`   // interactive | background
+	Status    string `json:"status"` // St* below
+	StartedAt int64  `json:"startedAt"`
+	Stopping  bool   `json:"stopping"`
+	CanStop   bool   `json:"canStop"`
+}
+type Run struct {
+	ID      string `json:"id"`
+	MacroID string `json:"macroId"`
+	Status  string `json:"status"` // Run* below
+	Step    int    `json:"step"`   // 1-based; 0 before the first step
+	Steps   int    `json:"steps"`
+	Label   string `json:"label"`
+	Error   string `json:"error,omitempty"` // short, for the key
+	EndedAt int64  `json:"endedAt,omitempty"`
+}
+type RunDetail struct {
+	ID       string       `json:"id"`
+	Status   string       `json:"status"`
+	Error    string       `json:"error"`
+	ExitCode *int         `json:"exitCode"` // null if no shell step ended
+	Tail     List[string] `json:"tail"`
+}
+type Approvals struct { Rev int `json:"rev"`; Items List[Approval] `json:"items"` }
+type Approval struct {
+	ID        string             `json:"id"`
+	SessionID string             `json:"sessionId"`
+	Session   string             `json:"session"`
+	Project   string             `json:"project"`
+	Kind      string             `json:"kind"` // tool | question | plan
+	Tool      string             `json:"tool"`
+	Title     string             `json:"title"`
+	Body      string             `json:"body"`
+	BodyKind  string             `json:"bodyKind"` // command | diff | text | json
+	Cwd       string             `json:"cwd"`
+	Reason    string             `json:"reason"`
+	Tier      string             `json:"tier"` // tap | hold
+	Truncated bool               `json:"truncated"`
+	Always    List[AlwaysChoice] `json:"always"`
+	Questions List[Question]     `json:"questions,omitempty"`
+	Agent     string             `json:"agent,omitempty"`
+	CreatedAt int64              `json:"createdAt"`
+	ExpiresAt int64              `json:"expiresAt"`
+}
+type AlwaysChoice struct { Index int `json:"index"`; Label string `json:"label"` }
+type Question     struct { Question string `json:"question"`; Header string `json:"header"`; Multi bool `json:"multi"`; Options List[Option] `json:"options"` }
+type Option       struct { Label string `json:"label"`; Description string `json:"description"` }
+```
+
+`KeyView.Ref`: `app` → app ID; `macro` → macro ID; `system` → op; `page` → page ID; `profile` → profile ID; `claude.prompt` → prompt ID; every other kind → `""`.
+
+Diff body format: each line starts with `-`, `+` or a space; first line is the file path prefixed by `@ `.
+
+Constants in `wire.go`:
+- `StApproval="approval"`, `StQuestion="question"`, `StWaiting="waiting"`, `StBusy="busy"`, `StDone="done"`, `StFailed="failed"`, `StIdle="idle"`
+- `RunRunning="running"`, `RunOK="ok"`, `RunFailed="failed"`, `RunCancelled="cancelled"`
+- `KindTool="tool"`, `KindQuestion="question"`, `KindPlan="plan"`
+- `BodyCommand="command"`, `BodyDiff="diff"`, `BodyText="text"`, `BodyJSON="json"`
+- `TierTap="tap"`, `TierHold="hold"`
+- `EvHello="hello"`, `EvLayout="layout"`, `EvState="state"`, `EvApprovals="approvals"`
+
+```go
+// requests.go: phone API
+type PingResponse struct { OK bool `json:"ok"`; Inst string `json:"inst"`; Local string `json:"local"`; Now int64 `json:"now"` }
+type PairRequest  struct { PairID string `json:"pairId"`; Name string `json:"name"` }
+type PairResponse struct { DeviceID string `json:"deviceId"`; Name string `json:"name"`; Inst string `json:"inst"` }
+type PressRequest struct { RID string `json:"rid"`; KeyID string `json:"keyId"`; Held bool `json:"held"` }
+type ActionResponse struct { Status string `json:"status"`; RunID string `json:"runId,omitempty"`; Message string `json:"message,omitempty"` } // ok | started | busy
+type Decision struct {
+	Choice     string            `json:"decision"` // allow | always | deny | answer | release
+	Held       bool              `json:"held"`
+	Interrupt  bool              `json:"interrupt,omitempty"`
+	Message    string            `json:"message,omitempty"` // deny only, at most 500 characters
+	Suggestion *int              `json:"suggestion,omitempty"` // AlwaysChoice.Index
+	Answers    map[string]string `json:"answers,omitempty"`
+}
+type ApprovalRequest struct { RID string `json:"rid"`; ID string `json:"id"`; Decision } // embedded, flattened
+type SessionRequest  struct { RID string `json:"rid"`; SessionID string `json:"sessionId"`; Op string `json:"op"`; Held bool `json:"held"`; PromptID string `json:"promptId,omitempty"` }
+type CancelRequest   struct { RID string `json:"rid"`; RunID string `json:"runId"` }
+type UnpairRequest   struct { RID string `json:"rid"` }
+type ErrorResponse   struct { Error string `json:"error"`; Message string `json:"message"`; Path string `json:"path,omitempty"`; Now int64 `json:"now,omitempty"` }
+```
+
+Error codes and HTTP status, constants `ErrAuth` and so on:
+
+| Code | Status | | Code | Status |
+|---|---|---|---|---|
+| `auth` | 401 | | `conflict` | 409 |
+| `clock` | 401 | | `invalid` | 400 (422 for config) |
+| `forbidden` | 403 | | `limited` | 429 |
+| `notfound` | 404 | | `unsupported` | 501 |
+| `hold` | 409 | | `failed` | 500 |
+| `gone` | 410 | | | |
+
+A running macro pressed again is `200 {"status":"busy"}`, not an error; the `busy` error code of 3.5 is dropped.
+
+```go
+// admin.go
+type LoginRequest  struct { Code string `json:"code"` }
+type LoginResponse struct { Token string `json:"token"` }
+type ConfigEnvelope struct { Rev int `json:"rev"`; Config Config `json:"config"` }
+type RevResponse   struct { Rev int `json:"rev"` }
+type AppView       struct { ID string `json:"id"`; Name string `json:"name"`; Icon string `json:"icon"`; Pinned bool `json:"pinned"` }
+type PathInfo      struct { Exists bool `json:"exists"`; Dir bool `json:"dir"` }
+type PairOffer     struct { PairID string `json:"pairId"`; URL string `json:"url"`; QR string `json:"qr"`; ExpiresAt int64 `json:"expiresAt"` }
+type PairStatus    struct { Status string `json:"status"`; Device *DeviceView `json:"device,omitempty"` } // waiting | paired | expired
+type DeviceView    struct { ID string `json:"id"`; Name string `json:"name"`; CreatedAt int64 `json:"createdAt"`; LastSeen int64 `json:"lastSeen"`; Online bool `json:"online"` }
+type RenameRequest struct { Name string `json:"name"` }
+type MacroRunRequest struct { MacroID string `json:"macroId"` }
+type MacroRunView  struct { Run Run `json:"run"`; Detail RunDetail `json:"detail"` }
+type ClaudeScope   struct { Scope string `json:"scope"`; Dir string `json:"dir,omitempty"` } // user | project
+type ClaudeStatus  struct { Found bool `json:"found"`; Version string `json:"version"`; Installed bool `json:"installed"`; Foreign List[string] `json:"foreign"`; Policy string `json:"policy"`; Hold string `json:"hold"` }
+type ClaudePlan    struct { ID string `json:"id"`; Path string `json:"path"`; Added List[string] `json:"added"`; After string `json:"after"` }
+type InstallRequest struct { PlanID string `json:"planId"` }
+type InstallResponse struct { Backup string `json:"backup"` }
+type UninstallResponse struct { Removed int `json:"removed"` }
+type SystemInfo    struct { Login bool `json:"login"`; Addresses List[string] `json:"addresses"`; Version string `json:"version"` }
+type SystemUpdate  struct { Login bool `json:"login"` }
+```
+
+`GET /admin/macro/run?id=` returns `MacroRunView`. `POST /admin/macro/run` returns `ActionResponse`; `/cancel` takes `{"runId"}` as `AdminCancel struct{ RunID string "runId" }`. `DELETE` and `PATCH` on devices return `{"status":"ok"}`.
+
+```go
+// hook.go: payload from Claude Code, owned by model (used by internal/claude and cmd/fakehook)
+type HookInput struct {
+	SessionID        string             `json:"session_id"`
+	Cwd              string             `json:"cwd"`
+	HookEventName    string             `json:"hook_event_name"`
+	PermissionMode   string             `json:"permission_mode,omitempty"`
+	ToolName         string             `json:"tool_name,omitempty"`
+	ToolInput        json.RawMessage    `json:"tool_input,omitempty"`
+	Suggestions      []PermissionUpdate `json:"permission_suggestions,omitempty"`
+	AgentID          string             `json:"agent_id,omitempty"`
+	AgentType        string             `json:"agent_type,omitempty"`
+	Prompt           string             `json:"prompt,omitempty"`
+	NotificationType string             `json:"notification_type,omitempty"`
+	Message          string             `json:"message,omitempty"`
+	Reason           string             `json:"reason,omitempty"`
+	Source           string             `json:"source,omitempty"`
+	Error            string             `json:"error,omitempty"`
+	BackgroundTasks  []json.RawMessage  `json:"background_tasks,omitempty"`
+}
+type PermissionUpdate struct {
+	Type        string           `json:"type"`
+	Rules       []PermissionRule `json:"rules,omitempty"`
+	Behavior    string           `json:"behavior,omitempty"`
+	Mode        string           `json:"mode,omitempty"`
+	Directories []string         `json:"directories,omitempty"`
+	Destination string           `json:"destination,omitempty"`
+}
+type PermissionRule struct { ToolName string `json:"toolName"`; RuleContent string `json:"ruleContent,omitempty"` }
+```
+
+Not in `model`: reply JSON, `SessionEvent`, `Notifier`, `Options` (in `internal/claude`); roster `Entry`, `Plan` (in `internal/claudecli`); `ClaudeRunner`, `Env` (in `internal/macro`); `ValidationError` (in `internal/store`).
+
+Validation path syntax everywhere: `profiles[0].pages[1].keys[3].label`.
+
+### 10.4 Fixtures, `internal/model/testdata`
+
+The shapes below are complete. The coder does **not** read the online hooks reference. All JSON is 2-space indented. Fixed base time: `1798200000000`.
+
+**`events/`**
+- `hello.json`: inst `i_mock`, name `Sidekey`, host `MacBook`, os `macos`, version `0.1.0`, now base time, device `d_0123456789abcdef` / `iPhone`, keepAwake true.
+- `layout.json`: rev 1, followApp true, prompts `pr_test` "Run tests" and `pr_review` "Review changes", and two profiles:
+  - `main` "Main", apps `[]`, pages:
+    - `apps` "Apps", kind `keys`. Slots 0–19 are app keys `k_app0`…`k_app19` in the order of the fake's app list (10.5), icon `{"app":"/icon/<slug>.png"}`. Slots 20–23: `k_mic` "Mic" `mic` ref `mic.mute`; `k_voldn` "Quieter" `vol-down` ref `volume.down`; `k_volup` "Louder" `vol-up` ref `volume.up`; `k_lock` "Lock" `lock` ref `lock`; all kind `system`, hold false.
+    - `claude` "Claude", kind `sessions`, no keys.
+    - `macros` "Macros", kind `keys`:
+
+| Slot | ID | Label | Icon | Kind | Ref | Hold |
+|---|---|---|---|---|---|---|
+| 0 | `k_start` | Start web | symbol run | macro | `m_start` | true |
+| 1 | `k_test` | Run tests | symbol test | macro | `m_test` | false |
+| 2 | `k_fail` | Build | symbol terminal | macro | `m_fail` | false |
+| 3 | `k_push` | Push | symbol branch | macro | `m_push` | true |
+| 4 | `k_appr` | Approvals | symbol ask | claude.approvals | | false |
+| 5 | `k_new` | New session | symbol plus | claude.new | | false |
+| 6 | `k_prompt` | Run tests | symbol terminal | claude.prompt | `pr_test` | false |
+| 7 | `k_clip` | Address | symbol clip | clipboard | | false |
+| 8 | `k_url` | Local site | symbol link | url | | false |
+| 9 | `k_short` | Focus | symbol day | shortcut | | false |
+| 10 | `k_mute` | Mute | symbol vol-mute | system | `volume.mute` | false |
+| 11 | `k_text` | Deploy notes and changelog | text GO | url | | false |
+| 12 | `k_page` | Apps | symbol grid | page | `apps` | false |
+| 13 | `k_prof` | Meeting | symbol meet | profile | `meeting` | false |
+
+  - `meeting` "Meeting", apps `["us.zoom.xos"]`, one page `meet` "Meeting", kind `keys`, keys `k_m_mic` (slot 0, as `k_mic`), `k_m_lock` (slot 1, as `k_lock`).
+- `state.json`: rev 1, front `com.apple.Notes`, running Notes, Slack, Cursor, iTerm, audio 38/false/false/true, claude installed true and roster `ok`, runs `[]`, eight sessions `s_0`…`s_7` in slots 0–7, project in brackets: `s_0` "API refactor" (web) approval; `s_1` "Pick a framework" (web) question; `s_2` "Database migration" (backend) waiting; `s_3` "Flaky test hunt" (backend) busy, background; `s_4` "Docs update" (site) done; `s_5` "Deploy script" (infra) failed; `s_6` "Namespace allocation preview component" (typescript) idle; `s_7` "typescript-66" (typescript) busy with `stopping:true`. `canStop` true except `s_2`. `startedAt` = base − (8−slot)·60000.
+- `approvals.json`: `{"rev":1,"items":[]}`.
+
+**`approvals/`**, one `Approval` per file. Common: `sessionId` `s_0`, `session` "API refactor", `project` "web", `cwd` `/Users/me/Work/web`, `createdAt` base, `expiresAt` base+45000, `id` `a_<file name>`.
+
+| File | Kind, tool | Title | Body | Tier | Extras |
+|---|---|---|---|---|---|
+| `command-tap.json` | tool, Bash | Run a command | `npm test` | tap | reason "Run test suite"; always `[{0,"npm test"}]` |
+| `command-hold.json` | tool, Bash | Run a command | `rm -rf node_modules && npm install` | hold | reason "Reinstall dependencies"; always `[]` |
+| `command-long.json` | tool, Bash | Run a command | 60 lines `echo "step 1"`…`echo "step 60"` | hold | reason "Run setup steps" |
+| `diff.json` | tool, Edit | Edit a file | `@ src/server.ts`, 3 context lines, 2 `-`, 3 `+` | tap | always `[{0,"Allow edits in this session"}]` |
+| `mcp.json` | tool, `mcp__github__create_issue` | Use github: create_issue | indented JSON with title and body | hold | bodyKind json; agent "Explore" |
+| `truncated.json` | tool, Write | Create a file | `@ data.json` and 40 `+` lines | hold | truncated true |
+| `question-single.json` | question, AskUserQuestion | Question | `""` | tap | one question "Which framework?", header "Framework", options React / Component library, Vue / Progressive framework, Svelte / Compiled components |
+| `question-multi.json` | question, AskUserQuestion | Question | `""` | tap | two questions: the one above, and multi "Which checks?" with Lint, Types, Tests |
+| `plan.json` | plan, ExitPlanMode | Approve this plan | 25-line Markdown plan | tap | bodyKind text |
+
+Unless stated, reason and always are empty and bodyKind follows the tool (`command`, `diff`, `text`).
+
+**`config/`**
+- `default.json`: what the default layout produces from the fake's 20 pinned apps, with Claude found.
+- `full.json`: ports 47800/47901-style defaults from 3.7, projects `web` and `backend`, prompts as in the layout, the profiles and keys of `layout.json` as config (with real actions), macros `m_start` (5 steps: app.open Cursor, path.open, shell detach with `unlessPort` 3000, wait.port 3000, url.open), `m_test` (one shell step `npm test`), `m_fail` (one shell step `npm run build`), `m_push` (one shell step `git add -A && git commit -m "wip" && git push`). Settings `port` is 47800 and `adminPort` 47801.
+
+**`hooks/`**, one payload per file. Every file has `session_id` `11111111-1111-4111-8111-111111111111`, `transcript_path` `/tmp/t.jsonl`, `cwd` `/Users/me/Work/web`, `hook_event_name`, and `permission_mode` `default` except where the event lacks it (Notification, SessionStart, SessionEnd, StopFailure).
+
+| File | Added fields |
+|---|---|
+| `permission-bash.json` | tool_name Bash; tool_input command `npm test`, description "Run test suite"; suggestions: one `addRules` / allow / Bash `npm test` / `localSettings` |
+| `permission-bash-danger.json` | command `rm -rf node_modules`, description "Remove node_modules"; no suggestions |
+| `permission-edit.json` | Edit; file_path `/Users/me/Work/web/src/server.ts`, old_string, new_string, replace_all false; suggestion `setMode` / `acceptEdits` / `session` |
+| `permission-write.json` | Write; file_path `/Users/me/Work/web/notes.txt`, content |
+| `permission-mcp.json` | `mcp__github__create_issue`; title, body; `mcp_server` `{"name":"github","source":"user"}` |
+| `permission-question.json` | AskUserQuestion; `questions` with `question`, `header`, `options`, `multiSelect` |
+| `permission-plan.json` | ExitPlanMode; `plan`, `planFilePath` |
+| `permission-subagent.json` | as `permission-bash` plus `agent_id` `ag_1`, `agent_type` `Explore` |
+| `pre-tool-bash.json` | PreToolUse; Bash `npm test`; `tool_use_id` `toolu_1` |
+| `post-tool-bash.json` | PostToolUse; same input and ID; `tool_response` `{"stdout":"ok"}` |
+| `post-tool-failure.json` | PostToolUseFailure; same input and ID; `error` "exit 1" |
+| `prompt-submit.json` | UserPromptSubmit; `prompt` "Fix the tests" |
+| `stop.json` | Stop; `stop_hook_active` false, `last_assistant_message` "Done.", `background_tasks` [], `session_crons` [] |
+| `stop-failure.json` | StopFailure; `error` `rate_limit` |
+| `interrupt.json` | Interrupt; `source` user, `reason` stop, `via` terminal |
+| `notification-permission.json` | Notification; `message` "Claude needs your permission", `notification_type` `permission_prompt` |
+| `session-start.json` | SessionStart; `source` startup |
+| `session-end.json` | SessionEnd; `reason` other |
+
+**Tests in `model_test.go`:** events, approvals and config decode with `DecodeStrict`, re-encode and compare equal as generic JSON; hooks decode leniently with a non-empty `SessionID`; `List` nil encodes as `[]`; `ValidID` table; `NewID` passes `ValidID`; HMAC vectors of 3.4 computed with the stdlib directly in the test.
+
+### 10.5 `internal/platform`, `internal/platform/fake`, `internal/native`
+
+`platform.go`: exactly 3.2. `unsupported.go`:
+
+```go
+// Unsupported implements Platform. OS "", bools false, slices nil, everything else ErrUnsupported.
+// Run calls ready(noopUI{}) then waits for ctx. Subscribe, KeepResponsive do nothing.
+type Unsupported struct{}
+```
+
+`internal/native`, both files: `func New(dataDir string) (platform.Platform, error)`
+- `native_darwin.go` (F1 stub, replaced by I1): returns `nil, platform.ErrUnsupported`.
+- `native_windows.go`: embeds `platform.Unsupported`; `OS()` "windows"; `Hostname()` lower-case `os.Hostname()` + `.local`; `OpenURL` and `OpenPath` run `rundll32 url.dll,FileProtocolHandler <arg>` as separate arguments; `OpenPath` with a non-empty `appID` returns `ErrUnsupported`.
+
+**OS-specific code elsewhere** goes in `<name>_darwin.go` and `<name>_other.go` (`//go:build !darwin`). `internal/osx/{apps,audio,shell}/doc.go` contain only the package clause (`package apps`, `audio`, `shell`) with no build tag; all other files there are darwin-only.
+
+```go
+package fake
+
+type Call struct { Method string; Args []any }
+
+func New() *Fake                                   // implements platform.Platform; safe for concurrent use
+func (f *Fake) Calls() []Call                      // side-effect methods only, in order
+func (f *Fake) CallsTo(method string) []Call
+func (f *Fake) Reset()                             // clears calls and failures, keeps state
+func (f *Fake) Fail(method string, err error)      // every later call returns err; nil clears
+func (f *Fake) SetLaunchDelay(d time.Duration)     // OpenApp returns at once; running/front change after d
+func (f *Fake) SetRunning(ids ...string)           // emits AppsChanged
+func (f *Fake) SetFront(id string)                 // emits FrontChanged
+func (f *Fake) SetAudio(a platform.Audio)          // emits AudioChanged
+func (f *Fake) SetOwner(pid int, app platform.App, openCwd bool)
+func (f *Fake) Emit(k platform.EventKind)
+func (f *Fake) Menu() []platform.MenuItem
+func (f *Fake) Attention() bool
+func (f *Fake) ClickMenu(id string)                // calls onMenu; no-op before Run
+func Slug(name string) string                      // lower case, runs of non a-z0-9 → "-"
+func IconPNG(name string, px int) []byte           // see below
+```
+
+- Recorded: `OpenApp, OpenPath, OpenURL, SetVolume, SetMuted, SetMicMuted, Lock, SetClipboard, RunShortcut, KeepResponsive, SetLoginItem`. `Fail` works on any method that returns an error. Failed calls are still recorded.
+- `OpenApp`: unknown ID → `errors.New("app not found")`; else adds to running, sets front, emits both events. Setters update `Audio()` and emit `AudioChanged`; volume is clamped to 0–100.
+- `Run`: calls `ready(ui)`, stores `onMenu`, blocks until `ctx` ends, returns nil. Events are delivered synchronously to subscribers without holding the lock.
+- `OwnerApp` with an unknown pid → `errors.New("no owner app")`. `Hostname()` → `macbook.local`. `OS()` → `macos`. `QRMatrix` → 21×21, cell true when `fnv32a(text + row + "," + col) % 2 == 0`.
+- `IconPNG`: transparent, with a filled square from 5% to 95% of the size, colour `palette[fnv32a(name)%6]` from `#4C8BF5 #E5533D #37A66B #C9A227 #8F6AD8 #5B6470`. The method on `Fake` uses the app name found by path.
+- Initial state: running Notes, Slack, Cursor, iTerm; front Notes; audio 38, unmuted, mic on, has mic.
+- Pinned = the first 20 apps below; installed = all 24. Path is `/Applications/<Name>.app`.
+
+| # | Name, ID | # | Name, ID |
+|---|---|---|---|
+| 0 | Calendar `com.apple.iCal` | 12 | Obsidian `md.obsidian` |
+| 1 | Notes `com.apple.Notes` | 13 | Ghostty `com.mitchellh.ghostty` |
+| 2 | System Settings `com.apple.systempreferences` | 14 | Safari `com.apple.Safari` |
+| 3 | Terminal `com.apple.Terminal` | 15 | Mail `com.apple.mail` |
+| 4 | Activity Monitor `com.apple.ActivityMonitor` | 16 | Messages `com.apple.MobileSMS` |
+| 5 | iTerm `com.googlecode.iterm2` | 17 | Music `com.apple.Music` |
+| 6 | Zoom `us.zoom.xos` | 18 | Preview `com.apple.Preview` |
+| 7 | Spotify `com.spotify.client` | 19 | Reminders `com.apple.reminders` |
+| 8 | Slack `com.tinyspeck.slackmacgap` | 20 | Docker `com.docker.docker` |
+| 9 | Cursor `com.todesktop.230313mzl4w4u92` | 21 | Figma `com.figma.Desktop` |
+| 10 | Dia `company.thebrowser.dia` | 22 | Xcode `com.apple.dt.Xcode` |
+| 11 | Claude `com.anthropic.claudefordesktop` | 23 | TextEdit `com.apple.TextEdit` |
+
+### 10.6 `web/embed.go`
+
+```go
+package web
+
+import "embed"
+
+//go:embed shared phone admin
+var FS embed.FS
+```
+
+Everything under those three folders ships. No tests, notes or dev pages may be placed there.
+
+### 10.7 Static URLs
+
+| URL | Phone server | Admin server |
+|---|---|---|
+| `/` | `web/phone/index.html` | `web/admin/index.html` |
+| `/s/shared/<file>` | `web/shared/<file>` | same |
+| `/s/phone/<file>` | `web/phone/<file>` | 404 |
+| `/s/admin/<file>` | 404 | `web/admin/<file>` |
+| `/icon/<name>.png` | icon | icon |
+| `/favicon.ico`, `/sw.js`, anything else | 404 | 404 |
+
+- `index.html` is not served under `/s/`. No directory listings.
+- **References are absolute paths without scheme or host**, everywhere: `/s/shared/tokens.css`, `/s/phone/app.js`. Same-folder JS imports use `./net.js`; shared imports use `/s/shared/dom.js`. API calls use `/api/...`, `/ping`, `/admin/...`. The only full URL built in JS is the `.local` address in `pair.js`.
+- Types: `.html` `text/html; charset=utf-8`, `.css` `text/css; charset=utf-8`, `.js` `text/javascript; charset=utf-8`, `.mp4` `video/mp4`, `.png` `image/png`. Set explicitly, never sniffed.
+- Caching: HTML and `/s/*` are `Cache-Control: no-cache` with an `ETag` (first 16 hex of the SHA-256). `/s/phone/awake.mp4` must also support range requests (Safari needs them) and is not gzipped.
+- Placeholders replaced in the two `index.html` files only: `%NAME%`. JS reads the product name from `document.documentElement.dataset.name`.
+- Both servers send the CSP and headers of rule 13. When `Hostname()` is empty, `connect-src` is only `'self'`. The admin CSP never includes the `.local` host. **Inline `style` attributes and `<style>` are blocked**; JS may set `node.style.x`.
+- mockdeck applies the identical mapping, headers and `%NAME%` replacement, reading from disk on every request, `Cache-Control: no-store`, no gzip.
+
+### 10.8 `web/shared`
+
+**`tokens.css`** contains, in order:
+1. `:root{color-scheme:dark}` and the 12 colours of 4.1.
+2. `--font`, `--mono` (stacks of 4.1).
+3. Type as `font` shorthands: `--t-key:600 12px/14px var(--font)`, `--t-strip:600 13px/16px`, `--t-small:400 11px/14px`, `--t-body:400 16px/22px`, `--t-title:650 20px/26px`, `--t-button:650 18px/22px`, all with `var(--font)`; `--t-code:400 14px/20px var(--mono)`.
+4. `--s1:4px --s2:8px --s3:12px --s4:16px --s5:24px --s6:32px --s7:48px`, `--radius:6px`, `--lamp:3px`.
+5. `--d-release:120ms --d-sheet:160ms --d-close:120ms --hold:600ms`; under `prefers-reduced-motion: reduce`: release and close `80ms`, sheet `80ms`.
+6. Reset: `*,*::before,*::after{box-sizing:border-box}`; zero margin on `html,body,h1,h2,h3,p,ul,ol,figure`; `ul,ol{padding:0;list-style:none}`; `html{-webkit-text-size-adjust:100%}`; `body{background:var(--bg);color:var(--text);font:var(--t-body);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}`; `button,input,select,textarea{font:inherit;color:inherit;background:none;border:0;border-radius:0;padding:0;appearance:none}`; `button{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}`; `:focus-visible{outline:2px solid var(--text);outline-offset:-2px}`; `img,svg{display:block}`; `[hidden]{display:none!important}`.
+
+Phone-only touch rules (4.8) belong to U1's `app.css`, not here.
+
+**`sha256.js`** (synchronous, `Uint8Array` in and out)
+```js
+export function sha256(bytes)
+export function hmacSha256(key, bytes)
+export function hex(bytes)            // lower-case string
+export function utf8(str)             // Uint8Array, via TextEncoder
+```
+
+**`sign.js`**
+```js
+export function b64uEncode(bytes)     // string, no padding
+export function b64uDecode(str)       // Uint8Array; throws Error('bad base64url')
+export function randomNonce()         // 12 random bytes, encoded
+export function deriveKey(secretBytes, deviceId)               // Uint8Array(32)
+export function authHeader({id, key}, method, pathWithQuery, body, nowMs, nonce = randomNonce())
+// body is a string ('' for GET); returns 'v1 <id> <ts> <nonce> <hexsig>' for the X-Deck-Auth header
+```
+
+**`symbols.js`**
+```js
+export const SYMBOLS                  // {name: pathData} for the 26 symbols, order of 4.9
+export function symbol(name, size = 28) // <svg viewBox="0 0 24 24" aria-hidden="true"> with one <path>,
+                                      // fill none, stroke currentColor, 2, butt, miter; unknown name → 'warn'
+```
+A Go test in package `web` (`web/web_test.go`) checks that the names equal `model.Symbols`.
+
+**`dom.js`**
+```js
+export function el(tag, attrs = {}, ...kids)
+// attrs: 'class' → className; 'data-*' and 'aria-*' → setAttribute; on + Capital (onClick) → addEventListener;
+// true → empty attribute; false/null/undefined → skipped; other → setAttribute. 'style' throws.
+// kids: Node, string, number, nested arrays; null/false skipped.
+export function clear(node)           // removes all children, returns node
+export function newId(prefix)         // prefix + '_' + 16 hex
+export function clamp(n, lo, hi)
+```
+
+**`press.js`**
+```js
+export function attachPress(node, { onTap, onHold, onEarly, enabled = () => true, holdMs = 600 })
+// returns detach()
+```
+- `pointerdown` (primary button, `enabled()`): sets `data-press="down"`, or `"hold"` when `onHold` exists.
+- With `onHold`: after `holdMs` calls `onHold()` once, clears `data-press`, and ignores the release.
+- Release earlier with movement under 10 px: calls `onTap` if given, else `onEarly` if given.
+- Movement of 10 px or more, `pointercancel` or `lostpointercapture`: clears, calls nothing.
+- Pointer events are never captured by script, so the pager can take over the gesture.
+- Keyboard and screen readers arrive as a `click` with no pointer sequence in the last 700 ms: calls `onTap` if given; otherwise the first click calls `onEarly` and a second within 3 s calls `onHold`. All other clicks are ignored.
+- Prevents `contextmenu` on the node.
+- Styling is by attribute only: `[data-press]` and a CSS transition of `--hold` for the fill.
+
+### 10.9 Stubs and placeholders
+
+Entry-point contracts, extending section 5:
+```js
+mountApproval(root, {items, act, close}) → {update(items), destroy()}
+mountSession(root, {session, prompts, act, close}) → {update(session), destroy()}
+mount(root, {api, config, save}) → {update(config), destroy()}   // every admin page module
+act(path, body) → Promise<object>   // adds rid, signs, POSTs; rejects with {code, message}
+api.get(path), api.post(path, body), api.put(path, body), api.patch(path, body), api.del(path) → Promise<object>, same rejection, plus .path for 422
+save(config) → void                 // schedules the autosave; the shell owns rev, conflict and "Saved"
+close() → void
+```
+
+F1 creates only the files that another task's file imports:
+
+| Path | Stub content |
+|---|---|
+| `web/phone/approval.js` | `mountApproval`: shows the number of items as text and a Close button |
+| `web/phone/session.js` | `mountSession`: shows the session name and a Close button |
+| `web/phone/sheets.css` | empty, one comment |
+| `web/admin/layout.js`, `web/admin/macros.js` | `mount`: shows "Layout" / "Macros" as text |
+| `web/admin/layout.css`, `web/admin/macros.css` | empty, one comment |
+| `web/admin/starters.js` | `export const STARTERS = [];` |
+
+F1 does not create `phones.js`, `claude.js`, `settings.js` (U3 does) or any other U1 or U3 file.
+
+`web/phone/index.html` placeholder; U1 may change the body but keeps every head line:
+```html
+<!doctype html>
+<html lang="en" data-name="%NAME%">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="%NAME%">
+<title>%NAME%</title>
+<link rel="stylesheet" href="/s/shared/tokens.css">
+</head>
+<body><main id="app">%NAME%</main></body>
+</html>
+```
+U1 adds links to `/s/phone/app.css` and `/s/phone/sheets.css`, and `<script type="module" src="/s/phone/app.js"></script>`.
+
+`web/admin/index.html`: same head without the four mobile and theme lines, viewport `width=device-width,initial-scale=1`, body `<div id="app">%NAME%</div>`. U3 adds `/s/admin/admin.css`, `layout.css`, `macros.css` and `/s/admin/admin.js`.
+
+`cmd/deck/main.go` placeholder: prints `<Name> <Version>: not assembled yet` to stderr and exits 1. `test/e2e/doc.go`: `package e2e`.
+
+### 10.10 `cmd/mockdeck`
+
+Flags: `-phone 127.0.0.1:47900`, `-admin 127.0.0.1:47901`, `-web web`, `-data internal/model/testdata`. Run from the project root. On start it prints:
+```
+Phone:  http://127.0.0.1:47900/#p=p_mock.AAECAwQFBgcICQoLDA0ODw
+Admin:  http://127.0.0.1:47901/#c=mock
+Vectors: http://127.0.0.1:47901/vectors.html
+```
+Refuses to start if a fixture fails `DecodeStrict`. State is in memory and lost on exit. Bodies are decoded strictly; unknown fields → 400 `invalid`. It does not check `Host`, `Origin` or signatures, but a missing `X-Deck-Auth` header on `/api/*` → 401 `auth`. All actions answer after 300 ms.
+
+**Phone**
+
+| Endpoint | Behaviour |
+|---|---|
+| `/ping` | inst `i_mock`, local `""`, real time |
+| `POST /api/pair` | `p_mock` → device `d_0123456789abcdef`, name as sent (repeatable). `p_expired` → 410 `gone`. Other → 401 |
+| `GET /api/events` | `hello` (real `now`), `layout`, `state`, `approvals`; then each changed section. Heartbeat `: hb` every 15 s |
+| `POST /api/press` | Unknown key → 404. Hold key without `held` → 409 `hold`. `app` → added to running, becomes front. `system` → changes audio (volume ±6, mutes toggle; lock does nothing). `macro` → `started` and a simulated run; already running → `busy`. `url`, `clipboard`, `shortcut`, `claude.new` → `ok`. `page`, `profile`, `claude.approvals`, `claude.prompt` → 400 (handled on the phone) |
+| `POST /api/approval` | Unknown → 410. `allow` or `always` on tier hold, or any `always`, without `held` → 409. `allow` or `always` when truncated → 400. `answer` without `answers` → 400. Otherwise removes the item, returns `ok` |
+| `POST /api/session` | Unknown → 404. `stop` without `held` → 409, else `stopping:true`, then status `idle` after 3 s. `ack` → `done` becomes `idle`. `prompt` → message "Copied. Paste it in the session." `jump` → `ok` |
+| `POST /api/run/cancel` | Run becomes `cancelled` |
+| `GET /api/run` | Detail of that run; failed runs have error "Exit code 1", exitCode 1, tail of 20 lines `line 1`…`line 20` |
+| `POST /api/unpair` | `ok`, closes that stream |
+
+**Simulated run:** steps = number of steps in `config/full.json`, 800 ms each, labels "Step 1"…, ends `ok`. `m_test` takes 3 s. `m_fail` fails after 1.5 s with "Exit code 1". Finished runs stay until the next run of that macro.
+
+**Session link:** when an approval exists for a session its status is `approval` or `question`; when its last one goes, `busy`. At start `s_0` and `s_1` therefore show `busy` until an approval is injected.
+
+**Admin**
+
+| Endpoint | Behaviour |
+|---|---|
+| `POST /admin/login` | Any non-empty code → token `mock` |
+| all others | Missing Bearer token → 401; value not checked |
+| `GET /admin/config` | `config/full.json`, rev 1 |
+| `PUT /admin/config` | Rev mismatch → 409 `conflict`. Empty profile name → 422 path `profiles[i].name`, "Enter a name". Empty shell script → 422 path `macros[i].steps[j].script`, "Enter a script". Else rev+1. **The phone layout does not change**; it always replays the fixture |
+| `GET /admin/apps` | The fake's 24 apps, pinned flag for the first 20, icon `/icon/<slug>.png` |
+| `GET /admin/path` | Real `os.Stat` |
+| `POST /admin/pair` | New `pairId`, a URL of the real form with IP `192.168.0.10`, QR drawn from the fake matrix, expiry in 2 min |
+| `GET /admin/pair` | `waiting` for 5 s, then `paired` and a device "iPhone" is added; `expired` after 2 min; unknown → 404 |
+| devices | Starts with "iPhone" (`d_0123456789abcdef`, online) and "Old Android" (`d_fedcba9876543210`, offline, last seen 3 days ago). Rename and delete work; empty name → 400 |
+| macro run, cancel, status | Same simulated run as the phone |
+| `GET /admin/claude` | found true, version `2.1.358`, foreign `["Logi Options+"]`, policy `ok`, hold from config |
+| plan, install, uninstall | Plan: path `~/.claude/settings.json` or `<dir>/.claude/settings.local.json` as text only, `added` = the 11 event names of 3.9, `after` = a short sample JSON. Install with that `planId` → backup path, installed true. Unknown `planId` → 409. Uninstall → removed 11. **Never touches a file** |
+| `/admin/system` | login false, addresses `["192.168.0.10","macbook.local"]`, version from brand; PUT updates login |
+| `/vectors.html`, `/vectors.js` | From `cmd/mockdeck/static/` (embedded); shows PASS or FAIL per vector of 3.4 and sets `document.title` to `PASS` or `FAIL` |
+
+(3.9 lists 12 hook events by name: PermissionRequest, PreToolUse, PostToolUse, PostToolUseFailure, UserPromptSubmit, Stop, StopFailure, Interrupt, SessionStart, Notification, SessionEnd. That is **11**.)
+
+`/icon/<slug>.png` on both ports: `fake.IconPNG(slug, 180)`, any slug.
+
+**Triggers.** Type the digit and Enter in the terminal, or `POST /mock/<digit>` on either port (returns 204). No raw terminal mode.
+
+| Digit | Effect |
+|---|---|
+| 1 | Add the next tool approval, cycling: command-tap, command-hold, command-long, diff, mcp, truncated |
+| 2 | Add the next of question-single, question-multi, plan (for session `s_1`) |
+| 3 | Close all streams; `/ping` and `/api/*` return 503 for 10 s |
+| 4 | Run `m_start` |
+| 5 | The next phone action returns 500 `failed`, "Something went wrong" |
+| 6 | Remove the oldest approval, as if answered at the computer |
+| 0 | Reset everything to the start state |
+
+Injected approvals get a fresh ID, `createdAt` now and `expiresAt` now+45 s; on expiry they are removed and the session becomes `waiting`.
+
+### 10.11 `Makefile` (must work with GNU Make 3.81)
+
+```make
+BIN       := bin/deck
+MAX_BIN   := 10485760
+MAX_PHONE := 51200
+SRC       := cmd internal web test
+
+.PHONY: build test check fmt vet windows lint-web size-web mock app e2e clean
+
+build:
+	mkdir -p bin
+	go build -trimpath -ldflags "-s -w" -o $(BIN) ./cmd/deck
+	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; test $$n -le $(MAX_BIN)
+
+test:
+	go test -race ./...
+
+fmt:
+	@out=$$(gofmt -l $(SRC)); test -z "$$out" || { echo "gofmt needed:"; echo "$$out"; exit 1; }
+
+vet:
+	go vet ./...
+
+windows:
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
+
+lint-web:
+	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
+	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
+	@! grep -rnE 'https?://|@import|gradient\(|backdrop-filter|box-shadow' web --include='*.html' --include='*.css'
+	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/admin --include='*.css'
+
+size-web:
+	@n=$$(cat web/phone/* web/shared/* | wc -c); echo "phone page: $$n bytes"; test $$n -le $(MAX_PHONE)
+
+check: fmt vet test windows lint-web size-web
+
+mock:
+	go run ./cmd/mockdeck
+
+app: build
+	@test -f packaging/build.sh || { echo "packaging/build.sh is missing (task B1)"; exit 1; }
+	sh packaging/build.sh $(BIN) build
+
+e2e: build
+	go test -count=1 -tags e2e ./test/e2e/...
+
+clean:
+	rm -rf bin build
+```
+
+- `packaging/build.sh <binary> <outdir>` is B1's file; it gets names with `eval "$(go run ./cmd/brandinfo)"` and writes `<outdir>/<Name>.app`.
+- CSS colours outside `web/shared` must be tokens; `#id` selectors made only of hex letters are therefore also refused, so use classes.
+- `make build` after F1 builds the placeholder.
+
+### 10.12 `.gitignore`
+
+```
+/bin/
+/build/
+/spike/
+.DS_Store
+*.test
+*.out
+.claude/settings.local.json
+```
+
+### 10.13 Remaining choices for F1
+
+1. **Test JS without Node:** the vector page is the only JS test. The coordinator opens it in Chrome and checks the title is `PASS`. The coder does not install or run Node or Bun.
+2. **Go tests F1 writes:** `model_test.go`, `fake/fake_test.go` (interface assertion, OpenApp events, Fail, clamp, menu click), `web/web_test.go` (symbol names, three folders embedded), `cmd/mockdeck/main_test.go` (all fixtures load; `/`, `/s/shared/tokens.css`, `/ping` and a press return 200; the stream sends the four events in order).
+3. **Logging everywhere:** standard `log/slog`, text handler to stderr. Mock logs one line per request: method, path, status.
+4. **Error text:** a sentence for people, sentence case, no final code or stack.
+5. **Comments:** one doc comment per exported Go name; no comments that repeat the code; no TODOs.
+6. **JS style:** ES2022 modules, 2 spaces, single quotes, semicolons, no classes unless state needs one, no default exports.
+7. **CSS style:** 2 spaces, kebab-case classes, state through `data-*` attributes, no `!important` except `[hidden]`.
+8. **Browser floor:** Safari 16.4, Chrome 111. No polyfills.
+9. **Go server in the mock:** `http.ServeMux` with method patterns (`"POST /api/press"`), no write timeout on the stream, `ReadHeaderTimeout` 5 s, clean stop on Ctrl-C.
+10. **File modes:** directories 0755, files 0644 in the repository.
+11. **SSE framing:** `event: <name>\ndata: <json>\n\n`, flushed each time; headers `Content-Type: text/event-stream`, `Cache-Control: no-store`, `X-Accel-Buffering: no`.
+12. **mockdeck layout:** `main.go` (flags, start, stdin), `phone.go`, `admin.go`, `state.go`, `static/vectors.html`, `static/vectors.js`. It may import `model`, `brand`, `platform/fake` only.
+13. **README:** none in F1.
+14. **F1 is done when** all of these hold: `make check` passes; `make build` passes; `make mock` serves both pages; `curl -X POST 127.0.0.1:47900/mock/1` produces an `approvals` event on an open stream; the vector page title is `PASS`; `go list -m all` prints only `deck`.
+
+**Not verified by running:** none of this code or the Makefile was executed. I tested only the HTML and script-ban grep patterns on sample lines with this Mac's `grep`, and confirmed Make is 3.81.
