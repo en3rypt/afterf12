@@ -1,0 +1,309 @@
+=== with no session before
+notification-permission: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "waiting",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": false
+  }
+]
+
+=== in a working session
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "busy",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": true
+  }
+]
+notification-permission: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: as in "with no session before", after
+
+=== after a finished turn
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: as in "in a working session", working
+stop: 200 ""
+(empty)
+--- finished
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "done",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": false
+  }
+]
+notification-permission: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: as in "with no session before", after
+
+=== after a request was given back
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: as in "in a working session", working
+--- held
+approvals sent: [
+  {
+    "id": "APPROVAL-1",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "session": "web",
+    "project": "web",
+    "kind": "tool",
+    "tool": "Bash",
+    "title": "Run a command",
+    "body": "npm test",
+    "bodyKind": "command",
+    "cwd": "CWD",
+    "reason": "Run test suite",
+    "tier": "tap",
+    "truncated": false,
+    "always": [
+      {
+        "index": 0,
+        "label": "npm test"
+      }
+    ],
+    "createdAt": "NOW",
+    "expiresAt": "NOW+45000ms"
+  }
+]
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "approval",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": true
+  }
+]
+phone sends /api/approval: {"decision":"release","id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: as in "with no session before", after
+notification-permission: 200 ""
+(empty)
+--- after the event
+approvals sent: []
+sessions sent: as in "with no session before", after
+
+=== with a request held
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: as in "in a working session", working
+--- held
+approvals sent: as in "after a request was given back", held
+sessions sent: as in "after a request was given back", held
+notification-permission: 200 ""
+(empty)
+the request is still held
+--- after
+approvals sent: as in "after a request was given back", held
+sessions sent: as in "after a request was given back", held
+
+=== with a subagent's request held
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: as in "in a working session", working
+--- held
+approvals sent: [
+  {
+    "id": "APPROVAL-1",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "session": "web",
+    "project": "web",
+    "kind": "tool",
+    "tool": "Bash",
+    "title": "Run a command",
+    "body": "npm test",
+    "bodyKind": "command",
+    "cwd": "CWD",
+    "reason": "Run test suite",
+    "tier": "tap",
+    "truncated": false,
+    "always": [
+      {
+        "index": 0,
+        "label": "npm test"
+      }
+    ],
+    "agent": "Explore",
+    "createdAt": "NOW",
+    "expiresAt": "NOW+45000ms"
+  }
+]
+sessions sent: as in "after a request was given back", held
+notification-permission: 200 ""
+(empty)
+the request is still held
+--- after
+approvals sent: as in "with a subagent's request held", held
+sessions sent: as in "after a request was given back", held
+
+=== from the subagent, its request held
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: as in "in a working session", working
+--- held
+approvals sent: as in "with a subagent's request held", held
+sessions sent: as in "after a request was given back", held
+notification-permission: 200 ""
+(empty)
+the request is still held
+--- after
+approvals sent: as in "with a subagent's request held", held
+sessions sent: as in "after a request was given back", held
+
+=== from the subagent, the main request held
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: as in "in a working session", working
+--- held
+approvals sent: as in "after a request was given back", held
+sessions sent: as in "after a request was given back", held
+notification-permission: 200 ""
+(empty)
+the request is still held
+--- after
+approvals sent: as in "after a request was given back", held
+sessions sent: as in "after a request was given back", held
+
+=== after the phone asked to stop
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: as in "in a working session", working
+phone sends /api/session: {"held":true,"op":"stop","sessionId":"11111111-1111-4111-8111-111111111111"}
+phone is told: 200 {"status":"ok","message":"Stops at the next step"}
+--- stopping
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "busy",
+    "startedAt": "NOW",
+    "stopping": true,
+    "canStop": true
+  }
+]
+notification-permission: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "waiting",
+    "startedAt": "NOW",
+    "stopping": true,
+    "canStop": false
+  }
+]
+then pre-tool-bash: 200 "application/json"
+{"continue":false,"stopReason":"Stopped from phone","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Stopped from phone"}}
+then post-tool-bash: 200 "application/json"
+{"continue":false,"stopReason":"Stopped from phone"}
+--- at the end
+approvals sent: []
+sessions sent: as in "after the phone asked to stop", stopping
+
+=== from the subagent, after the phone asked to stop
+session-start: 200 ""
+(empty)
+prompt-submit: 200 ""
+(empty)
+--- working
+approvals sent: []
+sessions sent: as in "in a working session", working
+phone sends /api/session: {"held":true,"op":"stop","sessionId":"11111111-1111-4111-8111-111111111111"}
+phone is told: 200 {"status":"ok","message":"Stops at the next step"}
+--- stopping
+approvals sent: []
+sessions sent: as in "after the phone asked to stop", stopping
+notification-permission: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: as in "after the phone asked to stop", stopping
+then pre-tool-bash: 200 "application/json"
+{"continue":false,"stopReason":"Stopped from phone","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Stopped from phone"}}
+then post-tool-bash: 200 "application/json"
+{"continue":false,"stopReason":"Stopped from phone"}
+--- at the end
+approvals sent: []
+sessions sent: as in "after the phone asked to stop", stopping
+

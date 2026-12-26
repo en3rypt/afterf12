@@ -1,0 +1,277 @@
+=== give back
+--- held
+approvals sent: [
+  {
+    "id": "APPROVAL-1",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "session": "web",
+    "project": "web",
+    "kind": "tool",
+    "tool": "Bash",
+    "title": "Run a command",
+    "body": "rm -rf node_modules",
+    "bodyKind": "command",
+    "cwd": "CWD",
+    "reason": "Remove node_modules",
+    "tier": "hold",
+    "truncated": false,
+    "always": [],
+    "createdAt": "NOW",
+    "expiresAt": "NOW+45000ms"
+  }
+]
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "approval",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": true
+  }
+]
+phone sends /api/approval: {"decision":"release","id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "waiting",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": false
+  }
+]
+
+=== allow
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"allow","held":true,"id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}
+--- after
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "idle",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": false
+  }
+]
+
+=== allow without holding
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"allow","id":"APPROVAL-1"}
+phone is told: 409 {"error":"hold","message":"Hold to approve"}
+still held
+
+=== allow, race mode
+--- held
+approvals sent: [
+  {
+    "id": "APPROVAL-1",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "session": "web",
+    "project": "web",
+    "kind": "tool",
+    "tool": "Bash",
+    "title": "Run a command",
+    "body": "rm -rf node_modules",
+    "bodyKind": "command",
+    "cwd": "CWD",
+    "reason": "Remove node_modules",
+    "tier": "hold",
+    "truncated": false,
+    "always": [],
+    "createdAt": "NOW",
+    "expiresAt": "NOW+580000ms"
+  }
+]
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"allow","held":true,"id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== deny
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from phone","interrupt":false}}}
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== deny with a message
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","message":"Use \u003cpnpm\u003e \u0026 \"nothing else\"\nThanks"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Use <pnpm> & \"nothing else\"\nThanks","interrupt":false}}}
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== deny with a long message
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","message":"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","interrupt":false}}}
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== deny and stop
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","interrupt":true}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from phone","interrupt":true}}}
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== deny and stop with a message
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","interrupt":true,"message":"Stop there"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Stop there","interrupt":true}}}
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== answers that are refused
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"nonsense","held":true,"id":"APPROVAL-1"}
+phone is told: 400 {"error":"invalid","message":"This answer is not possible here"}
+phone sends /api/approval: {"decision":"always","held":true,"id":"APPROVAL-1"}
+phone is told: 400 {"error":"invalid","message":"This answer is not possible here"}
+phone sends /api/approval: {"decision":"always","held":true,"id":"APPROVAL-1","suggestion":99}
+phone is told: 400 {"error":"invalid","message":"This answer is not possible here"}
+phone sends /api/approval: {"decision":"answer","held":true,"id":"APPROVAL-1"}
+phone is told: 400 {"error":"invalid","message":"This answer is not possible here"}
+phone sends /api/approval: {"answers":{"Another?":"Yes"},"decision":"answer","held":true,"id":"APPROVAL-1"}
+phone is told: 400 {"error":"invalid","message":"This answer is not possible here"}
+phone sends /api/approval: {"decision":"deny","id":"unknown"}
+phone is told: 410 {"error":"gone","message":"Already answered"}
+--- still held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1"}
+phone is told: 410 {"error":"gone","message":"Already answered"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from phone","interrupt":false}}}
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== released by the editor
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+the editor releases every request
+hook is told: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: as in "give back", after
+
+=== stopped from the session's tile
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/session: {"held":true,"op":"stop","sessionId":"11111111-1111-4111-8111-111111111111"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from phone","interrupt":true}}}
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== the hook hangs up
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+the hook closes its connection
+--- after
+approvals sent: []
+sessions sent: as in "allow", after
+
+=== time limit, handoff mode
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+the hook is answered after 45s
+hook is told: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: as in "give back", after
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1"}
+phone is told: 410 {"error":"gone","message":"Already answered"}
+
+=== time limit, race mode
+--- held
+approvals sent: as in "allow, race mode", held
+sessions sent: as in "give back", held
+the hook is answered after 9m40s
+hook is told: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: as in "give back", after
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1"}
+phone is told: 410 {"error":"gone","message":"Already answered"}
+
+=== the phone leaves
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+the phone's stream closes
+the hook is answered after 5s
+hook is told: 200 ""
+(empty)
+--- the phone returns
+approvals sent: []
+sessions sent: as in "give back", after
+

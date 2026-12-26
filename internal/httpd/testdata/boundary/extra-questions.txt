@@ -1,0 +1,190 @@
+=== several choices, one picked
+--- held
+approvals sent: [
+  {
+    "id": "APPROVAL-1",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "session": "web",
+    "project": "web",
+    "kind": "question",
+    "tool": "AskUserQuestion",
+    "title": "Question",
+    "body": "",
+    "bodyKind": "text",
+    "cwd": "CWD",
+    "reason": "",
+    "tier": "tap",
+    "truncated": false,
+    "always": [],
+    "questions": [
+      {
+        "question": "Which framework?",
+        "header": "Framework",
+        "multi": true,
+        "options": [
+          {
+            "label": "React",
+            "description": "Component library"
+          },
+          {
+            "label": "Vue",
+            "description": "Progressive framework"
+          },
+          {
+            "label": "Svelte",
+            "description": "Compiled components"
+          }
+        ]
+      }
+    ],
+    "createdAt": "NOW",
+    "expiresAt": "NOW+45000ms"
+  }
+]
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "question",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": true
+  }
+]
+phone sends /api/approval: {"answers":{"Which framework?":"Vue"},"decision":"answer","id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"questions":[{"header":"Framework","multiSelect":true,"options":[{"description":"Component library","label":"React"},{"description":"Progressive framework","label":"Vue"},{"description":"Compiled components","label":"Svelte"}],"question":"Which framework?"}],"answers":{"Which framework?":"Vue"}}}}}
+--- after
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "idle",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": false
+  }
+]
+
+=== several choices, two picked
+--- held
+approvals sent: as in "several choices, one picked", held
+sessions sent: as in "several choices, one picked", held
+phone sends /api/approval: {"answers":{"Which framework?":"Svelte, React"},"decision":"answer","id":"APPROVAL-1"}
+phone is told: 400 {"error":"invalid","message":"This answer is not possible here"}
+phone sends /api/approval: {"answers":{"Which framework?":"React, Svelte"},"decision":"answer","id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"questions":[{"header":"Framework","multiSelect":true,"options":[{"description":"Component library","label":"React"},{"description":"Progressive framework","label":"Vue"},{"description":"Compiled components","label":"Svelte"}],"question":"Which framework?"}],"answers":{"Which framework?":"React, Svelte"}}}}}
+--- after
+approvals sent: []
+sessions sent: as in "several choices, one picked", after
+
+=== several choices, all picked
+--- held
+approvals sent: as in "several choices, one picked", held
+sessions sent: as in "several choices, one picked", held
+phone sends /api/approval: {"answers":{"Which framework?":"React, Vue, Svelte"},"decision":"answer","id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"questions":[{"header":"Framework","multiSelect":true,"options":[{"description":"Component library","label":"React"},{"description":"Progressive framework","label":"Vue"},{"description":"Compiled components","label":"Svelte"}],"question":"Which framework?"}],"answers":{"Which framework?":"React, Vue, Svelte"}}}}}
+--- after
+approvals sent: []
+sessions sent: as in "several choices, one picked", after
+
+=== two questions
+--- held
+approvals sent: [
+  {
+    "id": "APPROVAL-1",
+    "sessionId": "11111111-1111-4111-8111-111111111111",
+    "session": "web",
+    "project": "web",
+    "kind": "question",
+    "tool": "AskUserQuestion",
+    "title": "Question",
+    "body": "",
+    "bodyKind": "text",
+    "cwd": "CWD",
+    "reason": "",
+    "tier": "tap",
+    "truncated": false,
+    "always": [],
+    "questions": [
+      {
+        "question": "Which framework?",
+        "header": "Framework",
+        "multi": true,
+        "options": [
+          {
+            "label": "React",
+            "description": "Component library"
+          },
+          {
+            "label": "Vue",
+            "description": "Progressive framework"
+          },
+          {
+            "label": "Svelte",
+            "description": "Compiled components"
+          }
+        ]
+      },
+      {
+        "question": "Which \u003ctest\u003e runner?",
+        "header": "Tests",
+        "multi": false,
+        "options": [
+          {
+            "label": "Vitest",
+            "description": ""
+          },
+          {
+            "label": "Jest, the old one",
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "createdAt": "NOW",
+    "expiresAt": "NOW+45000ms"
+  }
+]
+sessions sent: as in "several choices, one picked", held
+phone sends /api/approval: {"answers":{"Which framework?":"React"},"decision":"answer","id":"APPROVAL-1"}
+phone is told: 400 {"error":"invalid","message":"This answer is not possible here"}
+phone sends /api/approval: {"answers":{"Which \u003ctest\u003e runner?":"Jest, the old one","Which framework?":"React, Vue"},"decision":"answer","id":"APPROVAL-1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"questions":[{"header":"Framework","multiSelect":true,"options":[{"description":"Component library","label":"React"},{"description":"Progressive framework","label":"Vue"},{"description":"Compiled components","label":"Svelte"}],"question":"Which framework?"},{"header":"Tests","options":[{"label":"Vitest"},{"label":"Jest, the old one"}],"question":"Which \u003ctest\u003e runner?"}],"answers":{"Which <test> runner?":"Jest, the old one","Which framework?":"React, Vue"}}}}}
+--- after
+approvals sent: []
+sessions sent: as in "several choices, one picked", after
+
+=== no question to show
+hook is told: 200 ""
+(empty)
+--- after
+approvals sent: []
+sessions sent: [
+  {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "slot": 0,
+    "name": "web",
+    "project": "web",
+    "kind": "interactive",
+    "status": "waiting",
+    "startedAt": "NOW",
+    "stopping": false,
+    "canStop": false
+  }
+]
+
