@@ -18,6 +18,8 @@ const (
 	approvalLife = 45 * time.Second
 	stopTime     = 3 * time.Second
 	downTime     = 10 * time.Second
+	// The phone that the mock pairs. -may says what it may do.
+	pairedPhone = "d_0123456789abcdef"
 )
 
 // fixtures is everything replayed from the data folder.
@@ -75,6 +77,7 @@ type mock struct {
 	privateStart string                   // the -private flag; a reset returns to it
 	switchTime   time.Duration            // of the private connection; tests shorten it
 	ownStart     string                   // the -own flag; a reset returns to it
+	mayStart     model.List[string]       // the -may flag; a reset returns to it
 	seenAfter    time.Duration            // a setup is seen this long after it opens; tests shorten it
 
 	mu          sync.Mutex
@@ -100,6 +103,7 @@ type mock struct {
 // offer is one pairing code shown by the editor.
 type offer struct {
 	created time.Time
+	may     model.List[string]
 	device  *model.DeviceView // set once paired
 }
 
@@ -112,7 +116,7 @@ type subscriber struct {
 
 func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
-		ownStart: "off", seenAfter: pairAfter,
+		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(),
 		keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}}
 	for _, profile := range fx.layout.Profiles {
 		for _, page := range profile.Pages {
@@ -157,8 +161,8 @@ func (m *mock) reset() {
 	m.config = model.ConfigEnvelope{Rev: 1, Config: clone(m.fx.config)}
 	now := time.Now()
 	m.devices = []model.DeviceView{
-		{ID: "d_0123456789abcdef", Name: "iPhone", CreatedAt: model.Ms(now.Add(-24 * time.Hour)), LastSeen: model.Ms(now), Online: true},
-		{ID: "d_fedcba9876543210", Name: "Old Android", CreatedAt: model.Ms(now.Add(-30 * 24 * time.Hour)), LastSeen: model.Ms(now.Add(-3 * 24 * time.Hour))},
+		{ID: pairedPhone, Name: "iPhone", CreatedAt: model.Ms(now.Add(-24 * time.Hour)), LastSeen: model.Ms(now), Online: true, May: m.mayStart},
+		{ID: "d_fedcba9876543210", Name: "Old Android", CreatedAt: model.Ms(now.Add(-30 * 24 * time.Hour)), LastSeen: model.Ms(now.Add(-3 * 24 * time.Hour)), May: model.FullControl()},
 	}
 	m.offers = map[string]*offer{}
 	m.plans = map[string]string{}
@@ -413,7 +417,12 @@ func (m *mock) trigger(digit string) bool {
 	defer m.mu.Unlock()
 	switch digit {
 	case "0":
+		// Streams of a phone whose rights go back end, as after a change.
+		before := m.mayOf(pairedPhone)
 		m.reset()
+		if !slices.Equal(before, m.mayOf(pairedPhone)) {
+			m.closeStreams(pairedPhone)
+		}
 		m.publish(true, true)
 	case "1":
 		m.inject(m.fx.tools, &m.toolNext, "")

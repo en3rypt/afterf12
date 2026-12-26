@@ -284,13 +284,40 @@ input:where([type="checkbox"], [type="radio"]) {
   padding: var(--s2) 0;
 }
 
-.phones .list input {
+.phones .list input[type="text"] {
   width: 200px;
 }
 
 .phones .list .row span {
   flex: 1;
   white-space: nowrap;
+}
+
+.phones .list .row + .row {
+  margin-top: var(--s2);
+}
+
+.phones .may {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding-top: var(--s2);
+}
+
+.phones .may label {
+  display: flex;
+  gap: var(--s2);
+}
+
+.phones .may input {
+  margin-top: 3px; /* on the first line of its text */
+}
+
+.phones .plain {
+  height: 32px;
+  padding: 0 var(--s2);
+  color: var(--dim);
 }
 
 .claude .plan {

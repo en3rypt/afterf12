@@ -245,7 +245,7 @@ func TestOwnPhoneState(t *testing.T) {
 }
 
 func TestUnknownOwnState(t *testing.T) {
-	err := run(context.Background(), "127.0.0.1:0", "127.0.0.1:0", webDir, dataDir, "ok", "missing", "ready")
+	err := run(context.Background(), "127.0.0.1:0", "127.0.0.1:0", webDir, dataDir, "ok", "missing", "ready", "full")
 	if err == nil || !strings.Contains(err.Error(), "-own must be") {
 		t.Errorf("run = %v", err)
 	}

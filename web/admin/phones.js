@@ -28,6 +28,28 @@ const BLOCKERS = {
   busy: () => 'Tailscale already uses port 47802 for something else.',
 };
 
+// The rights a phone can have: the name in the data, the tick box, the short
+// name and what it covers.
+const RIGHTS = [
+  ['keys', 'Press keys', 'press keys',
+    'Open apps and links, sound, lock, copy text, bring a session to the front'],
+  ['macros', 'Run macros and shortcuts', 'run macros',
+    'They can run commands on this Mac. Includes stopping them and seeing their output'],
+  ['approve', 'Answer Claude', 'answer Claude',
+    'See and answer Claude\'s requests, with the commands and changes in them'],
+  ['sessions', 'Manage sessions', 'manage sessions', 'Start and stop sessions, send prompts'],
+];
+const EVERY_PHONE = 'Every phone sees the deck, which apps run, and the names and states of sessions.';
+
+// The line under a phone's name.
+function summary(may) {
+  const names = RIGHTS.filter(([id]) => may.includes(id)).map(([, , short]) => short);
+  if (names.length === RIGHTS.length) return 'Full control';
+  if (!names.length) return 'View only';
+  const text = names.join(', ');
+  return text[0].toUpperCase() + text.slice(1);
+}
+
 // What turning the private connection on would do.
 function plan({ address, command }, product) {
   const host = address.replace(/^https:\/\//, '').replace(/:\d+$/, '');
@@ -66,6 +88,10 @@ export function mount(root, { api }) {
   let view;
   let asked = 0; // counts codes, so that late answers for an old one are dropped
   let offer = null;
+  let pending = false; // a code has been asked for and is not here yet
+  // The one open box of rights: {id, node}. The node moves into the phone's new
+  // row when the list is loaded again, and so keeps its ticks.
+  let editing = null;
   let pollTimer = 0;
   let tickTimer = 0;
   let askTimer = 0; // asks again while the connection is being switched
@@ -114,6 +140,16 @@ export function mount(root, { api }) {
   const paired = el('div', { role: 'status', hidden: true },
     connected,
     el('p', {}, `To come back here later, use the menu bar icon or open ${product} again.`));
+  const choice = el('select', {},
+    el('option', { value: 'full' }, 'Full control'),
+    el('option', { value: 'view' }, 'View only'));
+  // A code on screen, or one on its way, was made for the other choice.
+  choice.addEventListener('change', () => {
+    if (code.hidden && !pending) return;
+    resetCode();
+    again.disabled = false;
+  });
+  const gets = el('label', { class: 'field' }, el('span', { class: 'dim' }, 'A new phone gets'), choice);
   const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: newCode }, 'Show code');
   const codeError = el('p', { class: 'error', role: 'alert' });
   const list = el('ul', { class: 'list' });
@@ -121,6 +157,7 @@ export function mount(root, { api }) {
 
   // Pairing and the phones, hidden while the connection is being chosen or set up.
   const pairing = el('div', { class: 'stack fill' },
+    gets,
     again,
     code,
     paired,
@@ -275,6 +312,7 @@ export function mount(root, { api }) {
     asked++;
     stop();
     offer = null;
+    pending = false;
     code.hidden = true;
     paired.hidden = true;
     codeError.textContent = '';
@@ -287,8 +325,10 @@ export function mount(root, { api }) {
     stop();
     codeError.textContent = '';
     again.disabled = true;
+    pending = true;
     try {
-      const next = await api.post('/admin/pair');
+      const may = choice.value === 'full' ? RIGHTS.map(([id]) => id) : [];
+      const next = await api.post('/admin/pair', { may });
       if (!alive || mine !== asked) return;
       offer = next;
       qr.src = `data:image/svg+xml,${encodeURIComponent(offer.qr)}`;
@@ -307,6 +347,7 @@ export function mount(root, { api }) {
       code.hidden = true;
       codeError.textContent = err.message;
     }
+    pending = false;
     again.disabled = false;
   }
 
@@ -335,7 +376,8 @@ export function mount(root, { api }) {
         if (status === 'paired') {
           stop();
           code.hidden = true;
-          connected.textContent = `${device.name} is connected.`;
+          const only = device.may.length ? '' : ' It can only view.';
+          connected.textContent = `${device.name} is connected.${only}`;
           paired.hidden = false;
           loadDevices();
           return;
@@ -350,6 +392,45 @@ export function mount(root, { api }) {
       }
     }
     pollTimer = setTimeout(poll, POLL);
+  }
+
+  function closeBox() {
+    editing?.node.remove();
+    editing = null;
+  }
+
+  // The tick boxes of one phone, with its present rights ticked.
+  function rightsBox(device, path) {
+    const ticks = RIGHTS.map(([id]) => el('input', { type: 'checkbox', value: id, checked: device.may.includes(id) }));
+    const tickAll = (on) => () => {
+      for (const tick of ticks) tick.checked = on;
+    };
+    const error = el('p', { class: 'error', role: 'alert' });
+    const save = button('Save', async () => {
+      save.disabled = true;
+      error.textContent = '';
+      try {
+        await api.patch(path, { may: ticks.filter((tick) => tick.checked).map((tick) => tick.value) });
+      } catch (err) {
+        save.disabled = false;
+        error.textContent = err.message;
+        return;
+      }
+      if (editing?.node === node) closeBox();
+      loadDevices();
+    });
+    const node = el('div', { class: 'may' },
+      RIGHTS.map(([, name, , covers], i) => el('label', {},
+        ticks[i],
+        el('span', {}, name, el('br'), el('span', { class: 'dim' }, covers)))),
+      el('p', { class: 'dim' }, EVERY_PHONE),
+      el('div', { class: 'row' },
+        save,
+        button('Cancel', closeBox),
+        button('Tick all', tickAll(true), { class: 'plain' }),
+        button('Untick all', tickAll(false), { class: 'plain' })),
+      error);
+    return node;
   }
 
   function row(device) {
@@ -382,12 +463,21 @@ export function mount(root, { api }) {
         error.textContent = err.message;
       }
     });
-    return el('li', {},
+    const change = button('Change…', () => {
+      if (editing?.id === device.id) return;
+      closeBox();
+      editing = { id: device.id, node: rightsBox(device, path) };
+      item.insertBefore(editing.node, error);
+    });
+    const item = el('li', {},
       el('div', { class: 'row' },
         name,
         el('span', { class: 'dim' }, device.online ? 'Online' : lastSeen(device.lastSeen)),
         remove),
+      el('div', { class: 'row' }, el('span', { class: 'dim' }, summary(device.may)), change),
+      editing?.id === device.id ? editing.node : null,
       error);
+    return item;
   }
 
   async function loadDevices() {
@@ -395,6 +485,7 @@ export function mount(root, { api }) {
       const devices = await api.get('/admin/devices');
       if (!alive) return;
       listError.textContent = '';
+      if (editing && !devices.some((device) => device.id === editing.id)) editing = null;
       clear(list).append(...devices.map(row));
     } catch (err) {
       if (alive) listError.textContent = err.message;

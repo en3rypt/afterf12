@@ -79,7 +79,7 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/pair", delayed(m.newOffer))
 	mux.HandleFunc("GET /admin/pair", m.pairStatus)
 	mux.HandleFunc("GET /admin/devices", m.listDevices)
-	mux.HandleFunc("PATCH /admin/devices/{id}", action(maxAdminBody, m.renameDevice))
+	mux.HandleFunc("PATCH /admin/devices/{id}", action(maxAdminBody, m.updateDevice))
 	mux.HandleFunc("DELETE /admin/devices/{id}", delayed(m.deleteDevice))
 	mux.HandleFunc("POST /admin/macro/run", action(maxAdminBody, m.macroRun))
 	mux.HandleFunc("POST /admin/macro/cancel", action(maxAdminBody, m.macroCancel))
@@ -254,7 +254,18 @@ func pathInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, model.PathInfo{Exists: err == nil, Dir: err == nil && info.IsDir()})
 }
 
-func (m *mock) newOffer(http.ResponseWriter, *http.Request) reply {
+// newOffer takes what the phone may do as the body. An empty body means full
+// control.
+func (m *mock) newOffer(w http.ResponseWriter, r *http.Request) reply {
+	may := model.FullControl()
+	var req model.PairOfferRequest
+	switch err := readBody(w, r, maxAdminBody, &req); {
+	case errors.Is(err, io.EOF):
+	case err != nil || !model.ValidMay(req.May):
+		return fail(model.ErrInvalid, "The request body is not valid")
+	default:
+		may = req.May
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	base := fmt.Sprintf("http://192.168.0.10:%d", m.config.Config.Settings.Port)
@@ -272,7 +283,7 @@ func (m *mock) newOffer(http.ResponseWriter, *http.Request) reply {
 		return fail(model.ErrFailed, "The code could not be drawn")
 	}
 	now := time.Now()
-	m.offers[id] = &offer{created: now}
+	m.offers[id] = &offer{created: now, may: may}
 	return ok(model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(now.Add(pairLife))})
 }
 
@@ -308,7 +319,7 @@ func (m *mock) pairStatus(w http.ResponseWriter, r *http.Request) {
 	case age >= pairAfter:
 		if o.device == nil {
 			now := model.Ms(time.Now())
-			device := model.DeviceView{ID: model.NewID("d"), Name: "iPhone", CreatedAt: now, LastSeen: now, Online: true}
+			device := model.DeviceView{ID: model.NewID("d"), Name: "iPhone", CreatedAt: now, LastSeen: now, Online: true, May: o.may}
 			m.devices = append(m.devices, device)
 			o.device = &device
 		}
@@ -328,8 +339,13 @@ func (m *mock) findDevice(id string) int {
 	return slices.IndexFunc(m.devices, func(d model.DeviceView) bool { return d.ID == id })
 }
 
-func (m *mock) renameDevice(r *http.Request, req model.RenameRequest) reply {
-	if req.Name == "" {
+// updateDevice renames a phone or changes what it may do. A change of rights
+// ends the phone's streams, even if nothing changed.
+func (m *mock) updateDevice(r *http.Request, req model.DeviceUpdate) reply {
+	switch {
+	case (req.Name == nil) == (req.May == nil), req.May != nil && !model.ValidMay(*req.May):
+		return fail(model.ErrInvalid, "The request body is not valid")
+	case req.Name != nil && *req.Name == "":
 		return fail(model.ErrInvalid, "Enter a name")
 	}
 	m.mu.Lock()
@@ -338,7 +354,12 @@ func (m *mock) renameDevice(r *http.Request, req model.RenameRequest) reply {
 	if i < 0 {
 		return fail(model.ErrNotFound, "No such phone")
 	}
-	m.devices[i].Name = req.Name
+	if req.Name != nil {
+		m.devices[i].Name = *req.Name
+		return done
+	}
+	m.devices[i].May = *req.May
+	m.closeStreams(m.devices[i].ID)
 	return done
 }
 

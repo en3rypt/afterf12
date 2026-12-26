@@ -108,6 +108,9 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 
 	hello := m.fx.hello
 	hello.Now = model.Ms(time.Now())
+	m.mu.Lock()
+	hello.Device.May = m.mayOf(sub.device)
+	m.mu.Unlock()
 	if !send(model.EvHello, hello) || !send(model.EvLayout, m.fx.layout) {
 		return
 	}
@@ -117,6 +120,10 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 	for {
 		m.mu.Lock()
 		state, approvals := m.snapshot()
+		// The rights are read for each event. Without the right, no request is named.
+		if !model.Allows(m.mayOf(sub.device), model.MayApprove) {
+			approvals.Items = nil
+		}
 		m.mu.Unlock()
 		if state.Rev != stateRev {
 			if !send(model.EvState, state) {
@@ -145,6 +152,10 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *mock) run(w http.ResponseWriter, r *http.Request) {
+	if !m.allows(r, model.MayMacros) {
+		write(w, notAllowed)
+		return
+	}
 	view, found := m.runView(r.URL.Query().Get("id"))
 	if !found {
 		write(w, fail(model.ErrNotFound, "No such run"))
@@ -156,17 +167,21 @@ func (m *mock) run(w http.ResponseWriter, r *http.Request) {
 func (m *mock) pair(_ *http.Request, req model.PairRequest) reply {
 	switch req.PairID {
 	case "p_mock":
-		return ok(model.PairResponse{DeviceID: "d_0123456789abcdef", Name: req.Name, Inst: m.fx.hello.Inst})
+		return ok(model.PairResponse{DeviceID: pairedPhone, Name: req.Name, Inst: m.fx.hello.Inst})
 	case "p_expired":
 		return fail(model.ErrGone, "This code has expired")
 	}
 	return fail(model.ErrAuth, "Unknown pairing code")
 }
 
-func (m *mock) press(_ *http.Request, req model.PressRequest) reply {
+func (m *mock) press(r *http.Request, req model.PressRequest) reply {
 	key, found := m.keys[req.KeyID]
 	if !found {
 		return fail(model.ErrNotFound, "No such key")
+	}
+	// Page and profile keys need no right: the phone handles them itself.
+	if need, known := model.NeedOf(key.Kind); !known || need != "" && !m.allows(r, need) {
+		return notAllowed
 	}
 	if key.Hold && !req.Held {
 		return fail(model.ErrHold, "Hold the key to run it")
@@ -214,9 +229,12 @@ func (m *mock) system(op string) {
 	m.publish(true, false)
 }
 
-func (m *mock) approval(_ *http.Request, req model.ApprovalRequest) reply {
+func (m *mock) approval(r *http.Request, req model.ApprovalRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !model.Allows(m.mayOf(deviceOf(r)), model.MayApprove) {
+		return notAllowed
+	}
 	i := m.findApproval(req.ID)
 	if i < 0 {
 		return fail(model.ErrGone, "This request is no longer waiting")
@@ -237,12 +255,15 @@ func (m *mock) approval(_ *http.Request, req model.ApprovalRequest) reply {
 	return done
 }
 
-func (m *mock) sessionOp(_ *http.Request, req model.SessionRequest) reply {
+func (m *mock) sessionOp(r *http.Request, req model.SessionRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.session(req.SessionID)
 	if s == nil {
 		return fail(model.ErrNotFound, "No such session")
+	}
+	if need, known := sessionNeeds[req.Op]; known && !model.Allows(m.mayOf(deviceOf(r)), need) {
+		return notAllowed
 	}
 	switch req.Op {
 	case "stop":
@@ -274,7 +295,10 @@ func (m *mock) sessionOp(_ *http.Request, req model.SessionRequest) reply {
 	return done
 }
 
-func (m *mock) cancel(_ *http.Request, req model.CancelRequest) reply {
+func (m *mock) cancel(r *http.Request, req model.CancelRequest) reply {
+	if !m.allows(r, model.MayMacros) {
+		return notAllowed
+	}
 	return m.cancelRun(req.RunID)
 }
 
@@ -382,13 +406,14 @@ type reply struct {
 }
 
 var statuses = map[string]int{
-	model.ErrAuth:     http.StatusUnauthorized,
-	model.ErrNotFound: http.StatusNotFound,
-	model.ErrHold:     http.StatusConflict,
-	model.ErrGone:     http.StatusGone,
-	model.ErrConflict: http.StatusConflict,
-	model.ErrInvalid:  http.StatusBadRequest,
-	model.ErrFailed:   http.StatusInternalServerError,
+	model.ErrAuth:      http.StatusUnauthorized,
+	model.ErrForbidden: http.StatusForbidden,
+	model.ErrNotFound:  http.StatusNotFound,
+	model.ErrHold:      http.StatusConflict,
+	model.ErrGone:      http.StatusGone,
+	model.ErrConflict:  http.StatusConflict,
+	model.ErrInvalid:   http.StatusBadRequest,
+	model.ErrFailed:    http.StatusInternalServerError,
 }
 
 var done = ok(model.ActionResponse{Status: "ok"})

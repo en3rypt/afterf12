@@ -32,18 +32,20 @@ func main() {
 	own := flag.String("own", "off",
 		"own-certificate connection shown by the editor: "+
 			"off, setup, seen, closed, android, iphone, on, moved, ended or broken")
+	may := flag.String("may", "full",
+		"what the mock's paired phone may do: full, view or some of keys,macros,approve,sessions")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own); err != nil {
+	if err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may); err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, private, own string) error {
+func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, private, own, may string) error {
 	if !slices.Contains([]string{"ok", "managed", "blocked"}, policy) {
 		return fmt.Errorf("-policy must be ok, managed or blocked, not %q", policy)
 	}
@@ -55,6 +57,10 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 		return fmt.Errorf("-own must be off, setup, seen, closed, android, iphone, on, moved, ended or broken, not %q",
 			own)
 	}
+	rights, err := parseMay(may)
+	if err != nil {
+		return err
+	}
 	fx, err := loadFixtures(dataDir)
 	if err != nil {
 		return err
@@ -63,7 +69,8 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 	m.policy = policy
 	m.privateStart, m.private = private, private
 	m.ownStart = own
-	m.resetOwn()
+	m.mayStart = rights
+	m.reset()
 
 	phone, err := net.Listen("tcp", phoneAddr)
 	if err != nil {
