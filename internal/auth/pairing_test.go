@@ -121,6 +121,33 @@ func TestNewOfferEndsOld(t *testing.T) {
 	})
 }
 
+func TestEndOffer(t *testing.T) {
+	p := NewPairing(nil)
+	id, _, _ := p.New(model.FullControl())
+	p.End("p_unknown")
+	p.End("")
+	wantStatus(t, p, id, "waiting", "")
+	if _, ok := p.Secret(id); !ok {
+		t.Error("an unknown ID ended the offer")
+	}
+
+	p.End(id)
+	wantStatus(t, p, id, "expired", "")
+	wantDead(t, p, id)
+	p.End(id)
+	wantStatus(t, p, id, "expired", "")
+
+	// A new offer still works, and ending it after use changes nothing.
+	used, _, _ := p.New(model.FullControl())
+	wantStatus(t, p, used, "waiting", "")
+	if _, _, err := p.Complete(used, testDevice); err != nil {
+		t.Fatal(err)
+	}
+	p.End(used)
+	wantStatus(t, p, used, "paired", testDevice)
+	wantDead(t, p, used)
+}
+
 func TestCompleteReturnsRights(t *testing.T) {
 	p := NewPairing(nil)
 	for _, rights := range []model.List[string]{model.FullControl(), {model.MayKeys}, {}, nil} {

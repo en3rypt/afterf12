@@ -42,6 +42,7 @@ var phoneAPI = []struct{ method, path, body string }{
 var adminAPI = []struct{ method, path string }{
 	{"GET", "/admin/config"}, {"PUT", "/admin/config"}, {"GET", "/admin/apps"}, {"GET", "/admin/path?p=/"},
 	{"POST", "/admin/pair"}, {"GET", "/admin/pair?id=x"}, {"GET", "/admin/devices"},
+	{"DELETE", "/admin/pair?id=x"},
 	{"PATCH", "/admin/devices/d_1"}, {"DELETE", "/admin/devices/d_1"},
 	{"POST", "/admin/macro/run"}, {"POST", "/admin/macro/cancel"}, {"GET", "/admin/macro/run?id=x"},
 	{"GET", "/admin/claude?scope=user"}, {"POST", "/admin/claude/plan"}, {"POST", "/admin/claude/install"},
@@ -1048,5 +1049,51 @@ func TestRule16(t *testing.T) {
 		if strings.Contains(written, s) {
 			t.Errorf("the log holds %q:\n%s", s, written)
 		}
+	}
+}
+
+// Rule 44: a code that the editor takes back stops working at once.
+func TestRule44(t *testing.T) {
+	r := newRig(t)
+	// takeBack ends a code as the editor does and returns the answer.
+	takeBack := func(id string) model.PairStatus {
+		t.Helper()
+		w := r.editor("DELETE", "/admin/pair?id="+id, "")
+		wantOK(t, w)
+		return decode[model.PairStatus](t, w)
+	}
+
+	id, secret := r.offer()
+	if got := takeBack(id); got.Status != "expired" || got.Device != nil {
+		t.Errorf("answer = %+v, want expired", got)
+	}
+	if status, body := r.pairWith(id, secret, pairBody(id, "Photo")); status != http.StatusUnauthorized {
+		t.Errorf("a code taken back: status %d, %s", status, body)
+	}
+	if n := len(r.store.Devices()); n != 0 {
+		t.Fatalf("%d phones are stored", n)
+	}
+
+	// Without the editor's token nothing ends.
+	id, secret = r.offer()
+	for _, header := range []string{"", "Bearer nonsense"} {
+		req := adminRequest("DELETE", "/admin/pair?id="+id, "")
+		if header != "" {
+			req.Header.Set("Authorization", header)
+		}
+		wantError(t, serve(r.admin, req), http.StatusUnauthorized, "auth", "")
+	}
+	if status, body := r.pairWith(id, secret, pairBody(id, "iPhone")); status != http.StatusOK {
+		t.Fatalf("after a refused DELETE: status %d, %s", status, body)
+	}
+
+	// A phone that was quicker stays paired, and the editor is told of it.
+	got := takeBack(id)
+	devices := r.store.Devices()
+	if len(devices) != 1 {
+		t.Fatalf("%d phones are stored", len(devices))
+	}
+	if got.Status != "paired" || got.Device == nil || got.Device.ID != devices[0].ID || got.Device.Name != "iPhone" {
+		t.Errorf("answer = %+v, want paired with the phone", got)
 	}
 }

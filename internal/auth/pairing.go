@@ -37,6 +37,14 @@ func (o *offer) live(now time.Time) bool {
 	return !o.used && now.Before(o.exp)
 }
 
+// end takes an unused offer out of use. A used one stays as it is.
+func (o *offer) end() {
+	if !o.used {
+		o.exp = time.Time{}
+		o.secret = nil
+	}
+}
+
 // Pairing holds the pairing offers. At most one of them is live.
 type Pairing struct {
 	clock func() time.Time
@@ -59,10 +67,7 @@ func (p *Pairing) New(may model.List[string]) (id, secretB64 string, exp time.Ti
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, o := range p.offers {
-		if !o.used {
-			o.exp = time.Time{}
-			o.secret = nil
-		}
+		o.end()
 	}
 	o := &offer{id: model.NewID("p"), secret: secret, exp: p.clock().Add(pairLife), may: slices.Clone(may)}
 	p.offers = append(p.offers, o)
@@ -70,6 +75,16 @@ func (p *Pairing) New(may model.List[string]) (id, secretB64 string, exp time.Ti
 		p.offers = p.offers[1:]
 	}
 	return o.id, base64.RawURLEncoding.EncodeToString(secret), o.exp
+}
+
+// End ends an offer that is not used yet. An unknown or used ID changes
+// nothing.
+func (p *Pairing) End(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if o := p.find(id); o != nil {
+		o.end()
+	}
 }
 
 // Secret returns the secret of a live and unused offer. It is the key lookup of

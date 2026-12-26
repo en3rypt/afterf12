@@ -74,6 +74,7 @@ func NewAdmin(d Deps) http.Handler {
 		"GET /admin/path":              a.path,
 		"POST /admin/pair":             a.newOffer,
 		"GET /admin/pair":              a.pairStatus,
+		"DELETE /admin/pair":           a.endOffer,
 		"GET /admin/devices":           a.listDevices,
 		"POST /admin/macro/run":        a.macroRun,
 		"POST /admin/macro/cancel":     a.macroCancel,
@@ -403,6 +404,13 @@ func (a *admin) pairStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+// endOffer takes a pairing code back and answers as pairStatus does, so the
+// editor learns of a phone that was quicker.
+func (a *admin) endOffer(w http.ResponseWriter, r *http.Request) {
+	a.d.Pairing.End(r.URL.Query().Get("id"))
+	a.pairStatus(w, r)
 }
 
 func (a *admin) listDevices(w http.ResponseWriter, _ *http.Request) {
