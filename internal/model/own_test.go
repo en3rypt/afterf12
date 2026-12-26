@@ -21,7 +21,7 @@ func TestOwnJSONNames(t *testing.T) {
 		}},
 		{"OwnSetup", OwnSetup{}, []string{"endsAt", "qr", "seen", "url"}},
 		{"OwnRequest", OwnRequest{}, []string{"do"}},
-		{"SetupInfo", SetupInfo{}, []string{"check", "file", "name"}},
+		{"SetupInfo", SetupInfo{}, []string{"check", "file", "tag"}},
 		{"SystemInfo", SystemInfo{}, []string{"addresses", "login", "own", "private", "version"}},
 	} {
 		data, err := json.Marshal(c.value)

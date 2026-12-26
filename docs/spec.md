@@ -5060,3 +5060,70 @@ Order: C0; then C1, C3 and C5 together; then C2; then C4; then C6.
 ### 32.13 Decisions taken by the user
 
 The user approved this design as written on 26 December 2026 and started the build without changing the three questions of 32.11, so the recommended answers apply: the mode is built now, before alerts exist; the certificate lasts about two years (800 days, as in 32.1); and Android's warnings for a certificate the user adds are accepted.
+
+---
+
+## 33. Follow-ups 19
+
+This section wins over sections 1–32. It settles four details of the own-certificate contract that two tasks must agree on, and corrects two things in section 32.
+
+### 1. `SetupInfo`: `Tag`, not `Name` (C3, C2)
+
+```go
+type SetupInfo struct {
+	Tag   string `json:"tag"`   // "K7QF"
+	File  string `json:"file"`  // "sidekey-K7QF.crt", without a slash
+	Check string `json:"check"` // "https://192.168.1.20:47803/ping?setup=<id>"
+}
+```
+- There is no `name` field. The product name reaches the page only through `%NAME%`, which the server fills in `index.html`.
+- The script fills `<tag>` from `tag` and `<file>` from `file`. The download link is `/` + `file`.
+- Until `/about` has answered, the download button has no `href` and is shown disabled.
+
+### 2. `OwnView.Address`
+
+- Form: `https://<IPv4 address>:<port>`, no final slash, for example `https://192.168.1.20:47803`. The port is the one really open.
+- **Always the address, never the `.local` name**, even if the certificate has both, because `.local` is unreliable on Android. The phone moves to the name by itself during pairing if it answers twice. It is the same address "Show code" uses: the first of `httpd.Addrs()` that lies in the certificate's network, or `127.0.0.1` with `-lan=off`.
+- Filled **only in state `on`**. Empty in every other state, and in `on` while the Mac has no network at all. The editor then leaves the address line out.
+
+### 3. `OwnView.Fingerprint`
+
+The fingerprint of the **authority's** certificate, over exactly the bytes the phone downloads. It is never that of the server certificate.
+
+| State | `host`, `network` | `tag` | `fingerprint`, `ends` |
+|---|---|---|---|
+| `off` | what a certificate made now would cover | `""`; with `remove`, the old tag if known | `""`, 0 |
+| `setup`, `on`, `moved`, `ended` | from the certificate | filled | filled |
+| `broken` | `""` | `""` | `""`, 0 |
+
+### 4. `OwnView.Setup`
+
+It is non-nil **exactly while port 47804 is open**, so only in `setup` or `on`. Otherwise it is nil.
+
+| `state` | `setup` | Meaning | Editor shows |
+|---|---|---|---|
+| `setup` | non-nil | Setup under way | Code, fingerprint, status |
+| `setup` | nil | Time over | "The setup page has closed.", "Open it again", "Cancel" |
+| `on` | non-nil | Adding another phone | Setup view with "Done" and "Numbers differ" |
+| `on` | nil | No setup, or its time is over | See below |
+
+- For `on` with nil, the page keeps one local flag, `adding`. It is set when "Set up another phone" succeeds, or when the page finds `on` with a non-nil `setup`. "Done", "Numbers differ" and any other state clear it.
+- `on`, nil and `adding`: time over, with "Open it again" and "Done". Without `adding`: the normal On view. After a reload the flag is gone, so the normal view shows; that is intended.
+- "Open it again" sends `open` in both states.
+- `seen` belongs to one window. A new window starts with false, and `switch` needs an open window whose `seen` is true, else 409.
+- The page asks every second while `setup` is non-nil, and once more when its countdown reaches zero.
+
+### 5. Types as written by C0: confirmed, with one correction
+
+- `ends` and `endsAt` as `int64` Unix milliseconds: confirmed. `omitempty` only on `setup` and `message`: confirmed.
+- **Correction:** with the mode off, not all strings are empty. `host` and `network` are filled, because the plan text needs them, and `tag` may be filled while `remove` is true.
+- Plan text, for C5: without `host`, name only the addresses. Without `network`, show only "Connect this computer to Wi-Fi first" and the button "Cancel".
+
+### 6. Correction to 32.3: how the setup page notices the end (C3)
+
+Section 32.3 says `/about` answers 404 when the setup is over. Usually the port is closed by then, so the request fails instead. The rule is now:
+
+- Each round, every 2 s while the page is visible, fetch `/about` first, with the 4 s limit, then the newest `check` address.
+- `/about` answers and `check` fails: keep "Waiting for the certificate".
+- `/about` answers 404, **or fails twice in a row**: show "This setup has ended. Start it again on your Mac." and stop.
+- `check` succeeds: show the trusted text and stop.

@@ -4,19 +4,19 @@ package model
 type OwnView struct {
 	// State is off | setup | on | moved | ended | broken.
 	State string `json:"state"`
-	// Host is the .local name in the certificate, such as "macbook.local", or "".
+	// Host is the .local name in the certificate, such as "macbook.local", or while off the one a new certificate would have; or "".
 	Host string `json:"host"`
-	// Network is the /24 the certificate is made for, as its first three numbers: "192.168.1".
+	// Network is the /24 the certificate is made for, or while off the one a new certificate would have, as its first three numbers: "192.168.1"; or "".
 	Network string `json:"network"`
-	// Address is the address of the connection.
+	// Address is https://192.168.1.20:47803 in state on, else "".
 	Address string `json:"address"`
 	// Tag is the four characters that tell certificates apart, such as "K7QF".
 	Tag string `json:"tag"`
-	// Fingerprint is the SHA-256 fingerprint to compare on the phone, as "AB:CD:...".
+	// Fingerprint is the SHA-256 fingerprint of the authority's certificate, to compare on the phone, as "AB:CD:...".
 	Fingerprint string `json:"fingerprint"`
 	// Ends is when the certificate ends, in Unix milliseconds.
 	Ends int64 `json:"ends"`
-	// Setup is the setup window.
+	// Setup is non-nil exactly while the setup page is open.
 	Setup *OwnSetup `json:"setup,omitempty"`
 	// Remove says to tell the user to remove certificate Tag from each phone.
 	Remove bool `json:"remove"`
@@ -44,8 +44,8 @@ type OwnRequest struct {
 
 // SetupInfo is what the setup page is told about the certificate being set up.
 type SetupInfo struct {
-	// Name is the name shown on the setup page.
-	Name string `json:"name"`
+	// Tag is the four characters of the certificate being set up, such as "K7QF".
+	Tag string `json:"tag"`
 	// File is the file name of the certificate to download.
 	File string `json:"file"`
 	// Check is the HTTPS address the page fetches to learn that the phone trusts the certificate.
