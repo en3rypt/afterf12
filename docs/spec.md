@@ -3585,3 +3585,121 @@ This change adds about 450 bytes of source, so it fits in the 1,671 left. Roughl
 4. `diff`, `mcp` and `plan` show no numbers and look as before.
 5. Approve still unlocks only at the end of `command-long`.
 6. New screenshots of `command-long` at both sizes.
+
+---
+
+## 23. Follow-ups 12
+
+This section wins over sections 1–22. The planner read `macros.js`, `starters.js` and two screenshots; the changes below have not been run.
+
+**U5-fix** can start now. Its files are:
+- `web/admin/macros.js`, `web/admin/starters.js`
+- `internal/model/wire.go`, `internal/macro/engine.go` and its tests
+
+I1 does not touch any of these.
+
+### 1. Starters with several projects: the same rule applies
+
+"New from starter" with more than one project shows the form with one field, "Project" (a list, the first one preselected), and "Add" and "Cancel". With one project it is used directly; with none, the Name and Folder form stays. A folder that does not start with `/` or `~/` shows "Enter a full path" here too. Projects held back by item 3 are not in the list.
+
+### 2. Notes
+
+`macro()` takes the note as a new parameter after `name`. `macros.js` sets it as the `title` of the entry in the starter menu, as the layout editor does.
+
+| Starter | Note |
+|---|---|
+| start | Opens the project in your editor and terminal, runs npm run dev, then opens localhost:3000 |
+| tests | Runs npm test in the project folder |
+| build | Runs npm run build in the project folder |
+| gitstatus | Green when everything is committed, red when there are changes. Tap a red key to see them. |
+| gitpull | Pulls new commits. Stops if a merge would be needed. |
+| gitpush | Commits all changes as "Work in progress" and pushes them |
+| day | Opens Slack, Calendar and Mail, if installed |
+| meeting | Mutes the microphone and opens Zoom, if installed |
+| snippet | Copies a text you choose to the clipboard |
+| newclaude | Opens Claude in the project folder, in a new terminal window |
+| prompt | Copies a prompt and brings the chosen session to the front |
+
+**"Git status" script: change.** On the phone, the output of a successful run is never shown, so today's version tells the user nothing. New script:
+```
+git status --short --branch && test -z "$(git status --porcelain)"
+```
+A clean project ends green. With changes it ends red, and tapping the key opens the list. This replaces the script in 11.16.
+
+### 3. New items that aren't filled in: hold them back
+
+Unlike a key, a step is often filled in later, so it must not disappear while the user works on the macro. A **new** step, project or prompt stays visible but is left out of what is saved until its required fields have a value. Everything else keeps saving.
+
+| Item | Required |
+|---|---|
+| `claude.new` step | `project` |
+| Any other step | its main field in `TYPES` |
+| Project | `name`, `path` |
+| Prompt | `name`, `text` |
+
+```js
+  const fresh = new Set(); // numbers of items added since the page was opened
+  let sent; // the items of the last save, in its order
+
+  const NEEDED = { projects: ['name', 'path'], prompts: ['name', 'text'] };
+  const lacks = (item, names) => names.some((name) => !item[name]);
+  const needs = (step) => [step.type === 'claude.new' ? 'project' : TYPES[step.type]?.[1]];
+  const heldStep = (step) => fresh.has(uid(step)) && lacks(step, needs(step));
+  const heldItem = (list, item) => fresh.has(uid(item)) && lacks(item, NEEDED[list])
+    && userOf(list, item) === undefined;
+
+  // Saves everything but the new items that are not filled in yet.
+  function publish() {
+    const macros = config.macros.map((m) => ({ item: m, steps: m.steps.filter((s) => !heldStep(s)) }));
+    const keep = (list) => config[list].filter((item) => !heldItem(list, item));
+    sent = { macros, projects: keep('projects'), prompts: keep('prompts') };
+    save({
+      ...config,
+      projects: sent.projects,
+      prompts: sent.prompts,
+      macros: macros.map(({ item, steps }) => (steps.length === item.steps.length ? item : { ...item, steps })),
+    });
+  }
+```
+- `change` and `travel` call `publish()` instead of `save(config)`.
+- `addStep` and `addItem` add the new item's `uid` to `fresh` before `change`. Starters do not; their items are complete.
+- `mark`: the server's indexes refer to what was sent. Look items up in `sent` (`sent.macros[i].item`, `sent.macros[i].steps[j]`, `sent.projects[i]`, `sent.prompts[i]`), and in `config` only if nothing has been saved yet.
+- A held step shows "Not filled in" as its summary. A held project or prompt shows "Saved once it is filled in" as a `.hint` below its fields. Both go as soon as the item is complete.
+- Held projects are left out of every "Project" list.
+- **Test with a held step:** start nothing. Open the first one and show "Fill in step N first" below Test. Otherwise the run would silently skip it.
+- Leaving the page drops held items without a question. An item that was saved once and is emptied later is still refused by the server and marked, as today.
+
+### 4. Hold: confirmed
+
+Undo leaving hold on errs on the safe side, and the user can switch it off on the key. The starter table stands: those three scripts change nothing outside the project's build output.
+
+### 5. Lamps
+
+- **Cancelled step without a lamp: confirmed.**
+- **A failed step that shows green: change.** The detail of a run gets the missing information, so `Run` and the phone's events stay as they are:
+
+```go
+	Failed   List[int]    `json:"failed"` // steps, from 1, that failed while the macro went on
+```
+at the end of `RunDetail`. The engine appends the step number when a step fails and `onError` is `continue`; `Tail` returns a copy. At the same place it adds the line `Step N failed: <short text>` to the run's output, before the detail. mockdeck needs no change, since a nil `List` is sent as `[]`.
+- `follow` stores `test.failed = detail.failed`. In `lampOf`, right after `n` is known to be a step: `if (test.failed?.includes(n)) return 'bad';`
+
+### Readings
+
+**6.** Confirmed. **7.** Confirmed. **8.** Confirmed.
+
+One addition for the "Pause" step: its field is in milliseconds, while "Time limit" is in seconds. Use seconds in both. Label "Seconds", `step="0.1"`, value `ms / 1000`, stored with `whole(value, 1000)`; the summary reads `2.5 s`.
+
+### Tests and acceptance
+
+*Go:* `TestFailedStepsListed` in `internal/macro`: a macro whose steps 1 and 3 fail with `continue` ends `ok`, `Failed` is `[1, 3]`, and the output has both lines; changing the returned list does not change the engine's. A normal run gives an empty list, which encodes as `[]`.
+
+*Accept:* `go test -race ./internal/model ./internal/macro ./cmd/mockdeck && make check`, then under mockdeck in Chrome:
+1. Add "Run command" and leave it empty, then rename the macro: the `PUT` has the new name and not the step, and the header says "Saved". Fill in the script: the next `PUT` has the step.
+2. With an empty step before a refused one (a script the mock rejects, made by emptying a saved script), the message appears on the refused step.
+3. Test with an empty step: "Fill in step 2 first", that step opens, and no request is sent.
+4. "New project" without a folder: nothing is refused, and it is in no Project list. With a folder it is saved and listed.
+5. Undo and redo across adding and filling in a step.
+6. Two projects and "Commit and push": the form asks, and the macro gets the chosen project.
+7. Pause 2.5 is saved as `"ms": 2500`.
+8. New screenshots: an empty new step, the project form with the list, and the starter menu.
