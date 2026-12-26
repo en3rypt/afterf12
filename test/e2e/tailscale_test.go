@@ -48,13 +48,16 @@ const (
 )
 
 // tailscaleScript answers the four commands of section 29.2 and keeps the rules
-// in a file.
+// in a file. While there is a file "slow", setting the rule does not return for
+// a minute after the rule is written.
 const tailscaleScript = `{ for a in "$@"; do printf '[%s]' "$a"; done; echo; } >> "$dir/calls"
 case "$*" in
 'status --json --peers=false') exec /bin/cat "$dir/status" ;;
 'serve status --json') exec /bin/cat "$dir/rules" ;;
 'serve --bg --https=47802 http://127.0.0.1:'*)
-	printf '{"TCP":{"47802":{"HTTPS":true}},"Web":{"%s":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$host" "$4" > "$dir/rules" ;;
+	printf '{"TCP":{"47802":{"HTTPS":true}},"Web":{"%s":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$host" "$4" > "$dir/rules"
+	# exec leaves no process behind when the program cuts the command off.
+	if [ -e "$dir/slow" ]; then exec /bin/sleep 60; fi ;;
 'serve --https=47802 off') echo '{}' > "$dir/rules" ;;
 *) exit 2 ;;
 esac

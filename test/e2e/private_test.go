@@ -22,6 +22,7 @@ const (
 	msgAddress     = "This address isn't allowed"
 	msgPage        = "This page isn't allowed"
 	msgNoPrivate   = "The private connection isn't available"
+	msgRuleLeft    = "Tailscale still has the rule. To remove it, run: tailscale serve --https=47802 off"
 	localName      = "macbook.local" // of the made-up system
 	connectSelf    = "connect-src 'self';"
 	forwardedProto = "X-Forwarded-Proto"
@@ -547,4 +548,116 @@ func TestBackToWifi(t *testing.T) {
 	}
 	await(t, again, "state", "Calendar in front", func(st stateEvent) bool { return st.Front == calendarID })
 	wantUnpaired(t, private.at(d.phoneURL(""), d.client))
+}
+
+// privateRecord is what private.json in the data folder holds.
+type privateRecord struct {
+	On   bool `json:"on"`
+	Rule *struct {
+		Name string `json:"name"`
+		Port int    `json:"port"`
+	} `json:"rule"`
+}
+
+func (d *deck) record(t *testing.T) privateRecord {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(d.data, "private.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decode[privateRecord](t, data)
+}
+
+// restart starts the stopped program again, with the same folders and ports, and
+// signs in anew.
+func (d *deck) restart(t *testing.T) {
+	t.Helper()
+	first := d.process
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("stderr of the program before the restart:\n%s", first.errOut.String())
+		}
+	})
+	d.process, d.gone, d.client = start(t, d.command()), false, newHTTP()
+	eventually(t, "the Editor: line after the restart", func() bool {
+		return editorLine.MatchString(d.out.String()) || !d.running()
+	})
+	m := editorLine.FindStringSubmatch(d.out.String())
+	if m == nil {
+		t.Fatalf("the program ended at the restart: %v", d.err)
+	}
+	d.code = m[2]
+	d.token = d.login(t, d.code)
+}
+
+// TestQuitDuringSwitch: the program is told to quit while Tailscale is still
+// setting the rule. It ends well, it remembers the rule, and after a restart
+// turning off removes it.
+func TestQuitDuringSwitch(t *testing.T) {
+	logTime(t)
+	ts := newTailscale(t)
+	ts.write(t, "slow", "")
+	d := startDeck(t, "-tailscale", ts.bin)
+
+	if v := decode[privateView](t, d.admin(t, "POST", "/admin/private", map[string]bool{"on": true})); v.State != "working" {
+		t.Fatalf("turning on: %+v", v)
+	}
+	// Once the stand-in has written the rule, its command does not return.
+	want := `{"TCP":{"47802":{"HTTPS":true}},"Web":{"` + privateHost + `":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:` +
+		strconv.Itoa(d.port) + `"}}}}}`
+	eventually(t, "the rule set by the stand-in", func() bool {
+		return slices.Contains(ts.calls(t), callOn(d.port)) && ts.read(t, "rules") == want
+	})
+	if v := d.privateState(t); v.State != "working" {
+		t.Fatalf("while the rule is being set: %+v", v)
+	}
+
+	// stop sends SIGINT and checks and logs how long the program takes to exit.
+	d.stop(t)
+	if d.err != nil {
+		t.Fatalf("the program after SIGINT: %v", d.err)
+	}
+	if got := ts.read(t, "rules"); got != want {
+		t.Fatalf("rules after quitting: %s, want %s", got, want)
+	}
+	if r := d.record(t); r.On || r.Rule == nil || r.Rule.Name != tailName || r.Rule.Port != d.port {
+		t.Fatalf("private.json after quitting: on=%v rule=%+v, want off with the rule for port %d", r.On, r.Rule, d.port)
+	}
+
+	// The program knows that a rule may be left, and says so with every view.
+	d.restart(t)
+	if !d.system(t).Private {
+		t.Fatal("after the restart the system does not say private")
+	}
+	for range 2 {
+		if v := d.privateState(t); v.On || v.State != "ready" || v.Message != msgRuleLeft {
+			t.Fatalf("after the restart: %+v", v)
+		}
+	}
+
+	before := len(ts.calls(t))
+	if v := d.setPrivate(t, false); v.On || v.State != "ready" || v.Message != "" {
+		t.Fatalf("turning off: %+v", v)
+	}
+	if got := ts.read(t, "rules"); got != "{}" {
+		t.Fatalf("rules after turning off: %s", got)
+	}
+	// The rule was removed once, after the rules were looked at, and not set.
+	since := ts.calls(t)[before:]
+	off := slices.Index(since, callOff)
+	if off < 1 || since[off-1] != callRules || slices.Contains(since[off+1:], callOff) ||
+		slices.Contains(since, callOn(d.port)) {
+		t.Fatalf("commands while turning off: %v", since)
+	}
+
+	// Nothing is recorded any more.
+	if r := d.record(t); r.On || r.Rule != nil {
+		t.Fatalf("private.json after turning off: on=%v rule=%+v", r.On, r.Rule)
+	}
+	if d.system(t).Private {
+		t.Fatal("the system still says private")
+	}
+	if v := d.privateState(t); v.On || v.State != "ready" || v.Message != "" {
+		t.Fatalf("after turning off: %+v", v)
+	}
 }
