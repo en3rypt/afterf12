@@ -331,14 +331,11 @@ func TestRule52(t *testing.T) {
 					check("glass", text, surface+" over "+behind, get(key, text), get(key, surface).over(wall))
 				}
 			}
-			// Faint is the text of a well only, so it is not measured on --glass:
-			// the pair never occurs. It is logged below.
+			// Faint is the text of a well only, so it is not measured on --glass.
 			on("key", "text", "dim", "accent", "ok", "bad", "busy") // --glass
 			on("well", "faint")                                     // --glass-well
-			t.Logf("%s: faint on --glass over %s would be %.2f", theme, behind,
-				contrast(get(key, "faint"), get(key, "key").over(wall)))
-			on("down", "text")       // --glass-down
-			on(behind, "dim", "bad") // the bare wall
+			on("down", "text")                                      // --glass-down
+			on(behind, "dim", "bad")                                // the bare wall
 		}
 
 		solidPairs("contrast", env(`[data-style="contrast"]`, `[data-style="contrast"] .key`))
@@ -377,7 +374,7 @@ func TestRule53(t *testing.T) {
 func TestRule54(t *testing.T) {
 	allowed := []string{
 		"color-scheme", "background", "background-image", "box-shadow", "border-top", "border-radius",
-		"backdrop-filter", "-webkit-backdrop-filter", "font-weight", "transform",
+		"backdrop-filter", "-webkit-backdrop-filter", "transform",
 	}
 	approval := regexp.MustCompile(`\.(ap[\w-]*|opt|ln)([^\w-]|$)`)
 	rules := cssFile(t, "extra/look.css")

@@ -20,7 +20,7 @@ for (const type of ['contextmenu', 'gesturestart']) {
   document.addEventListener(type, (e) => e.preventDefault());
 }
 
-let looks;
+let looks; // settled once the file with the looks is there, or can't be had
 const tint = () => {
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement)
     .getPropertyValue('--bg').trim();
@@ -34,7 +34,17 @@ function dress(look) {
     delete dataset.theme;
   } else {
     Object.assign(dataset, { style: look.style, theme: look.theme });
-    looks ??= document.head.appendChild(el('link', { rel: 'stylesheet', href: '/s/extra/look.css', onLoad: tint }));
+    looks ??= new Promise((settle) => {
+      document.head.append(el('link', {
+        rel: 'stylesheet',
+        href: '/s/extra/look.css',
+        onLoad: () => {
+          tint();
+          settle();
+        },
+        onError: settle,
+      }));
+    });
   }
   tint();
   store.set('deck.look', plain ? null : JSON.stringify(look));
@@ -311,4 +321,6 @@ let stored;
 try { stored = JSON.parse(store.get('deck.look')); } catch { /* unreadable: the default look */ }
 wear(stored);
 const device = await loadDevice();
+// The deck appears in its look, but doesn't wait for it for long.
+await Promise.race([looks, new Promise((go) => { setTimeout(go, 1500); })]);
 if (device) start(device);
