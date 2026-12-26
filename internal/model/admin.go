@@ -51,11 +51,24 @@ type PairStatus struct {
 
 // DeviceView is a paired phone as the editor sees it.
 type DeviceView struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	CreatedAt int64  `json:"createdAt"`
-	LastSeen  int64  `json:"lastSeen"`
-	Online    bool   `json:"online"`
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	CreatedAt int64        `json:"createdAt"`
+	LastSeen  int64        `json:"lastSeen"`
+	Online    bool         `json:"online"`
+	May       List[string] `json:"may"`
+}
+
+// PairOfferRequest asks for a pairing code and says what its phone may do.
+type PairOfferRequest struct {
+	May List[string] `json:"may"`
+}
+
+// DeviceUpdate renames a phone or changes what it may do. Exactly one field is
+// given.
+type DeviceUpdate struct {
+	Name *string       `json:"name"`
+	May  *List[string] `json:"may"`
 }
 
 // RenameRequest renames a phone.

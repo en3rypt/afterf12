@@ -62,8 +62,9 @@ type Hello struct {
 
 // HelloDevice names the phone that opened the stream.
 type HelloDevice struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID   string       `json:"id"`
+	Name string       `json:"name"`
+	May  List[string] `json:"may"`
 }
 
 // Layout is what the phone shows: profiles, pages and keys.
@@ -106,6 +107,7 @@ type KeyView struct {
 	Kind  string   `json:"kind"` // an Act* value
 	Ref   string   `json:"ref"`
 	Hold  bool     `json:"hold"`
+	Need  string   `json:"need"` // the right this key needs, or ""
 }
 
 // IconView is the phone's view of an icon. Exactly one field is set.

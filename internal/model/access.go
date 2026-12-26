@@ -1,0 +1,58 @@
+package model
+
+import "slices"
+
+// The rights a phone can have.
+const (
+	MayKeys     = "keys"
+	MayMacros   = "macros"
+	MayApprove  = "approve"
+	MaySessions = "sessions"
+)
+
+// actionNeeds is the right each action type needs. The reserved input types are
+// not listed, so they are unknown and refused.
+var actionNeeds = map[string]string{
+	ActApp:             MayKeys,
+	ActURL:             MayKeys,
+	ActSystem:          MayKeys,
+	ActClipboard:       MayKeys,
+	ActMacro:           MayMacros,
+	ActShortcut:        MayMacros,
+	ActClaudeNew:       MaySessions,
+	ActClaudePrompt:    MaySessions,
+	ActClaudeApprovals: MayApprove,
+	ActPage:            "",
+	ActProfile:         "",
+}
+
+// FullControl returns all rights, in this order.
+func FullControl() List[string] {
+	return List[string]{MayKeys, MayMacros, MayApprove, MaySessions}
+}
+
+// Allows reports whether may contains need. An empty or unknown need is never allowed.
+func Allows(may List[string], need string) bool {
+	return slices.Contains(FullControl(), need) && slices.Contains(may, need)
+}
+
+// ValidMay reports whether may is not nil, holds only known rights and none twice.
+func ValidMay(may List[string]) bool {
+	if may == nil {
+		return false
+	}
+	known := FullControl()
+	for i, right := range may {
+		if !slices.Contains(known, right) || slices.Contains(may[:i], right) {
+			return false
+		}
+	}
+	return true
+}
+
+// NeedOf returns the right an action type needs, "" for page and profile, which
+// the phone handles itself. ok is false for an unknown type.
+func NeedOf(action string) (need string, ok bool) {
+	need, ok = actionNeeds[action]
+	return need, ok
+}

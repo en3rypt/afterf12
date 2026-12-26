@@ -215,9 +215,10 @@ type Step struct {
 
 // Device is a paired phone.
 type Device struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Key       string `json:"key"` // base64url device key; never leaves the store and auth
-	CreatedAt int64  `json:"createdAt"`
-	LastSeen  int64  `json:"lastSeen"`
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	Key       string       `json:"key"` // base64url device key; never leaves the store and auth
+	CreatedAt int64        `json:"createdAt"`
+	LastSeen  int64        `json:"lastSeen"`
+	May       List[string] `json:"may"`
 }

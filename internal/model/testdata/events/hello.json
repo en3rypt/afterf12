@@ -7,7 +7,8 @@
   "now": 1798200000000,
   "device": {
     "id": "d_0123456789abcdef",
-    "name": "iPhone"
+    "name": "iPhone",
+    "may": ["keys", "macros", "approve", "sessions"]
   },
   "keepAwake": true
 }
