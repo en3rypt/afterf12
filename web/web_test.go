@@ -29,7 +29,7 @@ func TestSymbolNames(t *testing.T) {
 }
 
 func TestFoldersEmbedded(t *testing.T) {
-	for _, dir := range []string{"shared", "phone", "admin"} {
+	for _, dir := range []string{"shared", "phone", "admin", "setup"} {
 		entries, err := FS.ReadDir(dir)
 		if err != nil || len(entries) == 0 {
 			t.Errorf("%s: %d entries, err %v", dir, len(entries), err)

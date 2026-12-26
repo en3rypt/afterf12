@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Let this phone trust your Mac</title>
+<link rel="stylesheet" href="/s/shared/tokens.css">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/s/setup/setup.css">
+<script type="module" src="/s/setup/setup.js"></script>
+</head>
+<body>
+<main>
+<h1>Let this phone trust your Mac</h1>
+<p class="intro">%NAME% made a certificate so that this phone can talk to your Mac encrypted. You do this once.</p>
+<ol id="android">
+<li>
+<h2>Download the certificate.</h2>
+<a class="download">Download certificate</a>
+<p>Chrome says the file can't be downloaded securely. Choose Keep. You check the file in step 3.</p>
+</li>
+<li>
+<h2>Install it.</h2>
+<p>Open Settings and search for "CA certificate". Tap it, then Install anyway. Enter your screen lock and choose <code class="file"></code>.</p>
+<p class="dim">Android shows this warning for every certificate you add yourself.</p>
+</li>
+<li>
+<h2>Check it.</h2>
+<p>In Settings, search for "Trusted credentials". Open User and tap %NAME% <code class="tag"></code>. Compare the SHA-256 fingerprint with the one on your Mac's screen. If they differ, tap Uninstall.</p>
+</li>
+</ol>
+<ol id="iphone" hidden>
+<li>
+<h2>Download the certificate.</h2>
+<a class="download">Download certificate</a>
+<p>If Safari asks, choose Allow.</p>
+</li>
+<li>
+<h2>Install it.</h2>
+<p>Open Settings, tap Profile Downloaded, then Install.</p>
+</li>
+<li>
+<h2>Trust it.</h2>
+<p>In Settings, open General, About, Certificate Trust Settings, and turn on %NAME% <code class="tag"></code>.</p>
+</li>
+<li>
+<h2>Check it.</h2>
+<p>Open the certificate's details in Settings and compare the SHA-256 fingerprint with the one on your Mac's screen.</p>
+</li>
+</ol>
+<p class="status" role="status">Waiting for the certificate</p>
+</main>
+</body>
+</html>

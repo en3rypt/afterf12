@@ -6,6 +6,8 @@ BIN       := bin/deck
 MAX_BIN   := 10485760
 MAX_PHONE     := 32768
 MAX_PHONE_SRC := 81920
+MAX_SETUP     := 6144
+MAX_SETUP_SRC := 16384
 SRC       := cmd internal web test
 
 .PHONY: build test check fmt vet windows lint-web size-web mock app e2e clean
@@ -31,7 +33,7 @@ lint-web:
 	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
 	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
 	@! grep -rnE 'https?://|@import|gradient\(|backdrop-filter|box-shadow' web --include='*.html' --include='*.css'
-	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/admin --include='*.css'
+	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/admin web/setup --include='*.css'
 
 size-web:
 	@n=0; for f in web/phone/* web/shared/*; do \
@@ -40,6 +42,12 @@ size-web:
 	r=$$(cat web/phone/* web/shared/* | wc -c); \
 	echo "phone page: $$n bytes to download, $$r bytes of source"; \
 	test $$n -le $(MAX_PHONE) && test $$r -le $(MAX_PHONE_SRC)
+	@n=0; for f in web/setup/*; do \
+	  s=$$(gzip -9 -c $$f | wc -c); \
+	  n=$$((n+s)); done; \
+	r=$$(cat web/setup/* | wc -c); \
+	echo "setup page: $$n bytes to download, $$r bytes of source"; \
+	test $$n -le $(MAX_SETUP) && test $$r -le $(MAX_SETUP_SRC)
 
 check: fmt vet test windows lint-web size-web
 

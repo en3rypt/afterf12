@@ -19,11 +19,12 @@ export const store = {
 export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
-// The private connection is the only one over HTTPS.
+// Both kinds of private connection are over HTTPS; one is Tailscale.
 export const SECURE = location.protocol === 'https:';
+export const TAILNET = /\.ts\.net$/.test(location.hostname);
 
 const NETWORK = `Can't reach the computer. Check that ${
-  SECURE ? 'Tailscale is on, on both.' : 'both are on the same Wi-Fi.'}`;
+  TAILNET ? 'Tailscale is on, on both.' : 'both are on the same Wi-Fi.'}`;
 const EXPIRED = 'This code has expired. Click New code on the computer and scan again.';
 
 let gate;
@@ -96,7 +97,7 @@ async function pair(pairId, secret) {
     const offset = first.now - Date.now();
     if (local) paint(`Connecting to ${local.replace(/\.local$/, '')}`);
     if (local && location.hostname.toLowerCase() !== local.toLowerCase()) {
-      const origin = `http://${local}:${location.port}`;
+      const origin = `${location.protocol}//${local}:${location.port}`;
       try {
         // The name must answer twice in a row, else stay on the IP.
         if ((await ping(origin, 1500)).inst === inst && (await ping(origin, 1500)).inst === inst) {

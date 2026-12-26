@@ -1,0 +1,81 @@
+/* Setup page of the own-certificate mode. Colours, type and timings come from tokens.css. */
+
+* {
+  touch-action: manipulation;
+}
+
+main {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: var(--s5) var(--s4);
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  font: var(--t-title);
+}
+
+h2 {
+  font: var(--t-button);
+}
+
+.intro {
+  margin-top: var(--s2);
+}
+
+/* The step numbers take the headings' type. */
+ol {
+  margin-top: var(--s5);
+  padding-left: var(--s5);
+  list-style: decimal;
+  font: var(--t-button);
+}
+
+li + li {
+  margin-top: var(--s5);
+}
+
+li p {
+  margin-top: var(--s2);
+  font: var(--t-body);
+}
+
+code {
+  font: var(--t-code);
+}
+
+.dim {
+  color: var(--dim);
+}
+
+.download {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  margin-top: var(--s3);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--bg);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--d-release) ease-out;
+}
+
+.download:active {
+  background: var(--down);
+  color: var(--text);
+  transition: none;
+}
+
+/* Until the file's name is known. */
+.download:not([href]) {
+  background: var(--well);
+  color: var(--faint);
+}
+
+.status {
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
