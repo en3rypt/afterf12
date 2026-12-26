@@ -3764,3 +3764,91 @@ document.querySelector('[data-body="command"]').style.counterReset = 'ln 995'
 - With `'ln 1940'` the last line shows 2000, and there is no number on an empty row below it.
 
 **Accept:** `go test -race ./internal/claude && make lint-web size-web`.
+
+---
+
+## 25. Follow-ups 14
+
+This section wins over sections 1–24. The changes below have not been run.
+
+**I1-fix** can start now, as separate commits per item. Its files are:
+- `cmd/deck/*`, `internal/claudecli/cli.go` and `cli_test.go`
+- `internal/httpd/admin.go` (one constant) and the time limits in its tests
+- the time limits in `internal/actions/actions_test.go`
+- a new `internal/native/native_darwin_test.go`
+- the `test` and `e2e` targets of the `Makefile`
+- one line in `web/admin/admin.js`
+
+No other running or queued task edits these.
+
+### 1. Flaky tests
+
+The cause is not proven, so the fix must not depend on it. **Rule for all tests:** a time limit that only protects against hanging is 60 s. A short limit is used only where the limit itself is tested, and that test then waits on something far longer, so a slow machine cannot change the result. Waiting longer costs nothing when a test passes.
+
+| Where | Change |
+|---|---|
+| `Makefile` | `go test -race -p 4 ./...`, and `-p 1` for `e2e`. This Mac has 14 cores, so up to 14 packages run at once today |
+| `claudecli/cli.go` | the four limits become package variables |
+| `claudecli/cli_test.go` | `TestMain` sets all four to one minute. `TestContextEndsRun`: the script sleeps 60 s, the test's own limit stays 200 ms, the upper bound is 30 s |
+| `cmd/deck/main_test.go`, `TestPathResolve` | successful cases pass `time.Minute`; the timeout case passes 200 ms, runs `sleep 60`, upper bound 30 s |
+| `cmd/deck/helpers_test.go` | `patience` 60 s |
+| `actions_test.go`, `httpd` tests | every 5 s or 10 s wait for something that **should** happen becomes 60 s |
+| `httpd` rule tests | `ended(time.Second)` becomes `ended(10*time.Second)`. The stream ends by an event, not by a timer, so the longer bound still proves it |
+
+- Not changed: tests inside `synctest`, waits that check that something does **not** happen, and the upper bounds in `macro` (they tell SIGTERM from the SIGKILL after 3 s). If one of those fails under `-p 4`, stop and report it with its duration.
+- Tests that run a script print how long it took when they fail.
+
+**Check:** `make check` five times in a row. Report the slowest package time of each run.
+
+**The product's own limits: change.** The same delay can hit real use, for example at login, or when Claude Code has just updated itself.
+
+| Limit | Now | New |
+|---|---|---|
+| PATH lookup | 5 s | 15 s. On success, save the result to `<data>/path` (0600). On failure use that file, then the fixed fallback. Otherwise one slow login would leave every macro without the user's tools until the next start |
+| `claude --version` | 5 s | 10 s |
+| Roster | 5 s | 10 s, and `pollRoster` tries once more at once if it fails for any reason but `ErrNotFound`. A single slow answer then no longer changes the tiles |
+
+### 2. Smaller points
+
+| Point | Ruling |
+|---|---|
+| Cache and run folders | Confirmed |
+| `claude.installed` with a "One project" install | **Change:** true if the user file has the hooks **or** any hook event has arrived since the start. Keep that in an `atomic.Bool` set in `OnEvent`, and use it in `pollRoster` and `phonesChanged` too |
+| `-no-open` | Confirmed |
+| `-claude-settings` inside `~/.claude` | Confirmed |
+| `-data` inside `~/.claude` under `-dev` | **Change:** refuse with "Not available in developer mode" and exit 2, using `insideClaude`, before anything is created |
+| "Port N is in use" for every failure | **Change:** only for `errors.Is(err, syscall.EADDRINUSE)`; otherwise "Can't open port N". The same in the menu |
+| Second launch while the first is starting | **Change:** 1 s to connect (`net.Dialer.Timeout`), 20 s in total for the answer. The first agent already holds the port, so the request waits there and is answered once it serves |
+| Slow shutdown with a phone connected | **Change:** call `hub.Close()` right after `ReleaseAll()`, then one `Shutdown` of at most 1 s for both servers, then `Close`. Remove `streamWait`. Calls to the hub after `Close` must be harmless; if one is not, stop and report |
+| Repeated header name | **Change:** export it as `httpd.ControlHeader` and use it in `cmd/deck` |
+| No tests for `internal/native` | **Add** the tests below |
+
+*Tests to add*
+- `internal/native`: `TestShortcutDash` (refused, nothing started); `TestShortcutRuns` and `TestShortcutFails` with a stand-in script in `d.shortcuts`, checking the arguments `run <name>`; `TestEventsReachSubscribers`. Build the `darwin` value directly; do not call `New`, which registers with the system.
+- `cmd/deck`: `TestPathSavedAndReused`; `TestPathFallback`; `TestInstalledByEvent`; `TestDevRefusesDataFolder`; `TestPortMessages`; `TestSecondLaunchWaits` (the listener answers after 2 s; the call succeeds); `TestStopWithPhone` (with an open stream, stopping takes less than the 1 s of `Shutdown`; measure with a much longer `shutdownWait` set by the test, so make it a variable).
+- `claudecli` or `cmd/deck`: `TestRosterRetry` (a script that fails the first time).
+
+### 3. Links with an unknown rest
+
+It hardly matters, since the product never makes such links, but the code should always leave the address bar. In `admin.js`, remove the final `$` from the expression: `/^#c=([^&]*)(?:&p=(.*))?/`. Then `#c=x&p` and `#c=x&q=1` also sign in, lose the code and show Layout.
+
+### What T1 must do
+
+1. **Build once:** `TestMain` builds `cmd/fakehook` into a temp folder and runs that program. No `go run` in tests.
+2. **Warm up:** run the stand-in `claude` script and `fakehook` once each, with a 60 s limit, before the first test.
+3. **Limits:** 60 s for everything that should happen. No `t.Parallel()`.
+4. **"Within 1 s" checks of 11.20** become bounds that a slow machine still meets, but a wrong behaviour does not:
+
+| Test | Bound | Why it still proves the point |
+|---|---|---|
+| `TestNoPhoneNoWait` | 20 s | holding would take 45 s |
+| `TestAgentKilledMidHold` | 20 s after the kill | the hook would otherwise wait 590 s |
+| `TestAgentNotRunning` | 20 s | same |
+| `TestAnsweredAtComputer` | 20 s | the item would otherwise stay 45 s |
+| `TestRevoke`, stream end | 10 s | the next heartbeat comes after 15 s |
+| Exit after SIGINT | 20 s | a held approval would otherwise keep it for 45 s |
+
+5. **Real times** are measured once, not asserted: each of these tests logs its duration. The coordinator reads them from one run on an idle machine and reports any above the 1 s, 2 s or 3 s of 11.20.
+6. On failure, print the agent's stderr, `deck.log` and the duration.
+
+**Accept for I1-fix:** `make check` five times, then `make build`, and the I1 checks of section 5 once more.
