@@ -3013,3 +3013,115 @@ Put this at module level. Remove the inner `let lastPointer` and its assignments
 8. The other pages that use `press.js` (U2's screens, once finished) still work.
 
 If "typescript-66" or another label still breaks badly on the real Android phone, send the planner the screenshot: Android uses a different font, and it could not be measured here.
+
+---
+
+## 17. Follow-ups 6
+
+This section wins over sections 1–16. The planner read the code; the changes below have not been run.
+
+| Task | Files | Items | When |
+|---|---|---|---|
+| **M1-fix** | `internal/platform/platform.go`, `internal/platform/fake/fake.go`, `internal/macro/*`, one text in `internal/claudecli/install.go`, tests | 1–5, 8 | now; it only adds to `platform`, so H1 can keep running |
+| **U3-fix2** | `web/admin/admin.js` | 6, 7, 8 | any time |
+| **H1**, extra text | with H1 | 2, 8 | pass on now |
+| **D1, D2**, extra text | with D1 and D2 | 2 | before they start |
+
+### Macro engine
+
+**1. Long pauses: change.** A `delay` step has no time limit of its own. Validation already caps it at 60 s. In `step`, use `r.ctx` without a timeout for `delay` and ignore its `timeoutMs`.
+
+**2. "App not found": change to error values.** Text matching breaks silently. Add to the `platform` package; nothing existing changes:
+
+```go
+// Errors that have a text of their own on a key. Compare them with errors.Is.
+var (
+	ErrAppNotFound  = errors.New("app not found")
+	ErrFileNotFound = errors.New("file not found")
+	ErrNoVolume     = errors.New("no volume control")
+	ErrNoMic        = errors.New("no microphone")
+)
+```
+
+- `fake`: return `platform.ErrAppNotFound` in both places that use the text today.
+- `macro`: replace `openFailure` with an exported function, and use it for every failed platform call that has no better text of its own, including the `system` step:
+
+```go
+// ErrorText is the short text for a failed platform call.
+func ErrorText(err error) string
+```
+
+| Error | Text |
+|---|---|
+| `ErrAppNotFound` | App not found |
+| `ErrFileNotFound` | File not found |
+| `ErrNoVolume` | No volume control |
+| `ErrNoMic` | No microphone |
+| `ErrUnsupported` | Not available here |
+| anything else | Didn't work (detail in the output, as today) |
+
+- **H1:** `actions.Press` uses `macro.ErrorText` for its messages, instead of its own list or text matching.
+- **D1:** `var ErrNotFound = platform.ErrAppNotFound`. `OpenPath` returns `platform.ErrFileNotFound` for a missing path.
+- **D2:** `var ErrNoVolume = platform.ErrNoVolume` and `var ErrNoMic = platform.ErrNoMic`. These replace the texts in 11.3.
+- **I1:** passes these errors through; wrapping with `%w` is allowed.
+
+**3. Readings: confirmed, with one change.** A macro whose `Project` is set but not in the list must **not** run in the home folder. A commit-and-push macro would then act on the wrong place. Such a run fails at once with "No project chosen" and executes no step. Validation normally prevents this case, so this is a second barrier.
+
+**4. Detach: confirmed, with one addition.** When a detached command fails within the 300 ms, copy the end of its log (at most the last 64 KB) through the normal cleaner into the run's output. The phone's output panel is empty otherwise.
+
+**5. Environment: confirmed, with one addition.** Also remove inherited variables starting with `DECK_PROJECT_`, so a macro without a project never sees an old value. The rest stays: signals, and `onChange` from its own goroutine.
+
+**Tests for M1-fix**
+- `TestStepDelay`: a 45 s delay succeeds, and `timeoutMs: 1000` on it has no effect (`synctest`). Remove the delay case from `TestStepTimeout`; if nothing is left there, delete it, since `TestTimeout` covers "Timed out".
+- `TestErrorText`: every row of the table, also with wrapped errors.
+- `TestStepSystem`: add the no-volume and no-microphone cases through `fake.Fail`.
+- `TestMissingProject`: failed, "No project chosen", no platform call, and a script that would create a file does not run.
+- `TestDetachResult`: the failed command's output is in `Tail`.
+- `TestEnvClean`: an inherited `DECK_PROJECT_PATH` is gone.
+
+**Accept:** `go test -race ./internal/platform/... ./internal/macro ./internal/claudecli && make check`
+
+### Editor shell (U3-fix2, `admin.js`)
+
+**6. Sign-out while saving: change.**
+```js
+const SIGNED_OUT = { code: 'auth', message: 'Open the editor from the menu bar icon', path: '' };
+```
+Use it in `whenSaved`, and in `settle`:
+```js
+function settle() {
+  const list = waiters;
+  waiters = [];
+  const why = failure ?? (signedOut ? SIGNED_OUT : null);
+  for (const w of list) {
+    if (why) w.reject(why);
+    else w.resolve();
+  }
+}
+```
+
+**7. Malformed links: change.** The code must always leave the address bar.
+- In `start`:
+```js
+  const link = /^#c=([^&]*)(?:&p=(.*))?$/.exec(location.hash);
+  if (link) {
+    const known = PAGES.some(([id]) => id === link[2]);
+    const target = known ? `#${link[2]}` : '';
+```
+  The rest stays as it is.
+- In `show`, after finding the page: if `wanted` is not empty and differs from `id`, call `history.replaceState(null, '', '#' + id)`. This raises no `hashchange`.
+
+**8. Punctuation: one rule for all messages.**
+- **One sentence or less: no final period.** "Changed in another window", "Folder not found".
+- **Two or more sentences: each ends with a period.** "Not connected. Answer at the computer."
+- Fixed explanatory text on a page, including the full-page notices, keeps its periods.
+
+What changes:
+- `admin.js`: `status('Changed in another window', true)`. The full-page notice keeps its period.
+- `claudecli.ErrChanged`: "The settings file changed. Show the plan again."
+- **H1:** the texts it sends follow this rule and start with a capital letter. It never sends the text of an internal Go error such as `changed in another window` or `not signed in`. It maps known errors to texts; any other becomes "Something went wrong", with the real error in the log only. Exceptions that may be sent as they are: `store.ValidationError.Message`, the exported errors of `claudecli`, and the errors of `claude.Broker.Decide`.
+- **U2, U4, U5:** no rework now. The coordinator checks their texts against the rule in the visual review.
+
+**Accept for U3-fix2:** `make lint-web`, then under mockdeck:
+1. `#c=x&p=` and `#c=x&p=Nope` sign in, show Layout, and leave no code in the address bar. `#nope` becomes `#layout`.
+2. Repeat the case the coder reproduced: a 401 on another request while a successful `PUT` is out and a further change is unsent. `whenSaved` rejects with code `auth`.
