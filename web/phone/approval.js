@@ -149,7 +149,7 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
     const deny = { question: 'Skip', plan: 'Keep planning' }[item.kind] ?? 'Deny';
     const no = button({ class: 'ap-no' }, {
       onTap: () => send(refused, 'deny', why),
-      onHold: () => held(stopped, 'deny', { interrupt: true, ...why }),
+      onHold: item.stop && (() => held(stopped, 'deny', { interrupt: true, ...why })),
     }, deny);
     // 300 ms into a hold the button says what the hold will do.
     const watch = new MutationObserver(() => {
@@ -181,7 +181,7 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
       el('header', { class: 'ap-top' }, back, el('span', { class: 'ap-name' }, item.session), count),
       el('h1', {}, item.title),
       el('p', { class: 'ap-where' }, where, item.agent ? [el('br'), `Asked by the ${item.agent} agent`] : null),
-      el('p', { class: 'ap-reason', hidden: !item.reason }, `Claude says: ${item.reason}`),
+      el('p', { class: 'ap-reason', hidden: !item.reason }, `${item.source === 'codex' ? 'Codex' : 'Claude'} says: ${item.reason}`),
       body, more, note, extra,
       el('footer', {}, no, yes));
 

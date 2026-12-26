@@ -94,7 +94,7 @@ export function mountChooser(root, { sessions, send, close }) {
     }, el('span', { class: 'dim' }, session.project));
     return node;
   });
-  const own = panel(root, rows.length ? rows : el('p', { class: 'note' }, 'No Claude sessions'));
+  const own = panel(root, rows.length ? rows : el('p', { class: 'note' }, 'No sessions'));
   return own;
 }
 

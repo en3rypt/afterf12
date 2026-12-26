@@ -209,7 +209,8 @@ export function createDeck(root, {
       if (n) set({ fill: 'call', art: { count: n }, label: 'Approvals', words: `${n} waiting` });
       else set({ label: 'Approvals', words: 'nothing waiting' });
     }
-    if (!can(key.need)) set({ fill: 'well', holdable: false, words: view.words ? `${view.words}, not allowed` : 'not allowed' });
+    // Without the right the list of approvals is empty, so its count says nothing.
+    if (!can(key.need)) set({ fill: 'well', holdable: false, words: view.words && key.kind !== 'claude.approvals' ? `${view.words}, not allowed` : 'not allowed' });
     return view;
   }
 
@@ -366,7 +367,7 @@ export function createDeck(root, {
       keys.forEach(patch);
       const { claude } = data.state;
       const empty = !claude.installed && claude.roster !== 'ok'
-        ? 'Turn on Claude in the editor on your computer.' : 'No Claude sessions';
+        ? 'Connect Claude or Codex in the editor on your computer.' : 'No sessions';
       for (const node of pager.querySelectorAll('.empty')) text(node, empty);
     }
     paintStrip();
