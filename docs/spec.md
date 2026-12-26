@@ -4030,3 +4030,161 @@ What the user now sees:
 6. The eight checks of section 18 again.
 7. A refused key in the second profile, seen from the first: the profile list has the red lamp. The mock refuses only names, so set this up by emptying a page name there and switching the profile.
 8. New screenshots at 960×700: grid with labels, "Release to remove", and a draft.
+
+---
+
+## 27. Follow-ups 16
+
+This section wins over sections 1–26. The code below has not been compiled or run. It follows the user's first real run, in which macOS hid the menu-bar icon for lack of room.
+
+| Task | Files | Items |
+|---|---|---|
+| **V1-fix** (first) | `internal/platform/platform.go`, `internal/osx/shell/shell_darwin.{m,h,go}` and test, `cmd/deck/{menu,run}.go` and tests, `internal/httpd/{server,admin}.go` and tests, `cmd/mockdeck/admin.go`, `web/admin/{settings,phones}.js` | 1 |
+| **U4-fix3** | `web/admin/layout.js`, `layout.css` | 2 |
+| **U5-fix2** | `web/admin/macros.js` | 3 |
+| **T1-fix** | `test/e2e/*` | 3, 4; after V1-fix |
+
+The first three can run at the same time.
+
+### 1. A hidden menu-bar icon
+
+**There is a real bug behind this.** Opening the app again opens the editor only for the terminal program. For the app bundle, macOS starts no second process; it sends a "reopen" event to the running one, and the code ignores it. Without a visible icon, the app bundle has no way back at all today.
+
+**Detection: none.** `NSStatusItem.visible` stays true when macOS hides an item for lack of room. There is no documented way to detect this, and on macOS 26 the item's window belongs to Control Centre. The product must therefore work without knowing.
+
+**a. Opening the app again opens the editor**
+
+*`platform.go`:*
+```go
+// MenuReopen is given to Run's onMenu when the user opens the app again while
+// it runs.
+const MenuReopen = "reopen"
+```
+*`shell_darwin.m`:*
+```objc
+@interface DeckShellDelegate : NSObject <NSApplicationDelegate>
+@end
+
+@implementation DeckShellDelegate
+// The user opened the app again. Without room, the menu bar item is hidden, and
+// this is then the only way in.
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible {
+	deckShellClicked("reopen");
+	return NO;
+}
+@end
+
+static DeckShellDelegate *delegate; // the application does not keep it
+```
+In `deckShellSetup`: `delegate = [[DeckShellDelegate alloc] init]; NSApp.delegate = delegate;`. If the compiler objects to the constant string, cast it to `char *`.
+*`menu.go`, `click`:* `case menuOpen, platform.MenuReopen: a.openEditor("")`.
+
+**b. The icon itself**
+
+`deckShellSetup` takes the product name (`brand.Name`) and also sets:
+```objc
+statusItem.autosaveName = @"main"; // keeps the place the user drags it to
+statusItem.button.toolTip = name;
+statusItem.button.accessibilityLabel = name;
+```
+Width and behaviour stay. A slightly narrower icon would not solve the problem.
+
+**c. The menu's actions in the editor**
+
+Two new admin routes, both needing the usual token, without a body, answering `{"status":"ok"}`:
+
+| Route | Effect |
+|---|---|
+| `POST /admin/release` | `Broker.ReleaseAll()` |
+| `POST /admin/quit` | writes the answer, then calls the new `Deps.Quit func()` |
+
+`cmd/deck` sets `Quit` to the same function as the menu's Quit: keep it as a field of `app`. mockdeck answers both; its quit does nothing.
+
+*`settings.js`,* below "Version", a field with the label "Menu bar":
+- Text: "If you can't see the icon in the menu bar, there is no room for it. Open <name> again to get back here, or hold Command and drag the icon to the right to keep it visible."
+- Button "Answer Claude at the computer". After success, its text is "Sent to the computer" for 1.5 s.
+- Button "Quit <name>" (`data-danger`). The first click changes it to "Quit now?", the second quits. Then replace the whole page (`document.getElementById('app')`) with a `notice`: "<name> has quit. Open the app to start it again."
+- `<name>` comes from `document.documentElement.dataset.name`.
+
+*`phones.js`,* a second line after "Android phone is connected.": "To come back here later, use the menu bar icon or open <name> again."
+
+The phone needs nothing: it already has "Answer at computer", and it works without the icon.
+
+**Tests**
+- `TestReopenCallsMenu` in `shell`: a small C function for tests makes a delegate and calls the method; `onMenu` gets `reopen`.
+- `TestMenuAndEvents` in `cmd/deck`: `ClickMenu(platform.MenuReopen)` prints a new editor address.
+- `TestQuitAndRelease` in `httpd`: 401 without a token; with one, the answer arrives and `Quit` is called once; a held approval is released.
+
+**Hand check by the user:** `make app`, open the app, then open it again from Finder: the editor opens in the browser. In Settings, "Quit" ends it.
+
+### 2. Layout editor (U4-fix3)
+
+| Point | Ruling |
+|---|---|
+| a. Stale notice | **Change:** set `notice = ''; inUse = '';` as the first lines of `change` |
+| b. Remove on a key that is a draft | **Change:** "Remove key" must remove it. See below |
+| c. Drag given up after switching page | **Change:** call `dropDraft()` in the timer of `enterTab`, before `pageId = id` |
+| d. Label and icon edits lost with a draft; a value typed and erased in one visit | Confirmed |
+| e. Oldest undo step lost | **Change:** see below |
+| f. Red list after removing a refused key | **Change:** see below |
+| g. Many page names | **Change:** one row that scrolls sideways. See below |
+| h. Dropping under the message on a sessions page | Confirmed: doing nothing is the safer result |
+| i. Both adaptations of section 26 (`display: block` on `.l-say`; redo with an open draft renders) | Confirmed |
+
+```js
+  // b
+  function removeKey(on, id) {
+    if (draft?.key.id === id) dropDraft();
+    if (on.keys.some((k) => k.id === id)) change(() => { on.keys = on.keys.filter((k) => k.id !== id); });
+    if (selection?.id === id) selection = null;
+    render();
+  }
+
+  // e: remember returns the step that fell out of a full history
+  function remember() {
+    past.push(snapshot());
+    future = [];
+    return past.length > MAX_UNDO ? past.shift() : null;
+  }
+  // in change: const lost = first ? remember() : null;
+  // and right after Object.assign(config, past.pop()): if (lost) past.unshift(lost);
+
+  // f, in markLamps, in place of "here"
+    const owner = invalid && config.profiles.find((p) => p.id === invalid.id
+      || p.pages.some((g) => g.id === invalid.id || g.keys.some((k) => k.id === invalid.id)));
+    pick.toggleAttribute('data-bad', !!owner && (invalid.type === 'profile' || owner !== profile()));
+```
+```css
+/* g: the page tabs stay on one row */
+.layout .l-bar { max-width: 100%; }
+.layout .l-bar:has(.l-tabs) { flex-wrap: nowrap; }
+.layout .l-tabs {
+  flex-wrap: nowrap; justify-content: safe center;
+  min-width: 0; overflow-x: auto; scrollbar-width: thin;
+}
+.layout .l-tab { flex: none; max-width: 120px; }
+```
+For g, `renderBar` also scrolls the current tab into view (`scrollIntoView({ block: 'nearest', inline: 'nearest' })`), only when the current page has changed since the last call.
+
+*Check under mockdeck:* each row of the table; with 10 pages with 40-character names at 960×620, the grid needs no scrolling, and "+" stays visible.
+
+### 3. Macro editor (U5-fix2)
+
+- **Emptied again after being saved: keep the code.** The item does not vanish silently: its row says "Not filled in" (or "Saved once it is filled in"), and Test refuses to run. Rule: an item added during this visit is held back whenever a required field is empty. Items that were there before are refused by the server and marked, as today. This replaces the sentence in section 23 item 3 about an item that was saved once.
+- **Hold turned on by an empty command: change.** Only steps that are saved count:
+```js
+    .filter((m) => m.steps.some((s) => s.type === 'shell' && !heldStep(s)))
+```
+  in `scripted`. Hold then turns on when the script is filled in.
+- **Failed-step lamp:** the server side gets an end-to-end test (item 4). The page side was checked with an answer of the same shape, which is enough.
+
+*Check:* add an empty "Run command" to a macro whose key has no hold: the `PUT` still has `"hold": false`. Fill it in: the next one has `true`.
+
+### 4. End-to-end tests (T1-fix)
+
+Add the case; it is the reason for the bound, and the installed hook text takes part only here.
+- `TestQuitWhileHeld`: with an approval held, send SIGINT. The hook ends with code 0 and empty output, and the agent exits with 0, both within 20 s.
+- `TestQuitFromEditor`: `POST /admin/quit` answers 200 and the agent exits with 0 within 20 s.
+- `TestMacroRun`, extended: a macro whose first step fails with "Keep going" ends `ok`, and `GET /admin/macro/run` has `"failed":[1]`.
+
+**Accept for all:** `make check && make e2e && make app`.
