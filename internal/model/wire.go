@@ -1,0 +1,223 @@
+package model
+
+// Session status.
+const (
+	StApproval = "approval"
+	StQuestion = "question"
+	StWaiting  = "waiting"
+	StBusy     = "busy"
+	StDone     = "done"
+	StFailed   = "failed"
+	StIdle     = "idle"
+)
+
+// Macro run status.
+const (
+	RunRunning   = "running"
+	RunOK        = "ok"
+	RunFailed    = "failed"
+	RunCancelled = "cancelled"
+)
+
+// Kinds of approval.
+const (
+	KindTool     = "tool"
+	KindQuestion = "question"
+	KindPlan     = "plan"
+)
+
+// How an approval body is shown.
+const (
+	BodyCommand = "command"
+	BodyDiff    = "diff"
+	BodyText    = "text"
+	BodyJSON    = "json"
+)
+
+// How an approval is confirmed.
+const (
+	TierTap  = "tap"
+	TierHold = "hold"
+)
+
+// Names of the stream events.
+const (
+	EvHello     = "hello"
+	EvLayout    = "layout"
+	EvState     = "state"
+	EvApprovals = "approvals"
+)
+
+// Hello is the first event of a stream.
+type Hello struct {
+	Inst      string      `json:"inst"`
+	Name      string      `json:"name"`
+	Host      string      `json:"host"`
+	OS        string      `json:"os"`
+	Version   string      `json:"version"`
+	Now       int64       `json:"now"`
+	Device    HelloDevice `json:"device"`
+	KeepAwake bool        `json:"keepAwake"`
+}
+
+// HelloDevice names the phone that opened the stream.
+type HelloDevice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Layout is what the phone shows: profiles, pages and keys.
+type Layout struct {
+	Rev       int               `json:"rev"`
+	FollowApp bool              `json:"followApp"`
+	Profiles  List[ProfileView] `json:"profiles"`
+	Prompts   List[PromptView]  `json:"prompts"`
+}
+
+// ProfileView is the phone's view of a profile.
+type ProfileView struct {
+	ID    string         `json:"id"`
+	Name  string         `json:"name"`
+	Apps  List[string]   `json:"apps"`
+	Pages List[PageView] `json:"pages"`
+}
+
+// PageView is the phone's view of a page.
+type PageView struct {
+	ID   string        `json:"id"`
+	Name string        `json:"name"`
+	Kind string        `json:"kind"`
+	Keys List[KeyView] `json:"keys"`
+}
+
+// PromptView is the phone's view of a canned prompt.
+type PromptView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// KeyView is the phone's view of a key. It never carries scripts, paths,
+// clipboard text or URLs.
+type KeyView struct {
+	ID    string   `json:"id"`
+	Slot  int      `json:"slot"`
+	Label string   `json:"label"`
+	Icon  IconView `json:"icon"`
+	Kind  string   `json:"kind"` // an Act* value
+	Ref   string   `json:"ref"`
+	Hold  bool     `json:"hold"`
+}
+
+// IconView is the phone's view of an icon. Exactly one field is set.
+type IconView struct {
+	App    string `json:"app,omitempty"`
+	Symbol string `json:"symbol,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+
+// State is everything that changes while the deck is open.
+type State struct {
+	Rev      int           `json:"rev"`
+	Front    string        `json:"front"`
+	Running  List[string]  `json:"running"`
+	Audio    AudioState    `json:"audio"`
+	Claude   ClaudeState   `json:"claude"`
+	Sessions List[Session] `json:"sessions"`
+	Runs     List[Run]     `json:"runs"`
+}
+
+// AudioState is the sound and microphone state.
+type AudioState struct {
+	Volume   int  `json:"volume"`
+	Muted    bool `json:"muted"`
+	MicMuted bool `json:"micMuted"`
+	HasMic   bool `json:"hasMic"`
+}
+
+// ClaudeState says whether Claude is connected.
+type ClaudeState struct {
+	Installed bool   `json:"installed"`
+	Roster    string `json:"roster"` // ok | unavailable | off
+}
+
+// Session is one Claude session.
+type Session struct {
+	ID        string `json:"id"`
+	Slot      int    `json:"slot"` // global, from 0; page index = slot / 24
+	Name      string `json:"name"`
+	Project   string `json:"project"`
+	Kind      string `json:"kind"`   // interactive | background
+	Status    string `json:"status"` // St* below
+	StartedAt int64  `json:"startedAt"`
+	Stopping  bool   `json:"stopping"`
+	CanStop   bool   `json:"canStop"`
+}
+
+// Run is one execution of a macro.
+type Run struct {
+	ID      string `json:"id"`
+	MacroID string `json:"macroId"`
+	Status  string `json:"status"` // Run* below
+	Step    int    `json:"step"`   // 1-based; 0 before the first step
+	Steps   int    `json:"steps"`
+	Label   string `json:"label"`
+	Error   string `json:"error,omitempty"` // short, for the key
+	EndedAt int64  `json:"endedAt,omitempty"`
+}
+
+// RunDetail is the output of a run.
+type RunDetail struct {
+	ID       string       `json:"id"`
+	Status   string       `json:"status"`
+	Error    string       `json:"error"`
+	ExitCode *int         `json:"exitCode"` // null if no shell step ended
+	Tail     List[string] `json:"tail"`
+}
+
+// Approvals is the list of prompts waiting for an answer.
+type Approvals struct {
+	Rev   int            `json:"rev"`
+	Items List[Approval] `json:"items"`
+}
+
+// Approval is one prompt waiting for an answer.
+type Approval struct {
+	ID        string             `json:"id"`
+	SessionID string             `json:"sessionId"`
+	Session   string             `json:"session"`
+	Project   string             `json:"project"`
+	Kind      string             `json:"kind"` // tool | question | plan
+	Tool      string             `json:"tool"`
+	Title     string             `json:"title"`
+	Body      string             `json:"body"`
+	BodyKind  string             `json:"bodyKind"` // command | diff | text | json
+	Cwd       string             `json:"cwd"`
+	Reason    string             `json:"reason"`
+	Tier      string             `json:"tier"` // tap | hold
+	Truncated bool               `json:"truncated"`
+	Always    List[AlwaysChoice] `json:"always"`
+	Questions List[Question]     `json:"questions,omitempty"`
+	Agent     string             `json:"agent,omitempty"`
+	CreatedAt int64              `json:"createdAt"`
+	ExpiresAt int64              `json:"expiresAt"`
+}
+
+// AlwaysChoice is one "always allow" rule on offer.
+type AlwaysChoice struct {
+	Index int    `json:"index"`
+	Label string `json:"label"`
+}
+
+// Question is one question Claude asks.
+type Question struct {
+	Question string       `json:"question"`
+	Header   string       `json:"header"`
+	Multi    bool         `json:"multi"`
+	Options  List[Option] `json:"options"`
+}
+
+// Option is one answer to a question.
+type Option struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}

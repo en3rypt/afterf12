@@ -1,0 +1,355 @@
+{
+  "version": 1,
+  "settings": {
+    "port": 47800,
+    "adminPort": 47801,
+    "followApp": true,
+    "keepAwake": true,
+    "extraHosts": [],
+    "claude": {
+      "hold": "handoff",
+      "claudePath": ""
+    }
+  },
+  "projects": [],
+  "prompts": [],
+  "profiles": [
+    {
+      "id": "main",
+      "name": "Main",
+      "apps": [],
+      "pages": [
+        {
+          "id": "apps",
+          "name": "Apps",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_app0",
+              "slot": 0,
+              "label": "Calendar",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.iCal"
+              }
+            },
+            {
+              "id": "k_app1",
+              "slot": 1,
+              "label": "Notes",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Notes"
+              }
+            },
+            {
+              "id": "k_app2",
+              "slot": 2,
+              "label": "System Settings",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.systempreferences"
+              }
+            },
+            {
+              "id": "k_app3",
+              "slot": 3,
+              "label": "Terminal",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Terminal"
+              }
+            },
+            {
+              "id": "k_app4",
+              "slot": 4,
+              "label": "Activity Monitor",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.ActivityMonitor"
+              }
+            },
+            {
+              "id": "k_app5",
+              "slot": 5,
+              "label": "iTerm",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.googlecode.iterm2"
+              }
+            },
+            {
+              "id": "k_app6",
+              "slot": 6,
+              "label": "Zoom",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "us.zoom.xos"
+              }
+            },
+            {
+              "id": "k_app7",
+              "slot": 7,
+              "label": "Spotify",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.spotify.client"
+              }
+            },
+            {
+              "id": "k_app8",
+              "slot": 8,
+              "label": "Slack",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.tinyspeck.slackmacgap"
+              }
+            },
+            {
+              "id": "k_app9",
+              "slot": 9,
+              "label": "Cursor",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.todesktop.230313mzl4w4u92"
+              }
+            },
+            {
+              "id": "k_app10",
+              "slot": 10,
+              "label": "Dia",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "company.thebrowser.dia"
+              }
+            },
+            {
+              "id": "k_app11",
+              "slot": 11,
+              "label": "Claude",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.anthropic.claudefordesktop"
+              }
+            },
+            {
+              "id": "k_app12",
+              "slot": 12,
+              "label": "Obsidian",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "md.obsidian"
+              }
+            },
+            {
+              "id": "k_app13",
+              "slot": 13,
+              "label": "Ghostty",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.mitchellh.ghostty"
+              }
+            },
+            {
+              "id": "k_app14",
+              "slot": 14,
+              "label": "Safari",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Safari"
+              }
+            },
+            {
+              "id": "k_app15",
+              "slot": 15,
+              "label": "Mail",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.mail"
+              }
+            },
+            {
+              "id": "k_app16",
+              "slot": 16,
+              "label": "Messages",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.MobileSMS"
+              }
+            },
+            {
+              "id": "k_app17",
+              "slot": 17,
+              "label": "Music",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Music"
+              }
+            },
+            {
+              "id": "k_app18",
+              "slot": 18,
+              "label": "Preview",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Preview"
+              }
+            },
+            {
+              "id": "k_app19",
+              "slot": 19,
+              "label": "Reminders",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.reminders"
+              }
+            },
+            {
+              "id": "k_mic",
+              "slot": 20,
+              "label": "Mic",
+              "icon": {
+                "type": "symbol",
+                "value": "mic"
+              },
+              "hold": false,
+              "action": {
+                "type": "system",
+                "op": "mic.mute"
+              }
+            },
+            {
+              "id": "k_voldn",
+              "slot": 21,
+              "label": "Quieter",
+              "icon": {
+                "type": "symbol",
+                "value": "vol-down"
+              },
+              "hold": false,
+              "action": {
+                "type": "system",
+                "op": "volume.down"
+              }
+            },
+            {
+              "id": "k_volup",
+              "slot": 22,
+              "label": "Louder",
+              "icon": {
+                "type": "symbol",
+                "value": "vol-up"
+              },
+              "hold": false,
+              "action": {
+                "type": "system",
+                "op": "volume.up"
+              }
+            },
+            {
+              "id": "k_lock",
+              "slot": 23,
+              "label": "Lock",
+              "icon": {
+                "type": "symbol",
+                "value": "lock"
+              },
+              "hold": false,
+              "action": {
+                "type": "system",
+                "op": "lock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "claude",
+          "name": "Claude",
+          "kind": "sessions",
+          "keys": []
+        }
+      ]
+    }
+  ],
+  "macros": []
+}

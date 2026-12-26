@@ -1,0 +1,457 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"deck/internal/brand"
+	"deck/internal/model"
+	"deck/internal/platform/fake"
+)
+
+const (
+	actionDelay  = 300 * time.Millisecond
+	heartbeat    = 15 * time.Second
+	maxPhoneBody = 64 << 10
+
+	// The mock has no .local name, so connect-src is only 'self'.
+	csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; " +
+		"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+var contentTypes = map[string]string{
+	".html": "text/html; charset=utf-8",
+	".css":  "text/css; charset=utf-8",
+	".js":   "text/javascript; charset=utf-8",
+	".mp4":  "video/mp4",
+	".png":  "image/png",
+}
+
+func (m *mock) phoneHandler() http.Handler {
+	mux := http.NewServeMux()
+	m.pageRoutes(mux, "phone")
+	mux.HandleFunc("GET /ping", m.ping)
+	mux.HandleFunc("GET /api/events", m.events)
+	mux.HandleFunc("GET /api/run", m.run)
+	mux.HandleFunc("POST /api/pair", action(maxPhoneBody, m.pair))
+	mux.HandleFunc("POST /api/press", phoneAction(m, m.press))
+	mux.HandleFunc("POST /api/approval", phoneAction(m, m.approval))
+	mux.HandleFunc("POST /api/session", phoneAction(m, m.sessionOp))
+	mux.HandleFunc("POST /api/run/cancel", phoneAction(m, m.cancel))
+	mux.HandleFunc("POST /api/unpair", phoneAction(m, m.unpair))
+	return withHeaders(m.phoneGate(mux))
+}
+
+// phoneGate applies the simulated disconnect and asks for a signature header.
+func (m *mock) phoneGate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api := strings.HasPrefix(r.URL.Path, "/api/")
+		if api || r.URL.Path == "/ping" {
+			m.mu.Lock()
+			down := time.Now().Before(m.downUntil)
+			m.mu.Unlock()
+			if down {
+				writeJSON(w, http.StatusServiceUnavailable,
+					model.ErrorResponse{Error: model.ErrFailed, Message: "The mock is disconnected"})
+				return
+			}
+		}
+		if api && r.Header.Get("X-Deck-Auth") == "" {
+			write(w, fail(model.ErrAuth, "The request is not signed"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// deviceOf reads the device ID from the signature header.
+func deviceOf(r *http.Request) string {
+	if fields := strings.Fields(r.Header.Get("X-Deck-Auth")); len(fields) > 1 {
+		return fields[1]
+	}
+	return ""
+}
+
+func (m *mock) ping(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	writeJSON(w, http.StatusOK, model.PingResponse{OK: true, Inst: m.fx.hello.Inst, Now: model.Ms(time.Now())})
+}
+
+func (m *mock) events(w http.ResponseWriter, r *http.Request) {
+	sub := m.subscribe(deviceOf(r))
+	defer m.unsubscribe(sub)
+
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	controller := http.NewResponseController(w)
+	write := func(frame string) bool {
+		if _, err := io.WriteString(w, frame); err != nil {
+			return false
+		}
+		return controller.Flush() == nil
+	}
+	send := func(event string, v any) bool {
+		data, err := json.Marshal(v)
+		return err == nil && write(fmt.Sprintf("event: %s\ndata: %s\n\n", event, data))
+	}
+
+	hello := m.fx.hello
+	hello.Now = model.Ms(time.Now())
+	if !send(model.EvHello, hello) || !send(model.EvLayout, m.fx.layout) {
+		return
+	}
+	ticker := time.NewTicker(heartbeat)
+	defer ticker.Stop()
+	stateRev, approvalsRev := 0, 0
+	for {
+		m.mu.Lock()
+		state, approvals := m.snapshot()
+		m.mu.Unlock()
+		if state.Rev != stateRev {
+			if !send(model.EvState, state) {
+				return
+			}
+			stateRev = state.Rev
+		}
+		if approvals.Rev != approvalsRev {
+			if !send(model.EvApprovals, approvals) {
+				return
+			}
+			approvalsRev = approvals.Rev
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-sub.done:
+			return
+		case <-sub.wake:
+		case <-ticker.C:
+			if !write(": hb\n\n") {
+				return
+			}
+		}
+	}
+}
+
+func (m *mock) run(w http.ResponseWriter, r *http.Request) {
+	view, found := m.runView(r.URL.Query().Get("id"))
+	if !found {
+		write(w, fail(model.ErrNotFound, "No such run"))
+		return
+	}
+	writeJSON(w, http.StatusOK, view.Detail)
+}
+
+func (m *mock) pair(_ *http.Request, req model.PairRequest) reply {
+	switch req.PairID {
+	case "p_mock":
+		return ok(model.PairResponse{DeviceID: "d_0123456789abcdef", Name: req.Name, Inst: m.fx.hello.Inst})
+	case "p_expired":
+		return fail(model.ErrGone, "This code has expired")
+	}
+	return fail(model.ErrAuth, "Unknown pairing code")
+}
+
+func (m *mock) press(_ *http.Request, req model.PressRequest) reply {
+	key, found := m.keys[req.KeyID]
+	if !found {
+		return fail(model.ErrNotFound, "No such key")
+	}
+	if key.Hold && !req.Held {
+		return fail(model.ErrHold, "Hold the key to run it")
+	}
+	switch key.Kind {
+	case model.ActApp:
+		m.openApp(key.Ref)
+	case model.ActSystem:
+		m.system(key.Ref)
+	case model.ActMacro:
+		return m.startRun(key.Ref)
+	case model.ActURL, model.ActClipboard, model.ActShortcut, model.ActClaudeNew:
+	default:
+		return fail(model.ErrInvalid, "This key is handled on the phone")
+	}
+	return done
+}
+
+func (m *mock) openApp(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !slices.Contains(m.state.Running, id) {
+		m.state.Running = append(m.state.Running, id)
+	}
+	m.state.Front = id
+	m.publish(true, false)
+}
+
+func (m *mock) system(op string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	audio := &m.state.Audio
+	switch op {
+	case model.OpVolumeUp:
+		audio.Volume = min(audio.Volume+6, 100)
+	case model.OpVolumeDown:
+		audio.Volume = max(audio.Volume-6, 0)
+	case model.OpVolumeMute:
+		audio.Muted = !audio.Muted
+	case model.OpMicMute:
+		audio.MicMuted = !audio.MicMuted
+	default:
+		return
+	}
+	m.publish(true, false)
+}
+
+func (m *mock) approval(_ *http.Request, req model.ApprovalRequest) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.findApproval(req.ID)
+	if i < 0 {
+		return fail(model.ErrGone, "This request is no longer waiting")
+	}
+	a := m.approvals.Items[i]
+	allowing := req.Choice == "allow" || req.Choice == "always"
+	switch {
+	case !allowing && req.Choice != "deny" && req.Choice != "answer" && req.Choice != "release":
+		return fail(model.ErrInvalid, "Unknown decision")
+	case !req.Held && (req.Choice == "always" || allowing && a.Tier == model.TierHold):
+		return fail(model.ErrHold, "Hold the button to approve")
+	case allowing && a.Truncated:
+		return fail(model.ErrInvalid, "A request that was cut short cannot be approved")
+	case req.Choice == "answer" && len(req.Answers) == 0:
+		return fail(model.ErrInvalid, "Choose an answer")
+	}
+	m.removeApproval(i, model.StBusy)
+	return done
+}
+
+func (m *mock) sessionOp(_ *http.Request, req model.SessionRequest) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.session(req.SessionID)
+	if s == nil {
+		return fail(model.ErrNotFound, "No such session")
+	}
+	switch req.Op {
+	case "stop":
+		if !req.Held {
+			return fail(model.ErrHold, "Hold the button to stop")
+		}
+		s.Stopping = true
+		m.publish(true, false)
+		gen := m.gen
+		time.AfterFunc(stopTime, func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if s := m.session(req.SessionID); s != nil && gen == m.gen {
+				s.Stopping, s.Status = false, model.StIdle
+				m.publish(true, false)
+			}
+		})
+	case "ack":
+		if s.Status == model.StDone {
+			s.Status = model.StIdle
+			m.publish(true, false)
+		}
+	case "prompt":
+		return ok(model.ActionResponse{Status: "ok", Message: "Copied. Paste it in the session."})
+	case "jump":
+	default:
+		return fail(model.ErrInvalid, "Unknown operation")
+	}
+	return done
+}
+
+func (m *mock) cancel(_ *http.Request, req model.CancelRequest) reply {
+	return m.cancelRun(req.RunID)
+}
+
+func (m *mock) unpair(r *http.Request, _ model.UnpairRequest) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closeStreams(deviceOf(r))
+	return done
+}
+
+// The HTTP helpers below serve both ports.
+
+// pageRoutes adds the pages, files, icons and triggers of one port.
+func (m *mock) pageRoutes(mux *http.ServeMux, page string) {
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		serveFile(w, r, filepath.Join(m.web, page, "index.html"))
+	})
+	mux.HandleFunc("GET /s/shared/{file}", m.static("shared"))
+	mux.HandleFunc("GET /s/"+page+"/{file}", m.static(page))
+	mux.HandleFunc("GET /icon/{name}", icon)
+	mux.HandleFunc("POST /mock/{digit}", func(w http.ResponseWriter, r *http.Request) {
+		if !m.trigger(r.PathValue("digit")) {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func (m *mock) static(folder string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		file := r.PathValue("file")
+		if strings.ContainsAny(file, `/\`) || strings.HasPrefix(file, ".") || strings.EqualFold(file, "index.html") {
+			http.NotFound(w, r)
+			return
+		}
+		serveFile(w, r, filepath.Join(m.web, folder, file))
+	}
+}
+
+// serveFile reads the file on every request, so that edits show at once.
+func serveFile(w http.ResponseWriter, r *http.Request, path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if filepath.Base(path) == "index.html" {
+		data = bytes.ReplaceAll(data, []byte("%NAME%"), []byte(brand.Name))
+	}
+	serveBytes(w, r, filepath.Ext(path), data)
+}
+
+func serveBytes(w http.ResponseWriter, r *http.Request, ext string, data []byte) {
+	contentType, known := contentTypes[ext]
+	if !known {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
+
+func icon(w http.ResponseWriter, r *http.Request) {
+	slug, png := strings.CutSuffix(r.PathValue("name"), ".png")
+	if !png {
+		http.NotFound(w, r)
+		return
+	}
+	serveBytes(w, r, ".png", fake.IconPNG(slug, 180))
+}
+
+// recorder keeps the status for the log.
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *recorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+// Unwrap lets the stream flush through the recorder.
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// withHeaders sets the security headers and logs one line per request.
+func withHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		slog.Info("Request", "method", r.Method, "path", r.URL.Path, "status", rec.status)
+	})
+}
+
+// reply is the status and body of an answer.
+type reply struct {
+	status int
+	body   any
+}
+
+var statuses = map[string]int{
+	model.ErrAuth:     http.StatusUnauthorized,
+	model.ErrNotFound: http.StatusNotFound,
+	model.ErrHold:     http.StatusConflict,
+	model.ErrGone:     http.StatusGone,
+	model.ErrConflict: http.StatusConflict,
+	model.ErrInvalid:  http.StatusBadRequest,
+	model.ErrFailed:   http.StatusInternalServerError,
+}
+
+var done = ok(model.ActionResponse{Status: "ok"})
+
+func ok(body any) reply { return reply{http.StatusOK, body} }
+
+func fail(code, message string) reply {
+	return reply{statuses[code], model.ErrorResponse{Error: code, Message: message}}
+}
+
+func write(w http.ResponseWriter, r reply) {
+	writeJSON(w, r.status, r.body)
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		slog.Warn("Response not written", "error", err)
+	}
+}
+
+// wait holds an action back for a moment, as a slow computer would.
+func wait(r *http.Request) bool {
+	select {
+	case <-time.After(actionDelay):
+		return true
+	case <-r.Context().Done():
+		return false
+	}
+}
+
+func readBody(w http.ResponseWriter, r *http.Request, limit int64, v any) error {
+	return model.DecodeStrict(http.MaxBytesReader(w, r.Body, limit), v)
+}
+
+// action answers a request that has a JSON body.
+func action[T any](limit int64, handle func(*http.Request, T) reply) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req T
+		err := readBody(w, r, limit, &req)
+		if !wait(r) {
+			return
+		}
+		if err != nil {
+			write(w, fail(model.ErrInvalid, "The request body is not valid"))
+			return
+		}
+		write(w, handle(r, req))
+	}
+}
+
+// phoneAction is an action that trigger 5 can make fail.
+func phoneAction[T any](m *mock, handle func(*http.Request, T) reply) http.HandlerFunc {
+	return action(maxPhoneBody, func(r *http.Request, req T) reply {
+		m.mu.Lock()
+		failing := m.failNext
+		m.failNext = false
+		m.mu.Unlock()
+		if failing {
+			return fail(model.ErrFailed, "Something went wrong")
+		}
+		return handle(r, req)
+	})
+}

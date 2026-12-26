@@ -1,0 +1,13 @@
+{
+  "inst": "i_mock",
+  "name": "Sidekey",
+  "host": "MacBook",
+  "os": "macos",
+  "version": "0.1.0",
+  "now": 1798200000000,
+  "device": {
+    "id": "d_0123456789abcdef",
+    "name": "iPhone"
+  },
+  "keepAwake": true
+}

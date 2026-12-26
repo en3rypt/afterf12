@@ -1,0 +1,58 @@
+{
+  "id": "a_question-multi",
+  "sessionId": "s_0",
+  "session": "API refactor",
+  "project": "web",
+  "kind": "question",
+  "tool": "AskUserQuestion",
+  "title": "Question",
+  "body": "",
+  "bodyKind": "text",
+  "cwd": "/Users/me/Work/web",
+  "reason": "",
+  "tier": "tap",
+  "truncated": false,
+  "always": [],
+  "questions": [
+    {
+      "question": "Which framework?",
+      "header": "Framework",
+      "multi": false,
+      "options": [
+        {
+          "label": "React",
+          "description": "Component library"
+        },
+        {
+          "label": "Vue",
+          "description": "Progressive framework"
+        },
+        {
+          "label": "Svelte",
+          "description": "Compiled components"
+        }
+      ]
+    },
+    {
+      "question": "Which checks?",
+      "header": "Checks",
+      "multi": true,
+      "options": [
+        {
+          "label": "Lint",
+          "description": ""
+        },
+        {
+          "label": "Types",
+          "description": ""
+        },
+        {
+          "label": "Tests",
+          "description": ""
+        }
+      ]
+    }
+  ],
+  "createdAt": 1798200000000,
+  "expiresAt": 1798200045000
+}

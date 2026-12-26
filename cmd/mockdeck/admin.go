@@ -1,0 +1,364 @@
+package main
+
+import (
+	"embed"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"deck/internal/brand"
+	"deck/internal/model"
+	"deck/internal/platform/fake"
+)
+
+//go:embed static
+var static embed.FS
+
+const (
+	maxAdminBody = 1 << 20
+	pairAfter    = 5 * time.Second
+	pairLife     = 2 * time.Minute
+)
+
+var hookEvents = []string{
+	"PermissionRequest", "PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit",
+	"Stop", "StopFailure", "Interrupt", "SessionStart", "Notification", "SessionEnd",
+}
+
+const sampleSettings = `{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl … ; exit 0",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+
+func (m *mock) adminHandler() http.Handler {
+	mux := http.NewServeMux()
+	m.pageRoutes(mux, "admin")
+	mux.HandleFunc("GET /vectors.html", embedded("static/vectors.html"))
+	mux.HandleFunc("GET /vectors.js", embedded("static/vectors.js"))
+
+	mux.HandleFunc("POST /admin/login", action(maxAdminBody, m.loginCode))
+	mux.HandleFunc("GET /admin/config", m.getConfig)
+	mux.HandleFunc("PUT /admin/config", action(maxAdminBody, m.putConfig))
+	mux.HandleFunc("GET /admin/apps", apps)
+	mux.HandleFunc("GET /admin/path", pathInfo)
+	mux.HandleFunc("POST /admin/pair", delayed(m.newOffer))
+	mux.HandleFunc("GET /admin/pair", m.pairStatus)
+	mux.HandleFunc("GET /admin/devices", m.listDevices)
+	mux.HandleFunc("PATCH /admin/devices/{id}", action(maxAdminBody, m.renameDevice))
+	mux.HandleFunc("DELETE /admin/devices/{id}", delayed(m.deleteDevice))
+	mux.HandleFunc("POST /admin/macro/run", action(maxAdminBody, m.macroRun))
+	mux.HandleFunc("POST /admin/macro/cancel", action(maxAdminBody, m.macroCancel))
+	mux.HandleFunc("GET /admin/macro/run", m.macroStatus)
+	mux.HandleFunc("GET /admin/claude", m.claudeStatus)
+	mux.HandleFunc("POST /admin/claude/plan", action(maxAdminBody, m.claudePlan))
+	mux.HandleFunc("POST /admin/claude/install", action(maxAdminBody, m.claudeInstall))
+	mux.HandleFunc("POST /admin/claude/uninstall", delayed(m.claudeUninstall))
+	mux.HandleFunc("GET /admin/system", m.getSystem)
+	mux.HandleFunc("PUT /admin/system", action(maxAdminBody, m.putSystem))
+	return withHeaders(adminGate(mux))
+}
+
+// adminGate asks for a Bearer token. Any token will do.
+func adminGate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/admin/") && r.URL.Path != "/admin/login" {
+			token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !bearer || token == "" {
+				write(w, fail(model.ErrAuth, "Open the editor from the menu bar icon"))
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// delayed answers an action that needs no body.
+func delayed(handle func(http.ResponseWriter, *http.Request) reply) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if wait(r) {
+			write(w, handle(w, r))
+		}
+	}
+}
+
+func embedded(name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data, err := static.ReadFile(name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		serveBytes(w, r, path.Ext(name), data)
+	}
+}
+
+func (m *mock) loginCode(_ *http.Request, req model.LoginRequest) reply {
+	if req.Code == "" {
+		return fail(model.ErrAuth, "The code is missing")
+	}
+	return ok(model.LoginResponse{Token: "mock"})
+}
+
+func (m *mock) getConfig(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	config := m.config // replaced as a whole on save, never changed in place
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, config)
+}
+
+func invalidConfig(where, message string) reply {
+	return reply{http.StatusUnprocessableEntity,
+		model.ErrorResponse{Error: model.ErrInvalid, Message: message, Path: where}}
+}
+
+func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if req.Rev != m.config.Rev {
+		return fail(model.ErrConflict, "Changed in another window")
+	}
+	for i, profile := range req.Config.Profiles {
+		if profile.Name == "" {
+			return invalidConfig(fmt.Sprintf("profiles[%d].name", i), "Enter a name")
+		}
+	}
+	for i, macro := range req.Config.Macros {
+		for j, step := range macro.Steps {
+			if step.Type == model.StepShell && step.Script == "" {
+				return invalidConfig(fmt.Sprintf("macros[%d].steps[%d].script", i, j), "Enter a script")
+			}
+		}
+	}
+	m.config = model.ConfigEnvelope{Rev: req.Rev + 1, Config: req.Config}
+	return ok(model.RevResponse{Rev: m.config.Rev})
+}
+
+func apps(w http.ResponseWriter, _ *http.Request) {
+	system := fake.New()
+	installed, err := system.InstalledApps()
+	pinned, pinnedErr := system.PinnedApps()
+	if err := errors.Join(err, pinnedErr); err != nil {
+		write(w, fail(model.ErrFailed, "The apps could not be listed"))
+		return
+	}
+	var views model.List[model.AppView]
+	for _, a := range installed {
+		views = append(views, model.AppView{
+			ID:     a.ID,
+			Name:   a.Name,
+			Icon:   "/icon/" + fake.Slug(a.Name) + ".png",
+			Pinned: slices.Contains(pinned, a),
+		})
+	}
+	writeJSON(w, http.StatusOK, views)
+}
+
+func pathInfo(w http.ResponseWriter, r *http.Request) {
+	info, err := os.Stat(r.URL.Query().Get("p"))
+	writeJSON(w, http.StatusOK, model.PathInfo{Exists: err == nil, Dir: err == nil && info.IsDir()})
+}
+
+func (m *mock) newOffer(http.ResponseWriter, *http.Request) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := model.NewID("p")
+	url := fmt.Sprintf("http://192.168.0.10:%d/#p=%s.%s", m.config.Config.Settings.Port, id, model.NewToken(16))
+	matrix, err := fake.New().QRMatrix(url)
+	if err != nil {
+		return fail(model.ErrFailed, "The code could not be drawn")
+	}
+	now := time.Now()
+	m.offers[id] = &offer{created: now}
+	return ok(model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(now.Add(pairLife))})
+}
+
+// qrSVG draws black modules on a white square with a 4-module quiet zone.
+func qrSVG(matrix [][]bool) string {
+	size := len(matrix) + 8
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" shape-rendering="crispEdges">`, size, size)
+	fmt.Fprintf(&b, `<rect width="%d" height="%d" fill="#fff"/><path fill="#000" d="`, size, size)
+	for y, row := range matrix {
+		for x, dark := range row {
+			if dark {
+				fmt.Fprintf(&b, "M%d %dh1v1h-1z", x+4, y+4)
+			}
+		}
+	}
+	b.WriteString(`"/></svg>`)
+	return b.String()
+}
+
+func (m *mock) pairStatus(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o := m.offers[r.URL.Query().Get("id")]
+	if o == nil {
+		write(w, fail(model.ErrNotFound, "No such code"))
+		return
+	}
+	status := model.PairStatus{Status: "waiting"}
+	switch age := time.Since(o.created); {
+	case age >= pairLife:
+		status.Status = "expired"
+	case age >= pairAfter:
+		if o.device == nil {
+			now := model.Ms(time.Now())
+			device := model.DeviceView{ID: model.NewID("d"), Name: "iPhone", CreatedAt: now, LastSeen: now, Online: true}
+			m.devices = append(m.devices, device)
+			o.device = &device
+		}
+		status.Status, status.Device = "paired", o.device
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (m *mock) listDevices(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	devices := model.List[model.DeviceView](slices.Clone(m.devices))
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, devices)
+}
+
+func (m *mock) findDevice(id string) int {
+	return slices.IndexFunc(m.devices, func(d model.DeviceView) bool { return d.ID == id })
+}
+
+func (m *mock) renameDevice(r *http.Request, req model.RenameRequest) reply {
+	if req.Name == "" {
+		return fail(model.ErrInvalid, "Enter a name")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.findDevice(r.PathValue("id"))
+	if i < 0 {
+		return fail(model.ErrNotFound, "No such phone")
+	}
+	m.devices[i].Name = req.Name
+	return done
+}
+
+func (m *mock) deleteDevice(_ http.ResponseWriter, r *http.Request) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.findDevice(r.PathValue("id"))
+	if i < 0 {
+		return fail(model.ErrNotFound, "No such phone")
+	}
+	m.devices = slices.Delete(m.devices, i, i+1)
+	return done
+}
+
+func (m *mock) macroRun(_ *http.Request, req model.MacroRunRequest) reply {
+	return m.startRun(req.MacroID)
+}
+
+func (m *mock) macroCancel(_ *http.Request, req model.AdminCancel) reply {
+	return m.cancelRun(req.RunID)
+}
+
+func (m *mock) macroStatus(w http.ResponseWriter, r *http.Request) {
+	view, found := m.runView(r.URL.Query().Get("id"))
+	if !found {
+		write(w, fail(model.ErrNotFound, "No such run"))
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (m *mock) claudeStatus(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	status := model.ClaudeStatus{
+		Found:     true,
+		Version:   "2.1.358",
+		Installed: m.installed,
+		Foreign:   model.List[string]{"Logi Options+"},
+		Policy:    "ok",
+		Hold:      m.config.Config.Settings.Claude.Hold,
+	}
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, status)
+}
+
+// claudePlan only names a settings file; the mock never touches one.
+func (m *mock) claudePlan(_ *http.Request, req model.ClaudeScope) reply {
+	var settings string
+	switch {
+	case req.Scope == "user":
+		settings = "~/.claude/settings.json"
+	case req.Scope == "project" && req.Dir != "":
+		settings = strings.TrimSuffix(req.Dir, "/") + "/.claude/settings.local.json"
+	default:
+		return fail(model.ErrInvalid, "Choose where to turn Claude on")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := model.NewID("plan")
+	m.plans[id] = settings
+	return ok(model.ClaudePlan{ID: id, Path: settings, Added: hookEvents, After: sampleSettings})
+}
+
+func (m *mock) claudeInstall(_ *http.Request, req model.InstallRequest) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	settings, found := m.plans[req.PlanID]
+	if !found {
+		return fail(model.ErrConflict, "Show what will be added again")
+	}
+	m.installed = true
+	return ok(model.InstallResponse{Backup: settings + ".bak"})
+}
+
+// claudeUninstall takes the scope as an optional body.
+func (m *mock) claudeUninstall(w http.ResponseWriter, r *http.Request) reply {
+	var scope model.ClaudeScope
+	if err := readBody(w, r, maxAdminBody, &scope); err != nil && !errors.Is(err, io.EOF) {
+		return fail(model.ErrInvalid, "The request body is not valid")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.installed = false
+	return ok(model.UninstallResponse{Removed: len(hookEvents)})
+}
+
+// systemInfo describes the mock. The caller holds the lock.
+func (m *mock) systemInfo() model.SystemInfo {
+	return model.SystemInfo{
+		Login:     m.login,
+		Addresses: model.List[string]{"192.168.0.10", "macbook.local"},
+		Version:   brand.Version,
+	}
+}
+
+func (m *mock) getSystem(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	info := m.systemInfo()
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (m *mock) putSystem(_ *http.Request, req model.SystemUpdate) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.login = req.Login
+	return ok(m.systemInfo())
+}

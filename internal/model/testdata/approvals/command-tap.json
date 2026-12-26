@@ -1,0 +1,23 @@
+{
+  "id": "a_command-tap",
+  "sessionId": "s_0",
+  "session": "API refactor",
+  "project": "web",
+  "kind": "tool",
+  "tool": "Bash",
+  "title": "Run a command",
+  "body": "npm test",
+  "bodyKind": "command",
+  "cwd": "/Users/me/Work/web",
+  "reason": "Run test suite",
+  "tier": "tap",
+  "truncated": false,
+  "always": [
+    {
+      "index": 0,
+      "label": "npm test"
+    }
+  ],
+  "createdAt": 1798200000000,
+  "expiresAt": 1798200045000
+}

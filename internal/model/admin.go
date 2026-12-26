@@ -1,0 +1,131 @@
+package model
+
+// LoginRequest exchanges a one-time code for a token.
+type LoginRequest struct {
+	Code string `json:"code"`
+}
+
+// LoginResponse carries the editor's token.
+type LoginResponse struct {
+	Token string `json:"token"`
+}
+
+// ConfigEnvelope is a configuration with its revision.
+type ConfigEnvelope struct {
+	Rev    int    `json:"rev"`
+	Config Config `json:"config"`
+}
+
+// RevResponse carries the revision after a save.
+type RevResponse struct {
+	Rev int `json:"rev"`
+}
+
+// AppView is an installed app as the editor sees it.
+type AppView struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Icon   string `json:"icon"`
+	Pinned bool   `json:"pinned"`
+}
+
+// PathInfo says what is at a path.
+type PathInfo struct {
+	Exists bool `json:"exists"`
+	Dir    bool `json:"dir"`
+}
+
+// PairOffer is a pairing code to show.
+type PairOffer struct {
+	PairID    string `json:"pairId"`
+	URL       string `json:"url"`
+	QR        string `json:"qr"`
+	ExpiresAt int64  `json:"expiresAt"`
+}
+
+// PairStatus says how far a pairing has got.
+type PairStatus struct {
+	Status string      `json:"status"` // waiting | paired | expired
+	Device *DeviceView `json:"device,omitempty"`
+}
+
+// DeviceView is a paired phone as the editor sees it.
+type DeviceView struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt int64  `json:"createdAt"`
+	LastSeen  int64  `json:"lastSeen"`
+	Online    bool   `json:"online"`
+}
+
+// RenameRequest renames a phone.
+type RenameRequest struct {
+	Name string `json:"name"`
+}
+
+// MacroRunRequest test-runs a macro.
+type MacroRunRequest struct {
+	MacroID string `json:"macroId"`
+}
+
+// MacroRunView is a test run with its output.
+type MacroRunView struct {
+	Run    Run       `json:"run"`
+	Detail RunDetail `json:"detail"`
+}
+
+// AdminCancel cancels a test run.
+type AdminCancel struct {
+	RunID string `json:"runId"`
+}
+
+// ClaudeScope chooses which settings file Claude hooks go into.
+type ClaudeScope struct {
+	Scope string `json:"scope"` // user | project
+	Dir   string `json:"dir,omitempty"`
+}
+
+// ClaudeStatus describes the Claude installation.
+type ClaudeStatus struct {
+	Found     bool         `json:"found"`
+	Version   string       `json:"version"`
+	Installed bool         `json:"installed"`
+	Foreign   List[string] `json:"foreign"`
+	Policy    string       `json:"policy"`
+	Hold      string       `json:"hold"`
+}
+
+// ClaudePlan is the change that would turn Claude on.
+type ClaudePlan struct {
+	ID    string       `json:"id"`
+	Path  string       `json:"path"`
+	Added List[string] `json:"added"`
+	After string       `json:"after"`
+}
+
+// InstallRequest applies a plan that was shown.
+type InstallRequest struct {
+	PlanID string `json:"planId"`
+}
+
+// InstallResponse names the backup made by an install.
+type InstallResponse struct {
+	Backup string `json:"backup"`
+}
+
+// UninstallResponse counts the removed handlers.
+type UninstallResponse struct {
+	Removed int `json:"removed"`
+}
+
+// SystemInfo describes the running program.
+type SystemInfo struct {
+	Login     bool         `json:"login"`
+	Addresses List[string] `json:"addresses"`
+	Version   string       `json:"version"`
+}
+
+// SystemUpdate changes system options.
+type SystemUpdate struct {
+	Login bool `json:"login"`
+}

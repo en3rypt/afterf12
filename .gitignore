@@ -1,0 +1,7 @@
+/bin/
+/build/
+/spike/
+.DS_Store
+*.test
+*.out
+.claude/settings.local.json

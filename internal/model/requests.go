@@ -1,0 +1,96 @@
+package model
+
+// Error codes of the phone and admin APIs.
+const (
+	ErrAuth        = "auth"        // 401
+	ErrClock       = "clock"       // 401
+	ErrForbidden   = "forbidden"   // 403
+	ErrNotFound    = "notfound"    // 404
+	ErrHold        = "hold"        // 409
+	ErrGone        = "gone"        // 410
+	ErrConflict    = "conflict"    // 409
+	ErrInvalid     = "invalid"     // 400, or 422 for config
+	ErrLimited     = "limited"     // 429
+	ErrUnsupported = "unsupported" // 501
+	ErrFailed      = "failed"      // 500
+)
+
+// PingResponse answers /ping.
+type PingResponse struct {
+	OK    bool   `json:"ok"`
+	Inst  string `json:"inst"`
+	Local string `json:"local"`
+	Now   int64  `json:"now"`
+}
+
+// PairRequest asks to pair a phone.
+type PairRequest struct {
+	PairID string `json:"pairId"`
+	Name   string `json:"name"`
+}
+
+// PairResponse confirms a pairing.
+type PairResponse struct {
+	DeviceID string `json:"deviceId"`
+	Name     string `json:"name"`
+	Inst     string `json:"inst"`
+}
+
+// PressRequest reports a key press.
+type PressRequest struct {
+	RID   string `json:"rid"`
+	KeyID string `json:"keyId"`
+	Held  bool   `json:"held"`
+}
+
+// ActionResponse answers an action.
+type ActionResponse struct {
+	Status  string `json:"status"` // ok | started | busy
+	RunID   string `json:"runId,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// Decision is the answer to an approval.
+type Decision struct {
+	Choice     string            `json:"decision"` // allow | always | deny | answer | release
+	Held       bool              `json:"held"`
+	Interrupt  bool              `json:"interrupt,omitempty"`
+	Message    string            `json:"message,omitempty"`    // deny only, at most 500 characters
+	Suggestion *int              `json:"suggestion,omitempty"` // AlwaysChoice.Index
+	Answers    map[string]string `json:"answers,omitempty"`
+}
+
+// ApprovalRequest answers an approval. Decision is flattened into it.
+type ApprovalRequest struct {
+	RID string `json:"rid"`
+	ID  string `json:"id"`
+	Decision
+}
+
+// SessionRequest acts on a session.
+type SessionRequest struct {
+	RID       string `json:"rid"`
+	SessionID string `json:"sessionId"`
+	Op        string `json:"op"`
+	Held      bool   `json:"held"`
+	PromptID  string `json:"promptId,omitempty"`
+}
+
+// CancelRequest cancels a macro run.
+type CancelRequest struct {
+	RID   string `json:"rid"`
+	RunID string `json:"runId"`
+}
+
+// UnpairRequest removes the calling phone.
+type UnpairRequest struct {
+	RID string `json:"rid"`
+}
+
+// ErrorResponse is the body of every API error.
+type ErrorResponse struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+	Path    string `json:"path,omitempty"`
+	Now     int64  `json:"now,omitempty"`
+}

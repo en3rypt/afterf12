@@ -1,0 +1,412 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"deck/internal/model"
+)
+
+const (
+	stepTime     = 800 * time.Millisecond
+	approvalLife = 45 * time.Second
+	stopTime     = 3 * time.Second
+	downTime     = 10 * time.Second
+)
+
+// fixtures is everything replayed from the data folder.
+type fixtures struct {
+	hello     model.Hello
+	layout    model.Layout
+	state     model.State
+	approvals model.Approvals
+	config    model.Config
+	tools     []model.Approval // trigger 1, in order
+	asks      []model.Approval // trigger 2, in order
+}
+
+func loadFixtures(dir string) (*fixtures, error) {
+	toolNames := []string{"command-tap", "command-hold", "command-long", "diff", "mcp", "truncated"}
+	askNames := []string{"question-single", "question-multi", "plan"}
+	fx := &fixtures{
+		tools: make([]model.Approval, len(toolNames)),
+		asks:  make([]model.Approval, len(askNames)),
+	}
+	var defaults model.Config // loaded only to check it
+	files := map[string]any{
+		"events/hello":     &fx.hello,
+		"events/layout":    &fx.layout,
+		"events/state":     &fx.state,
+		"events/approvals": &fx.approvals,
+		"config/full":      &fx.config,
+		"config/default":   &defaults,
+	}
+	for i, name := range toolNames {
+		files["approvals/"+name] = &fx.tools[i]
+	}
+	for i, name := range askNames {
+		files["approvals/"+name] = &fx.asks[i]
+	}
+	for name, v := range files {
+		path := filepath.Join(dir, name+".json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if err := model.DecodeStrict(bytes.NewReader(data), v); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return fx, nil
+}
+
+// mock is the in-memory state behind both servers.
+type mock struct {
+	fx   *fixtures
+	web  string
+	keys map[string]model.KeyView // every key of the layout, by ID
+
+	mu          sync.Mutex
+	gen         int         // changes on reset, so that older timers do nothing
+	state       model.State // session statuses here leave approvals out
+	approvals   model.Approvals
+	toolNext    int
+	askNext     int
+	config      model.ConfigEnvelope
+	devices     []model.DeviceView
+	offers      map[string]*offer
+	plans       map[string]string // plan ID → settings path
+	installed   bool
+	login       bool
+	failNext    bool
+	downUntil   time.Time
+	subscribers map[*subscriber]struct{}
+}
+
+// offer is one pairing code shown by the editor.
+type offer struct {
+	created time.Time
+	device  *model.DeviceView // set once paired
+}
+
+// subscriber is one open event stream.
+type subscriber struct {
+	device string
+	wake   chan struct{} // something changed
+	done   chan struct{} // closed to end the stream
+}
+
+func newMock(fx *fixtures, web string) *mock {
+	m := &mock{fx: fx, web: web, keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}}
+	for _, profile := range fx.layout.Profiles {
+		for _, page := range profile.Pages {
+			for _, key := range page.Keys {
+				m.keys[key.ID] = key
+			}
+		}
+	}
+	m.reset()
+	return m
+}
+
+func clone[T any](v T) T {
+	data, err := json.Marshal(v)
+	var out T
+	if err == nil {
+		err = json.Unmarshal(data, &out)
+	}
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
+// reset returns to the start state. Revisions keep counting up. The caller
+// holds the lock.
+func (m *mock) reset() {
+	stateRev, approvalsRev := m.state.Rev, m.approvals.Rev
+	m.gen++
+	m.state = clone(m.fx.state)
+	m.approvals = clone(m.fx.approvals)
+	if m.gen > 1 {
+		m.state.Rev, m.approvals.Rev = stateRev, approvalsRev
+	}
+	// A session cannot ask for an answer while there is no approval.
+	for i, s := range m.state.Sessions {
+		if s.Status == model.StApproval || s.Status == model.StQuestion {
+			m.state.Sessions[i].Status = model.StBusy
+		}
+	}
+	m.toolNext, m.askNext = 0, 0
+	m.config = model.ConfigEnvelope{Rev: 1, Config: clone(m.fx.config)}
+	now := time.Now()
+	m.devices = []model.DeviceView{
+		{ID: "d_0123456789abcdef", Name: "iPhone", CreatedAt: model.Ms(now.Add(-24 * time.Hour)), LastSeen: model.Ms(now), Online: true},
+		{ID: "d_fedcba9876543210", Name: "Old Android", CreatedAt: model.Ms(now.Add(-30 * 24 * time.Hour)), LastSeen: model.Ms(now.Add(-3 * 24 * time.Hour))},
+	}
+	m.offers = map[string]*offer{}
+	m.plans = map[string]string{}
+	m.installed, m.login, m.failNext = false, false, false
+	m.downUntil = time.Time{}
+}
+
+// publish bumps the revision of each changed section and wakes the streams.
+// The caller holds the lock.
+func (m *mock) publish(state, approvals bool) {
+	if state {
+		m.state.Rev++
+	}
+	if approvals {
+		m.approvals.Rev++
+	}
+	for s := range m.subscribers {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (m *mock) subscribe(device string) *subscriber {
+	s := &subscriber{device: device, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.subscribers[s] = struct{}{}
+	return s
+}
+
+func (m *mock) unsubscribe(s *subscriber) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.subscribers, s)
+}
+
+// closeStreams ends the streams of one device, or all of them for "". The
+// caller holds the lock.
+func (m *mock) closeStreams(device string) {
+	for s := range m.subscribers {
+		if device == "" || s.device == device {
+			close(s.done)
+			delete(m.subscribers, s)
+		}
+	}
+}
+
+// snapshot copies the state and approvals as they are sent. The caller holds
+// the lock.
+func (m *mock) snapshot() (model.State, model.Approvals) {
+	state := m.state
+	state.Running = slices.Clone(m.state.Running)
+	state.Sessions = slices.Clone(m.state.Sessions)
+	state.Runs = slices.Clone(m.state.Runs)
+	for i, s := range state.Sessions {
+		for _, a := range m.approvals.Items {
+			if a.SessionID != s.ID {
+				continue
+			}
+			if a.Kind == model.KindTool {
+				state.Sessions[i].Status = model.StApproval
+				break
+			}
+			state.Sessions[i].Status = model.StQuestion
+		}
+	}
+	approvals := m.approvals
+	approvals.Items = slices.Clone(m.approvals.Items)
+	return state, approvals
+}
+
+// session returns the session with id, or nil. The caller holds the lock.
+func (m *mock) session(id string) *model.Session {
+	for i := range m.state.Sessions {
+		if m.state.Sessions[i].ID == id {
+			return &m.state.Sessions[i]
+		}
+	}
+	return nil
+}
+
+func (m *mock) findApproval(id string) int {
+	return slices.IndexFunc(m.approvals.Items, func(a model.Approval) bool { return a.ID == id })
+}
+
+// removeApproval drops approval i and gives its session a status. The caller
+// holds the lock.
+func (m *mock) removeApproval(i int, status string) {
+	if s := m.session(m.approvals.Items[i].SessionID); s != nil {
+		s.Status = status
+	}
+	m.approvals.Items = slices.Delete(m.approvals.Items, i, i+1)
+	m.publish(true, true)
+}
+
+// inject adds the next approval of a cycle, moved to sessionID if that is set.
+// The caller holds the lock.
+func (m *mock) inject(cycle []model.Approval, next *int, sessionID string) {
+	a := clone(cycle[*next%len(cycle)])
+	*next++
+	now := time.Now()
+	a.ID = model.NewID("a")
+	a.CreatedAt = model.Ms(now)
+	a.ExpiresAt = model.Ms(now.Add(approvalLife))
+	if s := m.session(sessionID); s != nil {
+		a.SessionID, a.Session, a.Project = s.ID, s.Name, s.Project
+	}
+	m.approvals.Items = append(m.approvals.Items, a)
+	m.publish(true, true)
+
+	gen := m.gen
+	time.AfterFunc(approvalLife, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if i := m.findApproval(a.ID); i >= 0 && gen == m.gen {
+			m.removeApproval(i, model.StWaiting)
+		}
+	})
+}
+
+func findMacro(c model.Config, id string) (model.Macro, bool) {
+	for _, macro := range c.Macros {
+		if macro.ID == id {
+			return macro, true
+		}
+	}
+	return model.Macro{}, false
+}
+
+// startRun begins a simulated run of a macro.
+func (m *mock) startRun(macroID string) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	macro, found := findMacro(m.fx.config, macroID)
+	if !found {
+		// A macro made in the editor is only in the saved configuration.
+		macro, found = findMacro(m.config.Config, macroID)
+	}
+	if !found {
+		return fail(model.ErrNotFound, "No such macro")
+	}
+	for _, r := range m.state.Runs {
+		if r.MacroID == macroID && r.Status == model.RunRunning {
+			return ok(model.ActionResponse{Status: "busy"})
+		}
+	}
+	m.state.Runs = slices.DeleteFunc(m.state.Runs, func(r model.Run) bool { return r.MacroID == macroID })
+	run := model.Run{ID: model.NewID("r"), MacroID: macroID, Status: model.RunRunning, Steps: len(macro.Steps)}
+	if run.Steps > 0 {
+		run.Step, run.Label = 1, "Step 1"
+	}
+	m.state.Runs = append(m.state.Runs, run)
+	m.publish(true, false)
+	go m.simulate(run.ID, macroID, run.Steps)
+	return ok(model.ActionResponse{Status: "started", RunID: run.ID})
+}
+
+func (m *mock) simulate(runID, macroID string, steps int) {
+	total := time.Duration(steps) * stepTime
+	switch macroID {
+	case "m_test":
+		total = 3 * time.Second
+	case "m_fail":
+		total = 1500 * time.Millisecond
+	}
+	each := total / time.Duration(max(steps, 1))
+	for step := 2; step <= steps; step++ {
+		time.Sleep(each)
+		if !m.updateRun(runID, func(r *model.Run) { r.Step, r.Label = step, fmt.Sprintf("Step %d", step) }) {
+			return
+		}
+	}
+	time.Sleep(each)
+	m.updateRun(runID, func(r *model.Run) {
+		r.Status, r.EndedAt = model.RunOK, model.Ms(time.Now())
+		if macroID == "m_fail" {
+			r.Status, r.Error = model.RunFailed, "Exit code 1"
+		}
+	})
+}
+
+// updateRun changes a run that is still running.
+func (m *mock) updateRun(id string, change func(*model.Run)) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.findRun(id)
+	if i < 0 || m.state.Runs[i].Status != model.RunRunning {
+		return false
+	}
+	change(&m.state.Runs[i])
+	m.publish(true, false)
+	return true
+}
+
+func (m *mock) findRun(id string) int {
+	return slices.IndexFunc(m.state.Runs, func(r model.Run) bool { return r.ID == id })
+}
+
+func (m *mock) cancelRun(id string) reply {
+	if !m.updateRun(id, func(r *model.Run) { r.Status, r.EndedAt = model.RunCancelled, model.Ms(time.Now()) }) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.findRun(id) < 0 {
+			return fail(model.ErrNotFound, "No such run")
+		}
+	}
+	return done
+}
+
+// runView returns a run and its output.
+func (m *mock) runView(id string) (model.MacroRunView, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.findRun(id)
+	if i < 0 {
+		return model.MacroRunView{}, false
+	}
+	r := m.state.Runs[i]
+	detail := model.RunDetail{ID: r.ID, Status: r.Status, Error: r.Error}
+	if r.Status == model.RunFailed {
+		code := 1
+		detail.ExitCode = &code
+		for line := 1; line <= 20; line++ {
+			detail.Tail = append(detail.Tail, fmt.Sprintf("line %d", line))
+		}
+	}
+	return model.MacroRunView{Run: r, Detail: detail}, true
+}
+
+// trigger runs one of the test events and reports whether it exists.
+func (m *mock) trigger(digit string) bool {
+	if digit == "4" {
+		m.startRun("m_start") // takes the lock itself
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch digit {
+	case "0":
+		m.reset()
+		m.publish(true, true)
+	case "1":
+		m.inject(m.fx.tools, &m.toolNext, "")
+	case "2":
+		m.inject(m.fx.asks, &m.askNext, "s_1")
+	case "3":
+		m.downUntil = time.Now().Add(downTime)
+		m.closeStreams("")
+	case "5":
+		m.failNext = true
+	case "6":
+		if len(m.approvals.Items) > 0 {
+			m.removeApproval(0, model.StBusy)
+		}
+	default:
+		return false
+	}
+	return true
+}

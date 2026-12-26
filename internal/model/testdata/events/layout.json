@@ -1,0 +1,499 @@
+{
+  "rev": 1,
+  "followApp": true,
+  "profiles": [
+    {
+      "id": "main",
+      "name": "Main",
+      "apps": [],
+      "pages": [
+        {
+          "id": "apps",
+          "name": "Apps",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_app0",
+              "slot": 0,
+              "label": "Calendar",
+              "icon": {
+                "app": "/icon/calendar.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.iCal",
+              "hold": false
+            },
+            {
+              "id": "k_app1",
+              "slot": 1,
+              "label": "Notes",
+              "icon": {
+                "app": "/icon/notes.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.Notes",
+              "hold": false
+            },
+            {
+              "id": "k_app2",
+              "slot": 2,
+              "label": "System Settings",
+              "icon": {
+                "app": "/icon/system-settings.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.systempreferences",
+              "hold": false
+            },
+            {
+              "id": "k_app3",
+              "slot": 3,
+              "label": "Terminal",
+              "icon": {
+                "app": "/icon/terminal.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.Terminal",
+              "hold": false
+            },
+            {
+              "id": "k_app4",
+              "slot": 4,
+              "label": "Activity Monitor",
+              "icon": {
+                "app": "/icon/activity-monitor.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.ActivityMonitor",
+              "hold": false
+            },
+            {
+              "id": "k_app5",
+              "slot": 5,
+              "label": "iTerm",
+              "icon": {
+                "app": "/icon/iterm.png"
+              },
+              "kind": "app",
+              "ref": "com.googlecode.iterm2",
+              "hold": false
+            },
+            {
+              "id": "k_app6",
+              "slot": 6,
+              "label": "Zoom",
+              "icon": {
+                "app": "/icon/zoom.png"
+              },
+              "kind": "app",
+              "ref": "us.zoom.xos",
+              "hold": false
+            },
+            {
+              "id": "k_app7",
+              "slot": 7,
+              "label": "Spotify",
+              "icon": {
+                "app": "/icon/spotify.png"
+              },
+              "kind": "app",
+              "ref": "com.spotify.client",
+              "hold": false
+            },
+            {
+              "id": "k_app8",
+              "slot": 8,
+              "label": "Slack",
+              "icon": {
+                "app": "/icon/slack.png"
+              },
+              "kind": "app",
+              "ref": "com.tinyspeck.slackmacgap",
+              "hold": false
+            },
+            {
+              "id": "k_app9",
+              "slot": 9,
+              "label": "Cursor",
+              "icon": {
+                "app": "/icon/cursor.png"
+              },
+              "kind": "app",
+              "ref": "com.todesktop.230313mzl4w4u92",
+              "hold": false
+            },
+            {
+              "id": "k_app10",
+              "slot": 10,
+              "label": "Dia",
+              "icon": {
+                "app": "/icon/dia.png"
+              },
+              "kind": "app",
+              "ref": "company.thebrowser.dia",
+              "hold": false
+            },
+            {
+              "id": "k_app11",
+              "slot": 11,
+              "label": "Claude",
+              "icon": {
+                "app": "/icon/claude.png"
+              },
+              "kind": "app",
+              "ref": "com.anthropic.claudefordesktop",
+              "hold": false
+            },
+            {
+              "id": "k_app12",
+              "slot": 12,
+              "label": "Obsidian",
+              "icon": {
+                "app": "/icon/obsidian.png"
+              },
+              "kind": "app",
+              "ref": "md.obsidian",
+              "hold": false
+            },
+            {
+              "id": "k_app13",
+              "slot": 13,
+              "label": "Ghostty",
+              "icon": {
+                "app": "/icon/ghostty.png"
+              },
+              "kind": "app",
+              "ref": "com.mitchellh.ghostty",
+              "hold": false
+            },
+            {
+              "id": "k_app14",
+              "slot": 14,
+              "label": "Safari",
+              "icon": {
+                "app": "/icon/safari.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.Safari",
+              "hold": false
+            },
+            {
+              "id": "k_app15",
+              "slot": 15,
+              "label": "Mail",
+              "icon": {
+                "app": "/icon/mail.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.mail",
+              "hold": false
+            },
+            {
+              "id": "k_app16",
+              "slot": 16,
+              "label": "Messages",
+              "icon": {
+                "app": "/icon/messages.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.MobileSMS",
+              "hold": false
+            },
+            {
+              "id": "k_app17",
+              "slot": 17,
+              "label": "Music",
+              "icon": {
+                "app": "/icon/music.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.Music",
+              "hold": false
+            },
+            {
+              "id": "k_app18",
+              "slot": 18,
+              "label": "Preview",
+              "icon": {
+                "app": "/icon/preview.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.Preview",
+              "hold": false
+            },
+            {
+              "id": "k_app19",
+              "slot": 19,
+              "label": "Reminders",
+              "icon": {
+                "app": "/icon/reminders.png"
+              },
+              "kind": "app",
+              "ref": "com.apple.reminders",
+              "hold": false
+            },
+            {
+              "id": "k_mic",
+              "slot": 20,
+              "label": "Mic",
+              "icon": {
+                "symbol": "mic"
+              },
+              "kind": "system",
+              "ref": "mic.mute",
+              "hold": false
+            },
+            {
+              "id": "k_voldn",
+              "slot": 21,
+              "label": "Quieter",
+              "icon": {
+                "symbol": "vol-down"
+              },
+              "kind": "system",
+              "ref": "volume.down",
+              "hold": false
+            },
+            {
+              "id": "k_volup",
+              "slot": 22,
+              "label": "Louder",
+              "icon": {
+                "symbol": "vol-up"
+              },
+              "kind": "system",
+              "ref": "volume.up",
+              "hold": false
+            },
+            {
+              "id": "k_lock",
+              "slot": 23,
+              "label": "Lock",
+              "icon": {
+                "symbol": "lock"
+              },
+              "kind": "system",
+              "ref": "lock",
+              "hold": false
+            }
+          ]
+        },
+        {
+          "id": "claude",
+          "name": "Claude",
+          "kind": "sessions",
+          "keys": []
+        },
+        {
+          "id": "macros",
+          "name": "Macros",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_start",
+              "slot": 0,
+              "label": "Start web",
+              "icon": {
+                "symbol": "run"
+              },
+              "kind": "macro",
+              "ref": "m_start",
+              "hold": true
+            },
+            {
+              "id": "k_test",
+              "slot": 1,
+              "label": "Run tests",
+              "icon": {
+                "symbol": "test"
+              },
+              "kind": "macro",
+              "ref": "m_test",
+              "hold": false
+            },
+            {
+              "id": "k_fail",
+              "slot": 2,
+              "label": "Build",
+              "icon": {
+                "symbol": "terminal"
+              },
+              "kind": "macro",
+              "ref": "m_fail",
+              "hold": false
+            },
+            {
+              "id": "k_push",
+              "slot": 3,
+              "label": "Push",
+              "icon": {
+                "symbol": "branch"
+              },
+              "kind": "macro",
+              "ref": "m_push",
+              "hold": true
+            },
+            {
+              "id": "k_appr",
+              "slot": 4,
+              "label": "Approvals",
+              "icon": {
+                "symbol": "ask"
+              },
+              "kind": "claude.approvals",
+              "ref": "",
+              "hold": false
+            },
+            {
+              "id": "k_new",
+              "slot": 5,
+              "label": "New session",
+              "icon": {
+                "symbol": "plus"
+              },
+              "kind": "claude.new",
+              "ref": "",
+              "hold": false
+            },
+            {
+              "id": "k_prompt",
+              "slot": 6,
+              "label": "Run tests",
+              "icon": {
+                "symbol": "terminal"
+              },
+              "kind": "claude.prompt",
+              "ref": "pr_test",
+              "hold": false
+            },
+            {
+              "id": "k_clip",
+              "slot": 7,
+              "label": "Address",
+              "icon": {
+                "symbol": "clip"
+              },
+              "kind": "clipboard",
+              "ref": "",
+              "hold": false
+            },
+            {
+              "id": "k_url",
+              "slot": 8,
+              "label": "Local site",
+              "icon": {
+                "symbol": "link"
+              },
+              "kind": "url",
+              "ref": "",
+              "hold": false
+            },
+            {
+              "id": "k_short",
+              "slot": 9,
+              "label": "Focus",
+              "icon": {
+                "symbol": "day"
+              },
+              "kind": "shortcut",
+              "ref": "",
+              "hold": false
+            },
+            {
+              "id": "k_mute",
+              "slot": 10,
+              "label": "Mute",
+              "icon": {
+                "symbol": "vol-mute"
+              },
+              "kind": "system",
+              "ref": "volume.mute",
+              "hold": false
+            },
+            {
+              "id": "k_text",
+              "slot": 11,
+              "label": "Deploy notes and changelog",
+              "icon": {
+                "text": "GO"
+              },
+              "kind": "url",
+              "ref": "",
+              "hold": false
+            },
+            {
+              "id": "k_page",
+              "slot": 12,
+              "label": "Apps",
+              "icon": {
+                "symbol": "grid"
+              },
+              "kind": "page",
+              "ref": "apps",
+              "hold": false
+            },
+            {
+              "id": "k_prof",
+              "slot": 13,
+              "label": "Meeting",
+              "icon": {
+                "symbol": "meet"
+              },
+              "kind": "profile",
+              "ref": "meeting",
+              "hold": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meeting",
+      "name": "Meeting",
+      "apps": [
+        "us.zoom.xos"
+      ],
+      "pages": [
+        {
+          "id": "meet",
+          "name": "Meeting",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_m_mic",
+              "slot": 0,
+              "label": "Mic",
+              "icon": {
+                "symbol": "mic"
+              },
+              "kind": "system",
+              "ref": "mic.mute",
+              "hold": false
+            },
+            {
+              "id": "k_m_lock",
+              "slot": 1,
+              "label": "Lock",
+              "icon": {
+                "symbol": "lock"
+              },
+              "kind": "system",
+              "ref": "lock",
+              "hold": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "prompts": [
+    {
+      "id": "pr_test",
+      "name": "Run tests"
+    },
+    {
+      "id": "pr_review",
+      "name": "Review changes"
+    }
+  ]
+}

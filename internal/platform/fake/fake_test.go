@@ -1,0 +1,106 @@
+package fake
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"deck/internal/platform"
+)
+
+var _ platform.Platform = (*Fake)(nil)
+
+func TestOpenAppEmitsEvents(t *testing.T) {
+	f := New()
+	var events []platform.EventKind
+	f.Subscribe(func(k platform.EventKind) { events = append(events, k) })
+
+	if err := f.OpenApp(context.Background(), "com.apple.Safari"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []platform.EventKind{platform.AppsChanged, platform.FrontChanged}; !slices.Equal(events, want) {
+		t.Errorf("events = %v, want %v", events, want)
+	}
+	if front, ok := f.FrontApp(); !ok || front.ID != "com.apple.Safari" {
+		t.Errorf("front = %v, %v", front, ok)
+	}
+	if !slices.ContainsFunc(f.RunningApps(), func(a platform.App) bool { return a.ID == "com.apple.Safari" }) {
+		t.Error("Safari is not running")
+	}
+	if err := f.OpenApp(context.Background(), "no.such.app"); err == nil || err.Error() != "app not found" {
+		t.Errorf("unknown app: err = %v", err)
+	}
+	if got := len(f.CallsTo("OpenApp")); got != 2 {
+		t.Errorf("recorded %d calls, want 2", got)
+	}
+}
+
+func TestFail(t *testing.T) {
+	f := New()
+	boom := errors.New("boom")
+	f.Fail("SetVolume", boom)
+	if err := f.SetVolume(10); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	if a, _ := f.Audio(); a.Volume != 38 {
+		t.Errorf("a failed call changed the volume to %d", a.Volume)
+	}
+	if len(f.CallsTo("SetVolume")) != 1 {
+		t.Error("a failed call was not recorded")
+	}
+	f.Fail("SetVolume", nil)
+	if err := f.SetVolume(10); err != nil {
+		t.Fatal(err)
+	}
+	f.Fail("Lock", boom)
+	f.Reset()
+	if err := f.Lock(); err != nil {
+		t.Errorf("Reset kept the failure: %v", err)
+	}
+	if a, _ := f.Audio(); a.Volume != 10 {
+		t.Errorf("Reset changed the state, volume = %d", a.Volume)
+	}
+	if got := len(f.Calls()); got != 1 {
+		t.Errorf("calls after Reset = %d, want 1", got)
+	}
+}
+
+func TestVolumeIsClamped(t *testing.T) {
+	f := New()
+	for in, want := range map[int]int{-5: 0, 0: 0, 55: 55, 100: 100, 140: 100} {
+		if err := f.SetVolume(in); err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := f.Audio(); a.Volume != want {
+			t.Errorf("SetVolume(%d) gave %d, want %d", in, a.Volume, want)
+		}
+	}
+}
+
+func TestMenuClick(t *testing.T) {
+	f := New()
+	f.ClickMenu("early")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan platform.UI)
+	done := make(chan error)
+	var clicked []string
+	go func() {
+		done <- f.Run(ctx, func(u platform.UI) { ready <- u }, func(id string) { clicked = append(clicked, id) })
+	}()
+	u := <-ready
+	u.SetMenu([]platform.MenuItem{{ID: "quit", Title: "Quit"}})
+	u.SetAttention(true)
+	f.ClickMenu("quit")
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(clicked, []string{"quit"}) {
+		t.Errorf("clicked = %v", clicked)
+	}
+	if m := f.Menu(); len(m) != 1 || m[0].ID != "quit" || !f.Attention() {
+		t.Errorf("menu = %v, attention = %v", m, f.Attention())
+	}
+}

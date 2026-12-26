@@ -1,0 +1,71 @@
+// Package platform is the only seam between the program and the operating
+// system.
+package platform
+
+import (
+	"context"
+	"errors"
+)
+
+// ErrUnsupported is returned for anything this system cannot do.
+var ErrUnsupported = errors.New("unsupported on this system")
+
+// App is an application.
+type App struct{ ID, Name, Path string }
+
+// Audio is the sound and microphone state.
+type Audio struct {
+	Volume                  int
+	Muted, MicMuted, HasMic bool
+}
+
+// EventKind says what changed.
+type EventKind int
+
+// Kinds of change.
+const (
+	AppsChanged EventKind = iota
+	FrontChanged
+	AudioChanged
+	Woke
+)
+
+// MenuItem is one entry of the menu bar menu.
+type MenuItem struct {
+	ID, Title                    string
+	Checked, Disabled, Separator bool
+}
+
+// UI controls the menu bar item.
+type UI interface {
+	SetMenu(items []MenuItem)
+	SetAttention(on bool)
+}
+
+// Platform is what the program needs from the operating system.
+type Platform interface {
+	OS() string                                                            // "macos" | "windows"
+	Run(ctx context.Context, ready func(UI), onMenu func(id string)) error // blocks the main thread
+	Subscribe(func(EventKind))                                             // called from any goroutine; must not block
+	InstalledApps() ([]App, error)
+	PinnedApps() ([]App, error)
+	RunningApps() []App
+	FrontApp() (App, bool)
+	IconPNG(appPath string, px int) ([]byte, error)
+	OpenApp(ctx context.Context, id string) error
+	OpenPath(ctx context.Context, path, appID string) error // appID "" = default app
+	OpenURL(ctx context.Context, url string) error
+	Audio() (Audio, error)
+	SetVolume(pct int) error
+	SetMuted(on bool) error
+	SetMicMuted(on bool) error
+	Lock() error
+	SetClipboard(text string) error
+	RunShortcut(ctx context.Context, name string) error
+	OwnerApp(pid int, cwd string) (app App, openCwd bool, err error)
+	QRMatrix(text string) ([][]bool, error)
+	Hostname() string // "name.local" or ""
+	KeepResponsive(on bool)
+	LoginItem() bool
+	SetLoginItem(on bool) error
+}

@@ -1,0 +1,47 @@
+BIN       := bin/deck
+MAX_BIN   := 10485760
+MAX_PHONE := 51200
+SRC       := cmd internal web test
+
+.PHONY: build test check fmt vet windows lint-web size-web mock app e2e clean
+
+build:
+	mkdir -p bin
+	go build -trimpath -ldflags "-s -w" -o $(BIN) ./cmd/deck
+	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; test $$n -le $(MAX_BIN)
+
+test:
+	go test -race ./...
+
+fmt:
+	@out=$$(gofmt -l $(SRC)); test -z "$$out" || { echo "gofmt needed:"; echo "$$out"; exit 1; }
+
+vet:
+	go vet ./...
+
+windows:
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
+
+lint-web:
+	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
+	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
+	@! grep -rnE 'https?://|@import|gradient\(|backdrop-filter|box-shadow' web --include='*.html' --include='*.css'
+	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/admin --include='*.css'
+
+size-web:
+	@n=$$(cat web/phone/* web/shared/* | wc -c); echo "phone page: $$n bytes"; test $$n -le $(MAX_PHONE)
+
+check: fmt vet test windows lint-web size-web
+
+mock:
+	go run ./cmd/mockdeck
+
+app: build
+	@test -f packaging/build.sh || { echo "packaging/build.sh is missing (task B1)"; exit 1; }
+	sh packaging/build.sh $(BIN) build
+
+e2e: build
+	go test -count=1 -tags e2e ./test/e2e/...
+
+clean:
+	rm -rf bin build

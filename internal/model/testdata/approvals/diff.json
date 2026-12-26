@@ -1,0 +1,23 @@
+{
+  "id": "a_diff",
+  "sessionId": "s_0",
+  "session": "API refactor",
+  "project": "web",
+  "kind": "tool",
+  "tool": "Edit",
+  "title": "Edit a file",
+  "body": "@ src/server.ts\n import { createServer } from \"node:http\";\n import { router } from \"./router\";\n-const port = 3000;\n-createServer(router).listen(port);\n+const port = Number(process.env.PORT ?? 3000);\n+const server = createServer(router);\n+server.listen(port);\n export { router };",
+  "bodyKind": "diff",
+  "cwd": "/Users/me/Work/web",
+  "reason": "",
+  "tier": "tap",
+  "truncated": false,
+  "always": [
+    {
+      "index": 0,
+      "label": "Allow edits in this session"
+    }
+  ],
+  "createdAt": 1798200000000,
+  "expiresAt": 1798200045000
+}

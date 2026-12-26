@@ -1,0 +1,223 @@
+package model
+
+// Limits of a configuration.
+const (
+	ConfigVersion = 1
+	MaxProfiles   = 8
+	MaxPages      = 10
+	MaxMacros     = 64
+	MaxSteps      = 30
+	SlotsPerPage  = 24
+)
+
+// How long a permission prompt is held for the phone.
+const (
+	HoldRace    = "race"
+	HoldHandoff = "handoff"
+)
+
+// Kinds of page.
+const (
+	PageKeys     = "keys"
+	PageSessions = "sessions"
+)
+
+// Types of icon.
+const (
+	IconAuto   = "auto"
+	IconApp    = "app"
+	IconSymbol = "symbol"
+	IconText   = "text"
+)
+
+// Types of key action.
+const (
+	ActApp             = "app"
+	ActURL             = "url"
+	ActMacro           = "macro"
+	ActSystem          = "system"
+	ActClipboard       = "clipboard"
+	ActShortcut        = "shortcut"
+	ActPage            = "page"
+	ActProfile         = "profile"
+	ActClaudeApprovals = "claude.approvals"
+	ActClaudeNew       = "claude.new"
+	ActClaudePrompt    = "claude.prompt"
+	ActInputKeys       = "input.keys"
+	ActInputText       = "input.text"
+)
+
+// System operations.
+const (
+	OpVolumeUp   = "volume.up"
+	OpVolumeDown = "volume.down"
+	OpVolumeMute = "volume.mute"
+	OpMicMute    = "mic.mute"
+	OpLock       = "lock"
+)
+
+// Types of macro step.
+const (
+	StepAppOpen   = "app.open"
+	StepPathOpen  = "path.open"
+	StepURLOpen   = "url.open"
+	StepShell     = "shell"
+	StepWaitPort  = "wait.port"
+	StepWaitHTTP  = "wait.http"
+	StepWaitApp   = "wait.app"
+	StepDelay     = "delay"
+	StepClipboard = "clipboard.set"
+	StepShortcut  = "shortcut.run"
+	StepSystem    = "system"
+	StepClaudeNew = "claude.new"
+)
+
+// What an app.open step waits for.
+const (
+	WaitNone    = "none"
+	WaitRunning = "running"
+	WaitFront   = "front"
+)
+
+// What a macro does when a step fails.
+const (
+	OnErrorStop     = "stop"
+	OnErrorContinue = "continue"
+)
+
+// Where a new Claude session starts.
+const (
+	ModeTerminal   = "terminal"
+	ModeBackground = "background"
+)
+
+// Config is the whole of config.json.
+type Config struct {
+	Version  int           `json:"version"`
+	Settings Settings      `json:"settings"`
+	Projects List[Project] `json:"projects"`
+	Prompts  List[Prompt]  `json:"prompts"`
+	Profiles List[Profile] `json:"profiles"`
+	Macros   List[Macro]   `json:"macros"`
+}
+
+// Settings holds the options that are not part of a layout.
+type Settings struct {
+	Port       int            `json:"port"`
+	AdminPort  int            `json:"adminPort"`
+	FollowApp  bool           `json:"followApp"`
+	KeepAwake  bool           `json:"keepAwake"`
+	ExtraHosts List[string]   `json:"extraHosts"`
+	Claude     ClaudeSettings `json:"claude"`
+}
+
+// ClaudeSettings holds the Claude options.
+type ClaudeSettings struct {
+	Hold       string `json:"hold"`       // HoldRace | HoldHandoff
+	ClaudePath string `json:"claudePath"` // "" = find on PATH
+}
+
+// Project is a folder that macros and sessions can refer to.
+type Project struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// Prompt is a canned prompt.
+type Prompt struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// Profile is a set of pages, optionally tied to apps.
+type Profile struct {
+	ID    string       `json:"id"`
+	Name  string       `json:"name"`
+	Apps  List[string] `json:"apps"`
+	Pages List[Page]   `json:"pages"`
+}
+
+// Page is one screen of keys or sessions.
+type Page struct {
+	ID   string    `json:"id"`
+	Name string    `json:"name"`
+	Kind string    `json:"kind"` // PageKeys | PageSessions
+	Keys List[Key] `json:"keys"`
+}
+
+// Key is one configured key.
+type Key struct {
+	ID     string `json:"id"`
+	Slot   int    `json:"slot"`
+	Label  string `json:"label"`
+	Icon   Icon   `json:"icon"`
+	Hold   bool   `json:"hold"`
+	Action Action `json:"action"`
+}
+
+// Icon says what a key or macro shows.
+type Icon struct {
+	Type  string `json:"type"`            // IconAuto | IconApp | IconSymbol | IconText
+	Value string `json:"value,omitempty"` // app ID | symbol name | 1–3 characters
+}
+
+// Action says what a key does. Type selects which other fields apply.
+type Action struct {
+	Type    string `json:"type"`
+	App     string `json:"app,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Macro   string `json:"macro,omitempty"`
+	Op      string `json:"op,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Page    string `json:"page,omitempty"` // page ID in the same profile
+	Profile string `json:"profile,omitempty"`
+	Project string `json:"project,omitempty"`
+	Prompt  string `json:"prompt,omitempty"` // claude.prompt: prompt ID. claude.new: literal text
+	Mode    string `json:"mode,omitempty"`   // terminal | background
+}
+
+// Macro is a named list of steps.
+type Macro struct {
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Project string     `json:"project,omitempty"`
+	Icon    Icon       `json:"icon"`
+	Steps   List[Step] `json:"steps"`
+}
+
+// Step is one step of a macro. Type selects which other fields apply.
+type Step struct {
+	Type       string `json:"type"`
+	Label      string `json:"label,omitempty"`
+	TimeoutMs  int    `json:"timeoutMs,omitempty"` // 0 = default
+	OnError    string `json:"onError,omitempty"`   // "" = stop
+	App        string `json:"app,omitempty"`
+	Wait       string `json:"wait,omitempty"` // "" = none
+	Path       string `json:"path,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Script     string `json:"script,omitempty"`
+	Cwd        string `json:"cwd,omitempty"`
+	Detach     bool   `json:"detach,omitempty"`
+	UnlessPort int    `json:"unlessPort,omitempty"`
+	Port       int    `json:"port,omitempty"`
+	Ms         int    `json:"ms,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Op         string `json:"op,omitempty"`
+	Value      *bool  `json:"value,omitempty"` // nil = toggle
+	Project    string `json:"project,omitempty"`
+	Prompt     string `json:"prompt,omitempty"` // literal text
+	Mode       string `json:"mode,omitempty"`
+}
+
+// Device is a paired phone.
+type Device struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Key       string `json:"key"` // base64url device key; never leaves the store and auth
+	CreatedAt int64  `json:"createdAt"`
+	LastSeen  int64  `json:"lastSeen"`
+}

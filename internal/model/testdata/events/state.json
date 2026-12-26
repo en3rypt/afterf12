@@ -1,0 +1,111 @@
+{
+  "rev": 1,
+  "front": "com.apple.Notes",
+  "running": [
+    "com.apple.Notes",
+    "com.tinyspeck.slackmacgap",
+    "com.todesktop.230313mzl4w4u92",
+    "com.googlecode.iterm2"
+  ],
+  "audio": {
+    "volume": 38,
+    "muted": false,
+    "micMuted": false,
+    "hasMic": true
+  },
+  "claude": {
+    "installed": true,
+    "roster": "ok"
+  },
+  "sessions": [
+    {
+      "id": "s_0",
+      "slot": 0,
+      "name": "API refactor",
+      "project": "web",
+      "kind": "interactive",
+      "status": "approval",
+      "startedAt": 1798199520000,
+      "stopping": false,
+      "canStop": true
+    },
+    {
+      "id": "s_1",
+      "slot": 1,
+      "name": "Pick a framework",
+      "project": "web",
+      "kind": "interactive",
+      "status": "question",
+      "startedAt": 1798199580000,
+      "stopping": false,
+      "canStop": true
+    },
+    {
+      "id": "s_2",
+      "slot": 2,
+      "name": "Database migration",
+      "project": "backend",
+      "kind": "interactive",
+      "status": "waiting",
+      "startedAt": 1798199640000,
+      "stopping": false,
+      "canStop": false
+    },
+    {
+      "id": "s_3",
+      "slot": 3,
+      "name": "Flaky test hunt",
+      "project": "backend",
+      "kind": "background",
+      "status": "busy",
+      "startedAt": 1798199700000,
+      "stopping": false,
+      "canStop": true
+    },
+    {
+      "id": "s_4",
+      "slot": 4,
+      "name": "Docs update",
+      "project": "site",
+      "kind": "interactive",
+      "status": "done",
+      "startedAt": 1798199760000,
+      "stopping": false,
+      "canStop": true
+    },
+    {
+      "id": "s_5",
+      "slot": 5,
+      "name": "Deploy script",
+      "project": "infra",
+      "kind": "interactive",
+      "status": "failed",
+      "startedAt": 1798199820000,
+      "stopping": false,
+      "canStop": true
+    },
+    {
+      "id": "s_6",
+      "slot": 6,
+      "name": "Namespace allocation preview component",
+      "project": "typescript",
+      "kind": "interactive",
+      "status": "idle",
+      "startedAt": 1798199880000,
+      "stopping": false,
+      "canStop": true
+    },
+    {
+      "id": "s_7",
+      "slot": 7,
+      "name": "typescript-66",
+      "project": "typescript",
+      "kind": "interactive",
+      "status": "busy",
+      "startedAt": 1798199940000,
+      "stopping": true,
+      "canStop": true
+    }
+  ],
+  "runs": []
+}

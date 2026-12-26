@@ -1,0 +1,19 @@
+{
+  "id": "a_mcp",
+  "sessionId": "s_0",
+  "session": "API refactor",
+  "project": "web",
+  "kind": "tool",
+  "tool": "mcp__github__create_issue",
+  "title": "Use github: create_issue",
+  "body": "{\n  \"title\": \"Login fails after the token expires\",\n  \"body\": \"Steps to reproduce:\\n1. Sign in\\n2. Wait for the token to expire\\n3. Reload the page\"\n}",
+  "bodyKind": "json",
+  "cwd": "/Users/me/Work/web",
+  "reason": "",
+  "tier": "hold",
+  "truncated": false,
+  "always": [],
+  "agent": "Explore",
+  "createdAt": 1798200000000,
+  "expiresAt": 1798200045000
+}

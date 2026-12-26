@@ -1,0 +1,18 @@
+{
+  "id": "a_command-long",
+  "sessionId": "s_0",
+  "session": "API refactor",
+  "project": "web",
+  "kind": "tool",
+  "tool": "Bash",
+  "title": "Run a command",
+  "body": "echo \"step 1\"\necho \"step 2\"\necho \"step 3\"\necho \"step 4\"\necho \"step 5\"\necho \"step 6\"\necho \"step 7\"\necho \"step 8\"\necho \"step 9\"\necho \"step 10\"\necho \"step 11\"\necho \"step 12\"\necho \"step 13\"\necho \"step 14\"\necho \"step 15\"\necho \"step 16\"\necho \"step 17\"\necho \"step 18\"\necho \"step 19\"\necho \"step 20\"\necho \"step 21\"\necho \"step 22\"\necho \"step 23\"\necho \"step 24\"\necho \"step 25\"\necho \"step 26\"\necho \"step 27\"\necho \"step 28\"\necho \"step 29\"\necho \"step 30\"\necho \"step 31\"\necho \"step 32\"\necho \"step 33\"\necho \"step 34\"\necho \"step 35\"\necho \"step 36\"\necho \"step 37\"\necho \"step 38\"\necho \"step 39\"\necho \"step 40\"\necho \"step 41\"\necho \"step 42\"\necho \"step 43\"\necho \"step 44\"\necho \"step 45\"\necho \"step 46\"\necho \"step 47\"\necho \"step 48\"\necho \"step 49\"\necho \"step 50\"\necho \"step 51\"\necho \"step 52\"\necho \"step 53\"\necho \"step 54\"\necho \"step 55\"\necho \"step 56\"\necho \"step 57\"\necho \"step 58\"\necho \"step 59\"\necho \"step 60\"",
+  "bodyKind": "command",
+  "cwd": "/Users/me/Work/web",
+  "reason": "Run setup steps",
+  "tier": "hold",
+  "truncated": false,
+  "always": [],
+  "createdAt": 1798200000000,
+  "expiresAt": 1798200045000
+}
