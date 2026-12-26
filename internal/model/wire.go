@@ -172,6 +172,7 @@ type RunDetail struct {
 	Error    string       `json:"error"`
 	ExitCode *int         `json:"exitCode"` // null if no shell step ended
 	Tail     List[string] `json:"tail"`
+	Failed   List[int]    `json:"failed"` // steps, from 1, that failed while the macro went on
 }
 
 // Approvals is the list of prompts waiting for an answer.

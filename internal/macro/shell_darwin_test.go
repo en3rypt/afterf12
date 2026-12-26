@@ -90,7 +90,7 @@ func TestStepShell(t *testing.T) {
 	going.OnError = model.OnErrorContinue
 	d = r.run(going, shell("echo reached"))
 	wantOK(t, d)
-	if d.ExitCode == nil || *d.ExitCode != 0 || !slices.Equal(d.Tail, []string{"reached"}) {
+	if d.ExitCode == nil || *d.ExitCode != 0 || !slices.Equal(d.Tail, []string{"Step 1 failed: Exit code 2", "reached"}) {
 		t.Errorf("detail = %+v", d)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -62,6 +63,7 @@ type run struct {
 	cancel   context.CancelFunc
 	out      *ring
 	exitCode *int
+	failed   []int // steps that failed while the run went on
 	prune    *time.Timer
 
 	// Fixed when the run starts.
@@ -169,7 +171,10 @@ func (e *Engine) Tail(runID string) (model.RunDetail, bool) {
 	if r == nil {
 		return model.RunDetail{}, false
 	}
-	d := model.RunDetail{ID: r.view.ID, Status: r.view.Status, Error: r.view.Error, Tail: r.out.last(tailLines)}
+	d := model.RunDetail{
+		ID: r.view.ID, Status: r.view.Status, Error: r.view.Error,
+		Tail: r.out.last(tailLines), Failed: slices.Clone(r.failed),
+	}
 	if r.exitCode != nil {
 		code := *r.exitCode
 		d.ExitCode = &code
@@ -222,10 +227,17 @@ func (e *Engine) execute(r *run) {
 		if r.ctx.Err() != nil {
 			break
 		}
+		goOn := step.OnError == model.OnErrorContinue
+		if goOn {
+			e.mu.Lock()
+			r.failed = append(r.failed, n)
+			e.mu.Unlock()
+			r.out.add(fmt.Sprintf("Step %d failed: %s", n, f.short))
+		}
 		if f.detail != nil {
 			r.out.add(f.detail.Error())
 		}
-		if step.OnError == model.OnErrorContinue {
+		if goOn {
 			e.env.Log.Warn("macro step failed, going on",
 				"macro", r.view.MacroID, "step", n, "type", step.Type, "error", f.short)
 			continue

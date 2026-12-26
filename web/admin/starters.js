@@ -17,11 +17,11 @@ const openApps = (apps, ids) => installed(apps, ids).map((app) => ({ type: 'app.
 const shell = (script) => ({ type: 'shell', script });
 
 // A starter that makes a macro and the key that runs it.
-function macro(id, name, icon, { needsProject = false, hold = false }, steps) {
+function macro(id, name, note, icon, { needsProject = false, hold = false }, steps) {
   return {
     id,
     name,
-    note: '',
+    note,
     icon,
     needsProject,
     build({ projectId, apps, newId }) {
@@ -38,29 +38,40 @@ function macro(id, name, icon, { needsProject = false, hold = false }, steps) {
 }
 
 export const STARTERS = [
-  macro('start', 'Start project', 'run', { needsProject: true, hold: true }, (apps) => [
-    openIn(editor(apps)),
-    openIn(terminal(apps)),
-    { ...shell('npm run dev'), detach: true, unlessPort: 3000 },
-    { type: 'wait.port', port: 3000, timeoutMs: 60000 },
-    { type: 'url.open', url: 'http://localhost:3000' },
-  ]),
-  macro('tests', 'Run tests', 'test', { needsProject: true }, () => [shell('npm test')]),
-  macro('build', 'Build', 'terminal', { needsProject: true }, () => [shell('npm run build')]),
-  macro('gitstatus', 'Git status', 'branch', { needsProject: true }, () => [shell('git status --short --branch')]),
-  macro('gitpull', 'Git pull', 'branch', { needsProject: true, hold: true }, () => [shell('git pull --ff-only')]),
-  macro('gitpush', 'Commit and push', 'branch', { needsProject: true, hold: true }, () => [
-    shell('git add -A && git commit -m "Work in progress" && git push'),
-  ]),
-  macro('day', 'Start of day', 'day', {}, (apps) => openApps(apps, [SLACK, CALENDAR, MAIL])),
-  macro('meeting', 'Meeting mode', 'meet', {}, (apps) => [
-    { type: 'system', op: 'mic.mute', value: true },
-    ...openApps(apps, [ZOOM]),
-  ]),
+  macro('start', 'Start project',
+    'Opens the project in your editor and terminal, runs npm run dev, then opens localhost:3000',
+    'run', { needsProject: true, hold: true }, (apps) => [
+      openIn(editor(apps)),
+      openIn(terminal(apps)),
+      { ...shell('npm run dev'), detach: true, unlessPort: 3000 },
+      { type: 'wait.port', port: 3000, timeoutMs: 60000 },
+      { type: 'url.open', url: 'http://localhost:3000' },
+    ]),
+  macro('tests', 'Run tests', 'Runs npm test in the project folder',
+    'test', { needsProject: true }, () => [shell('npm test')]),
+  macro('build', 'Build', 'Runs npm run build in the project folder',
+    'terminal', { needsProject: true }, () => [shell('npm run build')]),
+  // The output of a run that ends well is not shown on the phone, so changes end it red.
+  macro('gitstatus', 'Git status',
+    'Green when everything is committed, red when there are changes. Tap a red key to see them.',
+    'branch', { needsProject: true }, () => [shell('git status --short --branch && test -z "$(git status --porcelain)"')]),
+  macro('gitpull', 'Git pull', 'Pulls new commits. Stops if a merge would be needed.',
+    'branch', { needsProject: true, hold: true }, () => [shell('git pull --ff-only')]),
+  macro('gitpush', 'Commit and push', 'Commits all changes as "Work in progress" and pushes them',
+    'branch', { needsProject: true, hold: true }, () => [
+      shell('git add -A && git commit -m "Work in progress" && git push'),
+    ]),
+  macro('day', 'Start of day', 'Opens Slack, Calendar and Mail, if installed',
+    'day', {}, (apps) => openApps(apps, [SLACK, CALENDAR, MAIL])),
+  macro('meeting', 'Meeting mode', 'Mutes the microphone and opens Zoom, if installed',
+    'meet', {}, (apps) => [
+      { type: 'system', op: 'mic.mute', value: true },
+      ...openApps(apps, [ZOOM]),
+    ]),
   {
     id: 'snippet',
     name: 'Snippet',
-    note: '',
+    note: 'Copies a text you choose to the clipboard',
     icon: 'clip',
     needsProject: false,
     build: () => ({ label: 'Snippet', hold: false, action: { type: 'clipboard', text: 'Your text' } }),
@@ -68,7 +79,7 @@ export const STARTERS = [
   {
     id: 'newclaude',
     name: 'New Claude session',
-    note: '',
+    note: 'Opens Claude in the project folder, in a new terminal window',
     icon: 'plus',
     needsProject: true,
     build: ({ projectId }) => ({
@@ -80,7 +91,7 @@ export const STARTERS = [
   {
     id: 'prompt',
     name: 'Send a prompt',
-    note: '',
+    note: 'Copies a prompt and brings the chosen session to the front',
     icon: 'terminal',
     needsProject: false,
     build({ newId }) {

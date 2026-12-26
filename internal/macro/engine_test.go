@@ -3,6 +3,7 @@ package macro
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -444,6 +445,41 @@ func TestOnErrorContinue(t *testing.T) {
 	})
 }
 
+func TestFailedStepsListed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		missing := model.Step{Type: model.StepAppOpen, App: "no.such.app", OnError: model.OnErrorContinue}
+		clip := model.Step{Type: model.StepClipboard, Text: "between"}
+
+		id := r.start(missing, clip, missing)
+		d := r.finish(id)
+		wantOK(t, d)
+		if !slices.Equal(d.Failed, []int{1, 3}) {
+			t.Fatalf("failed = %v, want [1 3]", d.Failed)
+		}
+		want := []string{"Step 1 failed: App not found", "Step 3 failed: App not found"}
+		lines := slices.DeleteFunc(slices.Clone(d.Tail), func(l string) bool { return !strings.HasPrefix(l, "Step ") })
+		if !slices.Equal(lines, want) {
+			t.Errorf("tail = %q, want the lines %q", d.Tail, want)
+		}
+
+		d.Failed[0] = 9
+		if again, _ := r.e.Tail(id); !slices.Equal(again.Failed, []int{1, 3}) {
+			t.Errorf("the returned list is the engine's: %v", again.Failed)
+		}
+
+		d = r.run(clip)
+		wantOK(t, d)
+		encoded, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Failed) != 0 || !strings.Contains(string(encoded), `"failed":[]`) {
+			t.Errorf("a run without a failure: %s", encoded)
+		}
+	})
+}
+
 func TestLogHidesDetail(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
@@ -458,7 +494,7 @@ func TestLogHidesDetail(t *testing.T) {
 		r.f.Fail("OpenApp", errors.New("cannot open "+marker))
 		d := r.run(model.Step{Type: model.StepAppOpen, App: safari, OnError: model.OnErrorContinue})
 		wantOK(t, d)
-		if !slices.Equal(d.Tail, []string{"cannot open " + marker}) {
+		if !slices.Equal(d.Tail, []string{"Step 1 failed: Didn't work", "cannot open " + marker}) {
 			t.Errorf("tail = %q", d.Tail)
 		}
 		written := log.String()

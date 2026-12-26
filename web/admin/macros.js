@@ -37,6 +37,11 @@ const SYSTEM = {
 // The fields of a step that are under "More".
 const MORE = ['label', 'timeoutMs', 'onError', 'detach', 'unlessPort'];
 
+// The fields without which a new project or prompt is not saved.
+const NEEDED = { projects: ['name', 'path'], prompts: ['name', 'text'] };
+const lacks = (item, names) => names.some((name) => !item[name]);
+const needs = (step) => [step.type === 'claude.new' ? 'project' : TYPES[step.type]?.[1]];
+
 // What a key without a label is called.
 const KEY_NAMES = { macro: 'Macro', 'claude.new': 'New Claude session', 'claude.prompt': 'Send prompt' };
 
@@ -64,6 +69,7 @@ async function follow(api, macroId, test) {
         const { run, detail } = await api.get(`/admin/macro/run?id=${encodeURIComponent(test.runId)}`);
         test.run = run;
         test.tail = detail.tail;
+        test.failed = detail.failed;
         test.running = run.status === 'running';
         test.message = run.status === 'failed' ? run.error : '';
       } catch (err) {
@@ -81,6 +87,7 @@ function lampOf(test, id) {
   const run = test?.run;
   const n = run ? test.steps.indexOf(id) + 1 : 0;
   if (!n) return '';
+  if (test.failed?.includes(n)) return 'bad';
   if (run.status === 'ok') return 'ok';
   if (n < run.step) return 'ok';
   if (n > run.step) return '';
@@ -110,7 +117,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let appsError = '';
   let selected = null; // ID of the macro on the right
   let tab = 'projects';
-  let asking = null; // {starter, name, path} while a starter asks for a project
+  let asking = null; // {starter, name, path, project} while a starter asks for a project
   let past = [];
   let future = [];
   let typing = null; // the field whose typing is the newest undo step
@@ -121,6 +128,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let dragged = null; // number of the step being dragged
   const open = new Set(); // numbers of the expanded steps
   const more = new Set(); // and of those with "More" open
+  const fresh = new Set(); // numbers of items added since the page was opened
+  let sent; // the items of the last save, in its order
 
   const side = el('aside', { class: 'm-side' });
   const editor = el('div', { class: 'm-editor' });
@@ -142,6 +151,28 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       const { type, macro } = key.action;
       if (type === 'macro' && now.has(macro) && !before.has(macro)) key.hold = true;
     }
+  }
+
+  // --- Items that are not filled in ---
+
+  // A new step, project or prompt stays on screen, but is not saved yet.
+  const heldStep = (step) => fresh.has(uid(step)) && lacks(step, needs(step));
+  const heldItem = (list, item) => fresh.has(uid(item)) && lacks(item, NEEDED[list])
+    && userOf(list, item) === undefined;
+  // The projects that can be chosen.
+  const listed = () => config.projects.filter((p) => !heldItem('projects', p));
+
+  // Saves everything but the new items that are not filled in yet.
+  function publish() {
+    const macros = config.macros.map((m) => ({ item: m, steps: m.steps.filter((s) => !heldStep(s)) }));
+    const keep = (list) => config[list].filter((item) => !heldItem(list, item));
+    sent = { macros, projects: keep('projects'), prompts: keep('prompts') };
+    save({
+      ...config,
+      projects: sent.projects,
+      prompts: sent.prompts,
+      macros: macros.map(({ item, steps }) => (steps.length === item.steps.length ? item : { ...item, steps })),
+    });
   }
 
   // --- Undo ---
@@ -167,7 +198,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     invalid = null;
     refused = null;
     full = '';
-    save(config);
+    publish();
   }
 
   function travel(from, to) {
@@ -183,7 +214,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     invalid = null;
     refused = null;
     full = '';
-    save(config);
+    publish();
     render();
   }
 
@@ -204,8 +235,12 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const match = /^(macros|projects|prompts)\[(\d+)\](?:\.steps\[(\d+)\])?(?:\.(\w+))?/.exec(path);
     if (!match) return;
     const [, list, i, j, field = ''] = match;
-    let item = config[list][i];
-    if (j !== undefined) item = item?.steps[j];
+    // The indexes count what was sent, which leaves out the items that are held.
+    let item = (sent ?? config)[list][i];
+    // A macro that was sent comes with the steps that went with it.
+    const steps = item?.steps;
+    if (sent && list === 'macros') item = item?.item;
+    if (j !== undefined) item = steps?.[j];
     if (!item) return;
     const id = uid(item);
     invalid = { id, field, message };
@@ -242,7 +277,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   const line = (attrs = {}) => el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attrs });
   const area = (attrs = {}) => el('textarea', { rows: 3, ...attrs });
-  const number = () => el('input', { type: 'number', min: 0, class: 'm-number' });
+  const number = (attrs = {}) => el('input', { type: 'number', min: 0, class: 'm-number', ...attrs });
 
   // A control that is typed in. then() shows the change elsewhere.
   function typed(item, name, label, control, value, apply, then) {
@@ -281,10 +316,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     type: 'button', class: 'btn', 'data-focus': focus, onClick, ...attrs,
   }, text);
 
-  // A button that opens a list. entries holds [text, pick] pairs.
+  // A button that opens a list. entries holds [text, pick, title] lists; the
+  // title may be left out.
   function menu(focus, text, entries, attrs = {}) {
-    const list = el('ul', { class: 'm-menu', hidden: true }, entries.map(([name, pick]) => el('li', {},
-      el('button', { type: 'button', onClick: pick }, name))));
+    const list = el('ul', { class: 'm-menu', hidden: true }, entries.map(([name, pick, title]) => el('li', {},
+      el('button', { type: 'button', title, onClick: pick }, name))));
     const toggle = button(focus, text, () => {
       const opening = list.hidden;
       closeMenus();
@@ -326,13 +362,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function useStarter(starter) {
-    if (starter.needsProject && !config.projects.length) {
-      asking = { starter, name: '', path: '' };
+    const projects = listed();
+    if (starter.needsProject && projects.length !== 1) {
+      asking = { starter, name: '', path: '', project: projects[0]?.id };
       render();
-      side.querySelector('.m-form input').focus();
+      side.querySelector('.m-form :is(input, select)').focus();
       return;
     }
-    addStarter(starter, starter.needsProject ? config.projects[0].id : undefined);
+    addStarter(starter, starter.needsProject ? projects[0].id : undefined);
   }
 
   function addStarter(starter, projectId, project) {
@@ -357,7 +394,15 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
   }
 
-  // Asks for the folder a starter works in, when there is no project yet.
+  // The list of the form that asks which project a starter works in.
+  function fillProjects(list) {
+    const projects = listed();
+    list.replaceChildren(...projects.map((p) => el('option', { value: p.id }, p.name)));
+    if (!projects.some((p) => p.id === asking.project)) asking.project = projects[0]?.id;
+    list.value = asking.project ?? '';
+  }
+
+  // Asks which project a starter works in, or for the folder of the first one.
   function projectForm() {
     const draft = asking;
     const input = (name, label) => {
@@ -368,26 +413,43 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       const error = el('p', { class: 'error', role: 'alert' });
       return { error, node: el('div', { class: 'field' }, el('label', { for: id }, label), control, error) };
     };
+    const add = el('button', { type: 'submit', class: 'btn', 'data-main': true }, 'Add');
+    const buttons = el('div', { class: 'row' }, add, button('m-cancel', 'Cancel', () => {
+      asking = null;
+      render();
+    }));
+    const formOf = (...kids) => el('form', { class: 'm-form', novalidate: true }, ...kids, buttons);
+    if (listed().length) {
+      const id = 'm-new-project';
+      const list = el('select', { id, 'data-focus': id, 'data-local': true });
+      fillProjects(list);
+      list.addEventListener('change', () => { draft.project = list.value; });
+      const form = formOf(el('div', { class: 'field' }, el('label', { for: id }, 'Project'), list));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        // With nothing left to choose, the form asks for a folder instead.
+        if (list.value) addStarter(draft.starter, list.value);
+        else render();
+      });
+      return form;
+    }
     const name = input('name', 'Name');
     const folder = input('path', 'Folder');
-    const add = el('button', { type: 'submit', class: 'btn', 'data-main': true }, 'Add');
-    const form = el('form', { class: 'm-form', novalidate: true },
-      name.node,
-      folder.node,
-      el('div', { class: 'row' }, add, button('m-cancel', 'Cancel', () => {
-        asking = null;
-        render();
-      })));
+    const form = formOf(name.node, folder.node);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const project = { id: newId('pj'), name: draft.name.trim(), path: draft.path.trim() };
       name.error.textContent = project.name ? '' : 'Enter a name';
       folder.error.textContent = '';
       if (!project.name) return;
+      if (!/^~?\//.test(project.path)) {
+        folder.error.textContent = 'Enter a full path';
+        return;
+      }
       add.disabled = true;
-      let info = { exists: false, dir: false };
+      let info;
       try {
-        if (/^~?\//.test(project.path)) info = await api.get(`/admin/path?p=${encodeURIComponent(project.path)}`);
+        info = await api.get(`/admin/path?p=${encodeURIComponent(project.path)}`);
       } catch (err) {
         folder.error.textContent = err.message;
         add.disabled = false;
@@ -436,7 +498,25 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const refusal = (item) => (refused?.id === uid(item)
     ? el('p', { class: 'error', role: 'alert' }, refused.message) : null);
 
+  // The hint of a held project or prompt goes as soon as the item is complete.
+  const heldHint = (list, item) => el('p', { class: 'hint', 'data-held': uid(item), hidden: !heldItem(list, item) },
+    'Saved once it is filled in');
+  function showHeld(list, item) {
+    const node = side.querySelector(`[data-held="${uid(item)}"]`);
+    if (node) node.hidden = !heldItem(list, item);
+  }
+
+  // A project that is typed in shows its name elsewhere, and may join or leave
+  // the lists of projects.
+  function showProject(project) {
+    showHeld('projects', project);
+    rebuildEditor();
+    const list = side.querySelector('#m-new-project');
+    if (list) fillProjects(list);
+  }
+
   function addItem(list, item) {
+    fresh.add(uid(item));
     change(() => config[list].push(item));
     render();
     side.querySelector(`[data-focus="${uid(item)}.name"]`).select();
@@ -445,8 +525,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function projectItem(project) {
     return el('li', {},
       typed(project, 'name', 'Name', line({ maxlength: 40 }), project.name,
-        (value) => { project.name = value; }, rebuildEditor),
-      typed(project, 'path', 'Folder', line(), project.path, (value) => { project.path = value; }),
+        (value) => { project.name = value; }, () => showProject(project)),
+      typed(project, 'path', 'Folder', line(), project.path, (value) => { project.path = value; },
+        () => showProject(project)),
+      heldHint('projects', project),
       el('div', {}, button(`${uid(project)}.delete`, 'Delete project', () => remove('projects', project),
         { 'data-danger': true })),
       refusal(project),
@@ -455,8 +537,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function promptItem(prompt) {
     return el('li', {},
-      typed(prompt, 'name', 'Name', line({ maxlength: 40 }), prompt.name, (value) => { prompt.name = value; }),
-      typed(prompt, 'text', 'Text', area(), prompt.text, (value) => { prompt.text = value; }),
+      typed(prompt, 'name', 'Name', line({ maxlength: 40 }), prompt.name, (value) => { prompt.name = value; },
+        () => showHeld('prompts', prompt)),
+      typed(prompt, 'text', 'Text', area(), prompt.text, (value) => { prompt.text = value; },
+        () => showHeld('prompts', prompt)),
+      heldHint('prompts', prompt),
       el('div', {}, button(`${uid(prompt)}.delete`, 'Delete prompt', () => remove('prompts', prompt),
         { 'data-danger': true })),
       refusal(prompt),
@@ -486,7 +571,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       }, m.name)))),
       el('div', { class: 'm-new' },
         button('new-macro', 'New macro', addMacro, { disabled: config.macros.length >= MAX_MACROS }),
-        menu('starters', 'New from starter', starters.map((s) => [s.name, () => useStarter(s)]),
+        menu('starters', 'New from starter', starters.map((s) => [s.name, () => useStarter(s), s.note]),
           { disabled: apps === null })),
       el('p', { class: 'error', role: 'alert' }, full),
       ...(asking ? [projectForm()] : []),
@@ -504,11 +589,12 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // --- Steps ---
 
   function summary(step) {
+    if (heldStep(step)) return 'Not filled in';
     const value = step[TYPES[step.type]?.[1]];
     if (!value) return '';
     if (step.type === 'app.open' || step.type === 'wait.app') return appName(value);
     if (step.type === 'system') return SYSTEM[value] ?? value;
-    if (step.type === 'delay') return `${value} ms`;
+    if (step.type === 'delay') return `${value / 1000} s`;
     return firstLine(value);
   }
 
@@ -525,7 +611,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       case 'system':
         return { type, op: 'mic.mute' };
       case 'claude.new': {
-        const project = macro.project || config.projects[0]?.id;
+        const project = macro.project || listed()[0]?.id;
         return { type, ...(project && { project }), mode: 'terminal' };
       }
       default:
@@ -536,6 +622,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function addStep(macro, type) {
     if (macro.steps.length >= MAX_STEPS) return;
     const step = newStep(macro, type);
+    fresh.add(uid(step));
     change(() => macro.steps.push(step));
     open.add(uid(step));
     render();
@@ -588,7 +675,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       case 'wait.app':
         return [appChoice()];
       case 'delay':
-        return [count('ms', 'Milliseconds')];
+        return [typed(step, 'ms', 'Seconds', number({ step: '0.1' }), step.ms ? step.ms / 1000 : '',
+          (value) => set(step, 'ms', whole(value, 1000)), () => showSummary(step))];
       case 'clipboard.set':
         return [text('text', 'Text', area())];
       case 'shortcut.run':
@@ -607,7 +695,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         ];
       case 'claude.new':
         return [
-          choice(step, 'project', 'Project', step.project ?? '', config.projects.map((p) => [p.id, p.name]),
+          choice(step, 'project', 'Project', step.project ?? '', listed().map((p) => [p.id, p.name]),
             (value) => set(step, 'project', value)),
           text('prompt', 'Prompt', area()),
           choice(step, 'mode', 'Open in', step.mode ?? '',
@@ -729,9 +817,22 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
   }
 
+  // A run would leave out a step that is not saved, so nothing starts while the
+  // macro has one. The first is opened.
+  function heldBack(macro, test) {
+    const at = macro.steps.findIndex(heldStep);
+    if (at < 0) return false;
+    open.add(uid(macro.steps[at]));
+    test.pending = false;
+    test.message = `Fill in step ${at + 1} first`;
+    render();
+    return true;
+  }
+
   async function runTest(id) {
     const test = { pending: true, running: false, run: null, tail: [], message: '', steps: [] };
     tests.set(id, test);
+    if (heldBack(config.macros.find((m) => m.id === id), test)) return;
     paint();
     try {
       await whenSaved();
@@ -749,6 +850,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       repaint?.();
       return;
     }
+    // A step may have been added while the save was awaited.
+    if (heldBack(macro, test)) return;
     test.steps = macro.steps.map(uid);
     try {
       const answer = await api.post('/admin/macro/run', { macroId: id });
@@ -829,7 +932,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       (value) => { macro.name = value; },
       () => { side.querySelector(`[data-id="${CSS.escape(macro.id)}"]`).textContent = macro.name; });
     const project = choice(macro, 'project', 'Project', macro.project ?? '',
-      [['', 'None'], ...config.projects.map((p) => [p.id, p.name])],
+      [['', 'None'], ...listed().map((p) => [p.id, p.name])],
       (value) => set(macro, 'project', value));
     const icon = choice(macro, 'icon', 'Icon', macro.icon.type,
       [['auto', 'Automatic'], ['app', 'App'], ['symbol', 'Symbol'], ['text', 'Text']],
