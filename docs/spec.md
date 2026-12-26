@@ -7765,3 +7765,825 @@ The copy for the user's hand check (46.9 with the steps of 49.4) is `bin/deck-lo
 4. (L3) A choice's key shows only the choice's name; preview keys are out of the tab order and hidden from screen readers; the dim lines under the choices use the small type size; at 960×700 the Look page scrolls, so the preview can leave the view while a theme is chosen; the mock does not refuse unknown look words.
 5. (L4) `codexFound` checks only the folder, while the editor also refuses a `-codex-home` whose files link into the real folder. With `-fake` and without `-dev`, the user's Codex folder is checked for existence. Two existing tests gained `t.Setenv("CODEX_HOME", "")`.
 6. (Q6b) Two tests run `exec sleep 30`, so a stall of more than 30 s would still fail them; `waitGone` gives up after 200 rounds; a test cannot raise the product's 200 ms dial timeout.
+
+---
+
+## 51. Key sizes, the volume slider and widgets
+
+Item 3 of 45.2. Starts when item 2 (section 48) is accepted. Nothing here is built yet.
+
+### 51.0 Notes of section 50
+
+| Note | Ruling |
+|---|---|
+| 0. Preview box `padding: 12px` | Confirmed |
+| 1. Strip labels differ by one level of 255 | Accepted |
+| 2. Default look can show briefly right after pairing | Accepted, happens once per phone |
+| 3. `folders...` is the full list; the editor loads only `look.css` | Accepted. The editor doesn't load the new files either |
+| 4. Look page | Accepted, with one change: the preview stays in view while the page scrolls (`position: sticky; top: 0; align-self: start` on its box). Task R3 |
+| 5. `codexFound`, `-fake` without `-dev`, two `t.Setenv` | Accepted |
+| 6. `exec sleep 30`, 200 rounds, 200 ms dial timeout | Accepted |
+
+### 51.1 Decisions in short
+
+- **Four sizes:** 1×1, 2×1 (wide), 1×2 (high), 2×2. Any key can have any size. The slider is always two high.
+- **Sideways, every page fits.** The Mac works out the places, not the phone. This replaces the fallback to the upright grid in 45.3 (reason in 51.3).
+- **The slider is vertical.** Up and down belong to it, sideways still turns the page. A tap does nothing.
+- **Three widgets:** Sessions, Git status, Clock. All three use what the phone already has, so **the Mac does no extra work and sends nothing extra**.
+- `state.widgets` of 45.3 isn't built now. It comes with its first user, the usage widget of item 5. Its place is fixed in 51.6.
+- One new request: `POST /api/slide`.
+- Styles for large keys, slider and widgets are in a file loaded on demand. The first load grows by 500 bytes at most.
+
+### 51.2 Contracts
+
+```go
+// model
+const ConfigVersion = 5
+const MaxSpan = 2
+const (
+	ActSliderVolume   = "slider.volume"
+	ActWidgetSessions = "widget.sessions"
+	ActWidgetGit      = "widget.git"
+	ActWidgetClock    = "widget.clock"
+)
+Key.W, Key.H int         // `json:"w"`, `json:"h"`: 1 or 2, always written, after Slot
+KeyView.Side, W, H int   // `json:"side"`, `json:"w"`, `json:"h"`; Side: top left cell in the sideways 6×4 grid
+AudioState.HasVolume bool // `json:"hasVolume"`
+
+type SlideRequest struct { // POST /api/slide
+	RID   string `json:"rid"`
+	KeyID string `json:"keyId"`
+	Value *int   `json:"value"` // 0 to 100; nil is refused, so a missing value never means silence
+}
+
+// platform
+Audio.HasVolume bool // there is an output whose volume can be set
+```
+
+- **Migration 4 → 5:** every key of every page gets `"w":1,"h":1`. Nothing else changes, so an old deck looks the same.
+- **Rights** (`actionNeeds`): `slider.volume` → `keys`; the three widgets → `""`.
+- **Fields** (`actionFields`): none for `slider.volume`, `widget.sessions` and `widget.clock`; `widget.git` takes `project`, optional, checked with `refProblem`.
+- **Symbols:** one new, `clock`: `M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2`. In `model.Symbols` and `symbols.js`, last in both.
+- **Automatic symbols:** slider `vol-up`, Sessions `terminal`, Git `branch`, Clock `clock`.
+- **`ref`:** for `widget.git` the **name** of the project, or `""`. The phone already sees project names on session tiles. Never the ID or the folder.
+- **`BuildLayout`** sorts the keys of a page by `slot` and fills `Side`, `W`, `H`.
+- **`HasVolume`:** `d != 0 && m.canSet(d, output, volume)` in `mixer.get`; true by default in the fake platform. `readPlatform` copies it.
+
+**Validation,** per key, in this order. The first problem is reported.
+
+| Check | Path | Text |
+|---|---|---|
+| Key on a sessions page | `.slot` | as today |
+| Slot outside 0–23 | `.slot` | as today |
+| `w` or `h` not 1 or 2 | `.w` or `.h` | "Not a valid size" |
+| Leaves the 4×6 grid | `.slot` | "The key doesn't fit there" |
+| Covers a cell of an earlier key | `.slot` | "Slot is taken" |
+| `slider.volume` with `h` 1 | `.h` | "A slider is two keys high" |
+
+**Session pages** fill themselves. They have no keys and so no sizes; all tiles stay 1×1.
+
+**`POST /api/slide`** goes through `p.act` like every other action (rate, request ID) and calls `Actions.Slide(ctx, keyID string, value *int, may)`:
+
+| Case | Answer |
+|---|---|
+| Key not in the configuration | as in `Press`: "This key no longer exists" |
+| Key isn't `slider.volume` | `ErrInvalid`, "This key isn't a slider" |
+| No right `keys` | `ErrForbidden`, by `permit` |
+| `value` missing, under 0 or over 100 | `ErrInvalid`, "The request isn't valid" |
+| Otherwise | `Platform.SetVolume(value)`, errors through `failure`; status `ok` |
+
+- The right is checked before the kind of key, as in `Press`.
+- `SetVolume` above 0 also unmutes; that stays.
+- `Press` on the slider or a widget ends in the existing default: "This key is handled on the phone".
+- No log line per request.
+
+### 51.3 Placement
+
+**Upright:** `slot` is the top left cell; the key covers `w` × `h` cells.
+
+**Sideways,** in `internal/actions/layout.go`:
+```go
+// sideways returns the top left cell of each key in the sideways grid of 6 by 4.
+// keys are in the order of their slots.
+func sideways(keys []model.Key) []int
+```
+1. Take the keys in the order of `slot`. Give each the first cell, row by row, where all its cells are inside the grid and free.
+2. If a key finds none, drop the result and start again in this order: 2×2, then 1×2, then 2×1, then 1×1; within one size by `slot`.
+
+**The second try always works:**
+- 2×2 keys fill a band of two rows from the left, then the next band. 1×2 keys go on from there in the same way.
+- With an even number of 1×2 keys, every row then has an even number of free cells side by side, so the 2×1 keys use all of them.
+- With an odd number, each of two rows loses one cell. But then the upright page has at least two cells with 1×1 keys or nothing, because each of its rows has four cells. So there is room.
+
+I also simulated 200,000 random pages: the first try failed on 25,064, the second on none. If the function still finds no place, that is a bug: it returns `slot` for all keys and the test fails.
+
+**On the phone** (`deck.js`, exact):
+```js
+const area = (slot, columns, { w = 1, h = 1 } = {}) => `${Math.floor(slot / columns) + 1} / ${(slot % columns) + 1} / span ${h} / span ${w}`;
+
+// The cells that no key covers.
+function free(keys, at, columns) {
+  const taken = new Set(keys.flatMap((k) => [0, 1, columns, columns + 1]
+    .filter((_, i) => i % 2 < k.w && i >> 1 < k.h).map((d) => k[at] + d)));
+  return Array.from({ length: 24 }, (_, i) => i).filter((i) => !taken.has(i));
+}
+```
+- In `rebuild`, a page of keys appends one node per key in the order received, then one empty cell for each entry of `free(keys, 'slot', 4)`. Its sideways cell is the entry with the same index in `free(keys, 'side', 6)`. Both lists have the same length.
+- Each of these nodes gets two properties with `node.style.setProperty`: `--up` = `area(slot, 4, key)` and `--side` = `area(side, 6, key)`. The page's rules for styles allow this; it isn't a `style` attribute.
+- Key nodes get `data-w` and `data-h`. Session tiles get none of this.
+- `app.css`: `.page > .key { grid-area: var(--up, auto); }`, and in the block for sideways `.page > .key { grid-area: var(--side, auto); }`. Turning the phone needs no script.
+
+### 51.4 Files loaded on demand
+
+New: `web/extra/widgets.js` and `web/extra/widgets.css`. Needed if any page of the shown profile has a key that is wider or higher than 1, or one whose kind starts with `slider.` or `widget.` ("live").
+
+**`widgets.js`** imports only from `/s/shared/` and exports:
+- `ready`: a promise. The module appends `<link rel="stylesheet" href="/s/extra/widgets.css">` to the head; `ready` settles on load and on error.
+- `mountLive(node, key, tools)` → `{ update(data, allowed), destroy() }`.
+
+**`deck.js`:**
+```js
+const isLive = (key) => /^(slider|widget)\./.test(key?.kind);
+let widgets = null; // the module, once it is there
+let asked = false;
+
+function bringWidgets() {
+  if (widgets || asked) return;
+  asked = true;
+  import('/s/extra/widgets.js').then(async (module) => {
+    await module.ready;
+    widgets = module;
+    update(data);
+  }, () => {}); // asked for again after the next loss of the connection
+}
+```
+- `update` sets `asked = false` while `data.link !== 'on'`. After `rebuild` it calls `bringWidgets()` if the profile needs the file and the link is on.
+- The `mark` in `rebuild` gets ` ${!!widgets}` at its end, so the page is built again once, and never under a finger.
+- `makeKey`: with `widgets` there and a live key, after `keys.push(record)`: `record.live = widgets.mountLive(node, record.key, tools); return node;`. No `attachPress` from the deck.
+- `patch`: `if (record.live) { record.live.update(data, can(key.need)); return; }` first.
+- `rebuild` calls `destroy` of all live records before it clears `keys`.
+- `handlers`: `if (isLive(key)) return {};` before the `switch`.
+- `tools`: `slide(id, value)`, `openApproval`, `openSession`, `showPage`, `sessionsPage()` (ID of the first sessions page in `pages`, or undefined), `buzz`, `now`. `app.js` passes `slide: (keyId, value) => net.act('/api/slide', { keyId, value })` and `now: net.now`.
+
+**Until the file is there, or if it can't be loaded,** a live key shows its symbol and label and does nothing. A large ordinary key works and has the small picture.
+
+### 51.5 `web/extra/widgets.css`, complete
+
+No colour value, shadow or gradient, so rule 53 holds. All four styles come from the existing variables.
+
+```css
+/* Large keys, the slider and the widgets. Colours and type come from tokens.css,
+   surfaces from the look. */
+
+.key[data-h="2"] .art {
+  top: 8px;
+  bottom: 36px;
+  align-items: center;
+}
+
+.key[data-h="2"] .label {
+  -webkit-line-clamp: 3;
+}
+
+.key[data-w="2"][data-h="2"] .art img {
+  width: min(44cqmin, 100cqh - 84px);
+  height: min(44cqmin, 100cqh - 84px);
+}
+
+.key[data-w="2"][data-h="2"] .art svg {
+  width: 44px;
+  height: 44px;
+}
+
+.key[data-w="2"][data-h="2"] .art b {
+  font-size: 32px;
+  line-height: 44px;
+}
+
+.key[data-w="2"][data-h="2"] .art .count {
+  font-size: 44px;
+}
+
+.key[data-w="2"][data-h="2"]:not([data-holdable][data-press="hold"]) .label {
+  font: var(--t-button);
+  -webkit-line-clamp: 2;
+}
+
+/* The slider: the level rises from the lower edge, a lamp marks its height. */
+.key[data-live="slider"] {
+  touch-action: pan-x;
+}
+
+.key .level {
+  position: absolute;
+  right: var(--inset, 0px);
+  bottom: var(--inset, 0px);
+  left: var(--inset, 0px);
+  height: max(var(--lamp), (100% - 2 * var(--inset, 0px)) * var(--level, 0) / 100);
+  border-top: var(--lamp) solid var(--text);
+  background: var(--down);
+  transition: height var(--d-release) ease-out;
+}
+
+.key[data-drag] .level {
+  transition: none;
+}
+
+.key[data-muted] .level {
+  border-color: var(--dim);
+}
+
+.key[data-fill="well"] .level {
+  border-color: var(--faint);
+  background: none;
+}
+
+.key .num {
+  position: absolute;
+  top: 11px;
+  right: 0;
+  left: 0;
+  font: var(--t-title);
+  text-align: center;
+}
+
+.key .num[data-word] {
+  font: var(--t-small);
+}
+
+.key[data-live="slider"] .art {
+  top: 39px;
+}
+
+.key[data-w="2"][data-live="slider"] .num:not([data-word]) {
+  font-size: 28px;
+  line-height: 28px;
+}
+
+/* Widgets: a few lines of text, placed like the text of a session tile. */
+.key .facts {
+  position: absolute;
+  inset: calc(clamp(3px, 100cqh - 66px, 8px) + var(--name-y, 0px)) 3px clamp(0px, 100cqh - 66px, 7px) 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--dim);
+  font: var(--t-small);
+  text-align: left;
+}
+
+.key .facts > * {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.key .facts > b {
+  color: var(--text);
+  font: var(--t-key);
+}
+
+.key:not([data-compact], [data-w="2"]) .facts > b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.key[data-w="2"][data-h="2"] .facts > b {
+  font: var(--t-button);
+}
+
+.key .facts > small {
+  margin-top: auto;
+  font: inherit;
+}
+
+.key .facts > [data-tone="call"] { color: var(--accent); }
+.key .facts > [data-tone="busy"] { color: var(--busy); }
+.key .facts > [data-tone="ok"] { color: var(--ok); }
+.key .facts > [data-tone="bad"] { color: var(--bad); }
+
+.key[data-old] .facts > * {
+  color: var(--dim);
+}
+
+/* Sessions */
+.key[data-live="sessions"] .facts > p {
+  font: var(--t-key);
+}
+
+.key[data-live="sessions"][data-h="2"] .facts > p {
+  line-height: 24px;
+}
+
+.key[data-live="sessions"][data-h="2"] .facts > p b {
+  font: var(--t-title);
+  line-height: 24px;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="2"] .facts > p {
+  font: var(--t-body);
+  line-height: 24px;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="1"] .facts {
+  flex-direction: row;
+  align-items: center;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="1"] .facts > p {
+  flex: 1;
+  text-align: center;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="1"] .facts > p b {
+  display: block;
+  font: var(--t-title);
+}
+
+/* Clock */
+.key[data-live="clock"] .facts {
+  align-items: center;
+  justify-content: center;
+}
+
+.key[data-live="clock"] .facts > b {
+  display: block;
+  font: var(--t-title);
+  white-space: nowrap;
+}
+
+.key[data-live="clock"][data-w="2"] .facts > b {
+  font-size: 40px;
+  line-height: 44px;
+}
+
+.key[data-live="clock"][data-w="2"] .facts > p {
+  font: var(--t-key);
+}
+```
+
+**`look.css`:** one new line, `--inset: 2px;`, in `[data-style="contrast"]`, so that the level stays inside the outline.
+
+| Style | Large key | Slider |
+|---|---|---|
+| Matte | Same surface, radius 6 | Level in the pressed colour, line 3 px |
+| Soft | Radius 12, the light edge once around the whole key | The same, clipped by the round corners |
+| Glass | Radius 14, one outline | Level is clear (`--glass-down` over `--glass`), so the wall shows through |
+| Contrast | Radius 4, outline 2 px | Level 2 px inside the outline, line 5 px |
+
+Text on the level, calculated: at least 9.8:1 on the solid themes; in Glass 5.2 (Graphite), 4.8 (Midnight), 4.7 (Moss), 10.5 (Paper). The level alone stands out only 1.4 to 1.5:1 from the key. That is why it has the line, which reaches at least 14:1.
+
+**What a larger ordinary key shows:** 1×2 has three lines of label instead of two. 2×1 has the same picture and a longer label. 2×2 has a larger picture, number and label. No other content. Press, hold and lamp work as on a small key and span the whole width; the hold time stays 600 ms.
+
+### 51.6 Widgets
+
+**Drawing.** `mountLive` sets `data-live` to `slider`, `sessions`, `git` or `clock`. A widget's node holds `.lamp` and `.facts`. In `.facts`: at most one `b` (main line), then `p` lines with an optional `data-tone`, then at most one `small` (last line). Everything goes in as text, never as markup. Content is set only when it changed.
+
+**One timer** for all live keys: at each full minute of the phone's clock and when the page becomes visible again, it redraws clocks and ages. It stops when the last live key is destroyed.
+
+**Order of sessions** ("first" below): `approval`, `question`, `waiting`, `failed`, `busy`, `done`, `idle`; within one status the later `startedAt` first.
+
+| | **Sessions** `widget.sessions` | **Git status** `widget.git` | **Clock** `widget.clock` |
+|---|---|---|---|
+| Source | `state.sessions` | `repo`, `test` and `note` of the first session that has `repo`; with a project, only sessions whose `project` equals `key.ref` | The phone's clock |
+| Main line | none | Branch; detached "At 1a2b3c4" | Time in the phone's own form, without AM/PM |
+| Lines | Below | Below | Date: "Sun, Dec 27" in the phone's language |
+| Last line | Label, only with `h` 2 | Project | none |
+| Lamp | `call` with any waiting, else `busy` with any working, else `bad` with any failed, else `ok` with any done, else none | `bad` with a `note`, else none | none |
+| Nothing to show | "No sessions" | "No Git status" and, with a project, its name as last line | |
+| Tap | Below | Opens that session's sheet | Nothing; the node is `disabled` but keeps its normal surface |
+
+**Sessions, lines,** in this order, those with 0 left out; in 1×1 only the first three:
+
+| Text | Counts | Tone |
+|---|---|---|
+| "2 waiting" | `approval`, `question`, `waiting` | `call` |
+| "1 working" | `busy` | `busy` |
+| "1 failed" | `failed` | `bad` |
+| "3 done" | `done` | `ok` |
+| "4 idle" | `idle`, only if all others are 0 | none |
+
+The number is in a `b` inside the `p`.
+
+**Sessions, tap,** the first that applies: an item in `approvals` → `openApproval` of the first; a session that waits → `openSession`; a sessions page in this profile → `showPage`; any session → `openSession` of the first; else nothing.
+
+**Git status, lines,** in this order. A 1×1 key shows 1, 2×1 shows 2, 1×2 shows 4, 2×2 all.
+
+| # | Text | Left out |
+|---|---|---|
+| 1 | `note`, tone `bad` | without a note |
+| 2 | "Merge in progress", "Rebase in progress", "Cherry-pick in progress", "Revert in progress", "Bisect in progress" | without an operation |
+| 3 | "3 conflicts", else "5 changed", else "2 untracked", else "No changes" | "3 conflicts" when the note is "Conflicts" and the key is 1×1 |
+| 4 | "2 ahead, 1 behind", parts with 0 left out; "No upstream" | both 0 |
+| 5 | "PR 123, open" (open, draft, merged, closed) | no pull request |
+| 6 | "12 passed, 1 failed, 2 running", parts with 0 left out | all 0 |
+
+**Age:** if `repo.failed`, or `repo.at` is more than 10 minutes before `now()`, the node gets `data-old` and the last line is the age instead of the project: "12 min ago", from 60 minutes "2 h ago". `at` is the Mac's time, so `now` is the corrected one.
+
+**View-only phones** see all three widgets. They hold nothing that a session tile or its sheet doesn't already show there.
+
+**Read aloud:** `aria-label` is label, colon, all lines joined with commas, e.g. "Sessions: 2 waiting, 1 working". Nothing is announced by itself.
+
+**Place for usage (item 5):** kind `widget.usage`. Its content comes in `state.widgets[<key ID>]` with the four fields of 45.3 (`text`, `value`, `state`, `at`), worked out only while such a key exists and a phone is connected. It is drawn in the same `.facts`: `text` as main line, `value` as a bar, `at` for the same age rule. Until then the Mac refuses the kind as "Unknown action".
+
+**Not built**
+
+| Candidate | Why not |
+|---|---|
+| Battery of the Mac | Needs new system code and its own events. Of little use at a desk |
+| Battery of the phone | Not available on iPhones, and on Android only over HTTPS |
+| Read-only volume meter | The slider is that already on a phone without `keys` |
+
+### 51.7 The slider
+
+**Behaviour**
+
+| Step | What happens |
+|---|---|
+| Finger down | Position noted, pointer captured. **Nothing changes and nothing lights up** |
+| Tap | Nothing. The volume never jumps to the finger |
+| Movement under 8 px, or more sideways than up or down | Nothing. On a sideways swipe the browser takes over and turns the page |
+| 8 px up or down | Dragging starts **from the current value**, without a jump. Short vibration |
+| Dragging | The key's height, but at least 160 px, is 0 to 100. The finger may leave the key. At 0 and 100 it buzzes once, and moving back works at once |
+| Release | The last value stays and is always sent |
+| Interrupted (`pointercancel`, lost capture, connection lost) | Same as release |
+| Second finger | Ignored |
+
+Page swipes that start on another key and cross the slider never move it, because it didn't get the first touch.
+
+**Sending:** one request at a time, at most one every 80 ms, always the newest value. That is 12 a second, so 18 of the 30 allowed remain for other keys.
+
+**The Mac's value** is ignored while dragging, while a request is under way, and for 500 ms after the last answer. Then it counts again, also when someone uses the volume keys of the Mac.
+
+**Shown**
+
+| Case | Number | Symbol | Surface |
+|---|---|---|---|
+| Normal | "38%" | `vol-up` | normal |
+| Muted | "Muted"; the level stays, its line dims | `vol-mute` | normal. Dragging shows the number and unmutes |
+| No output, or one without a volume control | "Unavailable" (small) | `vol-up` | `well`, disabled, level 0 |
+| Without the right `keys` | "38%" or "Muted" | as above | `well`, disabled. This is the read-only meter |
+| Request failed | The Mac's value again | | Label shows the message for 3 s, buzz `fail`, dragging ends |
+
+**Accessibility:** the node keeps `button` as element and gets `role="slider"`, `aria-orientation="vertical"`, `aria-valuemin="0"`, `aria-valuemax="100"`, `aria-valuenow`, `aria-valuetext` ("38 percent", "Muted, 38 percent", "Unavailable") and `aria-label` (the label). Keys: arrows 5, Page Up and Down 20, Home 0, End 100. The keys "Louder" and "Quieter" remain the simple way for everyone else.
+
+**Code,** exact:
+```js
+const DEAD = 8; // px before a finger moves the value
+const TRAVEL = 160; // px, the shortest way from 0 to 100
+const GAP = 80; // ms between two requests
+const QUIET = 500; // ms after an answer in which the Mac's value waits
+const STEPS = {
+  ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5, PageUp: 20, PageDown: -20, Home: -100, End: 100,
+};
+const pause = (ms) => new Promise((go) => { setTimeout(go, Math.max(ms, 0)); });
+
+function mountSlider(node, key, { slide, buzz }) {
+  const level = el('span', { class: 'level' });
+  const num = el('span', { class: 'num' });
+  const art = el('span', { class: 'art' });
+  const label = el('span', { class: 'label' });
+  node.replaceChildren(level, num, art, label);
+  let audio = null;
+  let on = false; // it can be moved
+  let allowed = false;
+  let value = 0; // the one on screen
+  let drag = null; // {id, x, y, base, moving}
+  let wanted = null; // still to be sent
+  let sending = false;
+  let quiet = 0;
+  let later = 0;
+  let problem = '';
+  let problemTimer = 0;
+
+  const busy = () => !!drag?.moving || sending;
+
+  function draw() {
+    if (!audio) return;
+    if (!busy() && performance.now() >= quiet) value = audio.volume;
+    const muted = audio.muted && !busy();
+    const word = audio.hasVolume ? '' : 'Unavailable';
+    const well = !allowed || !audio.hasVolume;
+    node.dataset.fill = well ? 'well' : 'normal';
+    node.disabled = well;
+    node.toggleAttribute('data-muted', muted);
+    node.toggleAttribute('data-drag', !!drag?.moving);
+    node.style.setProperty('--level', word ? 0 : value);
+    num.toggleAttribute('data-word', !!word);
+    num.textContent = word || (muted ? 'Muted' : `${value}%`);
+    const name = muted ? 'vol-mute' : 'vol-up';
+    if (art.dataset.art !== name) {
+      art.dataset.art = name;
+      art.replaceChildren(symbol(name));
+    }
+    label.textContent = problem || key.label;
+    node.setAttribute('aria-valuenow', value);
+    node.setAttribute('aria-valuetext', word || `${muted ? 'Muted, ' : ''}${value} percent`);
+  }
+
+  function say(message) {
+    clearTimeout(problemTimer);
+    problem = message;
+    problemTimer = setTimeout(() => {
+      problem = '';
+      draw();
+    }, 3000);
+  }
+
+  async function send() {
+    if (sending) return;
+    sending = true;
+    while (wanted !== null) {
+      const next = wanted;
+      const started = performance.now();
+      wanted = null;
+      try {
+        await slide(key.id, next);
+        quiet = performance.now() + QUIET;
+      } catch (error) {
+        wanted = null;
+        drag = null;
+        quiet = 0;
+        say(error.message);
+        buzz('fail');
+      }
+      await pause(GAP - (performance.now() - started));
+    }
+    sending = false;
+    draw();
+    clearTimeout(later);
+    later = setTimeout(draw, QUIET + 20);
+  }
+
+  function set(next) {
+    if (next === value) return;
+    value = next;
+    wanted = next;
+    if (next === 0 || next === 100) buzz('down');
+    send(); // first, so that draw knows that a value is under way
+    draw();
+  }
+
+  function end() {
+    if (!drag) return;
+    drag = null;
+    draw();
+  }
+
+  const listeners = {
+    pointerdown(e) {
+      if (drag || e.button !== 0 || !on) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      node.setPointerCapture(e.pointerId);
+    },
+    pointermove(e) {
+      if (e.pointerId !== drag?.id) return;
+      if (!drag.moving) {
+        const dy = Math.abs(e.clientY - drag.y);
+        if (dy < DEAD || dy <= Math.abs(e.clientX - drag.x)) return;
+        Object.assign(drag, { moving: true, y: e.clientY, base: value });
+        buzz('down');
+        draw();
+      }
+      const raw = drag.base + ((drag.y - e.clientY) / Math.max(node.offsetHeight, TRAVEL)) * 100;
+      const next = clamp(Math.round(raw), 0, 100);
+      // At an end the start goes along, so that turning back works at once.
+      if (raw < 0 || raw > 100) Object.assign(drag, { y: e.clientY, base: next });
+      set(next);
+    },
+    pointerup(e) {
+      if (e.pointerId !== drag?.id) return;
+      listeners.pointermove(e);
+      end();
+    },
+    pointercancel(e) { if (e.pointerId === drag?.id) end(); },
+    lostpointercapture(e) { if (e.pointerId === drag?.id) end(); },
+    // A drag that turns sideways stays a drag.
+    touchmove(e) { if (drag?.moving && e.cancelable) e.preventDefault(); },
+    contextmenu(e) { e.preventDefault(); },
+    keydown(e) {
+      const step = STEPS[e.key];
+      if (!step || !on) return;
+      e.preventDefault();
+      set(clamp(value + step, 0, 100));
+    },
+  };
+  for (const [type, fn] of Object.entries(listeners)) node.addEventListener(type, fn, { passive: false });
+  // role, aria-orientation, aria-valuemin, aria-valuemax and aria-label are set here once.
+
+  return {
+    update(data, may) {
+      audio = data.state.audio;
+      allowed = may;
+      on = may && audio.hasVolume && data.link === 'on';
+      if (!on) end();
+      draw();
+    },
+    destroy() {
+      clearTimeout(later);
+      clearTimeout(problemTimer);
+    },
+  };
+}
+```
+If anything in this code doesn't work as the table says, the coder stops and reports. No value is changed without asking.
+
+### 51.8 The editor (Layout page)
+
+**Library:** new group "Widgets" between "Actions" and "Macros", with "Volume slider", "Sessions", "Git status", "Clock". Same rows, same drag. New keys get `w: 1, h: 1`; the slider `w: 1, h: 2`. The label is the name; the slider's is "Volume".
+
+**Grid**
+- All 24 cells get a fixed place (`cell.style.gridArea`). A cell with a key spans `w` × `h` and carries `data-w` and `data-h`; the cells it covers are `hidden`.
+- Widgets show their symbol and label there, not live content.
+- The cell under the pointer is worked out from the pointer's position and the grid's rectangle, for dragging over and dropping. Both listeners move from the cells to the grid, so gaps count too.
+- When a large key is dragged, the cell where it was grabbed is remembered. The new top left cell is the one under the pointer minus that offset.
+- While dragging or resizing, one frame (`div.l-drop`) shows the exact target area: in the text colour if it fits, in red if not. It replaces `data-drop` on cells.
+
+**What may go where.** The target area is `w` × `h` from the target cell.
+
+| Case | Result |
+|---|---|
+| Area inside the grid, no other key in it | Moves or is placed |
+| Library item on a cell where a key starts, and the area touches only that key | Replaces it, as today. The new key has its own first size |
+| Moved key; the area touches exactly one key, of the same size, that starts at the target cell | The two swap, as today |
+| Anything else | Refused. **Nothing moves aside.** Text below |
+
+**Resizing with the pointer**
+- The selected key has a corner mark at its lower right (`button.l-size`, `tabindex="-1"`, `aria-hidden="true"`). None on a draft.
+- Drag with pointer capture. The width becomes 2 when the pointer is more than 1.5 cells right of the key's left edge, else 1; the height likewise. So it snaps to the nearest corner.
+- The frame shows the size. Release applies it as **one** undo step. Escape and `pointercancel` drop it. A size that doesn't fit is refused on release.
+
+**Resizing with the keyboard,** on a selected cell: Shift+Alt+Right two wide, Shift+Alt+Left one wide, Shift+Alt+Down two high, Shift+Alt+Up one high. Tested before the existing Alt+arrow, which still moves by one cell. Plain arrows step over the whole key and land on the key that covers the next cell; at the edge the focus stays.
+
+**Panel of a key:** new choice "Size" after the fields of the action: "Normal", "2 wide", "2 high", "2 wide, 2 high". The slider has only the last two. If the choice doesn't fit, the list goes back and the text shows below it.
+
+| Action | Fields shown |
+|---|---|
+| Volume slider, Sessions | Label, Action, Size |
+| Git status | Action, "Project" (first entry "Whichever needs you first", then the projects), Size |
+| Clock | Action, Size |
+| All others | As today, and Size |
+
+- When the action changes to one of the four, `icon` becomes automatic, `hold` false and the label the new name.
+- "Volume slider" is offered under "Action" only if the key is two high or could be.
+- A project that a Git status key uses can't be deleted on the Macros page, in the same way as one used by a "New Claude session" key.
+
+**Texts,** in the line under the grid or below "Size":
+
+| Case | Text |
+|---|---|
+| Dropped or moved where it can't go | "It doesn't fit there" |
+| Larger, another key there | "Another key is in the way" |
+| Larger, at the edge | "The key would leave the page" |
+| Slider made one high | "A slider is two keys high" |
+| No free place for a normal key | "This page is full", "That page is full" (as today) |
+| No free place for a larger one | "No room for this size", on another tab "No room for this size on that page" |
+
+**`layout.css`,** added; `.cell[data-drop]` goes:
+```css
+.layout .l-drop {
+  z-index: 2;
+  border-radius: var(--radius);
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+  pointer-events: none;
+}
+.layout .l-drop[data-bad] { outline-color: var(--bad); }
+.layout .l-size {
+  position: relative;
+  z-index: 3;
+  place-self: end;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.layout .l-size::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 9px;
+  height: 9px;
+  border: solid var(--text);
+  border-width: 0 2px 2px 0;
+}
+.layout .cell[data-h="2"] .art { top: 8px; bottom: 36px; align-items: center; }
+.layout .cell[data-h="2"] .label { -webkit-line-clamp: 3; }
+.layout .cell[data-w="2"][data-h="2"] img {
+  width: min(44cqmin, 100cqh - 84px);
+  height: min(44cqmin, 100cqh - 84px);
+}
+.layout .cell[data-w="2"][data-h="2"] svg { width: 44px; height: 44px; }
+.layout .cell[data-w="2"][data-h="2"] b { font-size: 32px; line-height: 44px; }
+.layout .cell[data-w="2"][data-h="2"] .label { font: var(--t-button); -webkit-line-clamp: 2; }
+```
+
+### 51.9 Rules
+
+Rules 1–62 are unchanged. Rule 10's list gets `SlideRequest` ("keyId rid value"), rule 38's table the new request and the four kinds. Rule 52 gets one pair: Glass, text on `--glass-down` over `--glass`, each over `bg`, `--pool-a` and `--pool-b`.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **63** | Only the four sizes are stored. No key leaves the grid or overlaps another, and a slider is two high | `TestRule63`, `internal/store` |
+| **64** | Sideways, every key of every valid page has a place, inside the grid and without overlap | `TestRule64`, `internal/actions`: the pages of the test data and 20,000 random valid pages with a fixed seed, filled at different densities; it must meet pages where the first try fails |
+| **65** | `/api/slide` can only set the volume, only from 0 to 100, only for a slider key of the layout and only with `keys`. A missing value is refused | `TestRule65`, `internal/httpd` |
+| **66** | A widget makes the Mac do and send nothing: the state is the same with and without widgets, pressing one is refused, and the layout holds at most a project's name | `TestRule66`, `internal/httpd` |
+| **67** | A tap or a sideways swipe never changes the volume | `TestRule67`, `web`: the slider's only `touch-action` is `pan-x`, and `none` appears nowhere in `widgets.css`. The behaviour itself: Chrome checks of R1 and the hand check |
+
+### 51.10 Sizes
+
+| | Line | Estimate |
+|---|---|---|
+| Binary | + 4 steps on what item 2 ends with (45.4 allowed 5) | 2 to 3 |
+| First load, download | **+ 500** (45.4 allowed 700) | about 430 |
+| `widgets.js` | 2,800 to download | about 2,300 |
+| `widgets.css` | 900 to download | about 700 |
+
+**Why 500:** item 1 ended at 30,969, about 1,040 above the plan of 45.4. 1,799 bytes are left, and the other items may use 1,100 of them. 700 here would leave nothing.
+
+**On demand:** 3,700 instead of 2,000. Item 1 ended 626 under its figure, so the sum of 45.4 grows to about 14,500 of 32,768.
+
+A task that passes its line stops and reports.
+
+### 51.11 Tasks
+
+| Task | Owns | Needs |
+|---|---|---|
+| **R0** Contracts | `internal/model/*`, `internal/store/*`, `internal/platform/*`, `internal/osx/audio/*`, `web/shared/symbols.js` | item 2 accepted |
+| **R1** Servers, program and mock | `internal/actions/*`, `internal/httpd/*`, `cmd/deck/*`, `cmd/mockdeck/*` | R0 |
+| **R2** Phone | `web/phone/{deck,app}.js`, `web/phone/app.css`, `web/extra/{widgets.js,widgets.css,look.css}`, `web/web_test.go` | R1 |
+| **R3** Editor | `web/admin/{layout,look,macros}.js`, `web/admin/{layout,look}.css` | R1 |
+| **R4** End-to-end | `test/e2e/*` | R1 |
+
+Order: R0, R1; then R2, R3 and R4 together.
+
+**Mock:** `BuildLayout` as in the program; `/api/slide` with the same answers; flags `-audio ok|muted|none` (default `ok`) and `-lag <ms>` (delay of the answer to `/api/slide`, default 0). `full.json` gets a second page of keys, valid as a whole, with one key of each size, the slider in 1×2 and 2×2, and each widget in all four sizes where they fit; what doesn't fit goes on a third page.
+
+**Checks**
+- **R0:** rule 63; versions 1 to 4 become 5, all keys 1×1; `HasVolume` with a device, without one, and with one that has no control (the existing stand-in for the hardware; **never the real volume**).
+- **R1:** rules 64 to 66, 10 and 38. 13 slides within one second pass the rate limit.
+- **R2,** in Chrome at 360×740 and 740×360, against the mock, with touch emulation:
+  - All sizes, all four styles in Graphite and Paper; keys as low as 62 px (window 360×480): no text on another.
+  - Turning the phone and back: every key keeps its size, nothing is missing.
+  - Slider: tap, 7 px, sideways swipe starting on it (page turns, value the same), slow and fast drag, past both ends and back, release outside the key, second finger, `pointercancel` during a drag, `-lag 400` (no jumping back), `-audio muted` and `none`, a phone without `keys`, connection lost during a drag, all keyboard steps.
+  - `web/extra/widgets.js` blocked: symbols and labels show, ordinary keys work; after a reconnect with the file back, the widgets appear.
+  - A deck without large or live keys never requests the two files.
+- **R3,** in Chrome at 960×700 and 1400×900: place, move, swap, refuse and resize with pointer and keyboard; each is one undo step; a large key grabbed at its lower right cell lands where the frame showed; Escape during a resize; the panel fields of 51.8; the project in use.
+- **R4:** `TestSizes`: a stored version 4 opens as 5; a 2×2 saved through the editor arrives in a `layout` event with `w`, `h`, `side`; an overlap gives 422 with the path. `TestSlide`: 40 sets the fake volume to 40 and unmutes, and the state follows; 101 and a missing value are refused; a view-only phone gets "Not allowed on this phone". All with `-fake`.
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, the measured sizes, rules 63 to 67 each with its test, and these screenshots:
+1. The mock's page with all sizes at 360×740 in the 16 looks.
+2. The same page sideways in Matte and Glass.
+3. The slider at 0, 38, 100, muted, unavailable and without the right, in all four styles with Graphite and Paper.
+4. All widgets in all sizes in Matte, Glass and Paper; an old Git status; no sessions.
+5. The editor with a selected 2×2 key, and with the red frame.
+
+Look for: text on text at the lowest height, the level line clipped at round corners, branch names cut in the middle of a word, orange used for anything that doesn't wait for the user. If something looks wrong, it comes back to me; no coder changes a value.
+
+**All agents:** the standing rules of 43.10. Never change the Mac's volume or mute; only the fake platform and the mock. Never contact anything on the network.
+
+### 51.12 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open the deck after the update | Everything where it was |
+| 2 | Editor, Layout: select a key and drag its corner | It snaps to two wide or high. Over another key the frame is red and nothing changes |
+| 3 | Drag "Volume slider", "Sessions", "Git status" and "Clock" onto a page | They appear on the phone within a second |
+| 4 | Tap the slider | Nothing |
+| 5 | Drag up and down on it, slowly and quickly, with sound playing | The volume follows without jumps. **Note if it feels late or too sensitive** |
+| 6 | Swipe sideways, starting on the slider, ten times | The page turns each time, the volume never changes |
+| 7 | Start dragging up, then move sideways without lifting | The volume keeps following, the page stays |
+| 8 | Press the volume keys of the Mac | The slider follows |
+| 9 | Mute, then drag | "Muted", then the number, and sound again |
+| 10 | Connect a monitor or dock without a volume control, if you have one | "Unavailable" |
+| 11 | Turn the phone sideways | All keys are there, in their sizes |
+| 12 | Tap "Sessions" while Claude waits | The request opens |
+| 13 | Compare "Git status" with `git status` | Same branch and counts |
+
+### 51.13 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| Free sizes, 3 or more cells | On a phone, a 2×2 key already takes half the width. Four sizes also always fit sideways |
+| Moving other keys aside | One drag could rearrange a page the user knows by heart |
+| Sideways slider | It would fight with turning pages |
+| Mute by tapping the slider | A tap is too easily an accident. "Mute sound" is a key of its own |
+| Dials | On glass a dial is a slider that is harder to use |
+| Charts | A number and a colour answer the question at a glance, without a library |
+| Brightness | No public system function for it |
+| Volume per app | Needs an audio driver on the Mac |
+| Separate layout for sideways | Twice the work for the user. The sideways order follows from the upright one |
+
+### 51.14 What was checked
+
+- **Checked:** the code this changes; the placement by argument and by 200,000 random pages; the contrast values by calculation; that the page's rule for styles covers attributes and files, not properties set by script.
+- **Not checked, only on a phone:** the feel of 8 px, 160 px and 80 ms; that iPhones respect `pan-x` here; that a drag turning sideways stays a drag on both systems. For the last two the code has a second safeguard (`touchmove`, and `pointercancel` ends the drag cleanly). Whether TalkBack and VoiceOver can move the slider is open; "Louder" and "Quieter" remain.
+- **Not measured:** all sizes in 51.10 are estimates.
