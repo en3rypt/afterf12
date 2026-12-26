@@ -5383,3 +5383,312 @@ To keep the mode, stop after step 14, or do steps 15 to 17 and then set it up ag
 **Please report:** the phone's model and Android version, any menu name that differs from the steps, any warning not listed here, and the number of the step where something went differently.
 
 **Not covered by this check:** iPhone, another network, and the end of the certificate after about two years. The last two are covered by automated tests. iPhone has never been tried.
+
+---
+
+## 38. Easier certificate setup
+
+Design only. I read the report, its notes and the current code. I changed no file and ran nothing on a phone. "Checked" and "not checked" are used as in 32.3.
+
+### 38.0 Result
+
+| | Today | After this round |
+|---|---|---|
+| Scans, phone already connected | 2 | **1** |
+| Scans, new phone | 2 | 2 |
+| Mac clicks up to the pairing code | 5 | **4** |
+| Fingerprint | 32 pairs | 32 pairs |
+| Steps shown on the Mac | no | yes |
+
+**One point needs the user's decision first.** The approval that was to replace the second scan can't be made safe on this setup page (38.1). So this round removes the **first** scan for connected phones instead, and keeps the second, because it is what authenticates the phone. All tasks in 38.8 can be built whatever the user decides about approval.
+
+### 38.1 Why there is no approval flow
+
+The instruction asks for a *properly authenticated* approval. The report calls a short code safe because "the encrypted link already exists". That is wrong, and I didn't see it earlier either: **the user can't tell that the code comes from the encrypted page.**
+
+The setup page is plain HTTP, so someone who can change traffic on the Wi-Fi can do this:
+
+1. They leave the certificate alone. The fingerprint matches, correctly.
+2. Their own device asks the Mac to be connected and gets a code.
+3. They change the setup page on the user's phone so that it shows **that** code.
+4. The user sees matching numbers and a matching code, and approves the attacker's device. It can now run macros and answer Claude.
+
+- To the Mac, both devices look the same: neither has a secret yet.
+- A code typed from the Mac into the phone has the same hole, as the false page would collect it.
+- Only something the attacker can't draw helps: a camera reading the Mac's screen, or the browser's own address bar.
+
+The pairing QR code has no such hole. It takes the secret from the Mac's screen by camera and opens the encrypted address itself.
+
+**A code also can't replace the fingerprint comparison.** With a swapped certificate, the attacker sits inside the encrypted connection and passes any code along. The fingerprint proves *which certificate* the phone trusts; a code only tells *which device* is asking.
+
+**What approval would look like, if the user wants it anyway.** Not to be built from this table; it would get its own section.
+
+| Question | Answer |
+|---|---|
+| Code | Six digits, random, made by the Mac for each request; shown as `482 193` so it can't be taken for the tag or the fingerprint |
+| Binding | The phone sends its request over the encrypted port. The answer holds a request ID, a 16-byte secret and the code. Later questions are signed with that secret, and the device key is derived from it as today |
+| Waiting requests | One. A second gets 409, and the Mac says "Another device asked at the same time" |
+| Life | 2 minutes, never longer than the setup window |
+| Mismatch | "Codes differ" ends the request and the setup |
+| With `switch` | The request counts as `seen`. One click would delete the old phones, switch, then add this one |
+| Mac's screen | Two separate confirmations, each with its own button: first the fingerprint, then code and address bar |
+| "Show code" | Stays for phones that already trust the certificate |
+| **Extra human check** | The phone's address bar must show the Mac's address on port 47803 **without** "Not secure". An attacker can imitate the address over plain HTTP, so only that small mark tells them apart |
+
+That last check makes it weaker than the scan. **My recommendation is not to build it.** It saves one scan for a new phone only.
+
+### 38.2 Candidates: in or out
+
+| Candidate | Ruling |
+|---|---|
+| Notice on a connected phone | **In.** It removes a scan and is harmless: it only opens the setup page |
+| One click that confirms and moves on | **In.** The pairing code appears by itself after the switch |
+| Honest status texts | **In:** page opened, certificate trusted, connected. "Downloaded" is left out: the Mac sees a request, not whether the file was kept |
+| Clear path for a phone that has the certificate | **In** |
+| Android 17 "Nearby devices" | **In, on the Mac**, beside the QR code. If the page loaded, the permission isn't the problem, so the phone page doesn't mention it |
+| Copy button and selectable words | **In** |
+| Settings link | **Out until tested.** I agree with you: a page can't tell whether the link led to the right screen, so there is no clean fallback |
+| `.mobileconfig` | **Deferred.** It removes no step, and iPhone was never tried |
+| Setup not tied to one network | **Deferred.** It depends on `.local`, which is unproven on Android |
+| Options B, C, public certificates | Out of scope |
+
+### 38.3 The notice on a connected phone
+
+While a certificate is being set up and its window is open, every paired phone gets the setup port in its state and shows this sheet once:
+
+- Title: "Your Mac wants to encrypt this connection"
+- Text: "You install a certificate on this phone once. The steps open in a new tab."
+- "Open the steps", "Not now"
+
+"Open the steps" is a real link (`target="_blank"`, `rel="noopener"`) to `http://<location.hostname>:<port>/`. The deck stays open in its own tab.
+
+*In `app.js`:* `offered` holds the sheet's layer.
+- `offer()` opens the sheet if `data.state.setup` is set, `offered` is empty, no layer is open, and the page is visible.
+- Call `offer()` after each `state` event, and after a closed layer has been removed.
+- If a `state` event has no `setup`, close `offered` if it is still open, and empty it.
+
+### 38.4 The Mac's views (`web/admin/own.js`, `phones.js`)
+
+**Plan:** new third item: "Phones that are connected now show a notice that leads to the steps."
+
+**Setup, state `setup`**
+
+1. "Open the setup page on the phone: scan this code, or tap "Open the steps" on a phone that is already connected." QR code, address and countdown as today.
+   - Before the page was opened, dim: "Doesn't it load? Check that the phone is on this Wi-Fi. On Android 17, Chrome may also need the "Nearby devices" permission: in the phone's Settings, open Apps, Chrome, Permissions."
+   - After: "The phone has opened the setup page."
+2. "Install the certificate. The phone's page shows the same steps."
+   - Before the page was opened, dim: "The steps appear here once the phone has opened the page."
+   - *Android:*
+     - "On the setup page, tap Download certificate, then Keep."
+     - "Open the phone's Settings, search for "CA certificate", tap it, then Install anyway."
+     - "Enter the phone's screen lock and choose `<file>`."
+   - *iPhone:*
+     - "On the setup page, tap Download certificate. If Safari asks, choose Allow."
+     - "Within 8 minutes, open Settings, tap Profile Downloaded, then Install."
+     - "Open General, About, Certificate Trust Settings, and turn on %NAME% `<tag>`."
+3. Compare, then the fingerprint as today:
+   - *Android, or not known:* "In the phone's Settings, search for "Trusted credentials", open User and tap %NAME% `<tag>`. Compare all 32 pairs of its SHA-256 fingerprint with these:"
+   - *iPhone:* "Open the certificate's details in the phone's Settings. Compare all 32 pairs of its SHA-256 fingerprint with these:"
+4. Status: "Waiting for the phone to trust the certificate" → "A phone trusts the certificate. Now compare the numbers."
+
+Buttons are unchanged. After a successful "Numbers match, switch now", the page runs "Show code" by itself.
+
+**Adding a phone, state `on`:** the same list. Buttons: "Numbers match, show code" (disabled until seen; sends `done`, then runs "Show code"), "Numbers differ", "Cancel" (sends `done`).
+
+The "time over" view stays as it is.
+
+**On view**
+- Dim: "Certificate K7QF, valid until 5 March 2029."
+- "A phone that already has certificate K7QF only needs Show code, also if it was removed here. Don't install it again."
+- "Set up another phone" becomes "Install the certificate on another phone".
+
+**Above a pairing code, only while the mode is on:** "Scan this with the phone. The deck opens encrypted." Below it, dim: "If the phone shows a warning, stop there: it doesn't have this certificate yet."
+
+*Code:*
+- `createOwn` gets `onConnect`, called after the last render of a `switch` or "show code" action that ended in state `on` without a `message`. `phones.js` passes `newCode`.
+- `own` exposes a getter `on`.
+- The setup list is still updated in place. Step 2 is rebuilt only when `setup.phone` changes.
+
+### 38.5 The setup page (`web/setup/*`)
+
+The intro and step 1 stay. All other steps:
+
+*Android*
+- **2. Install it.** "Open Settings and search for these words:" [`CA certificate`] "Tap the result, then Install anyway. Enter your screen lock and choose `<file>`." The dim line stays.
+- **3. Check it.** "In Settings, search for these words:" [`Trusted credentials`] "Open User and tap %NAME% `<tag>`. Compare all 32 pairs of the SHA-256 fingerprint with the ones on your Mac's screen. If they differ, tap Uninstall."
+- **4. Connect.** "When the numbers match, click Numbers match on your Mac. Then scan the code it shows."
+
+*iPhone:* steps 2 to 4 stay, with "all 32 pairs of" added in step 4. New **5. Connect**, same text as above.
+
+*Status when trusted:* "This phone trusts the certificate. Now compare the numbers."
+
+**The words** stand in `<code>` with `user-select: all`, followed by a button "Copy". The button is `hidden` in the HTML and shown by the script.
+- A tap selects the words and calls `document.execCommand('copy')`, which doesn't need HTTPS.
+- Success: the button reads "Copied". Failure: "Press and hold the words".
+- Below the first pair, dim: "Or press and hold the words to copy them."
+- Whether the copy works in Chrome on Android from an HTTP page: not checked. The words stay selectable either way.
+
+**The phone's system:** until the first successful `/about` of a page load, the script asks `/about?system=android` or `/about?system=iphone`. If it is neither, it asks plain `/about`.
+
+### 38.6 Contracts
+
+```go
+// model/own.go, OwnSetup:
+	File  string `json:"file"`  // "sidekey-K7QF.crt"
+	Phone string `json:"phone"` // "" until the page was opened by a phone, then "android" or "iphone"
+
+// model/wire.go, State:
+	Setup int `json:"setup,omitempty"` // port of the setup page while a certificate is being set up, else 0
+
+// httpd:
+func CertFile(tag string) string // the file name; also used by the setup handler
+// new in the interface Own:
+	Opened(id, system string) // the setup page was opened, in this window, by "android" or "iphone"
+```
+
+- No new route, action or state.
+- **Setup handler:** on `GET /about`, if `system` is exactly `android` or `iphone`, call `Opened(id, system)`. Any other value is ignored, and the answer doesn't change.
+- **`ownConn`:** `ownWindow` gets `phone`. `Opened` works like `Seen`: other IDs and ended windows are ignored. The latest page load wins. A new window starts empty.
+- **`State.Setup`** is the setup port while the kind is `own`, the mode isn't on yet and a window is open; otherwise 0. It is set from `setWindow`, after `held` is released, through `hub.Update`.
+
+### 38.7 Rules and sizes
+
+Rules 1–31 keep their wording and meaning. **Rule 32** changes:
+- *Old:* "The log holds no key, fingerprint, tag, name or address of this mode"
+- *New:* "The log holds no key, fingerprint, tag, name or address of this mode, **nor the phone's system**"
+
+| Rule | Statement | Test |
+|---|---|---|
+| **33** | A phone is paired only with the secret of a code shown on the Mac's screen. No phone or setup route gives out a pairing secret or device key, or pairs a phone that has none | `TestRule33`, `internal/httpd`: every route of both phone ports and the setup port, before and after the switch, unsigned and wrongly signed; no device is stored, and no answer holds the live secret |
+| **34** | The phone's system is one of two fixed words, kept in memory for one window, and in no file or log | `TestRule34`, `cmd/deck`; accepted values in `internal/httpd` |
+| **35** | The notice carries only a port number, and only while a certificate is being set up and its window is open | `TestRule35`, `cmd/deck`: 0 before `prepare`, after the time is over, `cancel` and `switch`, and always while on |
+| **36** | The setup page shows no fingerprint of its own and has no link into the phone's settings | `TestRule36`, `web`: no `intent:` and no pairs like `AB:CD:` in `web/setup`. The fields of `/about` stay `tag`, `file`, `check` |
+| **37** | The test page is not in the program | `TestRule37`, `web`: the embedded folders are exactly `admin`, `phone`, `setup`, `shared` |
+
+**Sizes, estimated before building**
+
+| | Now | Expected | Limit |
+|---|---|---|---|
+| Binary | 9,434,818 | below 9,460,000 | 10,485,760; stop and report above 9,500,000 |
+| Phone page, download | 31,126 | about 31,550 | 32,768 |
+| Phone page, source | 81,165 | about 82,100 | **raised from 81,920 to 83,968** |
+| Setup page, download | 2,409 | about 2,800 | 6,144 |
+| Setup page, source | 5,311 | about 6,500 | 16,384 |
+
+- The source limit is only a guard for us; what the phone loads is the download, and that limit stays.
+- If a limit is still hit, the notice loses its text line first. After that, stop and report.
+
+### 38.8 Tasks
+
+| Task | Owns | Needs |
+|---|---|---|
+| **E0** Contracts | `internal/model/{own,wire}.go` | nothing |
+| **E1** Servers | `internal/httpd/{own,setup}.go` and their tests | E0 |
+| **E2** Phone side | `web/setup/*`, `web/phone/{app,panels}.js`, `web/phone/app.css`, `web/web_test.go`, `Makefile` | E0 |
+| **E3** Program | `cmd/deck/{own,own_test}.go` | E1 |
+| **E4** Editor and mock | `web/admin/{own,phones}.js`, `web/admin/admin.css`, `cmd/mockdeck/*` | E0 |
+| **E5** End-to-end | `test/e2e/*` | E1–E3 |
+| **E6** Test page | `experiments/phone-check.html` | nothing |
+
+Order: E0; then E1, E2, E4 and E6 together; then E3; then E5. `make check` is red between E1 and E3, because the interface has grown. That is expected.
+
+**Checks**
+- **E1:** `go test -race ./internal/httpd`. Rules 27 and 33 pass, and other `system` values are ignored.
+- **E2:** `make lint-web size-web`, rules 36 and 37. In Chrome at 360 px, against the mock with `-own setup`: the notice appears once, not over another sheet, and closes when the setup ends.
+- **E3:** rules 32, 34 and 35, and all older tests unchanged.
+- **E4:** the mock's `-own` gets `android` and `iphone` (setup, page opened). While its window is open in state `setup`, the mock's phone state has `setup` 47804. In Chrome: every view of 38.4; one click from comparing to the pairing code; a failed switch shows no code.
+- **E5:**
+  - `TestOwnPairAndPress`: the paired phone's stream shows the setup port after `prepare`. `/about?system=android` fills `setup.phone`, and `setup.file` equals `file` of `/about`.
+  - `TestOwnBackToWifi`: after a further `prepare` and `cancel`, the stream has no `setup`.
+  - `TestOwnNoSecrets`: the log has neither `android` nor `iphone`.
+- **Whole:** `make check && make e2e && make app`, with the measured sizes in the report.
+
+**All agents:** never start or stop the user's copy. Never use ports 47800–47804 or `/tmp/deck-try`. No key or certificate text in any file or report. No trust setting. No agent publishes the test page. A blocked tool call means stop and report.
+
+### 38.9 The test page (E6)
+
+One HTML file, below 20 KB, with inline style and script. It is not part of the product.
+
+**Facts from the code**
+- `/ping` answers a page from another site, with `Access-Control-Allow-Origin: *`. So the page can **read** the answer, not just see that one arrived. No product change is needed.
+- It answers only by the Mac's private address or `.local` name, and in Wi-Fi mode only while the port is open to the network: with a phone paired, or after "Show code".
+- The answer also holds the Mac's name and an install ID. The page checks only `ok` and never shows or stores the rest.
+- If Chrome sent an extra preflight request, `/ping` would refuse it, and the page would report a failure. That is a result to report, not a reason to change the product.
+
+**The certificate test uses no certificate.** The page offers a file `sidekey-test.crt` with the certificate file type, containing only "This is a test file, not a certificate." That is enough to see Chrome's warning and whether Android's file chooser offers the file. Android should refuse to install it, so there is nothing to trust or remove. An authority made in the browser would be far more code and leave something to clean up.
+
+**Page head:** `Content-Security-Policy` in a `meta` tag: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src http:; base-uri 'none'; form-action 'none'`. Referrer policy `no-referrer`. No analytics, no external file.
+
+**What it shows.** Title "Phone check". "This page tests what your phone's browser allows. It sends your results to nobody."
+
+| Part | Shows | Records |
+|---|---|---|
+| **About** | Fields "Phone model" and "Android or iOS version"; choice "First visit", "After closing Chrome", "After restarting the phone" | These, the user agent, and whether the page is a secure context |
+| **1. Ask the Mac** | Field "The Mac's address", such as `192.168.1.20`; button "Ask the Mac"; then "Did the browser ask for permission?" Yes / No | Permission `local-network` before and after, or "not known"; answer read, failed (error name only) or no answer; milliseconds |
+| **2. Does it last?** | "Close Chrome, open this page again and repeat part 1. Then do the same after restarting the phone." | One line per round |
+| **3. Download** | Button "Download the test file"; "What happened?" Saved at once / Asked first / Blocked; "Could you choose it under CA certificate in Settings?" Yes / Shown but not selectable / Not shown | The choices |
+| **4. Settings** (Android only) | Links "Open security settings" and "Open settings"; for each: The right page / Another page / Nothing | The choices, and whether the fallback was used |
+| **Results** | The text, "Copy results", "Clear everything" | |
+
+- **Part 1:** `fetch('http://<address>/ping', {targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit'})`, 60 s limit because the question waits for the user. Port 47800 if none is typed. Accept only `10.*`, `172.16–31.*`, `192.168.*` and `127.*`. Don't query the older permission name; the notes say it can crash older versions.
+- **Part 3:** a `Blob` of type `application/x-x509-ca-cert` and a link with `download`.
+- **Part 4:** `intent:#Intent;action=android.settings.SECURITY_SETTINGS;S.browser_fallback_url=<this page, encoded>%23fallback;end`, and the same with `android.settings.SETTINGS`. If the page opens with `#fallback`, it records that.
+- **Safari:** parts 1 to 3 run as they are. Part 1 is expected to fail there.
+- **Storage:** `localStorage` only, so that rounds survive a restart. The Mac's address is remembered on the phone but never appears in the results.
+
+**Checks by the coder:** size; no `src=`, no `import`, no address in the file except the `http://` that part 1 builds; no pairing, signature or `/api` text. In Chrome on the Mac against the mock on other ports: part 1 reads the answer, wrong addresses are refused, and results survive a reload.
+
+**Publishing: the user's own action.** First make sure company policy permits it. Use a personal account, not a company one.
+1. On a static host of your choice, make a new, empty site. On GitHub: a new public repository.
+2. Upload only this file, renamed to `index.html`.
+3. Turn on the site. On GitHub: Settings, Pages, "Deploy from a branch", `main`.
+4. When all rounds are done, delete the site. The file holds nothing about you or your Mac.
+
+**Reporting back:** tap "Copy results" and paste the text into the chat. Nothing is decided about a hosted page before that.
+
+### 38.10 Hand checks
+
+**A. The new setup** (at home, phone already connected over Wi-Fi, new app opened)
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Phones page: "Make it private…", "Own certificate…", "Make the certificate" | A QR code and the fingerprint. The phone shows "Your Mac wants to encrypt this connection" |
+| 2 | On the phone, tap "Open the steps" | The setup page in a new tab. The Mac says "The phone has opened the setup page." and lists the Android steps |
+| 3 | Tap "Download certificate", then Keep | A file like `sidekey-K7QF.crt` |
+| 4 | Tap "Copy" beside "CA certificate", open Settings, paste it into the search | Note whether "Copied" appeared and pasting worked. If not, press and hold the words |
+| 5 | Tap the result, "Install anyway", screen lock, choose the file | "CA certificate installed" |
+| 6 | Search for "Trusted credentials", open User, tap Sidekey with the same four characters, compare **all 32 pairs** | The same numbers. If not: Uninstall, then "Numbers differ" on the Mac |
+| 7 | Click "Numbers match, switch now" | The pairing code appears by itself |
+| 8 | Scan it | The deck opens without a warning. The profile sheet says "Private connection: encrypted" |
+| 9 | Remove the phone on the Phones page, then "Show code" and scan again | It connects without installing anything |
+
+Then continue with steps 12 to 17 of section 37. The first of these is opening the closed ports.
+
+**B. The test page** (Sidekey in **Wi-Fi mode** with a phone connected; the page published by you)
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open your page's address in Chrome on the phone. Fill in model and version | "Phone check" |
+| 2 | Type the Mac's address from the Phones page, tap "Ask the Mac" | Probably a permission question. Allow it. Then "The Mac answered, and the page could read it" |
+| 3 | Close Chrome completely, open the page, choose "After closing Chrome", repeat step 2 | Note whether it asks again |
+| 4 | Restart the phone, choose "After restarting the phone", repeat step 2 | The same |
+| 5 | Tap "Download the test file" | Note whether Chrome warns |
+| 6 | Settings, "CA certificate", "Install anyway", choose `sidekey-test.crt` | Note whether it can be chosen. Android should refuse it. Check that Trusted credentials, User has no new entry |
+| 7 | Tap both links in part 4 | Note which page opens |
+| 8 | "Copy results" and paste them here. Then delete the test file and the published page | |
+
+If you have an iPhone at hand, do steps 1, 2, 5 and 8 in Safari too.
+
+### 38.11 For the user to decide
+
+1. **The second scan stays** (recommended), or approval by code with the address-bar check of 38.1, which is weaker.
+2. **Publishing the test page,** where, and whether company policy permits it.
+
+### 38.12 Basis, and what is built
+
+Added by the coordinator, not the planner.
+
+- **Basis.** On 26 December 2026 the user forwarded a review of the notes on easier certificate setup as their direction: build the tidy-up with the changes listed at the top of this section's brief (approval on the Mac instead of the second scan, the steps on the Mac, the full fingerprint, the Settings link only after a test on a real phone, selectable search words), and prepare one standalone test page locally without publishing it. No hand-made encryption, no weaker certificate check, and results from a real phone before any design that depends on a hosted page.
+- **Not built: approval on the Mac.** 38.1 shows that it cannot be made safe on a plain-HTTP setup page. The direction asked for it, so this is open until the user decides (38.11, point 1). Nothing in tasks E0 to E6 depends on that decision.
+- **Built: tasks E0 to E6 of 38.8.**
+- **A limit changed.** 38.7 raises the phone page's source limit from 81,920 to 83,968 bytes. The download limit of 32,768 bytes, which is what a phone loads, is unchanged.
