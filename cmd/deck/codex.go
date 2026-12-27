@@ -58,6 +58,9 @@ func (a *app) hookEvent(e agents.Event) {
 	if ofClaude {
 		a.hooked.Store(true) // before the table's change is published
 	}
+	if a.repos != nil {
+		a.repos.Event(e) // first, so that the table's change is published with it
+	}
 	a.table.Apply(e)
 	if ofClaude {
 		a.poller.hookEvent()
