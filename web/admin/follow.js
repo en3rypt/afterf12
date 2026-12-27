@@ -8,6 +8,7 @@ const WHAT = 'Send a stored prompt from the phone to a Claude session that has f
   + 'Claude then works on it with the permissions that session has, perhaps without asking.';
 const HOOKS_OFF = 'Turn Claude on above first.';
 const TOO_OLD = 'Needs Claude Code 2.1.333 or newer.';
+const TOO_OLD_ON = `${TOO_OLD} Turn it off, or Claude may wait after every answer.`;
 const ON = 'On. A session that has finished waits up to 8 hours for a prompt.';
 
 // The first Claude Code that knows the waiting hook.
@@ -75,6 +76,7 @@ export function followPart({ api, policies, reload }) {
     const blocked = status?.policy === 'blocked';
 
     hooksOff.hidden = !(status?.found && !installed);
+    tooOld.textContent = waits ? TOO_OLD_ON : TOO_OLD;
     tooOld.hidden = !status || known || !hooksOff.hidden;
     policy.textContent = policies[status?.policy] ?? '';
     policy.hidden = !(off && policy.textContent);
@@ -86,7 +88,7 @@ export function followPart({ api, policies, reload }) {
       code.textContent = plan.after;
     }
     message.hidden = message.textContent === '';
-    on.hidden = !waits;
+    on.hidden = !waits || !known;
     turnOff.hidden = !waits;
   }
 

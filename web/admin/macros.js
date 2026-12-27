@@ -570,8 +570,16 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function reasonItem(reason) {
+    const box = area({ rows: 2, maxlength: 200 });
+    // A reason is one line: a break that is typed or pasted becomes a blank.
+    box.addEventListener('input', () => {
+      if (!/[\n\u2028\u2029]/.test(box.value)) return;
+      const at = box.selectionEnd;
+      box.value = box.value.replace(/[\n\u2028\u2029]/g, ' ');
+      box.setSelectionRange(at, at);
+    });
     return el('li', {},
-      typed(reason, 'text', 'Reason', line({ maxlength: 200 }), reason.text, (value) => { reason.text = value; },
+      typed(reason, 'text', 'Reason', box, reason.text, (value) => { reason.text = value; },
         () => showHeld('reasons', reason)),
       heldHint('reasons', reason),
       el('div', {}, button(`${uid(reason)}.delete`, 'Delete reason', () => remove('reasons', reason),
