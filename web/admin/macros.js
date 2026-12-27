@@ -1,5 +1,5 @@
-// The Macros page: the macros, the steps of one and its test run, and the
-// projects and prompts that macros and keys use.
+// The Macros page: the macros, the steps of one and its test run, the projects
+// and prompts that macros and keys use, and the reasons for a denial.
 
 import { el, clamp, newId } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
@@ -7,6 +7,7 @@ import { STARTERS } from './starters.js';
 
 const MAX_MACROS = 64;
 const MAX_STEPS = 30;
+const MAX_REASONS = 12;
 const MAX_UNDO = 50;
 const POLL = 500; // ms between two looks at a test run
 
@@ -34,11 +35,18 @@ const SYSTEM = {
   lock: 'Lock',
 };
 
+const OFFERED = 'Offered when you deny a request on the phone. The agent gets your reason and goes on.';
+const EXAMPLES = [
+  'Explain first what this does and why.',
+  'Find a way that changes fewer files.',
+  "Don't install anything new.",
+];
+
 // The fields of a step that are under "More".
 const MORE = ['label', 'timeoutMs', 'onError', 'detach', 'unlessPort'];
 
-// The fields without which a new project or prompt is not saved.
-const NEEDED = { projects: ['name', 'path'], prompts: ['name', 'text'] };
+// The fields without which a new project, prompt or reason is not saved.
+const NEEDED = { projects: ['name', 'path'], prompts: ['name', 'text'], reasons: ['text'] };
 const lacks = (item, names) => names.some((name) => !item[name]);
 const needs = (step) => [step.type === 'claude.new' ? 'project' : TYPES[step.type]?.[1]];
 
@@ -168,11 +176,12 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function publish() {
     const macros = config.macros.map((m) => ({ item: m, steps: m.steps.filter((s) => !heldStep(s)) }));
     const keep = (list) => config[list].filter((item) => !heldItem(list, item));
-    sent = { macros, projects: keep('projects'), prompts: keep('prompts') };
+    sent = { macros, projects: keep('projects'), prompts: keep('prompts'), reasons: keep('reasons') };
     save({
       ...config,
       projects: sent.projects,
       prompts: sent.prompts,
+      reasons: sent.reasons,
       macros: macros.map(({ item, steps }) => (steps.length === item.steps.length ? item : { ...item, steps })),
     });
   }
@@ -180,9 +189,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // --- Undo ---
 
   const snapshot = () => ({
-    data: structuredClone({ macros: config.macros, projects: config.projects, prompts: config.prompts }),
+    data: structuredClone({
+      macros: config.macros, projects: config.projects, prompts: config.prompts, reasons: config.reasons,
+    }),
     steps: config.macros.map((m) => m.steps.map(uid)),
-    items: [...config.macros, ...config.projects, ...config.prompts].map(uid),
+    items: [...config.macros, ...config.projects, ...config.prompts, ...config.reasons].map(uid),
   });
 
   // Every change goes through here. Typing in one field is one step until blur.
@@ -208,7 +219,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     to.push(snapshot());
     const before = scripted();
     const { data, steps, items } = from.pop();
-    [...data.macros, ...data.projects, ...data.prompts].forEach((item, i) => uids.set(item, items[i]));
+    [...data.macros, ...data.projects, ...data.prompts, ...data.reasons]
+      .forEach((item, i) => uids.set(item, items[i]));
     data.macros.forEach((m, i) => m.steps.forEach((step, j) => uids.set(step, steps[i][j])));
     Object.assign(config, data);
     holdKeys(before);
@@ -234,17 +246,21 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // Marks the field that the server refused. A field that is out of sight is
   // brought into view once, or whenever a test asks for it.
   function mark(path, message, asked) {
-    const match = /^(macros|projects|prompts)\[(\d+)\](?:\.steps\[(\d+)\])?(?:\.(\w+))?/.exec(path);
-    if (!match) return;
-    const [, list, i, j, field = ''] = match;
-    // The indexes count what was sent, which leaves out the items that are held.
-    let item = (sent ?? config)[list][i];
-    // A macro that was sent comes with the steps that went with it.
-    const steps = item?.steps;
-    if (sent && list === 'macros') item = item?.item;
-    if (j !== undefined) item = steps?.[j];
-    if (!item) return;
-    const id = uid(item);
+    const match = /^(macros|projects|prompts|reasons)\[(\d+)\](?:\.steps\[(\d+)\])?(?:\.(\w+))?/.exec(path);
+    // The reasons can be refused as a whole list too.
+    if (!match && path !== 'reasons') return;
+    const [, list = path, i, j, field = ''] = match ?? [];
+    let id = 'list';
+    if (match) {
+      // The indexes count what was sent, which leaves out the items that are held.
+      let item = (sent ?? config)[list][i];
+      // A macro that was sent comes with the steps that went with it.
+      const steps = item?.steps;
+      if (sent && list === 'macros') item = item?.item;
+      if (j !== undefined) item = steps?.[j];
+      if (!item) return;
+      id = uid(item);
+    }
     invalid = { id, field, message };
     let hidden = false;
     if (asked || revealed !== `${path} ${message}`) {
@@ -470,6 +486,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   // What still needs the item, in the words of the message, or nothing.
   function userOf(list, item) {
+    if (list === 'reasons') return undefined; // only the phone's requests offer them
     const keyName = (key) => key && (key.label || KEY_NAMES[key.action.type]);
     if (list === 'macros') {
       return keyName(keys().find((k) => k.action.type === 'macro' && k.action.macro === item.id));
@@ -500,7 +517,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const refusal = (item) => (refused?.id === uid(item)
     ? el('p', { class: 'error', role: 'alert' }, refused.message) : null);
 
-  // The hint of a held project or prompt goes as soon as the item is complete.
+  // The hint of a held item goes as soon as the item is complete.
   const heldHint = (list, item) => el('p', { class: 'hint', 'data-held': uid(item), hidden: !heldItem(list, item) },
     'Saved once it is filled in');
   function showHeld(list, item) {
@@ -517,11 +534,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     if (list) fillProjects(list);
   }
 
-  function addItem(list, item) {
+  function addItem(list, item, first = 'name') {
     fresh.add(uid(item));
     change(() => config[list].push(item));
     render();
-    side.querySelector(`[data-focus="${uid(item)}.name"]`).select();
+    const node = side.querySelector(`[data-focus="${uid(item)}.${first}"]`);
+    node.select();
+    node.scrollIntoView({ block: 'nearest' });
   }
 
   function projectItem(project) {
@@ -548,6 +567,37 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         { 'data-danger': true })),
       refusal(prompt),
       errorFor(prompt, '*'));
+  }
+
+  function reasonItem(reason) {
+    return el('li', {},
+      typed(reason, 'text', 'Reason', line({ maxlength: 200 }), reason.text, (value) => { reason.text = value; },
+        () => showHeld('reasons', reason)),
+      heldHint('reasons', reason),
+      el('div', {}, button(`${uid(reason)}.delete`, 'Delete reason', () => remove('reasons', reason),
+        { 'data-danger': true })),
+      errorFor(reason, '*'));
+  }
+
+  function addExamples() {
+    change(() => config.reasons.push(...EXAMPLES.map((text) => ({ id: newId('rs'), text }))));
+    render();
+  }
+
+  // What stands below the list of the current tab.
+  function tabButtons() {
+    if (tab === 'projects') {
+      return el('div', {}, button('new-project', 'New project',
+        () => addItem('projects', { id: newId('pj'), name: 'New project', path: '' })));
+    }
+    if (tab === 'prompts') {
+      return el('div', {}, button('new-prompt', 'New prompt',
+        () => addItem('prompts', { id: newId('pr'), name: 'New prompt', text: '' })));
+    }
+    return el('div', { class: 'm-new' },
+      config.reasons.length === 0 && button('examples', 'Add examples', addExamples),
+      button('new-reason', 'New reason', () => addItem('reasons', { id: newId('rs'), text: '' }, 'text'),
+        { disabled: config.reasons.length >= MAX_REASONS }));
   }
 
   function renderSide() {
@@ -577,14 +627,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
           { disabled: apps === null })),
       el('p', { class: 'error', role: 'alert' }, full),
       ...(asking ? [projectForm()] : []),
-      el('div', { class: 'm-tabs' }, tabButton('projects', 'Projects'), tabButton('prompts', 'Prompts')),
-      el('ul', { class: 'list m-items' }, tab === 'projects'
-        ? config.projects.map(projectItem) : config.prompts.map(promptItem)),
-      el('div', {}, tab === 'projects'
-        ? button('new-project', 'New project',
-          () => addItem('projects', { id: newId('pj'), name: 'New project', path: '' }))
-        : button('new-prompt', 'New prompt',
-          () => addItem('prompts', { id: newId('pr'), name: 'New prompt', text: '' }))),
+      el('div', { class: 'm-tabs' }, tabButton('projects', 'Projects'), tabButton('prompts', 'Prompts'),
+        tabButton('reasons', 'Reasons')),
+      ...(tab === 'reasons' ? [el('p', { class: 'dim' }, OFFERED)] : []),
+      el('ul', { class: 'list m-items' },
+        config[tab].map({ projects: projectItem, prompts: promptItem, reasons: reasonItem }[tab])),
+      ...(tab === 'reasons' ? [el('p', { class: 'error', role: 'alert', 'data-mark': 'list:*' })] : []),
+      tabButtons(),
     );
   }
 

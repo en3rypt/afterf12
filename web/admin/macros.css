@@ -53,9 +53,15 @@
 
 .macros .m-tabs {
   display: flex;
-  gap: var(--s2);
+  gap: var(--s1);
   padding-top: var(--s3);
   border-top: 1px solid var(--line);
+}
+
+/* Three tabs share the width of the column, also next to a scrollbar. */
+.macros .m-tabs button {
+  flex: auto;
+  padding: 0;
 }
 
 /* The lamp of the current tab and of the chosen symbol */

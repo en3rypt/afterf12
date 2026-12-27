@@ -346,16 +346,17 @@ input:where([type="checkbox"], [type="radio"]) {
 }
 
 /* Both pages are now higher than a low window: room below their last button. */
-:is(.claude.usage, .settings) {
+:is(.claude.follow, .settings) {
   padding-bottom: var(--s4);
 }
 
-/* The status line's part, below the hooks. Its commands are long, so they
-   break instead of scrolling sideways: "Now" can be compared with "After". */
-.claude.usage {
+/* The parts below the hooks: the status line's and follow-ups. */
+.claude:is(.usage, .follow) {
   margin-top: var(--s5);
 }
 
+/* The status line's commands are long, so they break instead of scrolling
+   sideways: "Now" can be compared with "After". */
 .claude.usage .code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

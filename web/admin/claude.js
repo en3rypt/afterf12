@@ -1,6 +1,7 @@
 // The Claude page: connect Claude Code to the deck, or disconnect it.
 
 import { el, clear } from '/s/shared/dom.js';
+import { followPart } from './follow.js';
 import { usagePart } from './usage.js';
 
 const OFF = "Claude isn't connected. Sessions are listed, but you can't approve from the phone.";
@@ -18,6 +19,7 @@ export function mount(root, { api, config, save }) {
   let alive = true;
   let current = config;
   let status = null; // the server's answer for the chosen scope
+  let answered = ''; // the scope that status is the answer for
   let plan = null; // what "Turn on" would write, once shown
   let statusAsked = 0;
   let planAsked = 0;
@@ -66,11 +68,16 @@ export function mount(root, { api, config, save }) {
   const holds = el('div', {}, handoff.row, race.row);
 
   const box = el('div', { class: 'claude stack' });
-  // The status line is another matter than the hooks, so it has its own part.
-  const usage = usagePart({ api, policies: { blocked: BLOCKED, managed: MANAGED } });
-  root.append(box, usage.node);
+  // The status line is another matter than the hooks, so it has its own part,
+  // and so has the hook that waits for follow-ups.
+  const policies = { blocked: BLOCKED, managed: MANAGED };
+  const usage = usagePart({ api, policies });
+  const follow = followPart({ api, policies, reload: () => load() });
+  root.append(box, usage.node, follow.node);
 
   function render() {
+    // While another scope is being asked about, the part's buttons would act on it.
+    follow.show(answered === scopeKey() ? status : null, scopeBody());
     if (!status) {
       clear(box).append(error);
       return;
@@ -112,6 +119,7 @@ export function mount(root, { api, config, save }) {
   }
 
   const scopeBody = () => (chosen.scope === 'project' ? { scope: 'project', dir: chosen.dir } : { scope: 'user' });
+  const scopeKey = () => JSON.stringify(scopeBody());
 
   function dropPlan() {
     planAsked++;
@@ -121,10 +129,12 @@ export function mount(root, { api, config, save }) {
 
   async function load() {
     const mine = ++statusAsked;
+    const key = scopeKey();
     error.textContent = '';
     // A project without a folder has nothing to ask about yet.
     if (chosen.scope === 'project' && !chosen.dir) {
-      if (status) status = { ...status, installed: false };
+      if (status) status = { ...status, installed: false, follow: false };
+      answered = key;
       render();
       return;
     }
@@ -132,9 +142,11 @@ export function mount(root, { api, config, save }) {
       const next = await api.get(`/admin/claude?${new URLSearchParams(scopeBody())}`);
       if (!alive || mine !== statusAsked) return;
       status = next;
+      answered = key;
     } catch (err) {
       if (!alive || mine !== statusAsked) return;
       if (status) status = { ...status, installed: false };
+      answered = '';
       error.textContent = err.message;
     }
     render();
@@ -156,8 +168,12 @@ export function mount(root, { api, config, save }) {
     const mine = ++planAsked;
     error.textContent = '';
     message.textContent = '';
+    // A plan without "follow" takes a waiting hook out, so it has to be known
+    // whether this scope has one.
+    if (answered !== scopeKey()) await load();
+    if (!alive || mine !== planAsked || answered !== scopeKey()) return;
     try {
-      const next = await api.post('/admin/claude/plan', scopeBody());
+      const next = await api.post('/admin/claude/plan', { ...scopeBody(), follow: status.follow });
       if (!alive || mine !== planAsked) return;
       plan = next;
     } catch (err) {
@@ -224,6 +240,7 @@ export function mount(root, { api, config, save }) {
     destroy() {
       alive = false;
       usage.destroy();
+      follow.destroy();
       box.remove();
     },
   };
