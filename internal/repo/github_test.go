@@ -677,6 +677,67 @@ func TestShown(t *testing.T) {
 	})
 }
 
+// TestNoteState: only an open or a draft pull request marks the tile.
+func TestNoteState(t *testing.T) {
+	failing := `{"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"FAILURE"}`
+	for _, c := range []struct{ name, old, new, note string }{
+		{"open", `"state":"OPEN"`, `"state":"OPEN"`, "Checks failed"},
+		{"draft", `"isDraft":false`, `"isDraft":true`, "Checks failed"},
+		{"merged", `"state":"OPEN"`, `"state":"MERGED"`, ""},
+		{"closed", `"state":"OPEN"`, `"state":"CLOSED"`, ""},
+		{"open with conflicts", `"MERGEABLE"`, `"CONFLICTING"`, "Conflicts"},
+		{"closed with conflicts", `"state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","mergeable":"MERGEABLE"`,
+			`"state":"CLOSED","isDraft":false,"reviewDecision":"APPROVED","mergeable":"CONFLICTING"`, ""},
+	} {
+		out := strings.Replace(prJSON(failing), c.old, c.new, 1)
+		oneRepo(t, out, func(t *testing.T, h *harness, dir string, start time.Time) {
+			s := h.fill("a")
+			if s.Repo == nil || s.Repo.PR == nil || s.Repo.PR.Failed != 1 || s.Note != c.note {
+				t.Errorf("%s: note %q, want %q: %+v", c.name, s.Note, c.note, s.Repo)
+			}
+			// A failed test still shows.
+			h.event("a", testEvent("go test", false))
+			want := c.note
+			if want == "" {
+				want = "Tests failed"
+			}
+			if got := h.fill("a").Note; got != want {
+				t.Errorf("%s with a failed test: note %q, want %q", c.name, got, want)
+			}
+		})
+	}
+}
+
+// TestAnnouncedAgain: values that stay the same are announced again once they
+// are 5 minutes newer than those last announced, so they don't look old.
+func TestAnnouncedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.list = []Session{{"a", h.repo(statusOf("main"))}}
+		h.start()
+		pass(0)
+		changes := func() int { h.mu.Lock(); defer h.mu.Unlock(); return h.changes }
+		if n := changes(); n != 1 {
+			t.Fatalf("%d calls of OnChange for the first status", n)
+		}
+		first := h.fill("a").Repo.At
+		for i := 1; i <= 3; i++ {
+			pass(5*time.Minute - time.Second)
+			if n := changes(); n != i {
+				t.Fatalf("%d calls just before %d minutes, want %d", n, 5*i, i)
+			}
+			pass(time.Second)
+			if n, at := changes(), h.fill("a").Repo.At; n != i+1 || at-first != int64(i)*5*60_000 {
+				t.Fatalf("%d calls after %d minutes, want %d; at %d ms after the first", n, 5*i, i+1, at-first)
+			}
+		}
+		// Git ran every minute all along.
+		if n := len(h.git()); n != 16 {
+			t.Errorf("%d runs in 15 minutes", n)
+		}
+	})
+}
+
 // TestQuiet: the phones are told of a change and not of a mere time.
 func TestQuiet(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

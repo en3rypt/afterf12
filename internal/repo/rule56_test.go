@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -69,6 +70,11 @@ func TestRule56(t *testing.T) {
 			slices.Sort(want)
 			if got := dirs(h.git()); !slices.Equal(got, want) {
 				t.Fatalf("ran in %v, want %v", got, want)
+			}
+			for _, r := range h.git() {
+				if !slices.Equal(r.args, gitCommand(h.standIn, "/stand-in/git", r.dir)) || !slices.Equal(r.env, gitEnv(h.home)) {
+					t.Errorf("ran %q with %q", r.args, r.env)
+				}
 			}
 			for _, id := range []string{"home", "below", "plain", "gone", "none", "relative"} {
 				if s := h.fill(id); s.Repo != nil {
@@ -242,6 +248,17 @@ func TestRule56(t *testing.T) {
 			pass(2 * time.Second)
 			if got := h.fill("b").Repo; got == nil || *got != (model.RepoView{Failed: true}) {
 				t.Errorf("a first failure: %+v", got)
+			}
+			// at 0 says that there are no older values: it is sent, and a
+			// second failure leaves it.
+			pass(6 * time.Minute)
+			got := h.fill("b").Repo
+			data, err := json.Marshal(got)
+			if err != nil || got.At != 0 || !strings.Contains(string(data), `"at":0`) {
+				t.Errorf("after a second failure: %s %v", data, err)
+			}
+			if first.At <= 0 || failed.At != first.At {
+				t.Errorf("older values: at %d, then %d", first.At, failed.At)
 			}
 		})
 	})

@@ -10,16 +10,13 @@ import (
 	"strconv"
 	"strings"
 
+	"deck/internal/agent"
 	"deck/internal/model"
 )
 
 // profile is the sandbox Git runs in: no network, no writing, and no program
 // but Git itself. That is what keeps a repository's settings from doing harm.
 const profile = `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (literal "/dev/null"))(deny process-exec*)(allow process-exec* (literal (param "GIT")))`
-
-// noAttributes is Git's empty tree. Reading attributes from it keeps filters
-// named in .gitattributes from being used.
-const noAttributes = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 const maxLevels = 40
 
@@ -147,11 +144,15 @@ func (w *Watcher) status(ctx context.Context, p place) gitResult {
 		"GIT_OPTIONAL_LOCKS=0",
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_NO_LAZY_FETCH=1",
-		"GIT_ATTR_SOURCE=" + noAttributes,
 	}
 	out, _, code := w.command(ctx, w.gitLimit, gitMax, p.top, env, w.sandbox,
 		"-D", "GIT="+git, "-p", profile, git, "--no-pager",
+		// The folder with .git, whatever core.worktree says.
+		"--work-tree="+p.top,
 		"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+		// The sandbox stops LFS's filter, which LFS marks as required: without
+		// these a touched file would make the whole status fail.
+		"-c", "filter.lfs.clean=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false",
 		"status", "--porcelain=v2", "--branch", "--show-stash", "--ahead-behind",
 		"--untracked-files=normal", "--ignore-submodules=all", "--no-renames", "-z")
 	if code != 0 {
@@ -180,7 +181,7 @@ func parseStatus(out []byte) (model.RepoView, string) {
 			switch key {
 			case "branch.oid":
 				if value != "(initial)" {
-					v.Commit = clip(visible(value), 7)
+					v.Commit = clip(agent.Visible(value), 7)
 				}
 			case "branch.head":
 				if value != "(detached)" {
@@ -206,6 +207,6 @@ func parseStatus(out []byte) (model.RepoView, string) {
 			v.Untracked++
 		}
 	}
-	v.Branch = clip(visible(branch), 80)
+	v.Branch = clip(agent.Visible(branch), 80)
 	return v, branch
 }

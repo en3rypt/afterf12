@@ -38,6 +38,7 @@ const (
 	eventDelay  = time.Second      // from an event to the run
 	minGap      = 5 * time.Second  // between two runs in one repository
 	period      = time.Minute      // between runs without events
+	reannounce  = 5 * time.Minute  // OnChange for unchanged values, so they don't look old
 	failRest    = 5 * time.Minute  // after a failed run
 	gitLimit    = 5 * time.Second  // for one run of Git
 	gitMax      = 4 << 20          // bytes of its output
@@ -74,6 +75,7 @@ type repo struct {
 	push   time.Time // ask GitHub then; zero: there was no push
 	view   *model.RepoView
 	branch string // as Git wrote it, "" on a detached head
+	told   int64  // view.At at the last OnChange for this repository
 }
 
 type branchKey struct{ top, name string }
@@ -167,7 +169,7 @@ func (w *Watcher) Event(e agent.Event) {
 		s.test.Edited, w.changed = true, true
 	}
 	if e.Test != nil {
-		s.test = &model.TestView{Name: visible(e.Test.Name), OK: e.Test.OK, At: model.Ms(now)}
+		s.test = &model.TestView{Name: agent.Visible(e.Test.Name), OK: e.Test.OK, At: model.Ms(now)}
 		w.changed = true
 	}
 	w.mu.Unlock()
@@ -248,7 +250,8 @@ func (w *Watcher) pullOf(id string, set model.GitSettings) *branch {
 // note is the problem that a session's tile shows; the first match wins.
 func note(r *model.RepoView, t *model.TestView) string {
 	var pr model.PRView
-	if r != nil && r.PR != nil {
+	// A merged or closed pull request would keep its mark until the branch changes.
+	if r != nil && r.PR != nil && (r.PR.State == "open" || r.PR.State == "draft") {
 		pr = *r.PR
 	}
 	switch {
@@ -528,7 +531,8 @@ func (w *Watcher) gitDone(res gitResult) {
 		res.view.At = model.Ms(now)
 		r.view, r.branch, r.rest = &res.view, res.branch, time.Time{}
 	}
-	// The time alone is no news: it is shown only for values that are old.
+	// The time alone is news only now and then: without it the phone would take
+	// values that stay the same for old ones.
 	var a, b model.RepoView
 	if old != nil {
 		a = *old
@@ -536,9 +540,10 @@ func (w *Watcher) gitDone(res gitResult) {
 	if r.view != nil {
 		b = *r.view
 	}
+	at := b.At
 	a.At, b.At = 0, 0
-	if (old == nil) != (r.view == nil) || a != b {
-		w.changed = true
+	if (old == nil) != (r.view == nil) || a != b || at-r.told >= reannounce.Milliseconds() {
+		w.changed, r.told = true, at
 	}
 }
 

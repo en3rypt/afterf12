@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"deck/internal/agent"
 	"deck/internal/model"
 )
 
@@ -120,7 +121,7 @@ func readPR(out []byte) answer {
 	if json.Unmarshal(out, &p) != nil || p.Number <= 0 {
 		return answer{kind: ghFailed}
 	}
-	a := answer{title: clip(visible(p.Title), 200), url: webAddress(p.URL)}
+	a := answer{title: clip(agent.Visible(p.Title), 200), url: webAddress(p.URL)}
 	a.pr = model.PRView{Number: p.Number, Conflicts: p.Mergeable == "CONFLICTING"}
 	switch p.State {
 	case "OPEN":
@@ -149,7 +150,7 @@ func readPR(out []byte) answer {
 		if c.Type == "StatusContext" {
 			name, result, done = c.Context, c.State, true
 		}
-		check := model.CheckView{Name: clip(visible(name), 100), State: "running"}
+		check := model.CheckView{Name: clip(agent.Visible(name), 100), State: "running"}
 		switch {
 		case !done:
 		case result == "SUCCESS" || c.Type != "StatusContext" && (result == "NEUTRAL" || result == "SKIPPED"):

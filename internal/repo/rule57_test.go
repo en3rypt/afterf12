@@ -13,6 +13,27 @@ import (
 	"time"
 )
 
+// gitCommand is the exact command of 52.1 in the folder top, and gitEnv its
+// whole environment.
+func gitCommand(sandbox, git, top string) []string {
+	return []string{
+		sandbox, "-D", "GIT=" + git, "-p",
+		`(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (literal "/dev/null"))(deny process-exec*)(allow process-exec* (literal (param "GIT")))`,
+		git, "--no-pager", "--work-tree=" + top,
+		"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+		"-c", "filter.lfs.clean=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false",
+		"status", "--porcelain=v2", "--branch", "--show-stash", "--ahead-behind",
+		"--untracked-files=normal", "--ignore-submodules=all", "--no-renames", "-z",
+	}
+}
+
+func gitEnv(home string) []string {
+	return []string{
+		"HOME=" + home, "PATH=/usr/bin:/bin", "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
+		"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1",
+	}
+}
+
 // TestRule57: nothing in a repository can start a program, write a file or use
 // the network through us. Without the sandbox, Git isn't run.
 func TestRule57(t *testing.T) {
@@ -31,22 +52,11 @@ func TestRule57(t *testing.T) {
 				t.Fatalf("%d runs", len(runs))
 			}
 			r := runs[0]
-			want := []string{
-				h.standIn, "-D", "GIT=/stand-in/git", "-p",
-				`(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (literal "/dev/null"))(deny process-exec*)(allow process-exec* (literal (param "GIT")))`,
-				"/stand-in/git", "--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-				"status", "--porcelain=v2", "--branch", "--show-stash", "--ahead-behind",
-				"--untracked-files=normal", "--ignore-submodules=all", "--no-renames", "-z",
-			}
+			want := gitCommand(h.standIn, "/stand-in/git", dir)
 			if r.name != h.standIn || r.dir != dir || !slices.Equal(r.args, want) {
 				t.Errorf("ran %s in %s:\n%q\nwant\n%q", r.name, r.dir, r.args, want)
 			}
-			env := []string{
-				"HOME=" + h.home, "PATH=/usr/bin:/bin", "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
-				"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1",
-				"GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-			}
-			if !slices.Equal(r.env, env) {
+			if env := gitEnv(h.home); !slices.Equal(r.env, env) {
 				t.Errorf("environment %q, want %q", r.env, env)
 			}
 		})
@@ -114,6 +124,70 @@ func TestRule57(t *testing.T) {
 	})
 
 	t.Run("traps", traps)
+	t.Run("filter traps", filterTraps)
+}
+
+// filterTraps sets up filters that the five above don't cover, each in its own
+// repository: one that Git insists on fails the whole status.
+func filterTraps(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		config func(git, mark string) []string // names and values in turn
+		failed bool                            // the Watcher gets no status
+	}{
+		{"filter.x.process", func(_, mark string) []string {
+			return []string{"filter.x.process", "/usr/bin/touch '" + mark + "'"}
+		}, false},
+		{"a required filter", func(_, mark string) []string {
+			return []string{"filter.x.clean", "/usr/bin/touch '" + mark + "'; /bin/cat", "filter.x.required", "true"}
+		}, true},
+		{"Git itself as the filter", func(git, mark string) []string {
+			return []string{"filter.x.clean", "'" + git + "' init -q '" + mark + "'"}
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newReal(t)
+			r.commit(map[string]string{".gitattributes": "*.txt filter=x\n", "a.txt": "a\n"})
+			mark := filepath.Join(tempDir(t), "mark")
+			config := c.config(r.git, mark)
+			for i := 0; i < len(config); i += 2 {
+				r.run("config", config[i], config[i+1])
+			}
+			left := func() bool {
+				found := exists(mark, "")
+				if err := os.RemoveAll(mark); err != nil {
+					t.Fatal(err)
+				}
+				return found
+			}
+
+			// The control: it may fail, what counts is what it leaves.
+			r.touch("a.txt")
+			err := r.try("status")
+			without := left()
+			if !without {
+				t.Fatalf("without protection nothing was left: %v", err)
+			}
+
+			r.touch("a.txt")
+			res := r.status()
+			with := left()
+			if with || res.failed != c.failed || res.none {
+				t.Errorf("the Watcher's status: left %v, %+v", with, res)
+			}
+
+			r.touch("a.txt")
+			cmd := exec.Command(sandboxPath, "-D", "GIT="+r.git, "-p", profile, r.git, "status")
+			cmd.Dir, cmd.Env = r.dir, r.env()
+			out, err := cmd.CombinedOutput()
+			alone := left()
+			if alone {
+				t.Errorf("in the sandbox without options Git left something: %v: %s", err, out)
+			}
+			t.Logf("left a file: without protection %v, sandbox alone %v, as the Watcher runs it %v (failed: %v)",
+				without, alone, with, res.failed)
+		})
+	}
 }
 
 // traps sets up a repository that tries to start programs, and shows that Git
@@ -224,4 +298,7 @@ func traps(t *testing.T) {
 		t.Errorf("a required filter: ran %v", got)
 	}
 	t.Logf("with a required filter the status failed: %v", res.failed)
+	if !res.failed {
+		t.Errorf("a required filter: %+v", res)
+	}
 }

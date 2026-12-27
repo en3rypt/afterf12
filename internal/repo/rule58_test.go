@@ -2,6 +2,7 @@ package repo
 
 import (
 	"maps"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -33,6 +34,13 @@ func TestRule58(t *testing.T) {
 	write(t, filepath.Join(r.dir, "new", "file"), "n\n", 0o644)
 	// Only the time of a changes: Git reads it again and would note that.
 	r.touch("a")
+	r.w.run = func(cmd *exec.Cmd) error {
+		top := find(r.dir, r.home).top
+		if !slices.Equal(cmd.Args, gitCommand(sandboxPath, r.git, top)) || !slices.Equal(cmd.Env, gitEnv(r.home)) {
+			t.Errorf("ran %q with %q", cmd.Args, cmd.Env)
+		}
+		return cmd.Run()
+	}
 
 	read := func(state string) {
 		t.Helper()
