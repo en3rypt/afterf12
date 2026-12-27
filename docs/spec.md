@@ -10868,3 +10868,130 @@ Added to the hand check of 51.12:
 - **Calculated from the coder's measurements,** not measured: the needs in 60.3.
 - **Not run:** none of the new code and styles.
 - **Not known:** the exact widths on Android and iPhone. The measure of 60.1 covers a font up to 11 % wider than the one measured.
+
+---
+
+## 61. Follow-ups 34
+
+### 61.1 The slider's messages (A)
+
+**A message now takes over the lower part of the key for its 3 s.** The symbol and the two marks go away, and the text gets the whole width. On a narrow key it uses the small type. The number and the filled area stay, so the Mac's value can still be read.
+
+**`widgets.js`,** in `draw`:
+```js
+    node.toggleAttribute('data-problem', !!problem);
+```
+and the spoken value names the message first:
+```js
+    node.setAttribute('aria-valuetext', problem || word || `${muted ? 'Muted, ' : ''}${value} percent`);
+```
+
+**`widgets.css`,** after the rule for `.key[data-live="slider"] .label`:
+```css
+/* A message has the lower part of the key for itself. */
+.key[data-problem] .art, .key[data-problem] .level::after {
+  display: none;
+}
+
+.key[data-live="slider"][data-problem] .label {
+  right: 3px;
+  left: 3px;
+  -webkit-line-clamp: 5;
+}
+
+.key[data-live="slider"][data-problem]:not([data-w="2"]) .label {
+  font: var(--t-small);
+}
+```
+- **Room:** 73 px in place of 56. The longest words, "Something" and "connected", need about 54 in the small type, so about 74 %. They also fit in the small views.
+- **Height:** five small lines take 77 px. On the lowest key (130 px) that leaves 16 px below the number.
+- **Two wide:** two lines of the large type, now without the symbol, so nothing lies on it.
+
+**Every message this key can get:** "Not connected", "Not allowed on this phone", "This key no longer exists", "This key isn't a slider", "The request isn't valid", "Too many presses", "No volume control", "Didn't work", "Something went wrong". The wording stays; the same texts are used elsewhere.
+
+### 61.2 Every other text of ours on a key of item 3
+
+| Text | Where | Ruling |
+|---|---|---|
+| "Unavailable", "Muted", numbers | Slider | As in 60 |
+| All lines of Sessions, Git status and Clock | Widgets | As in 60 |
+| "Holding", "Hold to run", "Hold to stop", and messages on an ordinary key that is wide, high or both | Label of the key | **Stay.** The label has 73 px or more, with up to three lines, two on a key that is wide |
+| The same on a 1×1 key | Label, two lines at most | **Not part of item 3.** Built and accepted long ago; stays |
+| Symbol and label before `widgets.js` is there | Live keys | Stay |
+| The user's own label on a slider | 56 px, three lines | A long word may split. Accepted: it is the user's to shorten |
+
+There are no others.
+
+### 61.3 B, C and E
+
+| Part | Ruling |
+|---|---|
+| **B** | All four accepted. "99+" is rare, and the font of this Mac is the wider one of the two |
+| B, small views | Accepted |
+| **C** | All three accepted. The digits don't touch the mark, and nothing is clipped |
+| **E** | Right, both |
+
+### 61.4 The editor (F)
+
+| # | Ruling |
+|---|---|
+| 1 | **Change:** 6 px between the tabs instead of 8. Five tabs then need 344 of 350 px |
+| 2 | **Change:** the mark sticks out 3 px instead of 4, so no scrollbar appears. That five tabs scroll when scrollbars take up room: accepted |
+| 3 | Accepted, was there before. The size can also be chosen in the panel and by keyboard |
+| 4 | **Change:** the key gets the label "Git status"; the starter and the macro keep "Show git status" |
+| 5 | Noted |
+
+**`web/admin/layout.css`:** `.layout .l-tabs` gets `gap: 6px;` in its later rule (the one with `flex-wrap: nowrap`). In `.layout .l-size::after`: `right: -3px; bottom: -3px;`.
+
+**`web/admin/starters.js`:** the options of `macro` get one more, `label = name`:
+```js
+function macro(id, name, note, icon, { needsProject = false, hold = false, label = name }, steps) {
+```
+`build` returns `label` in place of `label: name`. The starter `gitstatus` passes `label: 'Git status'`.
+
+### 61.5 Tasks
+
+**They can run side by side. Neither stops for a measure.** What misses one is listed in the report, with its numbers and a screenshot. The coordinator decides whether it matters.
+
+**Stop only if** the given code doesn't work as described and no reading of it does, if a check would need another file, or if a tool call is blocked.
+
+| Task | Owns |
+|---|---|
+| **R2d** Phone | `web/extra/widgets.js`, `web/extra/widgets.css`, and what is left of 60.5 |
+| **R3c** Editor | `web/admin/layout.css`, `web/admin/starters.js` |
+
+**New lines:** `widgets.js` **5,000**, `widgets.css` **1,900**. First load 30,500 and binary 9,748,402 as before. For item 5 (59.1): `widgets.js` 5,700, `widgets.css` 2,200.
+
+**R2d, checks**
+1. All nine messages of 61.1 in 1×2 and 2×2, at 360×640, 360×740, 390×844, 412×915, each sideways, and 360×480; Matte and Contrast; both fonts. Listed: any word split, any line cut, any text on text.
+2. Through the real flows, as before: the mock stopped during a drag; a refused request; a phone whose right is taken away during a drag.
+3. After 3 s symbol, marks and label are back. A second message during the first starts the 3 s anew.
+4. A message at 0 %, 38 % and 100 %.
+5. An ordinary 1×2, 2×1 and 2×2 key: "Hold to run", "Holding", and "Not allowed on this phone".
+6. What is still open of 60.5, once. The parts already done in R2c with the same files count; they aren't repeated, except for the screenshots of the slider.
+7. `make lint-web size-web`, `go test -race ./web/...`.
+
+**R3c, checks** at 960×560, 960×700 and 1400×900: five tabs not cut at 960; the current tab's lamp; the mark in the last column and last row without a scrollbar, also with one of 15 px styled in; dragging it; the starter's key says "Git status", its macro "Show git status".
+
+### 61.6 Acceptance of item 3
+
+After both, the coordinator accepts item 3. **Beyond 51.11, 59.7 and 60.5:**
+
+| # | What to see |
+|---|---|
+| 1 | `make check`, `make e2e` three times, `make app`; sizes against 61.5 |
+| 2 | Rules 63 to 67 each with its test; rule 51 with the third place |
+| 3 | The three screenshots of messages, new: no word split on a real phone's size, nothing under the text |
+| 4 | The two lists of what misses a measure, from R2c and R2d. **Accept what is above 90 % but not cut.** What is cut on a real phone comes back to me, as one list, with the item otherwise accepted |
+| 5 | The 16 looks: the filled area of the slider can be told from the key in each. If not in one of them, that look comes back to me; the item is still accepted |
+| 6 | The editor at 960: five tabs, the mark, the red frame |
+
+**So nothing small holds up X0 and W2 any more.** They start with the acceptance.
+
+### 61.7 What was checked
+
+- **Looked at:** the refused message at 360×740 (R2c).
+- **Read:** the slider's code and styles as committed, the starters, the editor's tab and mark styles, and all short messages of the two servers' packages. From these the list of 61.1 was made.
+- **Calculated:** the widths and heights in 61.1 from the coder's measurements at 12 px, and the sum of the five tabs.
+- **Not run:** the new code and styles.
+- **Not certain:** that the list of messages is complete. A text from the system that isn't in it would get the same space and up to five lines.
