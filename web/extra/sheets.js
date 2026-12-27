@@ -8,7 +8,7 @@ import { b64uEncode } from '/s/shared/sign.js';
 import { symbol } from '/s/shared/symbols.js';
 
 export function mountProfiles(root, {
-  profiles, pin, choose, vibration, fullScreen, home, disconnect, note,
+  profiles, pin, choose, switches, fullScreen, home, disconnect, note,
 }) {
   const pinned = profiles.some((p) => p.id === pin) ? pin : null;
   const choice = (id, name) => {
@@ -16,23 +16,23 @@ export function mountProfiles(root, {
     if (id === pinned) node.setAttribute('aria-current', 'true');
     return node;
   };
-  let buzzing;
-  if (vibration) {
-    const word = () => (vibration.on() ? 'On' : 'Off');
+  const switched = switches.map(([label, on, toggle]) => {
+    const word = () => (on() ? 'On' : 'Off');
     const value = el('span', { class: 'dim' }, word());
-    buzzing = button('row', 'Vibration', {
+    return button('row', label, {
       onTap: () => {
-        vibration.toggle();
+        toggle();
         value.textContent = word();
       },
     }, value);
-  }
+  });
   const leave = holdButton('row', 'Disconnect this phone',
     () => disconnect().catch((error) => complain(own, leave, error.message)));
   const own = panel(root,
     choice(null, 'Follow the front app'),
     profiles.map((p) => choice(p.id, p.name)),
-    buzzing,
+    switched,
+    el('p', { class: 'note' }, 'Alerts work while the deck is open.'),
     fullScreen && button('row', 'Full screen', { onTap: fullScreen }),
     button('row', 'Add to home screen', { onTap: home }),
     leave,

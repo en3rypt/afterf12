@@ -79,7 +79,7 @@ body {
   min-width: 0;
 }
 
-.strip-main span {
+.strip button span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -92,6 +92,10 @@ body {
 .strip-side[data-tone="bad"] {
   color: var(--bad);
 }
+
+.strip-side { min-width: 0; max-width: 60%; }
+.strip-side[data-tone="news"] { color: var(--text); }
+.strip-side[data-tone="call"] { color: var(--accent); }
 
 .strip[data-mode="alert"] {
   padding: 0 0 6px;

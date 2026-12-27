@@ -338,6 +338,7 @@ func TestRule52(t *testing.T) {
 			on("well", "faint")                                     // --glass-well
 			on("down", "text")                                      // --glass-down
 			on(behind, "dim", "bad")                                // the bare wall
+			on(behind, "text", "accent")                            // the line of the alerts, on the bare wall
 			// The slider's level is --glass-down over the --glass of its key.
 			check("glass", "text", "down over key over "+behind,
 				get(key, "text"), get(key, "down").over(get(key, "key").over(wall)))
@@ -421,5 +422,65 @@ func TestRule67(t *testing.T) {
 	}
 	if found == 0 {
 		t.Error("the slider sets no touch-action")
+	}
+}
+
+// Alerts send nothing and contact nothing, and use only a session's ID, name,
+// slot and status.
+func TestRule68(t *testing.T) {
+	src := readFile(t, "extra/alerts.js")
+	imports := regexp.MustCompile(`(?m)^\s*(?:import|export)\b[^'"\x60;]*['"\x60]([^'"\x60]*)['"\x60]|\bimport\s*\(([^)]*)\)`)
+	var from []string
+	for _, m := range imports.FindAllStringSubmatch(src, -1) {
+		from = append(from, m[1]+m[2])
+	}
+	if want := []string{"/s/phone/feel.js"}; !slices.Equal(from, want) {
+		t.Errorf("alerts.js imports %v, want %v", from, want)
+	}
+	banned := regexp.MustCompile(`fetch|XMLHttpRequest|sendBeacon|Notification|serviceWorker|/api/|\.(repo|test|note|project)\b`)
+	for _, found := range banned.FindAllString(src, -1) {
+		t.Errorf("alerts.js has %q", found)
+	}
+}
+
+// The page changes by itself only through goTo, which leaves the keys deaf for a
+// moment. When it may do so is checked in a browser.
+func TestRule69(t *testing.T) {
+	named := regexp.MustCompile(`\bgoTo\b`)
+	var names []string
+	for _, name := range files(t, ".") {
+		if path.Ext(name) != ".mp4" && named.MatchString(readFile(t, name)) {
+			names = append(names, name)
+		}
+	}
+	if want := []string{"extra/alerts.js", "phone/deck.js"}; !slices.Equal(names, want) {
+		t.Errorf("goTo is named in %v, want %v", names, want)
+	}
+	deck := readFile(t, "phone/deck.js")
+	_, rest, found := strings.Cut(deck, "\n  function goTo(want) {\n")
+	body, _, closed := strings.Cut(rest, "\n  }\n")
+	if !found || !closed {
+		t.Fatal("goTo not found")
+	}
+	if !strings.Contains(body, "deaf = performance.now() + 400;") {
+		t.Error("goTo does not set deaf")
+	}
+	enabled := regexp.MustCompile(`const enabled = \(\) => [^;]*performance\.now\(\) >= deaf;`)
+	if !enabled.MatchString(deck) {
+		t.Error("enabled does not check deaf")
+	}
+}
+
+// Sound and going to the sessions page are off until switched on, on that phone.
+func TestRule70(t *testing.T) {
+	const want = `export const choices = {
+  buzz: choice('deck.buzz', true),
+  sound: choice('deck.sound', false),
+  done: choice('deck.done', true),
+  visit: choice('deck.visit', false),
+};
+`
+	if !strings.Contains(readFile(t, "phone/feel.js"), want) {
+		t.Errorf("feel.js does not have these choices:\n%s", want)
 	}
 }

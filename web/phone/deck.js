@@ -66,6 +66,8 @@ export function createDeck(root, {
   let index = 0;
   let width = 0;
   let held = false; // a finger or the mouse button is down
+  let touched = -Infinity;
+  let deaf = 0;
   let primed = false;
   let widgets = null; // the module, once it is there
   let asked = false;
@@ -201,7 +203,7 @@ export function createDeck(root, {
       record.live = widgets.mountLive(node, record.key, tools);
       return node;
     }
-    const enabled = () => data.link === 'on' && node.dataset.fill !== 'well';
+    const enabled = () => data.link === 'on' && node.dataset.fill !== 'well' && performance.now() >= deaf;
     node.addEventListener('pointerdown', (e) => {
       if (e.button === 0 && enabled()) buzz('down');
     });
@@ -376,6 +378,23 @@ export function createDeck(root, {
     remember();
   }
 
+  // For changes of the page that no finger asked for.
+  const nameOf = (page) => `${profile.id} ${page.id} ${page.n}`;
+  const spot = () => (profile ? nameOf(pages[index]) : '');
+  const calm = (ms) => !held && !document.getElementById('layers').childElementCount
+    && performance.now() - touched >= ms;
+  function sessionsSpot(slot) {
+    const page = pages.find((p) => p.sessions && p.n === Math.floor(slot / 24));
+    return page ? nameOf(page) : '';
+  }
+  function goTo(want) {
+    const i = pages.findIndex((p) => nameOf(p) === want);
+    if (i < 0) return false;
+    go(i); // not remembered: a reload opens the page the user chose
+    deaf = performance.now() + 400;
+    return true;
+  }
+
   // A macro that has just failed shows the reason on its key for a while.
   function watchRuns() {
     for (const run of data.state.runs) {
@@ -404,10 +423,14 @@ export function createDeck(root, {
     if (alert) label = profile?.name ?? '';
     else if (data.link === 'trying') label = 'Reconnecting';
     else if (data.link === 'lost') label = `Can't reach ${data.host}`;
+    else if (data.news) label = data.news.text;
     else if ((canFull() && !isFull()) || needsHome()) label = 'Full screen';
     side.hidden = !label;
-    text(side, label);
-    attr(side, 'data-tone', data.link === 'lost' ? 'bad' : null);
+    text(side.firstChild, label);
+    let tone = null;
+    if (!alert && data.link === 'lost') tone = 'bad';
+    else if (!alert && data.news && label === data.news.text) tone = data.news.tone;
+    attr(side, 'data-tone', tone);
   }
 
   function update(next) {
@@ -428,6 +451,7 @@ export function createDeck(root, {
   }
 
   main.append(el('span'), symbol('next', 16));
+  side.append(el('span', { 'aria-live': 'polite' }));
   attachPress(main, {
     onTap: () => (strip.dataset.mode === 'alert'
       ? openApproval(items()[0].id) : openPanel('profiles')),
@@ -437,6 +461,7 @@ export function createDeck(root, {
       if (strip.dataset.mode === 'alert') openPanel('profiles');
       else if (data.link === 'lost') openPanel('help');
       else if (data.link === 'trying') return;
+      else if (data.news) data.news.open();
       else if (canFull()) goFull();
       else openPanel('home');
     },
@@ -454,6 +479,7 @@ export function createDeck(root, {
 
   const release = () => {
     held = false;
+    touched = performance.now();
     setTimeout(() => update(data));
   };
   const watch = (type, fn) => addEventListener(type, fn, { capture: true, passive: true });
@@ -467,5 +493,7 @@ export function createDeck(root, {
     watch(type, (e) => { if (e.pointerType !== 'touch') release(); });
   }
 
-  return { update, showPage };
+  return {
+    update, showPage, spot, calm, sessionsSpot, goTo,
+  };
 }

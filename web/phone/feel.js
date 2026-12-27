@@ -2,15 +2,27 @@
 
 import { store } from './pair.js';
 
-const PATTERNS = { down: 8, hold: 20, fail: [30, 60, 30], call: [40, 80, 40] };
+const PATTERNS = {
+  down: 8, hold: 20, fail: [30, 60, 30], call: [40, 80, 40], done: 40,
+};
 
 export const canBuzz = () => 'vibrate' in navigator;
-export const buzzOn = () => store.get('deck.buzz') !== '0';
-export const toggleBuzz = () => store.set('deck.buzz', buzzOn() ? '0' : null);
+
+// A choice of this phone, kept in its storage.
+const choice = (key, first) => {
+  const on = () => (store.get(key) ?? (first ? '1' : '0')) === '1';
+  return { on, toggle: () => store.set(key, on() ? '0' : '1') };
+};
+export const choices = {
+  buzz: choice('deck.buzz', true),
+  sound: choice('deck.sound', false),
+  done: choice('deck.done', true),
+  visit: choice('deck.visit', false),
+};
 
 export function buzz(kind) {
   // Chrome refuses, with a console message, before the first tap.
-  if (!canBuzz() || !buzzOn() || navigator.userActivation?.hasBeenActive === false) return;
+  if (!canBuzz() || !choices.buzz.on() || navigator.userActivation?.hasBeenActive === false) return;
   navigator.vibrate(PATTERNS[kind]);
 }
 

@@ -5,7 +5,7 @@ import { mountApproval } from './approval.js';
 import { startAwake } from './awake.js';
 import { createDeck } from './deck.js';
 import {
-  buzz, buzzOn, canBuzz, canFull, goFull, toggleBuzz,
+  buzz, canBuzz, canFull, choices, goFull,
 } from './feel.js';
 import { createNet } from './net.js';
 import {
@@ -72,8 +72,14 @@ function start(device) {
   let warmed = false; // the sheets' files have been asked for
   let deck;
   let net;
+  let alerts = null;
+  let asking = false;
+  let away = false;
 
-  const refresh = () => deck.update(data);
+  const refresh = () => {
+    data.news = alerts?.line() ?? null;
+    deck.update(data);
+  };
   // The Mac checks every request; this only says how things look.
   const can = (need) => !need || data.hello.device.may.includes(need);
 
@@ -199,7 +205,16 @@ function start(device) {
         setProfile(id);
         close();
       },
-      vibration: canBuzz() ? { on: buzzOn, toggle: toggleBuzz } : null,
+      switches: [
+        canBuzz() && ['Vibration', choices.buzz.on, choices.buzz.toggle],
+        ['Sound', choices.sound.on, () => {
+          choices.sound.toggle();
+          if (choices.sound.on()) alerts?.signal('call');
+        }],
+        ['Alert when done', choices.done.on, choices.done.toggle],
+        data.layout.profiles.some((p) => p.pages.some((page) => page.kind === 'sessions'))
+          && ['Go to sessions when needed', choices.visit.on, choices.visit.toggle],
+      ].filter(Boolean),
       fullScreen: canFull() ? () => {
         goFull();
         close();
@@ -256,9 +271,21 @@ function start(device) {
     } else if (fresh && items.length && (!layers.length || layers.at(-1) === offered)
       && !document.hidden) {
       openApproval(items[0].id);
-    } else if (added && !document.hidden) buzz('call');
+    } else if (added && !document.hidden) (alerts?.signal ?? buzz)('call');
     fresh = false;
     offer();
+  }
+
+  // The alerts come once the deck is up; without them only new approvals buzz.
+  function bringAlerts() {
+    if (alerts || asking) return;
+    asking = true;
+    import('/s/extra/alerts.js').then(({ createAlerts }) => {
+      alerts = createAlerts({
+        can, deck, openSession, isOpen: (id) => session?.id === id, changed: refresh,
+      });
+      alerts.update(data.state.sessions, true);
+    }, () => {});
   }
 
   function onEvent(name, value) {
@@ -270,6 +297,11 @@ function start(device) {
     if (name === 'hello') {
       data.host = value.host;
       if (approval && !can('approve')) approval.layer.close();
+    }
+    if (name === 'state') {
+      alerts?.update(value.sessions, away);
+      away = false;
+      bringAlerts();
     }
     refresh();
     if (name === 'approvals') arrived();
@@ -286,7 +318,11 @@ function start(device) {
     onEvent,
     onLink: (link) => {
       data.link = link;
-      if (link === 'off') fresh = true;
+      if (link === 'off') {
+        fresh = true;
+        away = true;
+      }
+      if (link !== 'on') asking = false;
       refresh();
     },
     onAuthLost: () => leave(() => paint('This phone was removed. Choose Connect a phone on the computer.')),
