@@ -478,6 +478,29 @@ func TestStateIsACopy(t *testing.T) {
 	})
 }
 
+func TestStateUsageIsACopy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := New()
+		defer h.Close()
+		s := subscribe(t, h, "d1")
+		drain(t, s)
+
+		usage := []model.UsageWindow{{Agent: model.SourceClaude, Kind: "5h", Used: 42}}
+		h.Update(func(st *model.State) { st.Usage = usage })
+		usage[0].Used = 1
+
+		got := h.State()
+		got.Usage[0].Used = 2
+
+		sent := state(t, s)
+		for _, st := range []model.State{sent, h.State()} {
+			if len(st.Usage) != 1 || st.Usage[0].Used != 42 {
+				t.Errorf("usage was changed from outside: %+v", st.Usage)
+			}
+		}
+	})
+}
+
 func TestRace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := New()

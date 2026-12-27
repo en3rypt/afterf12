@@ -900,7 +900,7 @@ func hasFollow(t *testing.T, path string) bool {
 }
 
 func TestFollowCommandText(t *testing.T) {
-	want := `deck_out=$(/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 28790 -H 'Content-Type: application/json' -H @'/d/hook.hdr' -H "X-Deck-Ppid: $PPID" -H "X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT" --data-binary @- 'http://127.0.0.1:47801/hook/v1/follow'); [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2`
+	want := `deck_out=$(/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 28790 -H 'Content-Type: application/json' -H @'/d/hook.hdr' -H "X-Deck-Ppid: $PPID" -H "X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT" --data-binary @- 'http://127.0.0.1:47801/hook/v1/follow') || exit 0; [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2`
 	if got := followCommand("/d/hook.hdr", 47801); got != want {
 		t.Errorf("command = %s", got)
 	}
@@ -1021,9 +1021,14 @@ func TestRule81(t *testing.T) {
 
 			var status int
 			var answer, path, token, body string
+			var missing int // bytes that the answer promises and never sends
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				sent, _ := io.ReadAll(r.Body)
 				path, token, body = r.URL.Path, r.Header.Get("X-Deck-Hook"), string(sent)
+				if missing > 0 {
+					// The server closes a connection whose answer ends too early.
+					w.Header().Set("Content-Length", strconv.Itoa(len(answer)+missing))
+				}
 				w.WriteHeader(status)
 				io.WriteString(w, answer)
 			}))
@@ -1067,6 +1072,28 @@ func TestRule81(t *testing.T) {
 			}
 			status, answer = http.StatusOK, ""
 			run("an empty answer", 0, "")
+			status, answer = http.StatusOK, "\n\n\n"
+			run("an answer of only line breaks", 0, "")
+			// Spaces are a text to the shell. Send, in package follow, is what
+			// never lets a blank text go out.
+			status, answer = http.StatusOK, " \t \n"
+			run("an answer of spaces and a tab", 2, " \t \n")
+
+			// A part of the text arrives, and then the connection ends.
+			status, answer, missing = http.StatusOK, text[:40], len(text)-40
+			// curl has the part and fails, with code 18: the answer was cut.
+			cut := exec.Command(shell, "-c", curlCommand(followPath, hdr, port, followCurlMax))
+			cut.Env = []string{"HOME=" + dir}
+			cut.Stdin = strings.NewReader(`{"session_id":"a"}`)
+			part, err := cut.Output()
+			var short *exec.ExitError
+			if !errors.As(err, &short) || short.ExitCode() != 18 || string(part) != text[:40] {
+				t.Errorf("curl alone: %q, %v; want a part and exit status 18", part, err)
+			}
+			run("a cut answer", 0, "")
+			answer, missing = "", len(text)
+			run("cut before the first byte", 0, "")
+			missing = 0
 			status, answer = http.StatusBadRequest, "no"
 			run("an error of the receiver", 0, "")
 			server.Close()

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -174,6 +175,30 @@ func TestRule81(t *testing.T) {
 			}
 			w.Close()
 		})
+	})
+}
+
+// A blank text would end the wait as a release does, so it is not sent.
+func TestBlankTextDoesNotEndAWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var changes atomic.Int32
+		w := New(func() { changes.Add(1) })
+		defer w.Close()
+		got := start(t.Context(), w, "a")
+		for _, blank := range []string{"", " ", "\n", " \t\r\n ", "\u00a0\u2003"} {
+			if w.Send("a", blank) {
+				t.Errorf("%q was sent", blank)
+			}
+			holds(t, got)
+		}
+		if !w.Has("a") || changes.Load() != 1 {
+			t.Errorf("Has = %v after %d changes", w.Has("a"), changes.Load())
+		}
+		// The text is given as it is, blanks around it too.
+		if !w.Send("a", " x\n") {
+			t.Fatal("not sent")
+		}
+		ends(t, got, " x\n")
 	})
 }
 

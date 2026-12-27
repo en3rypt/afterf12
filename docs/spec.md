@@ -11387,7 +11387,7 @@ It is also added to the conversation of section 55 as a prompt, if conversations
 ### 65.4 The hook
 
 ```
-deck_out=$(<the curl command of all hooks, with -m 28790, address …/hook/v1/follow>); [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2
+deck_out=$(<the curl command of all hooks, with -m 28790, address …/hook/v1/follow>) || exit 0; [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2
 ```
 - Entry under `Stop`, beside the existing one: `{"type":"command","command":"…","timeout":28800,"asyncRewake":true}`.
 - **Tried by me** in `sh`, `bash` and `zsh` with stand-ins: a text gives exit code 2 and the text on the error output, dollar signs and backticks unchanged; no text or a failure of `curl` gives 0 and nothing.

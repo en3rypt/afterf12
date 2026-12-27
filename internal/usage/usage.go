@@ -168,7 +168,9 @@ func (t *Table) Claude(body []byte) {
 }
 
 // newer reports whether list, the first reading of a Claude session, can be newer
-// than what is known at now: use only rises until a reset. The caller holds t.mu.
+// than what is known at now: use only rises until a reset. One window must say so
+// and none may say otherwise; a window that list lacks says nothing. The caller
+// holds t.mu.
 func (t *Table) newer(list []window, now int64) bool {
 	held := map[string]model.UsageWindow{} // by kind
 	for _, w := range t.windows[model.SourceClaude] {
@@ -176,11 +178,23 @@ func (t *Table) newer(list []window, now int64) bool {
 			held[w.Kind] = w.UsageWindow
 		}
 	}
-	return len(held) == 0 || slices.ContainsFunc(list, func(w window) bool {
+	if len(held) == 0 {
+		return true
+	}
+	says := false
+	for _, w := range list {
 		h, ok := held[w.Kind]
 		later, same := w.ResetsAt-h.ResetsAt, sameReset.Milliseconds()
-		return !ok || later > same || later >= -same && w.Used > h.Used
-	})
+		switch {
+		case !ok || later > same:
+			says = true
+		case later < -same || w.Used < h.Used:
+			return false
+		case w.Used > h.Used:
+			says = true
+		}
+	}
+	return says
 }
 
 // dropOldest forgets the Claude session silent for longest. The caller holds

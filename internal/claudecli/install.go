@@ -87,10 +87,12 @@ func curlCommand(path, hdrPath string, port, curlMax int) string {
 
 // followCommand returns the command of the waiting hook. A text in the answer
 // goes to the error output with exit code 2, which wakes Claude with it. No
-// text ends the command with code 0, and Claude notices nothing.
+// text, or a failure of curl, ends the command with code 0, and Claude notices
+// nothing: that includes an answer cut off on its way, so that Claude never
+// gets a part of a text.
 func followCommand(hdrPath string, port int) string {
 	return "deck_out=$(" + curlCommand(followPath, hdrPath, port, followCurlMax) +
-		`); [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2`
+		`) || exit 0; [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2`
 }
 
 // PlanInstall works out how settingsPath changes when the hooks are added

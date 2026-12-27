@@ -513,6 +513,30 @@ func TestFirstReading(t *testing.T) {
 		})
 	})
 
+	run(t, "after a restart with nothing known", func(t *testing.T, h *harness) {
+		h.claude(input("idle", 500, limit("five_hour", 10, in(time.Hour)), limit("seven_day", 3, in(48*time.Hour))))
+		h.want("claude 5h 10", "claude week 3")
+	})
+
+	// Only the week is known. An idle session has a 5 h window with a reset yet
+	// to come, which is new to the table, and an older, lower week.
+	run(t, "an idle session when only the week is known", func(t *testing.T, h *harness) {
+		week := in(48 * time.Hour)
+		h.claude(input("busy", 100, limit("seven_day", 20, week)))
+		at, changes := h.tab.Windows()[0].At, h.changes.Load()
+		h.wait(time.Minute)
+		idle := input("idle", 500, limit("five_hour", 90, in(time.Hour)), limit("seven_day", 12, week))
+		h.claude(idle)
+		h.claude(idle)
+		h.want("claude week 20")
+		if h.tab.Windows()[0].At != at || h.changes.Load() != changes {
+			t.Fatal("an old reading counted")
+		}
+		// Its second reading counts.
+		h.claude(input("idle", 501, limit("five_hour", 2, in(5*time.Hour)), limit("seven_day", 21, week)))
+		h.want("claude 5h 2", "claude week 21")
+	})
+
 	// What is known: 42 % of 5 hours and 20 % of the week.
 	synctest.Test(t, func(t *testing.T) {
 		reset, week := in(time.Hour), in(48*time.Hour)
@@ -529,13 +553,28 @@ func TestFirstReading(t *testing.T) {
 			{"equal", []string{five(42, 0), seven(20)}, false},
 			{"the same as shown", []string{five(42.4, 0), seven(20)}, false},
 			{"higher", []string{five(43, 0), seven(20)}, true},
-			{"one of two higher", []string{five(10, 0), seven(21)}, true},
+			{"one of two higher, the other lower", []string{five(10, 0), seven(21)}, false},
 			{"later reset", []string{five(1, 61*time.Second)}, true},
 			{"60 s later, lower", []string{five(10, time.Minute)}, false},
 			{"60 s later, higher", []string{five(43, time.Minute)}, true},
 			{"60 s earlier, higher", []string{five(43, -time.Minute)}, true},
 			{"earlier reset", []string{five(99, -61*time.Second)}, false},
-			{"a window not known yet", []string{five(10, 0), limit("spend_limit", 1, week)}, true},
+			{"a window not known yet, one lower", []string{five(10, 0), limit("spend_limit", 1, week)}, false},
+			{"a window not known yet", []string{five(42, 0), limit("spend_limit", 1, week)}, true},
+			{"one higher, the other equal", []string{five(42, 0), seven(21)}, true},
+			{"one lower, the other higher", []string{five(43, 0), seven(19)}, false},
+			{"the same week, a new 5 h window", []string{five(1, 5*time.Hour), seven(20)}, true},
+			{"a higher week, a new 5 h window", []string{five(1, 5*time.Hour), seven(21)}, true},
+			{"a lower week, a new 5 h window", []string{five(1, 5*time.Hour), seven(19)}, false},
+			{"an earlier reset, the week higher", []string{five(99, -61*time.Second), seven(21)}, false},
+			{"a later week reset, lower", []string{five(42, 0), limit("seven_day", 1, week.Add(61*time.Second))}, true},
+			{"an earlier week reset, 5 h higher", []string{five(43, 0), limit("seven_day", 99, week.Add(-61*time.Second))}, false},
+			{"only the week, higher", []string{seven(21)}, true},
+			{"only the week, equal", []string{seven(20)}, false},
+			{"only the week, lower", []string{seven(19)}, false},
+			{"only 5 h, higher", []string{five(43, 0)}, true},
+			{"5 h past its reset, the week lower", []string{limit("five_hour", 99, in(-time.Second)), seven(19)}, false},
+			{"5 h past its reset, the week higher", []string{limit("five_hour", 99, in(-time.Second)), seven(21)}, true},
 			{"no window", nil, false},
 			{"only a window that was reset", []string{limit("five_hour", 99, in(-time.Second))}, false},
 		} {

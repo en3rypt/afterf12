@@ -328,6 +328,7 @@ func cloneState(s model.State) model.State {
 	s.Running = slices.Clone(s.Running)
 	s.Sessions = slices.Clone(s.Sessions)
 	s.Runs = slices.Clone(s.Runs)
+	s.Usage = slices.Clone(s.Usage)
 	return s
 }
 

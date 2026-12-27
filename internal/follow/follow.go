@@ -6,6 +6,7 @@ package follow
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -74,9 +75,10 @@ func (w *Waiters) Wait(ctx context.Context, session string) string {
 }
 
 // Send gives text to the wait of session and ends it. It reports false if the
-// session isn't waiting.
+// session isn't waiting, and for a text that is empty or blank: that would end
+// the wait without a prompt, so the wait stays.
 func (w *Waiters) Send(session, text string) bool {
-	return w.take(of(session), text)
+	return strings.TrimSpace(text) != "" && w.take(of(session), text)
 }
 
 // Has reports whether session is waiting.
