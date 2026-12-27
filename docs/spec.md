@@ -12583,3 +12583,306 @@ Rules 71 to 78 each have their numbered test (`internal/claudecli`, `internal/ho
 The copy for the user's hand check (54.9 with 67.1 B4, and 55.11) is `bin/deck-usage`. **It is the first one without the gap of 66.2:** a phone can no longer send a text of its own with a denial. The older copies in `bin` should no longer be used.
 
 **Nothing here was tried with** a real phone, a real Claude or Codex, a real status line or a real session file. Open for the user's hand check, as 55.13 says: whether this user's plan reports limits at all; which shell Claude Code uses for the status line on this Mac; whether the percentages equal those of `/usage` and of Codex's `/status`; and, only if the company allows it, the conversation on the phone.
+
+---
+
+## 74. Notifications on a locked phone
+
+Item 9 of 45.2. Nothing here is built yet. Off by default on the Mac and on each phone.
+
+### 74.1 Decisions in short
+
+| Decision | Why |
+|---|---|
+| **Web Push,** the browsers' own standard | The only way to a locked phone without an app or a service of ours |
+| **The first feature in which the Mac contacts the outside.** Only three makers' push servers, only once switched on | See 74.3 |
+| **Neutral texts:** "An agent needs you". No name, project or command | They stand on a lock screen that others can see. The encryption isn't the reason |
+| **One notification at a time.** A new one replaces the old | It says how things stand, not what happened |
+| **Only after 20 s,** and only if it still holds | Whoever sits at the computer has answered by then |
+| **A tap opens the deck.** No "Approve" in the notification | A request is answered only on its own screen, after reading it |
+| All cryptography from Go's library | 74.4 |
+| The service worker keeps nothing and answers no requests | It can't change what the deck loads |
+| **No manifest file.** So an iPhone needs iOS 26 or newer | With a manifest an iPhone would open the start address and lose the credential that the saved icon carries |
+
+**What it can't do:** if requests are set to "Phone first", a request goes to the computer at once when no phone is connected. Then the notification says that something waits, but it can only be answered at the computer. With "Both at once" it can still be answered on the phone for some minutes. The editor says so. The holding itself isn't changed: otherwise every request would stop the terminal for 45 s while the phone lies locked on the desk.
+
+### 74.2 What browsers require
+
+| Fact | Source |
+|---|---|
+| A service worker and push need a secure page: https with a certificate the phone trusts. Not plain Wi-Fi | MDN, research notes |
+| iPhone: only for a page on the Home Screen, permission only from a tap. Since iOS 26 without a manifest | WebKit, notes |
+| Safari takes the permission away if a push shows nothing | Apple, read today |
+| Chrome demands `userVisibleOnly: true` | Notes |
+| Apple: only `https://*.push.apple.com`; at most 4 KB; the token's `sub` must be an address or `mailto:`, `aud` the origin, `exp` at most a day ahead; not renewed more than once an hour; 410 = gone | Apple, read today |
+| `TTL` is mandatory, `Topic` at most 32 characters and replaces, `Urgency` has four words, 201 = accepted, not delivered | RFC 8030, read today |
+| Known hosts: `fcm.googleapis.com`, `jmt17.google.com` (Chrome), `updates.push.services.mozilla.com` (Firefox), `*.push.apple.com` | Public list `pushpad/known-push-services`, read today; Apple's own page for its host |
+| **Whether it works with our own certificate** | **No source says so.** Technically the page is secure and the push service never contacts the Mac. The hand check decides |
+
+### 74.3 What leaves the Mac
+
+**To whom:** only the host of the phone's own registration, and only if it is one of the four of 74.2, by `https` on port 443. No redirects are followed. Nothing is sent before a phone has signed up.
+
+| They learn | They don't learn |
+|---|---|
+| That this installation sent something to this phone's browser, and when | What it says |
+| The Mac's public address (or the company's) | Names of sessions, projects, phones, or this Mac |
+| How urgent it is and how long it may wait | Which agent, how many |
+| A public key that is the same for all its messages | |
+| The size, **always the same**, because every message is filled up | |
+
+### 74.4 The message
+
+**Text, chosen on the phone from two values** (`kind`, `n`):
+
+| Kind | n = 1 | n > 1 |
+|---|---|---|
+| `need` | "An agent needs you" | "2 agents need you" |
+| `failed` | "An agent stopped with an error" | "2 agents stopped with an error" |
+| `done` | "An agent has finished" | "2 agents have finished" |
+| `test` | "This is a test" | |
+
+`need` goes before `failed`, `failed` before `done`; only the first that applies is shown.
+
+**Encryption** (RFC 8291, 8188) and signing (RFC 8292), all with Go's own packages:
+
+| Step | Package |
+|---|---|
+| Key pair for each message, shared secret | `crypto/ecdh`, `P256` |
+| The three derivations | `crypto/hkdf`, `Key` with SHA-256 |
+| Encryption | `crypto/aes`, `crypto/cipher` (GCM) |
+| Signature of the token (ES256) | `crypto/ecdsa`, `Sign`; both numbers as 32 bytes |
+| Sending | `net/http`, with the system's certificates |
+
+Only the order of the bytes is ours. **It is tested with the worked example of RFC 8291,** byte for byte.
+
+- Content: `{"kind":"need","n":2}`, the byte 2, zeros up to 256 bytes. The body is then always 358 bytes.
+- Headers: `TTL` 600 for `need` and `test`, 3600 else; `Urgency` `high` for `need` and `test`, else `normal`; `Topic` always `deck`.
+- Token: valid for 12 hours, kept for each push service. `sub` is `https://example.com/`, one constant in `internal/brand`. **Whether Apple takes it is not known;** if not, the editor shows Apple's reason.
+
+### 74.5 Contracts
+
+```go
+// model
+const ConfigVersion = 10 // the step from 9 adds "push": {"on": false}
+Settings.Push PushSettings `json:"push"` // {On bool `json:"on"`}
+Hello.Push string `json:"push,omitempty"` // the public key; only when on and over an encrypted connection
+
+type PushRequest struct { // POST /api/push
+	RID      string `json:"rid"`
+	Endpoint string `json:"endpoint"`
+	P256dh   string `json:"p256dh"`
+	Auth     string `json:"auth"`
+	Done     bool   `json:"done"` // also when a session has finished
+}
+type PushPhone struct { Device, Name string; At int64; Error string } // At: last accepted, 0: none
+```
+**File `push.json`** in the data folder, 0600, no `.bak`: version, the private key, and for each phone its registration. It is made when the switch is turned on and **deleted when it is turned off.** Never in `config.json`, a template, the log or an answer.
+
+**Package `internal/push`**
+```go
+func Encrypt(sub Subscription, content []byte, key *ecdh.PrivateKey, salt []byte) ([]byte, error)
+func (k *Key) Token(origin string, now time.Time) string
+type Watcher // Options: Phones, Online func(device string) bool, Send, Log
+func (w *Watcher) State(sessions []model.Session) // never blocks
+func (w *Watcher) Run(ctx context.Context)
+```
+
+**When something is sent,** for each registered phone apart
+
+| Rule | |
+|---|---|
+| Moments | Those of 54.2: a session starts to need you, has failed, or has finished after at least 30 s of work. At the program's start nothing counts |
+| Not | While this phone has the deck open and visible: then it is connected. Not for `done` if the phone doesn't want it |
+| Wait | 20 s. Then it is counted anew what still holds: sessions that need you, unacknowledged errors and ends that began since the phone last had the deck open |
+| At most | One a minute and 12 an hour. What is held back is counted into the next, if it still holds |
+| No repeat | The same kind with the same or a smaller number isn't sent again |
+
+| Answer | Then |
+|---|---|
+| 200, 201, 202 | Sent |
+| 404, 410 | The registration is deleted. The phone signs up again when it opens the deck |
+| 429, 5xx, no answer in 10 s | Once more after the time named, at least 60 s, if it still holds |
+| Other | Error shown in the editor: "Refused (403, BadJwtToken)". Not sent again before the next moment |
+
+**Requests**
+
+| Port | Request | Rule |
+|---|---|---|
+| Phone | `POST /api/push` | Any paired phone; no right is needed, because nothing of the work is told. **Encrypted connection only,** else "Needs an encrypted connection". Off: 409 "Notifications are off on the computer". Host not allowed, key not a valid point, `auth` not 16 bytes, over 1,024 characters: `invalid` |
+| | `POST /api/push/off` | Deletes this phone's registration |
+| | `POST /api/push/test` | At most one a minute |
+| | `GET /sw.js` | The worker. Only over an encrypted connection and while on; else 404 |
+| Editor | `GET /admin/push` → list of `PushPhone` | |
+| | `POST /admin/push/test` `{device}` | |
+
+- A phone that is removed, or all of them when the connection is switched, loses its registration at once.
+- `POST /api/push` replaces an earlier one of the same phone.
+
+### 74.6 The phone
+
+**Files:** `web/extra/push.js` and `web/extra/sw.js`. The second is also served as `/sw.js`, since a worker may only care for addresses below its own.
+
+**`sw.js`,** complete:
+```js
+// Shows what the computer sends while the deck isn't open. It keeps nothing and
+// leaves all requests of the page alone.
+const TEXTS = {
+  need: ['An agent needs you', 'agents need you'],
+  failed: ['An agent stopped with an error', 'agents stopped with an error'],
+  done: ['An agent has finished', 'agents have finished'],
+  test: ['This is a test', ''],
+};
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data.json(); } catch { /* shown as the most general text */ }
+  const [one, many] = TEXTS[data.kind] ?? TEXTS.need;
+  const text = data.n > 1 && many ? `${Math.min(data.n, 99)} ${many}` : one;
+  // Something must always be shown, or the browser takes the permission away.
+  event.waitUntil(self.registration.showNotification(text, { tag: 'deck', renotify: true }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window' })
+    .then(([open]) => (open ? open.focus() : self.clients.openWindow('/'))));
+});
+```
+
+**Profile sheet:** row "Notify when locked", "On" or "Off", below "Alert when done". Shown only with `hello.push` and a browser that can do it. A tap opens a sheet of `push.js`:
+
+| Case | Text and buttons |
+|---|---|
+| Off | Head "Notify when locked". "This phone then tells you when an agent needs you or has finished, also when it is locked." "The message goes through Google's servers. They see that your computer sent something, and when, but not what." Button "Turn on", "Not now" |
+| iPhone | "Apple's servers" in place of "Google's"; Firefox: "Mozilla's" |
+| iPhone, not from the Home Screen | "Add the deck to your home screen first and open it from there." Button "Show me how" |
+| Permission was refused | "Notifications are blocked for this page. Allow them in your browser's settings for it." |
+| On | "On. You also get a message when an agent has finished." or, by "Alert when done", "On. You get a message only when an agent needs you or fails." Buttons "Send a test", "Turn off" |
+| Test sent | "Sent. It can take a few seconds. Lock the phone to see it there." (The test is sent 5 s after the tap.) |
+| Failed | The message of the request |
+| Browser can't sign up | "This phone couldn't sign up for notifications." |
+
+- **"Turn on"** asks for the permission in the tap itself, then registers the worker, signs up with `userVisibleOnly: true`, and sends the registration.
+- **When the deck opens,** if this phone has it on: `push.js` is loaded, closes a notification that is still shown, and compares the registration with the one it sent; if it differs, it sends it again. If the Mac has it off (`hello.push` missing), it signs off and forgets it.
+- "Alert when done" being changed sends the registration again.
+- `app.js` gets only this wiring; everything else is in `push.js`.
+
+### 74.7 The editor
+
+**Phones page,** new part "Notifications"
+
+| Case | Text |
+|---|---|
+| Always | Tick box "Let phones be notified while they are locked" (off) |
+| Dim | "Your Mac then sends a short, encrypted message through the servers of Google, Apple or Mozilla, whichever your phone's browser uses. They learn that and when it was sent, not what it says. It never names a session, project or command." |
+| Dim | "Before you turn this on for a work computer, check that your company allows it to contact these servers." |
+| No encrypted connection | Box off. "This needs a private connection first. Turn one on above." |
+| On, "Phone first" is set | "With 'Phone first', requests go to the computer while the phone is locked. To answer them on the phone, choose 'Both at once' on the Claude page." |
+| On, nobody signed up | "On each phone: tap the profile name, then 'Notify when locked'." |
+| On | For each phone: "Pixel: last sent 12 min ago", "Pixel: nothing sent yet", or "Pixel: Refused (403, BadJwtToken)"; button "Send a test" |
+| Unticking | At once. "Off. The phones forget it the next time they open the deck." |
+
+### 74.8 Safety and privacy
+
+| Risk | Answer |
+|---|---|
+| A phone makes the Mac call an address of its choosing | Only the four hosts, only `https`, port 443, no redirects, a fixed request without any answer passed on |
+| Someone reads the message on the way | Encrypted for the phone; besides, it says nothing |
+| Someone reads the lock screen | Neutral text |
+| Someone sends the phone false messages | They would need the private key and the registration, both only in `push.json`. The damage: a wrong "An agent needs you" |
+| The worker changes the page | It has no handler for requests and no store. Its file comes from the Mac, over the encrypted connection |
+| Too many messages | 74.5; a browser could otherwise take the permission away |
+| A lost phone | It gets neutral messages until it is removed. Removing deletes the registration |
+| The company's network blocks the servers | Error in the editor. Proxies that only the system knows aren't used |
+| Notifications tell the makers when you work | Said before switching on. This is the price of the feature |
+
+### 74.9 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **94** | Nothing is sent outside before the switch is on and a phone has signed up, and then only to the four hosts | `TestRule94`, `internal/push`: at least 30 addresses (user names, other ports, `http`, similar names, IP addresses, redirects) |
+| **95** | A message holds only its kind and a number, and all have the same length | `TestRule95`, `internal/push`: the receiver of the test decrypts; and the example of RFC 8291 |
+| **96** | Signing up needs an encrypted connection and the switch | `TestRule96`, `internal/httpd` |
+| **97** | Key and registrations are only in `push.json`, 0600, and go with the switch or the phone | `TestRule97`, `internal/store` and `cmd/deck` |
+| **98** | The limits of 74.5. None to a phone whose deck is open | `TestRule98`, `internal/push`, with a changed clock |
+| **99** | The worker has only the two listeners, keeps nothing and asks nothing | `TestRule99`, `web`: no `fetch`, `caches`, `indexedDB`, `importScripts`; `/sw.js` is named only in `push.js` |
+
+**Rule 10** gets the three requests. **Rule 51** is unchanged: neither file belongs to the first load, and `push.js` alone names the worker. **Rule 37's** list of folders stays.
+
+### 74.10 Sizes
+
+| | Line |
+|---|---|
+| Binary | + 6 steps, as in 45.4 |
+| First load, download | + 250 (63.1 allows 600) |
+| `push.js`, `sw.js` | 1,500 and 600 |
+
+### 74.11 Tasks
+
+| Task | Owns | Needs | May run beside |
+|---|---|---|---|
+| **AA1** Message and sending | `internal/push/*` (types of its own) | nothing | Everything, from now on |
+| **AA0** Contracts | `internal/model/*`, `internal/store/*`, `internal/brand/*`, `test/e2e/sizes_test.go` | Item 8 accepted | AA1 |
+| **AA2** Servers, program, mock | `internal/httpd/*`, `cmd/deck/*`, `cmd/mockdeck/*` | AA0, AA1 | |
+| **AA3** Phone | `web/extra/{push,sw,sheets}.js`, `web/phone/app.js`, `web/web_test.go` | AA2 | AA4, AA5 |
+| **AA4** Editor | `web/admin/phones.js` and its styles | AA2 | AA3, AA5 |
+| **AA5** End-to-end | `test/e2e/*` | AA2 | AA3, AA4 |
+
+**No agent, coder or test contacts a real push service.**
+- `internal/push` gets the check of the host and the HTTP client from its options. Tests put in a receiver of their own on 127.0.0.1.
+- The program has a flag `-push-host 127.0.0.1:<port>`, accepted only together with `-fake`. It is then the only host allowed, over plain `http`.
+
+**Checks**
+- **AA1:** rules 94, 95, 98; the signature checked with the public key; each answer of 74.5; three phones, one of which never answers; `-race`.
+- **AA2:** rules 96, 97; switched off with messages waiting; a phone removed; the connection switched; the program quits while one is being sent; log without address, key and text. Mock: `-push off|on|refused` (default `off`), signing up accepted and nothing sent.
+- **AA3,** Chrome at 360×740: every text of 74.6, with stand-ins for the browser's three functions; allowed, refused, not decided; signing up fails; the registration changed; off on the Mac; "Alert when done" changed; plain Wi-Fi: no row. **One run with the real functions of Chrome on `localhost` up to showing a notification:** DevTools can deliver a message to a worker without any server. Signing up isn't tried, since it would contact Google.
+- **AA4,** Chrome at 960 and 1400: every text of 74.7.
+- **AA5:** `TestPush`: a stand-in phone with its own key signs up over TLS; a session needs an answer; the receiver gets one message after 20 s that decrypts to `need`, 1; none while the stream is open; switched off: the file is gone.
+
+As in 61.5: misses go into the report. Stop only if the given code can't work, a check needs another file, or a call is blocked.
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, sizes, rules 94 to 99, screenshots of both sheets and the editor's part. **It says in the report that nothing of this was tried with a real push service or phone.**
+
+### 74.12 Hand check by the user
+
+First ask your company, if this is a work computer. A private connection must be on.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Editor, Phones, "Notifications": read the text, tick the box | "On each phone: …" |
+| 2 | Phone: profile name, "Notify when locked", "Turn on", allow | "On." **If "couldn't sign up": note it, and which private connection you use.** With the own certificate this is the open question |
+| 3 | "Send a test", lock the phone at once | "This is a test" within seconds. If not: what does the editor say beside the phone? |
+| 4 | Tap it | The deck opens |
+| 5 | Lock the phone, let Claude ask for something, wait 30 s | "An agent needs you" |
+| 6 | Set to "Both at once": the same, then tap | The request opens and can be answered |
+| 7 | Lock the phone, a task of a minute | "An agent has finished" |
+| 8 | Deck open and visible, the same | No notification, only the alert in the deck |
+| 9 | Leave it on for a day | **Too many, too few, too late?** Android's battery saver can delay them |
+| 10 | Untick in the editor, open the deck | The row is gone |
+
+**If step 2 or 3 fails with the own certificate,** untick it. Nothing else depends on it. The private network with Tailscale has a certificate every phone trusts and is the likelier way.
+
+### 74.13 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| Names and details in the text | Lock screen |
+| Approving from the notification | It would go past reading the request |
+| Taking a notification back once it is settled | It would need a silent message, which Safari punishes |
+| Services such as ntfy, Slack, Telegram | They could read the text or need an app |
+| Holding requests longer because a phone could be called | 74.1 |
+| iPhone before iOS 26 | 74.1 |
+| A number on the icon | Only on iPhone, and one more thing to keep right |
+| Knowing whether you sit at the Mac | It would need the system's idle time. The 20 s do most of it |
+| Quiet hours | The phone has them |
+
+### 74.14 What was checked
+
+- **Read today:** Apple's page on sending web push, WebKit's article on iPhones, RFC 8030 section 5, RFC 8291 (derivation, limits, the example's values, what a push service sees), RFC 8292 section 2, and the public list of push hosts.
+- **From the research notes, not read again:** Chrome's rules, iOS 26 without a manifest, reports that Apple refuses a made-up `sub` such as `.local`.
+- **On this Mac:** that Go 1.27.3 has `crypto/hkdf`, `crypto/ecdh` and `crypto/ecdsa` with the functions named.
+- **In our code:** that a page which is hidden ends its stream, so that "connected" means "visible"; how requests are released without a phone; how private files are kept; that the page's policy allows a worker of its own.
+- **Not checked, only a real phone can show it:** whether a page with our own certificate can sign up at all; whether Google, Apple or Mozilla accept our messages; whether Apple accepts `https://example.com/`; how late messages come on a locked phone.
+- **Not tried:** any contact with a push service.
+- **Uncertain:** the host `jmt17.google.com` comes only from the public list, not from Google. If Chrome uses another one, signing up is refused with "invalid", and the list must grow.
