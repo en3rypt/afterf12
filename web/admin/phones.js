@@ -9,6 +9,7 @@ const POLL = 1000;
 const TICK = 250;
 const DAY = 24 * 60 * 60 * 1000;
 const LIST_EVERY = 30000; // between two readings of the phones that have signed up
+const LIST_FIRST = 5000; // while nobody has signed up yet
 const RESULT_EVERY = 1000; // and after "Send a test", until its result is there
 const RESULT_READS = 12; // at most
 const REFUSED_FOR = 5000; // how long a refused test stands in its row
@@ -142,14 +143,13 @@ function createNotify({ api, product, config: first, save, whenSaved }) {
   // Whether there is anything to send, and so anything to read.
   const sends = () => ticked() && secured;
 
-  // Reads again in a while, as long as the page is visible and somebody has
-  // signed up.
+  // Reads again in a while, as long as the page is visible.
   function arrange() {
-    if (!alive || document.hidden || !sends() || !phones?.length) {
+    if (!alive || document.hidden || !sends()) {
       clearTimeout(timer);
       timer = 0;
     } else if (!timer) {
-      timer = setTimeout(read, LIST_EVERY);
+      timer = setTimeout(read, phones?.length ? LIST_EVERY : LIST_FIRST);
     }
   }
 
@@ -308,7 +308,7 @@ function createNotify({ api, product, config: first, save, whenSaved }) {
   });
 
   function seen() {
-    if (!document.hidden && sends() && (phones === null || phones.length)) read();
+    if (!document.hidden && sends()) read();
     else arrange();
   }
   document.addEventListener('visibilitychange', seen);
