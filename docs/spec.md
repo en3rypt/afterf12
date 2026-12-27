@@ -10995,3 +10995,59 @@ After both, the coordinator accepts item 3. **Beyond 51.11, 59.7 and 60.5:**
 - **Calculated:** the widths and heights in 61.1 from the coder's measurements at 12 px, and the sum of the five tabs.
 - **Not run:** the new code and styles.
 - **Not certain:** that the list of messages is complete. A text from the system that isn't in it would get the same space and up to five lines.
+
+---
+
+## 62. Acceptance of item 3: key sizes, the volume slider and widgets
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `c768b22`, 27 December 2026, as 51.11, 59.7, 60.5 and 61.6 ask:
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 25 packages ok |
+| `make e2e`, three times | ok each time (40 to 41 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | 9,732,434 bytes of 10,485,760 (item 2 ended at 9,682,866; the line of this item is 9,748,402) |
+| First load | 30,342 bytes to download (line 30,500, limit 32,768); 81,183 of source of 83,968 |
+| On-demand files | `widgets.js` 4,857 (line 5,000), `widgets.css` 1,790 (line 1,900), `awake.mp4` 1,619, `git.js` 1,764, `look.css` 1,559, `session.js` 1,575, `sheets.js` 1,655; 14,819 together of 32,768 |
+| Setup page | 2,935 and 6,952, unchanged |
+
+Rules 63 to 67 each have their numbered test (`internal/store`, `internal/actions`, `internal/httpd` twice, `web`); rule 51's test knows the video as its third place. The recording of rule 48 is unchanged.
+
+**What I looked at** (61.6), all made by R2d and R3c with the final code, in `/private/tmp/claude-502/s/858612263311/scratchpad/R2/shots-final/sheets/` and `/private/tmp/claude-502/s/858612263311/scratchpad/R3/c/shots/`:
+
+| # | Seen |
+|---|---|
+| 3 | The messages "Not connected", "Something went wrong" and "Not allowed on this phone" on a slider 1×2 and 2×2 at 360×740 and 360×480, in Matte and Contrast: whole, no word split, nothing under the text. On the 2×2 at 360×480 the text lies across the upper edge of the filled area and stays readable |
+| 4 | The list of what misses a measure, below. Nothing of ours is cut on the size of a real phone. Accepted |
+| 5 | The pages "Sizes" and "Widgets" in the 16 looks at 360×740: the slider's filled area can be told from the key in every one. Paper is the palest. No word of ours cut, no text on text, the large keys use their height, orange only for what waits |
+| 6 | The editor at 960: five tabs whole with room before the "+"; the mark on the key's corner, clear of the label; the red frame with its dark line over the Calendar icon |
+
+**What misses a measure of 60.1, accepted as 61.6 says:**
+
+| Text | Key | Real phones (90 %) | Small views (100 %) |
+|---|---|---|---|
+| "99+ ahead, 99+ behind" | Git 2×2 | 96 % (Arial 91 %) | fits |
+| "99+ changed" | Git 1×1, 1×2 | 95 % | cut: 69.6 in 64 and 63 |
+| "99+ conflicts" | Git 1×1, 1×2 | 95 % | cut: 69.3 in 64 and 63 |
+| "12 working" | Sessions 1×2 | 91 % | cut: 64.6 in 64 |
+| "No sessions" | Sessions 1×1, 1×2 | 87 % | cut: 63.3 in 63 |
+
+**Checks in Chrome that the coders ran and I did not repeat:** the slider's behaviour (tap, 7 px, sideways swipe, both ends, second finger, `-lag 400`, muted, no control, no right, connection lost, keyboard); 648 labels of messages in nine views, two styles and two fonts; heights in 2,552 views; the marks in 1,408 views; the widgets' special states; the clock in German and Finnish; the editor's 338, 39 and 216 checks.
+
+The copy for the user's hand check (51.12 with the rows of 60.8) is `bin/deck-sizes`.
+
+**Nothing here was tried on a real phone.** Open for one: the fonts of Android and iPhone (60.8, rows 14 to 16); whether the slider feels right under a finger; whether a short sideways swipe that starts on a slider turns the page (the coder's simulated swipes of 120 px often did not, also from ordinary keys; swipes longer than half the page did, 5 of 5).
+
+**For the planner, not ruled on.**
+
+1. (R2d) **Paper at 100 %:** the whole slider key turns a grey very close to that of an unavailable slider. Only the dark text and the marks at the top tell them apart.
+2. (R2d) **A view-only phone** shows the slider without its filled area (59.3), so the level is read from the number and the two marks only.
+3. (R2d) Contrast, muted: the marks don't dim, because that style makes dim the same as text.
+4. (R2d) Marks on a slider one wide: at 100 % they stand close to the number, most in Contrast; at 0 % they look like underscores beside "Volume".
+5. (R2d) Glass: "failed" turns salmon, closer to the orange of waiting than in other styles; Paper: waiting (rust) and failed (red) are close too. Both still differ.
+6. (R2d) The growing bar on a key that is held is orange; that is older than item 3.
+7. (R3c) With a scrollbar that takes room, five tabs are about 9 px short at 960×560 (calculated). Accepted by 61.4.
+8. (R2c) `--font` of 60.1 was read as the CSS variable of `tokens.css`, set to Arial on the root element.
