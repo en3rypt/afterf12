@@ -344,3 +344,19 @@ input:where([type="checkbox"], [type="radio"]) {
 .claude input[type="text"] {
   width: 100%;
 }
+
+/* Both pages are now higher than a low window: room below their last button. */
+:is(.claude.usage, .settings) {
+  padding-bottom: var(--s4);
+}
+
+/* The status line's part, below the hooks. Its commands are long, so they
+   break instead of scrolling sideways: "Now" can be compared with "After". */
+.claude.usage {
+  margin-top: var(--s5);
+}
+
+.claude.usage .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

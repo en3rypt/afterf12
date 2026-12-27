@@ -12,6 +12,8 @@ const BOTH = "Codex's config.toml has hooks too. Codex uses both and shows a war
 const REMOVED = 'Removed. Codex may keep a note that you trusted the hooks. It has no effect.';
 const REVIEW = 'Codex can review some requests by itself. '
   + 'With the first choice, your phone is asked before that review.';
+const LIMITS = 'Read from the end of Codex\'s session file after each answer. Only the percentages are kept. '
+  + 'Codex doesn\'t publish this format. If it changes, the limits show as unknown.';
 const ASK_AGAIN = 2000; // ms until the next asking, while Codex hasn't called
 
 export function mount(root, { api, config, save }) {
@@ -61,6 +63,15 @@ export function mount(root, { api, config, save }) {
   const showOnly = radio('Only show sessions', false);
   const choices = el('div', {}, askFirst.row, showOnly.row, el('p', { class: 'dim' }, REVIEW));
 
+  const limits = el('input', { type: 'checkbox' });
+  limits.addEventListener('change', () => {
+    current.settings.usage.codex = limits.checked;
+    save(current);
+  });
+  const usage = el('div', {},
+    el('label', { class: 'row' }, limits, el('span', {}, 'Show Codex\'s usage limits')),
+    el('p', { class: 'dim' }, LIMITS));
+
   const box = el('div', { class: 'codex stack' });
   root.append(box);
 
@@ -80,7 +91,7 @@ export function mount(root, { api, config, save }) {
       return;
     }
     if (!show.isConnected) {
-      clear(box).append(sentence, both, policy, show, planBox, message, error, turnOff, choices);
+      clear(box).append(sentence, both, policy, show, planBox, message, error, turnOff, choices, usage);
     }
     let text = OFF;
     if (status.installed) text = status.seen ? ON : unheard;
@@ -105,6 +116,8 @@ export function mount(root, { api, config, save }) {
     choices.hidden = !status.installed;
     askFirst.input.checked = current.settings.codex.ask;
     showOnly.input.checked = !current.settings.codex.ask;
+    usage.hidden = !status.installed;
+    limits.checked = current.settings.usage.codex;
   }
 
   function dropPlan() {

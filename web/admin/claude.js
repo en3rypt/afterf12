@@ -1,6 +1,7 @@
 // The Claude page: connect Claude Code to the deck, or disconnect it.
 
 import { el, clear } from '/s/shared/dom.js';
+import { usagePart } from './usage.js';
 
 const OFF = "Claude isn't connected. Sessions are listed, but you can't approve from the phone.";
 const ON = 'Claude is connected. Approvals appear on your phone while the deck is open.';
@@ -65,7 +66,9 @@ export function mount(root, { api, config, save }) {
   const holds = el('div', {}, handoff.row, race.row);
 
   const box = el('div', { class: 'claude stack' });
-  root.append(box);
+  // The status line is another matter than the hooks, so it has its own part.
+  const usage = usagePart({ api, policies: { blocked: BLOCKED, managed: MANAGED } });
+  root.append(box, usage.node);
 
   function render() {
     if (!status) {
@@ -217,6 +220,7 @@ export function mount(root, { api, config, save }) {
     },
     destroy() {
       alive = false;
+      usage.destroy();
       box.remove();
     },
   };

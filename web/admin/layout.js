@@ -41,6 +41,7 @@ const TYPES = {
   'widget.sessions': ['Sessions', 'terminal'],
   'widget.git': ['Git status', 'branch'],
   'widget.clock': ['Clock', 'clock'],
+  'widget.usage': ['Usage limits', 'adjust'],
 };
 
 // The widgets, and the label of a new one.
@@ -49,6 +50,7 @@ const WIDGETS = {
   'widget.sessions': 'Sessions',
   'widget.git': 'Git status',
   'widget.clock': 'Clock',
+  'widget.usage': 'Usage limits',
 };
 const isWidget = (type) => Object.hasOwn(WIDGETS, type);
 
@@ -59,6 +61,9 @@ const ACTIONS = [
     .map((type) => ({ kind: 'action', type, name: TYPES[type][0] })),
 ];
 const WIDGET_ITEMS = Object.keys(WIDGETS).map((type) => ({ kind: 'action', type, name: TYPES[type][0] }));
+
+// The agents whose usage limits a widget can show.
+const AGENTS = [['claude', 'Claude'], ['codex', 'Codex']];
 
 // The sizes of a key, as width x height.
 const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
@@ -330,6 +335,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         return { type, ...(project && { project }), mode: 'terminal' };
       }
       case 'claude.prompt': return { type, prompt: config.prompts[0]?.id ?? '' };
+      case 'widget.usage': return { type, agent: 'claude' };
       default: return { type };
     }
   }
@@ -956,6 +962,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       case 'widget.git':
         return [selectField('action.project', 'Project', action.project ?? '',
           [['', 'Whichever needs you first'], ...named(config.projects)], setOptional('project'))];
+      case 'widget.usage':
+        return [selectField('action.agent', 'Agent', action.agent, AGENTS, set('agent'))];
       default:
         return [];
     }
@@ -1005,7 +1013,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function keyPanel(key) {
     const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
-    const labelled = !['widget.git', 'widget.clock'].includes(key.action.type);
+    const labelled = !['widget.git', 'widget.clock', 'widget.usage'].includes(key.action.type);
     return [
       ...(labelled ? [textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 })] : []),
       ...(widget ? [] : iconFields(key)),

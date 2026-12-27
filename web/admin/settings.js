@@ -9,6 +9,11 @@ const gitHubAsks = (name) => 'The command gh then asks GitHub about the pull req
   + 'with your own sign-in. GitHub learns the repository, the branch and when you work there. '
   + `Nothing else is sent, and ${name} never sees your sign-in.`;
 
+const keeps = (name) => 'Prompts, answers and which tools ran, never their output. The last 50 entries of '
+  + `each session, in memory only, gone when ${name} quits. Only over an encrypted connection.`;
+const AT_WORK = 'Before you turn this on for a work computer, check that your company allows it on your phone.';
+const NO_READER = 'No phone can read them yet. Allow it on the Phones page.';
+
 // What to say when GitHub can't be asked, or isn't yet.
 const GIT_STATES = {
   missing: 'The command gh isn\'t installed.',
@@ -17,7 +22,7 @@ const GIT_STATES = {
   waiting: 'Nothing asked yet. It starts when a phone is connected.',
 };
 
-function ago(ms) {
+export function ago(ms) {
   const s = (Date.now() - ms) / 1000;
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
@@ -39,6 +44,7 @@ export function mount(root, { api, config, save }) {
   let armed = false; // "Quit" has been clicked once
   let sentTimer = 0;
   let gitTimer = 0;
+  let phones = null; // the paired phones, once they are known
 
   const check = (label, onChange) => {
     const input = el('input', { type: 'checkbox' });
@@ -60,6 +66,8 @@ export function mount(root, { api, config, save }) {
   const gitShow = check('Show the Git status of sessions\' folders', gitSetting('show'));
   const gitHub = check('Ask GitHub about pull requests', gitSetting('github'));
   const gitState = el('p', { role: 'status' });
+  const talk = check('Keep conversations for your phones', setTalk);
+  const readers = el('p', { role: 'status' });
   const addresses = el('ul', {});
   const version = el('p', {});
   const error = el('p', { class: 'error', role: 'alert' });
@@ -74,6 +82,12 @@ export function mount(root, { api, config, save }) {
       el('div', {}, gitShow.row, gitHub.row),
       el('p', { class: 'dim' }, gitHubAsks(name)),
       gitState),
+    el('div', { class: 'field' },
+      el('label', {}, 'Conversations'),
+      el('div', {}, talk.row), // a label right under the field would be dim
+      el('p', { class: 'dim' }, keeps(name)),
+      el('p', { class: 'dim' }, AT_WORK),
+      readers),
     el('div', { class: 'field' }, el('label', {}, 'Addresses'), addresses),
     el('div', { class: 'field' }, el('label', {}, 'Version'), version),
     el('div', { class: 'field' },
@@ -89,6 +103,35 @@ export function mount(root, { api, config, save }) {
     awake.input.checked = current.settings.keepAwake;
     gitShow.input.checked = current.settings.git.show;
     gitHub.input.checked = current.settings.git.github;
+    talk.input.checked = current.settings.talk.keep;
+    showReaders();
+  }
+
+  // Which phones can read the conversations. Nothing is said while none are kept.
+  function showReaders() {
+    readers.hidden = !current.settings.talk.keep || !phones;
+    if (readers.hidden) return;
+    const able = phones.filter((phone) => phone.may.includes('read')).map((phone) => phone.name);
+    const line = able.length ? `Phones that can read them: ${able.join(', ')}` : NO_READER;
+    if (readers.textContent !== line) readers.textContent = line;
+  }
+
+  function setTalk(on) {
+    current.settings.talk.keep = on;
+    save(current);
+    showReaders();
+    if (on) loadPhones();
+  }
+
+  async function loadPhones() {
+    try {
+      const list = await api.get('/admin/devices');
+      if (!alive) return;
+      phones = list;
+      showReaders();
+    } catch (err) {
+      if (alive) error.textContent = err.message;
+    }
   }
 
   function showSystem(system) {
@@ -166,6 +209,7 @@ export function mount(root, { api, config, save }) {
 
   fill();
   load();
+  loadPhones();
   askGit();
 
   return {

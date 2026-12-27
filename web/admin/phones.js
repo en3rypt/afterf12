@@ -38,8 +38,9 @@ const RIGHTS = [
   ['approve', 'Answer requests', 'answer requests',
     'See and answer Claude\'s and Codex\'s requests, with the commands and changes in them'],
   ['sessions', 'Manage sessions', 'manage sessions', 'Start and stop sessions, send prompts'],
-  ['read', 'Read titles and names', 'read titles',
-    'Titles of pull requests and names of checks. Only over an encrypted connection.'],
+  ['read', 'Read titles, names and conversations', 'read conversations',
+    'Titles of pull requests, names of checks, and conversations if you keep them. '
+    + 'Only over an encrypted connection.'],
 ];
 // "Full control" is every right but the last, which is only given by itself.
 const FULL = RIGHTS.slice(0, -1).map(([id]) => id);
