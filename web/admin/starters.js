@@ -17,7 +17,7 @@ const openApps = (apps, ids) => installed(apps, ids).map((app) => ({ type: 'app.
 const shell = (script) => ({ type: 'shell', script });
 
 // A starter that makes a macro and the key that runs it.
-function macro(id, name, note, icon, { needsProject = false, hold = false }, steps) {
+function macro(id, name, note, icon, { needsProject = false, hold = false, label = name }, steps) {
   return {
     id,
     name,
@@ -32,7 +32,7 @@ function macro(id, name, note, icon, { needsProject = false, hold = false }, ste
         icon: { type: 'symbol', value: icon },
         steps: steps(apps),
       };
-      return { label: name, hold, action: { type: 'macro', macro: made.id }, macro: made };
+      return { label, hold, action: { type: 'macro', macro: made.id }, macro: made };
     },
   };
 }
@@ -54,7 +54,8 @@ export const STARTERS = [
   // The output of a run that ends well is not shown on the phone, so changes end it red.
   macro('gitstatus', 'Show git status',
     'Green when everything is committed, red when there are changes. Tap a red key to see them.',
-    'branch', { needsProject: true }, () => [shell('git status --short --branch && test -z "$(git status --porcelain)"')]),
+    'branch', { needsProject: true, label: 'Git status' },
+    () => [shell('git status --short --branch && test -z "$(git status --porcelain)"')]),
   macro('gitpull', 'Git pull', 'Pulls new commits. Stops if a merge would be needed.',
     'branch', { needsProject: true, hold: true }, () => [shell('git pull --ff-only')]),
   macro('gitpush', 'Commit and push', 'Commits all changes as "Work in progress" and pushes them',
