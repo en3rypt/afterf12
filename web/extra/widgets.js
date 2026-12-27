@@ -159,8 +159,8 @@ function mountSlider(node, key, { slide, buzz, deaf }) {
   return {
     update(data, may) {
       audio = data.state.audio;
-      allowed = may;
-      on = may && audio.hasVolume && data.link === 'on';
+      allowed = may && !key.off;
+      on = allowed && audio.hasVolume && data.link === 'on';
       if (!on) end();
       draw();
     },
@@ -349,9 +349,12 @@ const BRIEF = {
   'Not connected': 'Offline',
 };
 const brief = (text, key) => (key.w === 2 ? text : BRIEF[text] ?? text);
+// A message as last line. Read aloud, it is whole.
+const message = (text, key) => ({ ...line('small', brief(text, key)), full: text });
 
 function script(key, data, { now }, may) {
-  if (!may) return { lines: [line('p', 'Not allowed'), line('small', key.label)], well: true };
+  const why = may ? key.off && 'Switched off' : 'Not allowed';
+  if (why) return { lines: [line('p', why), line('small', key.label)], well: true };
   const view = data.widgets?.items[key.id];
   if (!view) return { lines: [line('p', 'Waiting'), line('small', key.label)] };
   const [head, ...rest] = view.lines;
@@ -363,7 +366,7 @@ function script(key, data, { now }, may) {
       view.value !== undefined && { tag: 'span', cls: 'bar', tone: view.state, value: view.value, kids: [line('i')] },
       ...rest.map((text) => line('p', text))];
   return {
-    lines: [...lines, line('small', view.error ? brief(view.error, key) : (old ? age(since) : key.label))],
+    lines: [...lines, view.error ? message(view.error, key) : line('small', old ? age(since) : key.label)],
     lamp: (view.error || view.state === 'bad') ? 'bad' : (view.running && 'busy') || (view.state === 'ok' && !old && 'ok'),
     old,
   };
@@ -434,21 +437,22 @@ function mountWidget(node, key, name, tools) {
     const view = (WIDGETS[name] ?? newer)(key, data, tools, may);
     tap = view.tap;
     const lines = view.lines.filter(Boolean);
-    if (note) lines[lines.length - 1] = line('small', brief(note, key));
+    if (note) lines[lines.length - 1] = message(note, key);
     const lamp = view.lamp || 'none';
     const mark = JSON.stringify([lines, lamp, !!view.old, view.said, !!view.well]);
     if (mark === drawn) return;
     drawn = mark;
     node.dataset.lamp = lamp;
-    node.dataset.fill = view.well ? 'well' : 'normal';
-    if (runs) node.disabled = !!view.well;
+    const well = !!(view.well || key.off);
+    node.dataset.fill = well ? 'well' : 'normal';
+    if (runs || key.off) node.disabled = well;
     node.toggleAttribute('data-old', !!view.old);
     facts.replaceChildren(...lines.map(build));
     // Read aloud: all lines, a bar's value, the last line; the label only once.
     const rank = (l) => (l.tag === 'small' ? 2 : Number(l.value !== undefined));
     const said = [...lines].sort((a, b) => rank(a) - rank(b))
       .filter((l) => l.tag !== 'small' || l.text !== key.label)
-      .map((l) => (l.value === undefined ? `${l.n ?? ''}${l.text}` : `${l.value} percent`));
+      .map((l) => (l.value === undefined ? `${l.n ?? ''}${l.full ?? l.text}` : `${l.value} percent`));
     node.setAttribute('aria-label', view.said ?? `${key.label}: ${said.join(', ')}`);
   }
 

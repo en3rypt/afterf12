@@ -247,7 +247,9 @@ export function createDeck(root, {
       else set({ label: 'Approvals', words: 'nothing waiting' });
     }
     // Without the right the list of approvals is empty, so its count says nothing.
-    if (!can(key.need)) set({ fill: 'well', holdable: false, words: view.words && key.kind !== 'claude.approvals' ? `${view.words}, not allowed` : 'not allowed' });
+    // Switched off is the same surface; the right comes first, as on the Mac.
+    const why = can(key.need) ? key.off && 'unavailable' : 'not allowed';
+    if (why) set({ fill: 'well', holdable: false, words: view.words && key.kind !== 'claude.approvals' ? `${view.words}, ${why}` : why });
     return view;
   }
 
