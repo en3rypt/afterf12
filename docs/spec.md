@@ -10036,3 +10036,145 @@ In `cmd/deck/repo.go`, `repoOptions` always returns options and no longer `ok`. 
 - **Run by me,** read-only and without any file of the project or an agent: the comparisons of 57.2, with a harmless program in place of `curl`. `fish` isn't on this Mac and stays untested.
 - **Read:** section 56, `wrap.go` in both packages, `repo.go` in `cmd/deck`, the end-to-end build, and Go's help on `-buildvcs`. No code here reads the stamp.
 - **Not checked:** the new prefix in the real `curl` call against the program (X1b and X7 do it); that Claude Code runs the status line with one of these shells; whether `go run` of the mock stamped at all.
+
+---
+
+## 58. Follow-ups 31
+
+### 58.1 Rulings
+
+| # | Ruling |
+|---|---|
+| **A1** to **A3** | **Confirmed, all three.** They are what 51 meant and didn't say |
+| **B1** | As A2 |
+| **B2. Git widget and project** | **Change** (58.2). The Mac says which of the user's projects a session works in; the phone compares that. **R2 changes one comparison, R3 nothing** |
+| **B3. Unmuting in the fake** | **The fake follows the real one** (58.3). `TestSlide` keeps "and unmutes" |
+| B4 | Accepted. `missing` is true then, and more useful than `off` |
+| B5 | Accepted. That is the order 51.2 asks for |
+| B6 | Accepted |
+| B7 | For R2: choose the profile "Meeting" in the sheet, reload, and look at the requests. It has no large and no live key. No second data folder is needed |
+| B8 | Accepted, all. A key saved without `w` and `h` can't come from R3's editor any more |
+| B9 | Accepted. The file stays: `internal/model/access_test.go` reads it |
+| B10, B11 | Accepted |
+| **C1** | In R4's brief (58.6). Until then `make e2e` is known to be red |
+| C2 | Accepted. **No build goes to the user before R3 and R4 are in** |
+| C3, C4 | Accepted |
+| D1, D2, D6 | Accepted |
+| **D3. 57 to 65 s** | **Change** (58.4). The test does much of its work several times. No flag |
+| **D4. The text** | **Change** (58.4) |
+| D5 | The call to our own address stays with X7. The 400 KB and the empty input go into `TestRule71`. The slow receiver is covered by `notHeldUp` |
+| E1 | Accepted. Nobody has set one here |
+
+### 58.2 Which project a session belongs to
+
+**Mistake of 51.6:** it compared the name typed in the editor with the name of the session's folder. These are two different things.
+
+**Contract**
+```go
+// model.Session, after Project
+In string `json:"in,omitempty"` // name of the user's project the session works in
+```
+- A session belongs to a project if its folder is the project's folder or lies inside it. With several, the one with the longest path wins.
+- Names are compared as in `within` of `cmd/deck` (letter case is ignored). A project's folder counts as typed, with `~/` replaced, and also with its links resolved. Links are resolved only when the configuration changes, not at each state.
+- The name is sent, not the ID or the folder. Phones already get it in the layout.
+- It works for Codex too, whose `project` is always "Codex".
+
+**Not covered:** a Git worktree that lies outside the project's folder. The widget without a chosen project shows it.
+
+**Program,** new file `cmd/deck/projects.go`:
+```go
+type projectDir struct{ name, path string } // up to two for one project
+func projectDirs(projects []model.Project, home string) []projectDir
+func projectOf(cwd string, dirs []projectDir) string // "" for none
+```
+- `setLayout` stores the result in an `atomic.Pointer` before `BuildLayout`. If it changed, it calls `publishSessions` at its end.
+- `publishSessions` sets `In` after `a.repos.Fill`, with the folder from `a.table.Get(id)`. The order of the locks stays: hub, then table.
+
+**Phone (R2),** in `widgets.js`, in place of 51.6:
+
+| What | New |
+|---|---|
+| Choosing the session, with a project | Only sessions whose `in` equals `key.ref` |
+| Last line of the widget, with a project | `key.ref`, the user's own name for it. Without one: the session's `project`, as before |
+
+**Editor (R3):** no change. It keeps offering the user's projects, and the Macros page keeps refusing to delete one in use.
+
+**Test data:** in `events/state.json`, `s_0` and `s_1` get `"in": "Web"`, `s_2` and `s_3` get `"in": "Backend"`. Then `k_git_web` shows a status in the mock.
+
+### 58.3 The fake platform
+
+```go
+// SetVolume sets the volume, clamped to 0–100. Above 0 it also unmutes, like the
+// real one.
+func (f *Fake) SetVolume(pct int) error {
+	return f.changeAudio("SetVolume", pct, func(a *platform.Audio) {
+		a.Volume = clampVolume(pct)
+		if a.Volume > 0 {
+			a.Muted = false
+		}
+	})
+}
+```
+- `fake_test.go`: muted, then 40 → unmuted; muted, then 0 → still muted.
+- `TestSystemToggle` changes the volume only before it mutes, so it should pass unchanged. If it doesn't, stop and report.
+- **Mock:** its `/api/slide` already unmutes. Nothing to do.
+
+### 58.4 The status line: test and text
+
+**`TestRule71`** covers the same questions with fewer runs:
+
+| Part | Now |
+|---|---|
+| Each command, each shell | With a receiver: input with none, one and two line breaks. In the other three cases (no receiver, no token file, a silent one): once, without a line break |
+| Hostile input, same 7 commands | The same split |
+| No temporary folder | Only `cat`, `/usr/bin/wc -c`, the here-document, and `trap 'echo bye' EXIT; cat; exit 4`; once each |
+| `notHeldUp` | Only `cat` with all three inputs, `exit 3` and `wait` with one. Its wait of 100 ms each time was the largest fixed part |
+| New: size | 400,000 bytes and an empty input through `/usr/bin/wc -c`, once in each shell |
+
+- **Aim:** under 30 s with `-race` on this Mac. That is a figure for the report, not a limit in the test. If it takes longer, report where the time goes; no shell and no command is left out.
+
+**`ErrEdited`,** and the same text in 55.5:
+> "Your status line was changed by hand, so it can't be restored here. In settings.json, remove everything in front of your own command, up to and including deck_end."
+
+### 58.5 Tasks
+
+| Task | Owns | Needs | May run beside |
+|---|---|---|---|
+| **R1b** Projects of sessions, the fake's volume | `internal/model/wire.go`, `internal/model/testdata/events/state.json`, `internal/platform/fake/*`, `cmd/deck/{projects,claude,run}.go` and their tests | R1 | R2, R3, W1, X1c |
+| **X1c** Status line test and text | `internal/hookfile/wrap.go`, `internal/claudecli/wrap_test.go` | X1b | Everything |
+| **R2**, one more point | 58.2, in its own files. **Tell it now** | R1b only for seeing it in the mock | as before |
+
+**W1** runs in `cmd/mockdeck`, which reads `state.json`. R1b commits `wire.go` and `state.json` together, so the mock starts at any time. If a test of the mock compares whole states, R1b reports it and changes nothing there.
+
+**X0** (section 55) owns `internal/model/*` and so starts after R1b.
+
+**Checks**
+- **R1b:** the project's folder itself; a folder inside it; a neighbour whose name begins the same (`web` and `web-old`): no match; two projects inside each other; a typed path that is a link; `~/`; other letter case; no project; a Codex session; a changed project reaches the stream without another event. The recording of rule 48 is unchanged. Rule 66 still holds: `in` is there with and without widgets.
+- **X1c:** rule 71 with the table above, the time before and after.
+- **R2:** `k_git_web` in the mock shows a branch and, as its last line, "Web".
+
+### 58.6 R4's brief, beyond 51.11
+
+R4 starts when R1b is in. It owns `test/e2e/*`.
+
+1. **The helper `key`** in `e2e_test.go` sends `"w": 1, "h": 1`. Nothing else in the existing tests changes. All of them must be green again; one that is still red is reported, not adapted.
+2. **`TestSizes`**
+   - Start with a stored configuration of version 4 with several keys: it opens as version 5, all keys 1×1, the order the same.
+   - Save a 2×2 key through the editor: the open stream gets a `layout` event with `w`, `h` and `side`, without a reconnect.
+   - An overlap gives 422 with the path of the later key and "Slot is taken". A slider one high gives 422 at `.h`. After each, the stored configuration is the old one.
+3. **`TestSlide`**
+   - Press a "Mute sound" key: the state says muted. Slide to 40: the state says 40, not muted.
+   - Mute again, slide to 0: the state says 0 and still muted.
+   - 101, −1 and a missing value: refused, the state stays the same.
+   - A Git widget's key: "This key isn't a slider".
+   - A view-only phone on the slider: "Not allowed on this phone".
+4. **Waiting:** for the state in the stream, never for a fixed time, with the 60 s limit of section 25.
+5. **All with `-fake`.** Never the Mac's volume.
+6. **Report:** `make e2e` three times, and the time it takes.
+
+### 58.7 What was checked
+
+- **Read:** the wrap test and its parts, the fake platform and all users of `SetVolume`, `BuildLayout` and `ref`, `publishSessions` and `setLayout`, how a session's `project` comes about, the mock's `/api/slide`, the test data with its profiles, who reads `layout.json`, and the end-to-end helper. `widgets.js` doesn't exist yet, so R2 loses nothing by 58.2.
+- **Counted in the code, not measured:** `TestRule71` now starts about 2,000 shells beside the plain ones, and waits 156 times 100 ms. The table of 58.4 cuts that to roughly half and to 20 waits.
+- **Not run:** any test. That `TestSystemToggle` stays green is read from its order, not tried.
+- **Not checked:** whether a real Claude session reports its folder with links resolved. Both forms of the project's folder are compared, which covers the usual cases.
