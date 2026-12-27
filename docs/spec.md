@@ -14670,3 +14670,52 @@ Screenshots: a switched-off script key in the four sizes at 360×740; check 3 be
 - **Widths** of the words calculated on this Mac at 11 px, in the system font and Arial.
 - **Not checked:** none of the code of this section has run. How many bytes the editor's files of O4 add isn't known; the two steps of item 8 are an estimate. That a browser replaces bad bytes on reading a file is how the standard describes it; I didn't try it.
 - I changed no file, started no agent and contacted no service.
+
+---
+
+## 84. Acceptance of item 8: templates
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `99ab088`, 27 December 2026, as 72.9 and 83.7 ask. The commit also holds the packed build (P1), the follow-ups of sections 80, 82 and 83 (Z6, Y4e, Y4f, O1b, O3b) and what has landed of item 9 without being used yet (AA1, AA1b).
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 31 packages and the packed test ok |
+| `make e2e`, three times | ok each time (44 to 55 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | **9,881,650 bytes** of 10,485,760. The line of item 8 (83.2) is 9,897,906: 16,256 under |
+| First load | 26,533 bytes to download (line 26,620, limit 32,768); 71,661 of source of 83,968 |
+| On-demand files | `widgets.js` 6,933 (line 6,990), `approval.js` 4,883 (4,900), `session.js` 2,230 (2,260), `widgets.css` 2,372, `approval.css` 1,925; 29,674 together of 40,960 |
+| The editor's files | 254,873 bytes of source in 20 files; the new `templates.js` is 24,987 (8,081 packed) |
+
+Rules 89 to 93 each have their numbered test (`internal/template` for 89, 90 and 92; `internal/httpd` and `internal/script` for 91; `internal/httpd` for 93). The recording of rule 48 is unchanged by this item.
+
+**What I read and looked at:**
+- **One exported file from top to bottom** (`/private/tmp/claude-502/s/858612263311/scratchpad/O4/downloads-tGAZ8o/My set.deck.json`, 164 lines, made by "Save file" in the mock's editor from the page "From a template"): `kind`, `format`, `name`, `note`, `apps`, `projects`, `prompts`, `macros`, `pages`, and in them only the fields of 72.2. No `off`, no path, no name of a folder or user; the project is `project1` "Project 1"; the IDs are numbered anew.
+- **The editor** (`/private/tmp/claude-502/s/858612263311/scratchpad/O4/shots/`): the export with the file, a note and a left-out key; the preview with what is left out, "Not on this Mac", a project to choose and one without, "Add" off with "Choose a project for Project 1"; the list of what is switched off with a command and a macro, "Turn on" below each; the grid with pale keys and "8 things are switched off".
+- **The phone** (`/private/tmp/claude-502/s/858612263311/scratchpad/O3/shots/sheet-template-off.png`, `/private/tmp/claude-502/s/858612263311/scratchpad/O3b/shots/sheet-check1-sizes.png`): the page "From a template" in the four styles and with Paper; a switched-off script key in the four sizes with "Turned off" on narrow and "Switched off" on wide keys.
+
+**Checks that the coders ran and I did not repeat:** the editor's 460 checks at 960×700 and 1400×900 (every refusal, the room for profiles, pages, macros and script keys, undo, a command of 10,000 characters, the keyboard); 76 switched-off keys in five looks on the phone and 4,415 comparisons of the other keys; a macro switched off while it runs, stopped by a hold; `TestTemplate` ten times and broken in two ways; the fuzz tests of `Read` and `Export`, 60 s each; `TestRule86` 50 times with `-race` in two runs at once.
+
+**Simulated, not real, in the editor's checks:** the clipboard, the file chooser and the drop of a file. Not produced: a save that the server refuses after "Add", and the export's "This file is too large for a template."
+
+**No command of a template was run on this Mac but by tests,** with short commands the tests wrote themselves in temporary folders.
+
+The copy for the user's hand check (72.10) is `bin/deck-templates`.
+
+**What misses a measure, accepted for now as 61.6 says:**
+
+| Text | Where | Needs / worst share |
+|---|---|---|
+| "Turn this on in the editor first" | last line of a script key two cells wide, only when the key is held in the moment it is switched off | 152.5 px: 97 % on phones 360 wide (line 90); cut at 480×360 (108 %) and 320×568 (111 %) |
+
+**Notes not ruled on.**
+
+O4 (editor): **"Turn on" can be pressed without the text having been in view:** 1. In the list, Tab from a long row goes to its "Turn on" and jumps to the end; in the test 3,806 px of a command of 4,056 px were above the panel. 2. A key's panel has "Turn on" above all fields, as 72.5 says; a script's command box shows 6 rows. 3. The Macros page has it above the fields too; macro steps are collapsed to their first line and a prompt's box shows 3 rows. Other gaps: 4. Notes say "Line 84", but the shown file has no line numbers and its lines wrap. Readings: 5. Texts not given: "Its prompt is switched off"; the way there is a button "Look at it", which opens the Macros page at that macro or prompt; "1 thing is switched off"; "Added. 1 thing is switched off until you have looked at it."; "Added." alone when nothing added is off. 6. "Turn on all N" is one button under Apps and one under Addresses, only for two or more rows. 7. "Added. N" counts what was just added; the line and the list count everything; the preview always shows all four counts ("0 macros"). 8. "Add as" is a select with "A new profile" first; the new profile takes the template's name and follows no apps; the grid shows the first added page; a new project is checked on "Add". 9. The layout's undo did not restore projects; it now does for the template's step only. 10. The shown file sits in a box of at most 320 px that scrolls; it disappears when ticks, name, note or the configuration change; the dim sentence stands between the file and "Save file"; name and note have `maxlength` 40 and 300. 11. Pasted text is read 300 ms after the last input; a file over 256 KiB or not UTF-8 is refused in the editor with the server's sentence. 12. The place is written "Profile, Page"; a step's field the list doesn't know is shown under its raw name; the sentence about all rights stands above the whole list; when the list empties, the library returns. 13. Not in the spec, added for safety: the second click of a double click on "Turn on" is ignored, and after turning on the focus goes to a row or field, never to another "Turn on" or "Test". 14. A file dropped outside the panel is opened by the browser, which leaves the editor. 15. Pale keys use the phone's unavailable look, so on black they are close to empty slots.
+
+O5 (end-to-end): 16. `${project.path}` is never put into a `script`; the test's commands use `$DECK_PROJECT_PATH`, and `${project.path}` as a step's `cwd`. 17. "Nothing changed" compares `config.json` and the editor's answer, not every file of the data folder, since other files there are written in the background. 18. The second program saves a project of its own before `read`, so that its configuration file exists.
+
+O3b (phone): 19. A switched-off macro that fails can't show its output from the phone, because its key is disabled once the run ends; only the reason shows for 3 s. 20. While a finger holds a script key that was just switched off, the key still looks usable and reads "Waiting" above the message until the finger lifts. 21. After a tap in the moment of switching off no message appears: the key is rebuilt when the finger lifts.
+
+Y4f (approval screen): 22. If the reasons change on the Mac while the keyboard is on the bar, the focus still goes to the document: the list is filled anew, which removes the bar before `page` runs. 23. After a finger's tap the focus now stays on the bar when the phone is turned; no ring shows.
