@@ -119,10 +119,12 @@ export function mountPush(root, {
     return 'Sent. It can take a few seconds. Lock the phone to see it there.';
   });
   const off = () => step(async () => {
-    // Without a connection the Mac learns it from the push service.
-    await act('/api/push/off', {}).catch(() => {});
+    // The phone is off even if the page is closed now. The Mac is told if it can
+    // be; else it learns it from the push service.
     await forget();
     changed();
+    draw();
+    await act('/api/push/off', {}).catch(() => {});
   });
   const on = () => {
     const now = hello();
