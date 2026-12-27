@@ -11678,3 +11678,354 @@ As in 61.5: misses go into the report. Stop only if the given code can't work, a
 - **Counted:** lines of Go since item 3, and the web files' sizes.
 - **Not measured:** which package takes how many bytes in the binary; what packing the web files would save (an estimate from their packed sizes).
 - **Not run:** any test, and none of the changes.
+
+---
+
+## 67. Follow-ups 38
+
+### 67.1 Rulings
+
+| # | Ruling |
+|---|---|
+| **A1** | **Confirmed,** all three tests |
+| A2 to A5 | Accepted |
+| **B1. Unknown widget** | **Change** (67.2). It shows "Reload this page", and a tap does it. An old page meets a newer layout only after an update, and then reloading is the cure |
+| **B2. Blank screen while loading** | **Change:** after 0.4 s "Loading" and "Close" |
+| B3 | Accepted. Nothing is lost, only a sentence |
+| B4 | Row for the hand check of item 4: "On an iPhone: Wi-Fi off, reload, Wi-Fi on, tap a request. If it says 'Didn't load', does a second tap help?" |
+| B5 | Accepted. 12 pixels by one level can't be seen |
+| **B6** | **Change,** all three (67.2) |
+| B7, B8, B9 | Accepted, noted |
+| **C1** | **Change:** one neutral text on the server, "This is out of date. Show it again.", and after any refusal the editor takes the plan away, so that the button to show it is back |
+| C2 | Accepted. Each part explains its own missing button |
+| C3 to C9 | Accepted |
+| **C10** | **Change:** the label is set with the agent, "Claude limits" or "Codex limits" |
+| C11, D1 to D3 | Accepted |
+| E1, E2, E3 | Accepted. E3 mends itself with the next answer |
+| **E4** | The comment changes: "a copy; the sessions' Repo and Test are shared and never changed" |
+| **E5** | Y3: a stored prompt of only blanks is refused with "Enter the prompt". It stays storable, or an existing configuration might not open any more |
+| E6 | Right |
+
+### 67.2 Task X8: small corrections
+
+**Owns:** `web/extra/widgets.js`, `web/phone/{app.js,app.css}`, `web/admin/{claude,codex,layout}.js`, `internal/httpd/admin.go`, `internal/hub/hub.go`, and tests that name the changed text.
+**Needs:** X5. **Before** the acceptance of item 5.
+
+**`widgets.js`**
+```js
+// A kind this page doesn't know: the page is older than the program.
+const newer = () => ({ lines: [line('p', 'Reload this page')], tap: () => location.reload() });
+```
+`WIDGETS[name](…)` becomes `(WIDGETS[name] ?? newer)(…)`. In `mountLive`, only `slider.volume` is a slider; any other kind is a widget.
+
+**`app.js`,** in `lazy`: before the import
+```js
+    const slow = el('div', { class: 'panel' }, el('p', { class: 'note' }, 'Loading'),
+      el('div', { class: 'actions' }, button('btn', 'Close', { onTap: close })));
+    const wait = setTimeout(() => box.append(slow), 400);
+```
+Both outcomes of the import and `destroy` first do `clearTimeout(wait); slow.remove();`, the good one after `module.ready`.
+
+**`app.css`**
+```css
+.strip svg { flex: none; }
+.strip-side { flex: none; }
+.panel .note:has(+ .row) { padding-bottom: var(--s3); }
+```
+The profile's name now gives way, not the line at the right; that one still ends at 60 %.
+
+**Checks:** a made-up kind `widget.x` in a layout: the other keys work, a tap reloads. A sheet and a request with 1.7 s of loading: "Loading" and "Close", then the content, no flicker when it is fast. The strip at 360 px with a profile name of 40 characters and the three counts, in alert mode, and sideways. The profile sheet. In the editor, a plan refused in all three places. `make check`.
+
+---
+
+## 68. The script key
+
+Item 7 of 45.2. Nothing here is built yet.
+
+### 68.1 Decisions in short
+
+| Decision | Why |
+|---|---|
+| **A widget of a new kind,** `widget.script`: a command written in the editor, whose output is the key's content | This is what most plugins do: ask something, show it, do something on a tap. No SDK, no package, no other people's code |
+| **What it prints is what it shows.** Two optional marks set a bar and a colour | Anyone who can write a line for the terminal can make a key. Nothing to learn |
+| **Runs on a tap, or by itself** every 30 s to every hour | |
+| **Same right as macros,** also for seeing the output | It is a command of the user's, like a macro's |
+| **Its own event in the stream,** not `state.widgets` as in 45.3 | Only phones with `macros` get it, and a new value doesn't send all sessions again |
+| Colours: only `ok` and `bad`; no `warn` as in 45.3 | The deck has no third colour, and orange is taken |
+| 30 s at most, always | What takes longer is a macro |
+| Three examples in the editor | Battery, free disk space, commits today. So the Mac's battery, left out in 51.6, comes without new system code |
+
+**Against a macro**
+
+| | Macro | Script key |
+|---|---|---|
+| Purpose | Do something in several steps | Show something, and one thing on a tap |
+| Output | On a sheet, after a failure | On the key |
+| Time | Up to 10 minutes and more, or in the background | 30 s |
+| By itself | Never | If wanted |
+| How a command is run and ended | **The same code** | |
+
+### 68.2 What a script prints
+
+| Printed | Shown |
+|---|---|
+| First line | Large, if at most 5 characters ("42%"); else as main line, up to two rows |
+| Lines 2 to 6 | Below, small |
+| `@value 42` | A bar, 0 to 100. A fraction is rounded, beyond is cut off |
+| `@state ok` or `@state bad` | Colour of the main line and the lamp |
+
+- Marks stand on a line of their own, anywhere; the last one counts. A line that looks almost like a mark is text.
+- Empty lines are left out. Colour codes are removed, as for macros. Each line at most 80 characters. Hidden characters are written out.
+- Only the standard output counts. The error output is seen in the editor's test.
+- **Exit code other than 0, or 30 s over:** the last good content stays, pale, with "Exit code 1" or "Timed out" as last line and a red lamp.
+- Nothing printed and code 0: "Done".
+
+**Environment:** as for a macro's command (`zsh`, the user's PATH, `NO_COLOR`), the project in `DECK_PROJECT_PATH` and `DECK_PROJECT_NAME`, and `DECK_PRESSED=1` when a tap started it. So one script can show something and act on a tap.
+
+**The three examples** (I ran them here)
+```sh
+p=$(pmset -g batt | grep -Eo "[0-9]+%" | head -1 | tr -d %)
+[ -n "$p" ] || { echo "No battery"; exit; }
+echo "$p%"
+pmset -g batt | grep -q "AC Power" && echo "Charging" || echo "On battery"
+echo "@value $p"
+[ "$p" -gt 15 ] || echo "@state bad"
+```
+```sh
+df -H /System/Volumes/Data | awk 'NR == 2 { print $4 "B"; print "free"; sub("%", "", $5); print "@value " $5; if ($5 > 90) print "@state bad" }'
+```
+```sh
+n=$(git log --since=midnight --oneline | wc -l | tr -d " ")
+echo "$n"
+echo "commits today"
+```
+They run every 5 minutes, every hour, and every 5 minutes. The third needs a project.
+
+### 68.3 Contracts
+
+```go
+// model
+const ConfigVersion = 8 // the step from 7 changes nothing; older programs refuse the file
+const ActWidgetScript = "widget.script" // needs `macros`
+const EvWidgets = "widgets"
+Action.Script string `json:"script,omitempty"` // required, at most 10,000 characters
+Action.Every  int    `json:"every,omitempty"`  // seconds: 0 (only on a tap), 30, 60, 300, 900, 3600
+// Action.Project: optional, the folder; else the home folder. Key.Hold counts.
+
+type Widgets struct { // the event "widgets"
+	Rev   int                   `json:"rev"`
+	Items map[string]WidgetView `json:"items"` // by key ID
+}
+type WidgetView struct {
+	Lines   List[string] `json:"lines"`           // at most 6
+	Value   *int         `json:"value,omitempty"` // 0 to 100
+	State   string       `json:"state,omitempty"` // ok | bad
+	Error   string       `json:"error,omitempty"` // of the last run
+	At      int64        `json:"at"`              // of the last good run, 0: none
+	Running bool         `json:"running,omitempty"` // started by a tap
+}
+```
+- **At most 16 script keys** in a configuration. The 17th: "Too many script keys".
+- **Layout:** `ref` is empty; no phone ever gets a script. `need` is `macros`.
+- **Hub:** a fourth section, `SetWidgets(map[string]model.WidgetView)`, sent after `approvals`. For a phone without `macros` the event has no items, checked at each sending as for requests.
+- **Rule 66** speaks of the kinds `sessions`, `git`, `clock` and `usage` from now on.
+
+**`internal/macro`,** new file `script.go`, on the parts of the shell step:
+```go
+type Script struct { Text, Dir string; Project *model.Project; Pressed bool }
+type Output struct { Out, Err []string; Code int; TimedOut, Flooded bool }
+func (e *Engine) RunScript(ctx context.Context, s Script) (Output, error)
+```
+- Own process group, ended with all it started: first asked, killed after 3 s.
+- Of each output the first 64 KiB are kept, the rest is read and dropped. After 1 MiB it is ended: "Printed too much".
+
+**New package `internal/script`**
+```go
+type Key struct { ID, Text, Dir string; Project *model.Project; Every time.Duration }
+type Options struct {
+	Run      func(context.Context, macro.Script) (macro.Output, error)
+	Active   func() bool // a phone with `macros` is connected
+	OnChange func()
+	Log      *slog.Logger
+}
+func New(Options) *Runner
+func (r *Runner) Set(keys []Key)
+func (r *Runner) Press(id string) (started, known bool)
+func (r *Runner) Wake() // such a phone has connected
+func (r *Runner) Views() map[string]View
+func (r *Runner) Run(ctx context.Context) // ends all runs before it returns
+func Read(o macro.Output) View            // the format of 68.2; also used by the test
+```
+
+**When it runs**
+- By itself only while `Active`. When the first such phone connects, each key whose last run is older than its interval runs. A run that is under way when the last phone leaves is finished.
+- The interval counts from the end of a run. **One run per key at a time, three in all;** the others wait in line, a tap first.
+- After three failures in a row at most every 15 minutes, until a tap, a good run or a change.
+- A changed command, folder or interval clears the content and runs anew. A removed key ends its run.
+- Nothing is stored. After a restart all is empty.
+
+**Requests**
+
+| Port | Request | Answer |
+|---|---|---|
+| Phone | `POST /api/press` with the key's ID | Right `macros`. A key with "Hold to run" needs `held`, as for others. `started`, or `busy` if it is running |
+| Editor | `POST /admin/script/test` `{script, project}` | Runs it once, as a tap would, also without a phone: the `WidgetView`, `exitCode`, and both outputs with at most 200 lines. One test at a time, else 409 "A test is still running" |
+
+### 68.4 The key
+
+Drawn in `widgets.js`, in the way of the usage widget.
+
+| Part | Content |
+|---|---|
+| Main line `b` | First line; class `big` if at most 5 characters |
+| Then | Bar, if there is a value; then the other lines |
+| Last line | Error; else the age, if old; else the key's label |
+| Lamp | Red with `bad` or an error; blue while a tapped run lasts; green with `ok` |
+| Old | An error, or older than twice the interval but at least 5 minutes; without an interval, older than 30 minutes |
+| Nothing yet | "Tap to run", with an interval "Waiting" |
+| Without `macros` | Unavailable surface, "Not allowed" |
+| A tap | Runs it. With "Hold to run" the lamp fills as on any key; a tap shows "Hold to run" for 1.2 s |
+| A refused tap | The message as last line for 3 s |
+
+- **All sizes.** Lines that don't fit are left out whole, never cut in half: the rule that X5 made for the usage widget applies to both.
+- Long words in the user's own text may be cut with "…".
+- Read aloud: label, all lines, value in percent, error or age.
+
+```js
+function script(key, data, { now }, may) {
+  if (!may) return { lines: [line('p', 'Not allowed'), line('small', key.label)], well: true };
+  const view = data.widgets?.items[key.id];
+  if (!view) return { lines: [line('p', 'Waiting'), line('small', key.label)] };
+  const [head, ...rest] = view.lines;
+  const since = now() - view.at;
+  const old = !!view.error || (view.at > 0 && since > OLD_SCRIPT(key));
+  const lines = head === undefined
+    ? [!view.error && line('p', view.at ? 'Done' : 'Tap to run')]
+    : [{ tag: 'b', text: head, cls: head.length <= 5 ? 'big' : undefined, tone: view.state },
+      view.value !== undefined && { tag: 'span', cls: 'bar', tone: view.state, value: view.value, kids: [line('i')] },
+      ...rest.map((text) => line('p', text))];
+  return {
+    lines: [...lines, line('small', view.error || (old ? age(since) : key.label))],
+    lamp: (view.error || view.state === 'bad') ? 'bad' : (view.running && 'busy') || (view.state === 'ok' && 'ok'),
+    old,
+  };
+}
+```
+- The layout sends `every` for this kind, as `ref` ("300", or ""). `OLD_SCRIPT(key)` is `Math.max(2 * key.ref * 1000, 300000)`, or 30 minutes without `ref`. "Tap to run" is shown only without `ref`, else "Waiting".
+- `mountWidget` passes `may` as fourth argument, sets `data-fill` to `well` with `well`, and for this kind draws `.fill`, sets `data-holdable` and gives `attachPress` the hold of the key.
+- `deck.js`: `tools` gets `press`. Its errors go to the widget, not to the deck's own messages.
+
+**`widgets.css`:** `:is([data-live="usage"], [data-live="script"])` in X5's rules for lines without room; `.key .facts > b.big { font: var(--t-title); }`; the two-row main line as for Git from 72 px of height.
+
+### 68.5 The editor
+
+**Library:** "Script" under "Widgets"; under "Starters" "Battery", "Free disk space" and "Commits today". A new key gets the label "Script".
+
+**Panel**
+
+| Field | |
+|---|---|
+| "Label" | |
+| "Command" | Several lines, the type of code, at least 6 rows |
+| "Folder" | "Home folder", then the projects |
+| "Runs" | "Only when tapped", "Every 30 seconds", "Every minute", "Every 5 minutes", "Every 15 minutes", "Every hour" |
+| Button "Test" | Below it the key as it will look, in its size, and under "Output" what was printed; errors in red; "Exit code 1" |
+| "Size", "Hold to run" | "Hold to run" is off at first |
+
+**Dim, below "Command":** "What it prints is shown on the key. A line '@value 42' draws a bar, '@state ok' or '@state bad' gives it a colour. It may take up to 30 seconds."
+
+**Dim, below "Runs":** "Runs only while a phone is connected that may run macros. Such phones see what it prints."
+
+- A key without a command isn't saved yet, like one without an address.
+- A script with an interval of 30 s that takes longer than 3 s in the test: "This took 7 s. A longer interval is easier on your Mac."
+- "Too many script keys" stands in the line under the grid.
+
+### 68.6 Safety
+
+| Risk | Answer |
+|---|---|
+| A phone runs a command of its own | It names a key. The command is in the configuration on the Mac |
+| A script runs again and again without anyone watching | Said in the editor. Only with a phone connected, at most 30 s, three at once, slower after failures |
+| It hangs, floods or starts others | Ended with all it started; output is limited while it is read |
+| Its output is private | Only for phones with `macros`, as a macro's output. Not in the log. **Over plain Wi-Fi it travels unencrypted, as today's macro output does** |
+| Its output pretends to be something else | Text only, on its own key, no orange, no buttons |
+| It reads secrets of the program | It runs as the user, like any macro. Variables of Claude are left out, as for macros |
+| Someone else's configuration brings a script | Not possible yet. Templates (item 8) must import such keys switched off |
+| macOS asks for a permission because of a script | It asks for Sidekey. Accepted, as for macros |
+
+### 68.7 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **84** | A script runs only as stored on the Mac. It is in no layout, stream or log | `TestRule84`, `cmd/deck`, with a marked script |
+| **85** | Without a connected phone with `macros` nothing starts by itself. Never two runs of a key, never more than three | `TestRule85`, `internal/script`, with a changed clock |
+| **86** | Every run ends after 30 s with all it started, whatever it prints or ignores | `TestRule86`, `internal/macro`: a script that ignores the request to end, one with children, one that prints without end |
+| **87** | What it prints reaches only phones with `macros` | `TestRule87`, `internal/httpd`; also when the right is taken away |
+| **88** | What it prints is only text, within the limits of 68.2 | `TestRule88`, `internal/script`: a table with at least 40 outputs |
+
+### 68.8 Sizes
+
+| | Line |
+|---|---|
+| Binary | + 3 steps on what item 6 ends with |
+| First load, download | + 60 (63.1 allows 200) |
+| `widgets.js`, `widgets.css` | 6,400 and 2,450. Now, with X5's work under way, 5,658 and 2,183. This replaces 63.1's + 300 |
+
+### 68.9 Tasks
+
+| Task | Owns | Needs | May run beside |
+|---|---|---|---|
+| **Z1** Running and reading | `internal/macro/*`, `internal/script/*` | nothing | Everything, from now on |
+| **Z0** Contracts | `internal/model/*`, `internal/store/*`, `test/e2e/sizes_test.go` | Item 6 accepted | Z1 |
+| **Z2** Servers, program, mock | `internal/hub/*`, `internal/httpd/*`, `internal/actions/*`, `cmd/deck/*`, `cmd/mockdeck/*`, `internal/model/testdata/*` | Z0, Z1 | |
+| **Z3** Phone | `web/extra/{widgets.js,widgets.css}`, `web/phone/deck.js`, `web/web_test.go` | Z2 | Z4, Z5 |
+| **Z4** Editor | `web/admin/*` | Z2 | Z3, Z5 |
+| **Z5** End-to-end | `test/e2e/*` | Z2 | Z3, Z4 |
+
+**Details**
+- **Z1:** `environ` is split so that both callers use it. All existing tests of `internal/macro` stay unchanged.
+- **Z2:** the mock never runs a command. `-script ok|bad|old|failed|long|empty|slow` (default `ok`); a tap changes the content; the test route answers with prepared outputs. New page "Scripts" in `full.json` with all four sizes.
+
+**Checks**
+- **Z1:** rules 85, 86, 88; removing and changing keys during a run; quitting with three runs in 4 s at most; `-race`.
+- **Z2:** rules 84, 87; hold; `busy`; the rate limit counts taps; the order of the events in the stream; phones of an older page ignore the new event.
+- **Z3,** Chrome at 360×740, 740×360 and 360×480, Matte, Glass, Contrast, Paper: all states in all sizes, no line cut at the lower edge, six lines of 80 characters, one word of 80; hold and early release; without the right; an old value; a refused tap.
+- **Z4,** Chrome at 960 and 1400: every field, the test with each prepared output, the starters, undo, the 17th key.
+- **Z5:** `TestScript`: a key with `echo` and a counter in a temporary folder; it runs when a phone connects and on a tap (`DECK_PRESSED`), not without a phone; a phone without `macros` gets no items; quitting ends a `sleep`.
+
+As in 61.5: misses go into the report. Stop only if the given code can't work, a check needs another file, or a call is blocked.
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, sizes, rules 84 to 88, screenshots of the page "Scripts" in four styles with Graphite and Paper, of the panel with a test, and of a failed one.
+
+### 68.10 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Editor, Layout: drag "Battery" from "Starters" onto a page | Percentage and bar on the phone within seconds |
+| 2 | Unplug the charger, wait up to 5 minutes or tap | "On battery" |
+| 3 | "Script": enter `date +%H:%M:%S`, "Test" | The time on the small key in the panel |
+| 4 | Tap it on the phone | A new time |
+| 5 | Enter `exit 1`, tap | Red lamp, "Exit code 1", the old time pale |
+| 6 | **Optional: a command of your own** | **Note what you missed** |
+
+### 68.11 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| A plugin SDK, a store | 45.2. The script key covers the need with nothing to install |
+| Running plugins of other decks | Other people's programs with all rights |
+| Pictures and icons from a script | A picture of the user's in the page needs checks of its own. A bar and a colour cover most |
+| Reacting while a script goes on running | Would need a protocol. An interval of 30 s is enough for a glance |
+| Output on a sheet | The editor's test shows it. On the phone the key says what is wrong |
+| Settings per key for a script | They stand in the command itself |
+| Other shells | `#!` in a file of one's own works: the command calls the file |
+| Shortcuts as a source | `shortcuts run …` in a command does it |
+| A stricter limit such as a sandbox | The user's own command should be able to do what it does in the terminal |
+
+### 68.12 What was checked
+
+- **Read:** how a macro's command is started, limited, cleaned and ended; the output's right; how the stream hides requests from phones without the right; the hub's sections; the widgets with X5's unfinished work; the panel of a key; the length limit of scripts.
+- **Run by me,** all only reading: the three examples in `zsh` on this Mac. They printed "100%", "Charging", `@value 100`; "365GB", "free", `@value 62`; "98", "commits today".
+- **Not checked:** the battery example on a Mac without one or without a charger; whether macOS asks for a permission for a script in Documents or Desktop; how often a phone's battery notices an update every 30 s.
+- **Not run:** the code above.
+- **Changed against 45.3:** an event of its own in place of `state.widgets`, `lines` in place of `text`, no `warn`.
