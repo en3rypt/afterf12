@@ -29,12 +29,16 @@ type Talk interface {
 	Event(agent.Event)
 }
 
-// prompt returns the text of the stored prompt with the ID.
+// prompt returns the text of the stored prompt with the ID, unless it is
+// switched off.
 func (a *Actions) prompt(id string) (string, error) {
 	config, _ := a.d.Store.Config()
 	i := slices.IndexFunc(config.Prompts, func(p model.Prompt) bool { return p.ID == id })
 	if i < 0 {
 		return "", &Error{model.ErrNotFound, "This prompt no longer exists"}
+	}
+	if config.Prompts[i].Off {
+		return "", ErrOff
 	}
 	return config.Prompts[i].Text, nil
 }

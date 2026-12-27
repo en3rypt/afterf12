@@ -9,9 +9,10 @@ import (
 )
 
 // BuildLayout returns what the phone shows of a configuration, the keys of each
-// page in the order of their slots and with their places upright and sideways.
-// icon returns the address of an app's icon, or "" if there is none. Nothing
-// that a key would run, open or copy goes into the result.
+// page in the order of their slots and with their places upright and sideways. A
+// switched-off key says so, and a switched-off prompt is not listed. icon
+// returns the address of an app's icon, or "" if there is none. Nothing that a
+// key would run, open or copy goes into the result.
 func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.Layout {
 	macros := map[string]model.Macro{}
 	for _, m := range c.Macros {
@@ -44,6 +45,7 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 					Ref:   ref(key.Action, projects),
 					Hold:  key.Hold,
 					Need:  need,
+					Off:   switchedOff(c, key),
 				})
 			}
 			view.Pages = append(view.Pages, pageView)
@@ -51,7 +53,9 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 		layout.Profiles = append(layout.Profiles, view)
 	}
 	for _, p := range c.Prompts {
-		layout.Prompts = append(layout.Prompts, model.PromptView{ID: p.ID, Name: p.Name})
+		if !p.Off {
+			layout.Prompts = append(layout.Prompts, model.PromptView{ID: p.ID, Name: p.Name})
+		}
 	}
 	return layout
 }

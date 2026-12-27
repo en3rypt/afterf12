@@ -26,6 +26,7 @@ type Key struct {
 	ID, Text, Dir string
 	Project       *model.Project
 	Every         time.Duration // 0: only on a tap
+	Off           bool          // switched off: it never runs
 }
 
 // Options is what a Runner needs. Every function must be safe to call from any
@@ -89,8 +90,8 @@ func (r *Runner) signal() {
 }
 
 // Set takes the keys of the configuration. A new key and one with a changed
-// command, folder or interval starts empty; the run of a changed or removed key
-// is ended.
+// command, folder or interval, or that was switched off or on, starts empty; the
+// run of a changed or removed key is ended.
 func (r *Runner) Set(keys []Key) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -106,7 +107,8 @@ func (r *Runner) Set(keys []Key) {
 			k.Project = &p
 		}
 		it := r.items[k.ID]
-		if it == nil || it.key.Text != k.Text || it.key.Every != k.Every || folder(it.key) != folder(k) {
+		if it == nil || it.key.Text != k.Text || it.key.Every != k.Every || it.key.Off != k.Off ||
+			folder(it.key) != folder(k) {
 			it, changed = &item{}, true
 		}
 		it.key = k
@@ -132,13 +134,17 @@ func folder(k Key) [2]string {
 }
 
 // Press is a tap on a key: it runs before the keys that wait for their interval.
-// started is false if the key is unknown, or already runs or waits for a tap.
+// started is false if the key is unknown or switched off, or already runs or
+// waits for a tap.
 func (r *Runner) Press(id string) (started, known bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	it := r.items[id]
 	if it == nil {
 		return false, false
+	}
+	if it.key.Off {
+		return false, true
 	}
 	it.fails = 0
 	if j := r.jobs[id]; r.stopped || it.tapped || j != nil && j.item == it {
@@ -212,6 +218,7 @@ func (r *Runner) step(ctx context.Context, runs *sync.WaitGroup, active bool) (n
 	for _, id := range r.order {
 		it := r.items[id]
 		switch {
+		case it.key.Off: // it never waits, so it never runs
 		case !active:
 			if !it.tapped {
 				it.waiting = 0 // nothing starts by itself

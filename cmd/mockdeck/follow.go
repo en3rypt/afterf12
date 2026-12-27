@@ -106,6 +106,9 @@ func (m *mock) followUp(req model.SessionRequest) reply {
 	if i < 0 {
 		return fail(model.ErrNotFound, "This prompt no longer exists")
 	}
+	if prompts[i].Off {
+		return switchedOff
+	}
 	if strings.TrimSpace(prompts[i].Text) == "" {
 		return fail(model.ErrInvalid, "Enter the prompt")
 	}

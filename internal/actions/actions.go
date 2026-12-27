@@ -53,6 +53,24 @@ var ErrNoPull = &Error{model.ErrNotFound, "No pull request"}
 
 var errNoKey = &Error{model.ErrNotFound, "This key no longer exists"}
 
+// ErrOff is what is told to who asks to run, open or send what is switched off.
+var ErrOff = &Error{model.ErrConflict, "Turn this on in the editor first"}
+
+// switchedOff reports whether key is switched off, itself or through the macro
+// it runs or the prompt it sends.
+func switchedOff(c model.Config, key model.Key) bool {
+	act := key.Action
+	switch {
+	case key.Off:
+		return true
+	case act.Type == model.ActMacro:
+		return slices.ContainsFunc(c.Macros, func(m model.Macro) bool { return m.ID == act.Macro && m.Off })
+	case act.Type == model.ActClaudePrompt:
+		return slices.ContainsFunc(c.Prompts, func(p model.Prompt) bool { return p.ID == act.Prompt && p.Off })
+	}
+	return false
+}
+
 // permit refuses an action of a type that needs a right may lacks, and one of an
 // unknown type.
 func permit(action string, may model.List[string]) error {
@@ -139,9 +157,9 @@ func New(d Deps) *Actions {
 	return &Actions{d: d}
 }
 
-// Press runs the key with the ID, if a phone that has the rights may run it.
-// held says that the key was held down. A failure is an *Error, found with
-// errors.As.
+// Press runs the key with the ID, if a phone that has the rights may run it and
+// it is not switched off. held says that the key was held down. A failure is an
+// *Error, found with errors.As.
 func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.List[string]) (model.ActionResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -155,6 +173,9 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.
 	// The key that is checked is the one that is run.
 	if err := permit(key.Action.Type, may); err != nil {
 		return none, err
+	}
+	if switchedOff(config, key) {
+		return none, ErrOff
 	}
 	if key.Hold && !held {
 		return none, &Error{model.ErrHold, "Hold to run"}
@@ -192,9 +213,9 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.
 }
 
 // Slide sets the volume to value, from 0 to 100, where the slider with the ID
-// was moved to, if a phone that has the rights may move it. A missing value is
-// refused. It can do nothing but set the volume. A failure is an *Error, found
-// with errors.As.
+// was moved to, if a phone that has the rights may move it and it is not
+// switched off. A missing value is refused. It can do nothing but set the
+// volume. A failure is an *Error, found with errors.As.
 func (a *Actions) Slide(_ context.Context, keyID string, value *int, may model.List[string]) (model.ActionResponse, error) {
 	var none model.ActionResponse
 	config, _ := a.d.Store.Config()
@@ -208,6 +229,9 @@ func (a *Actions) Slide(_ context.Context, keyID string, value *int, may model.L
 	}
 	if key.Action.Type != model.ActSliderVolume {
 		return none, &Error{model.ErrInvalid, "This key isn't a slider"}
+	}
+	if switchedOff(config, key) {
+		return none, ErrOff
 	}
 	if value == nil || *value < 0 || *value > 100 {
 		return none, &Error{model.ErrInvalid, "The request isn't valid"}

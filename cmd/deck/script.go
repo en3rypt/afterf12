@@ -53,7 +53,7 @@ func scriptKeys(c model.Config) []script.Key {
 					continue
 				}
 				k := script.Key{ID: key.ID, Text: key.Action.Script,
-					Every: time.Duration(key.Action.Every) * time.Second}
+					Every: time.Duration(key.Action.Every) * time.Second, Off: key.Off}
 				i := slices.IndexFunc(c.Projects, func(p model.Project) bool { return p.ID == key.Action.Project })
 				if i >= 0 {
 					k.Project = &c.Projects[i]

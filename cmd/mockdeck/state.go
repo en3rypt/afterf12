@@ -423,6 +423,10 @@ func (m *mock) startRun(macroID string) reply {
 	if !found {
 		return fail(model.ErrNotFound, "No such macro")
 	}
+	// What is switched off is so in the saved configuration.
+	if saved, ok := findMacro(m.config.Config, macroID); ok && saved.Off {
+		return switchedOff
+	}
 	for _, r := range m.state.Runs {
 		if r.MacroID == macroID && r.Status == model.RunRunning {
 			return ok(model.ActionResponse{Status: "busy"})

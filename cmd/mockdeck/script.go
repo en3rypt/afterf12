@@ -144,7 +144,12 @@ func (m *mock) widgets(device string) model.Widgets {
 		return w
 	}
 	for id, key := range m.keys {
-		if key.Kind == model.ActWidgetScript {
+		switch {
+		case key.Kind != model.ActWidgetScript:
+		case key.Off:
+			delete(m.script.keys, id) // turned on, it starts anew
+			w.Items[id] = model.WidgetView{}
+		default:
 			w.Items[id] = m.scriptKey(id).view
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"deck/internal/actions"
 	"deck/internal/brand"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
@@ -531,6 +532,10 @@ func (a *admin) macroRun(w http.ResponseWriter, r *http.Request) {
 	i := slices.IndexFunc(config.Macros, func(m model.Macro) bool { return m.ID == req.MacroID })
 	if i < 0 {
 		writeError(w, model.ErrNotFound, "No such macro")
+		return
+	}
+	if config.Macros[i].Off {
+		writeError(w, actions.ErrOff.Code, actions.ErrOff.Message)
 		return
 	}
 	id, err := a.d.Macros.Start(config.Macros[i], config.Projects)

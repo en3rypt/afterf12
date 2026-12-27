@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"deck/internal/actions"
 	"deck/internal/brand"
 	"deck/internal/macro"
 	"deck/internal/model"
@@ -205,6 +206,9 @@ func (m *mock) press(r *http.Request, req model.PressRequest) reply {
 	if need, known := model.NeedOf(key.Kind); !known || need != "" && !m.allows(r, need) {
 		return notAllowed
 	}
+	if key.Off {
+		return switchedOff
+	}
 	if key.Hold && !req.Held {
 		return fail(model.ErrHold, "Hold the key to run it")
 	}
@@ -256,6 +260,8 @@ func (m *mock) setVolume(device string, req model.SlideRequest) reply {
 	switch {
 	case key.Kind != model.ActSliderVolume:
 		return fail(model.ErrInvalid, "This key isn't a slider")
+	case key.Off:
+		return switchedOff
 	case req.Value == nil || *req.Value < 0 || *req.Value > 100:
 		return fail(model.ErrInvalid, "The request isn't valid")
 	case !m.state.Audio.HasVolume:
@@ -360,6 +366,9 @@ func (m *mock) sessionOp(r *http.Request, req model.SessionRequest) reply {
 			m.publish(true, false)
 		}
 	case "prompt":
+		if m.promptOff(req.PromptID) {
+			return switchedOff
+		}
 		return ok(model.ActionResponse{Status: "ok", Message: "Copied. Paste it in the session."})
 	case "follow":
 		return m.followUp(req)
@@ -386,6 +395,15 @@ func (m *mock) unpair(r *http.Request, _ model.UnpairRequest) reply {
 	defer m.mu.Unlock()
 	m.closeStreams(deviceOf(r))
 	return done
+}
+
+// switchedOff is the program's answer to what is switched off.
+var switchedOff = fail(actions.ErrOff.Code, actions.ErrOff.Message)
+
+// promptOff reports whether the stored prompt with the ID is switched off. The
+// caller holds the lock.
+func (m *mock) promptOff(id string) bool {
+	return slices.ContainsFunc(m.config.Config.Prompts, func(p model.Prompt) bool { return p.ID == id && p.Off })
 }
 
 // The HTTP helpers below serve both ports.
