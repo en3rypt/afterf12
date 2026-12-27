@@ -40,7 +40,7 @@ const ControlHeader = "X-Deck-Control"
 
 type plan struct {
 	id     string
-	source string // the agent it was made for
+	source string // the agent it was made for, or usagePlan
 	p      hookfile.Plan
 }
 
@@ -104,6 +104,10 @@ func NewAdmin(d Deps) http.Handler {
 		"GET /admin/own":               a.getOwn,
 		"POST /admin/own":              a.setOwn,
 		"GET /admin/git":               a.getGit,
+		"GET /admin/usage":             a.usageStatus,
+		"POST /admin/usage/plan":       a.usagePlan,
+		"POST /admin/usage/install":    a.usageInstall,
+		"POST /admin/usage/uninstall":  a.usageUninstall,
 	}
 	return a
 }
@@ -168,6 +172,11 @@ func (a *admin) hook(w http.ResponseWriter, r *http.Request) {
 	event, ok := strings.CutPrefix(r.URL.Path, hookPrefix)
 	if !ok || r.Method != http.MethodPost {
 		writeError(w, model.ErrNotFound, msgNotFound)
+		return
+	}
+	// Claude's status line is no hook: its input never reaches the broker.
+	if event == usageEvent {
+		a.usageInput(w, r)
 		return
 	}
 	// The address alone says which agent this is. Claude's names none.
@@ -632,6 +641,12 @@ func (a *admin) claudePlan(w http.ResponseWriter, r *http.Request) {
 // keep remembers a plan for the agent source and returns what the editor shows
 // of it.
 func (a *admin) keep(source string, p hookfile.Plan) model.ClaudePlan {
+	id := a.remember(source, p)
+	return model.ClaudePlan{ID: id, Path: p.Path, Added: model.List[string](p.Added), After: string(p.After)}
+}
+
+// remember keeps a plan for source and returns the ID it is installed by.
+func (a *admin) remember(source string, p hookfile.Plan) string {
 	id := model.NewID("pl")
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -639,10 +654,10 @@ func (a *admin) keep(source string, p hookfile.Plan) model.ClaudePlan {
 	if len(a.plans) > maxPlans {
 		a.plans = slices.Delete(a.plans, 0, len(a.plans)-maxPlans)
 	}
-	return model.ClaudePlan{ID: id, Path: p.Path, Added: model.List[string](p.Added), After: string(p.After)}
+	return id
 }
 
-// planned returns the plan that was shown under id for the agent source. It
+// planned returns the plan that was shown under id for source. It
 // answers 409 itself if there is none.
 func (a *admin) planned(w http.ResponseWriter, source, id string) (hookfile.Plan, bool) {
 	a.mu.Lock()

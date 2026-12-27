@@ -110,6 +110,10 @@ func explain(log *slog.Logger, err error) (code, message string) {
 		return model.ErrConflict, claudecli.ErrInvalidJSON.Error()
 	case errors.Is(err, claudecli.ErrShape):
 		return model.ErrConflict, claudecli.ErrShape.Error()
+	case errors.Is(err, claudecli.ErrEdited):
+		return model.ErrConflict, claudecli.ErrEdited.Error()
+	case errors.Is(err, claudecli.ErrUnusable):
+		return model.ErrConflict, sentence(claudecli.ErrUnusable.Error())
 	}
 	log.Error("request failed", "err", err)
 	return model.ErrFailed, msgSomething

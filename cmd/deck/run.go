@@ -36,6 +36,8 @@ import (
 	"deck/internal/sessions"
 	"deck/internal/store"
 	"deck/internal/tailnet"
+	"deck/internal/talk"
+	"deck/internal/usage"
 	"deck/web"
 )
 
@@ -69,6 +71,11 @@ type app struct {
 	repos    *repo.Watcher // of the sessions' repositories
 	git      atomic.Pointer[model.GitSettings]
 	projects atomic.Pointer[[]projectDir] // the folders of the user's projects
+
+	usage *usage.Table // the limits of the agents' plans
+	talk  *talk.Log    // the conversations of the sessions
+	// The two switches of the latest configuration that usage and talk follow.
+	codexLimits, keepTalk atomic.Bool
 
 	menu    *menu
 	poller  *poller
@@ -264,6 +271,13 @@ func (a *app) assemble(cacheDir string) {
 	a.admin = auth.NewAdmin(nil)
 	a.icons = httpd.NewIcons(a.platform, filepath.Join(cacheDir, "icons"))
 	a.repos = repo.New(a.repoOptions())
+	a.usage = usage.New(usage.Options{
+		CodexDir: a.codexSessions,
+		CodexOn:  a.codexLimits.Load,
+		OnChange: a.publishUsage,
+		Log:      a.log,
+	})
+	a.talk = talk.New(a.keepTalk.Load)
 }
 
 // start connects the events, fills the hub and serves both ports.
@@ -359,6 +373,8 @@ func (a *app) start(adminListener net.Listener) {
 		Private:    a.private,
 		Own:        a.own,
 		Repos:      a.repos,
+		Talk:       a.talk,
+		Usage:      a.usage,
 		Log:        a.log,
 	}
 	// One handler for both phone ports, so that nonces, the limit of failures and
@@ -378,6 +394,7 @@ func (a *app) start(adminListener net.Listener) {
 
 	a.workers.Go(func() { a.poller.run(a.ctx) })
 	a.workers.Go(func() { a.repos.Run(a.ctx) })
+	a.workers.Go(func() { a.usage.Run(a.ctx) })
 	a.workers.Go(func() {
 		for {
 			select {
@@ -482,6 +499,7 @@ func (a *app) setLayout(c model.Config, rev int) {
 		return
 	}
 	a.layoutRev = rev
+	a.followSwitches(c.Settings)
 	set := c.Settings.Git
 	// The watcher reads the new settings once it is woken.
 	if old := a.git.Swap(&set); old != nil && *old != set {

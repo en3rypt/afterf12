@@ -32,6 +32,7 @@ var phoneAPI = []struct{ method, path, body string }{
 	{"GET", "/api/events", ""},
 	{"GET", "/api/run?id=r_1", ""},
 	{"GET", "/api/repo?id=x", ""},
+	{"GET", "/api/talk?id=x", ""},
 	{"POST", "/api/pair", `{"pairId":"p_1","name":"x"}`},
 	{"POST", "/api/press", `{"rid":"a","keyId":"k_app1","held":false}`},
 	{"POST", "/api/slide", `{"rid":"f","keyId":"k_slider","value":40}`},
@@ -55,6 +56,8 @@ var adminAPI = []struct{ method, path string }{
 	{"GET", "/admin/codex"}, {"POST", "/admin/codex/plan"}, {"POST", "/admin/codex/install"},
 	{"POST", "/admin/codex/uninstall"},
 	{"GET", "/admin/git"},
+	{"GET", "/admin/usage"}, {"POST", "/admin/usage/plan"}, {"POST", "/admin/usage/install"},
+	{"POST", "/admin/usage/uninstall"},
 }
 
 // Rule 1: the LAN port serves no admin or hook route.

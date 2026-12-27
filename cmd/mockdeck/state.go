@@ -9,11 +9,13 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"deck/internal/actions"
 	"deck/internal/model"
 	"deck/internal/platform/fake"
+	"deck/internal/talk"
 )
 
 const (
@@ -86,6 +88,9 @@ type mock struct {
 	githubStart  string             // the -github flag
 	audioStart   string             // the -audio flag; a reset returns to it
 	lag          time.Duration      // the -lag flag
+	usageStart   string             // the -usage flag; a reset returns to it
+	wrapStart    string             // the -wrap flag; a reset returns to it
+	talkStart    string             // the -talk flag; a reset returns to it
 	seenAfter    time.Duration      // a setup is seen this long after it opens; tests shorten it
 
 	story       bool                                 // the -story flag
@@ -93,6 +98,9 @@ type mock struct {
 	storyAfter  func(time.Duration) <-chan time.Time // time.After; tests pace the story with it
 	opened      chan struct{}                        // closed when the first stream has opened
 	openedOnce  sync.Once
+
+	talk *talk.Log   // the conversations, kept as the program keeps them
+	keep atomic.Bool // the switch of the configuration that talk follows
 
 	mu          sync.Mutex
 	gen         int                      // changes on reset, so that older timers do nothing
@@ -112,6 +120,7 @@ type mock struct {
 	switching   bool   // the private connection is being switched
 	own         ownMock
 	codex       codexMock
+	usage       usageMock
 	repos       map[string]gitSession // by session ID
 	failNext    bool
 	downUntil   time.Time
@@ -137,8 +146,10 @@ func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		gitStart: "busy", githubStart: "ok", audioStart: "ok",
+		usageStart: "normal", wrapStart: "off", talkStart: "long",
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
+	m.talk = talk.New(m.keep.Load)
 	m.reset()
 	return m
 }
@@ -195,6 +206,8 @@ func (m *mock) reset() {
 	m.private, m.switching = m.privateStart, false
 	m.resetOwn()
 	m.resetCodex()
+	m.resetUsage(now)
+	m.resetTalk()
 	m.repos = gitSessions(m.gitStart, now)
 	m.downUntil = time.Time{}
 }
@@ -291,6 +304,7 @@ func (m *mock) snapshot() (model.State, model.Approvals) {
 	state.Running = slices.Clone(m.state.Running)
 	state.Sessions = slices.Clone(m.state.Sessions)
 	state.Runs = slices.Clone(m.state.Runs)
+	state.Usage = slices.Clone(m.state.Usage)
 	m.fillGit(state.Sessions)
 	for i, s := range state.Sessions {
 		for _, a := range m.approvals.Items {
@@ -508,6 +522,8 @@ func (m *mock) trigger(digit string) bool {
 		if len(m.approvals.Items) > 0 {
 			m.removeApproval(0, model.StBusy)
 		}
+	case "7":
+		m.moreTalk()
 	default:
 		return false
 	}

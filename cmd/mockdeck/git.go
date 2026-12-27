@@ -154,20 +154,35 @@ func (m *mock) pullRequest(id string) *model.PRView {
 	return nil
 }
 
-// repoDetail is GET /api/repo. The mock speaks no TLS, so it takes a request as
+// reads answers itself, and reports false, unless the phone may read and its
+// request counts as encrypted. The mock speaks no TLS, so it takes a request as
 // encrypted while -private or -own says that the connection is on.
-func (m *mock) repoDetail(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
+func (m *mock) reads(w http.ResponseWriter, r *http.Request) bool {
 	m.mu.Lock()
 	may := model.Allows(m.mayOf(deviceOf(r)), model.MayRead)
 	encrypted := m.private == "on" || m.own.state == "on"
-	pr, title := m.pullRequest(id), m.repos[id].title
 	m.mu.Unlock()
 	switch {
 	case !may:
 		write(w, notAllowed)
 	case !encrypted:
 		write(w, fail(model.ErrForbidden, "Needs an encrypted connection"))
+	default:
+		return true
+	}
+	return false
+}
+
+// repoDetail is GET /api/repo.
+func (m *mock) repoDetail(w http.ResponseWriter, r *http.Request) {
+	if !m.reads(w, r) {
+		return
+	}
+	id := r.URL.Query().Get("id")
+	m.mu.Lock()
+	pr, title := m.pullRequest(id), m.repos[id].title
+	m.mu.Unlock()
+	switch {
 	case pr == nil:
 		write(w, fail(model.ErrNotFound, "No pull request"))
 	default:

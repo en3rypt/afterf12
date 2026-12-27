@@ -26,12 +26,22 @@ func codexDir(dev bool, flag, home string) string {
 	return filepath.Join(home, ".codex")
 }
 
-// codexFound reports whether there is a Codex folder, as the editor's Codex page
-// means it. In developer mode a folder among the agents' own of the user's home
-// doesn't count, and isn't looked at.
-func (a *app) codexFound() bool {
+// codexFolder returns the Codex folder the program itself may look into, as a
+// full path, or "". In developer mode a folder among the agents' own of the
+// user's home doesn't count, and isn't looked at.
+func (a *app) codexFolder() string {
 	dir := codexDir(a.opts.dev, a.opts.codexHome, a.home)
 	if !filepath.IsAbs(dir) || a.opts.dev && insideAgents(dir, a.home) {
+		return ""
+	}
+	return dir
+}
+
+// codexFound reports whether there is a Codex folder, as the editor's Codex page
+// means it.
+func (a *app) codexFound() bool {
+	dir := a.codexFolder()
+	if dir == "" {
 		return false
 	}
 	info, err := os.Stat(dir)
@@ -58,6 +68,8 @@ func (a *app) hookEvent(e agents.Event) {
 	if ofClaude {
 		a.hooked.Store(true) // before the table's change is published
 	}
+	a.usage.Event(e)
+	a.talk.Event(e)
 	a.repos.Event(e) // first, so that the table's change is published with it
 	a.table.Apply(e)
 	if ofClaude {

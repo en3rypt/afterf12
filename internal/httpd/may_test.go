@@ -71,6 +71,7 @@ func TestRule38(t *testing.T) {
 			t.Run("approval", func(t *testing.T) { rule38Approval(t, may) })
 			t.Run("run", func(t *testing.T) { rule38Run(t, may) })
 			t.Run("repo", func(t *testing.T) { rule38Repo(t, may) })
+			t.Run("talk", func(t *testing.T) { rule38Talk(t, may) })
 			t.Run("no right needed", func(t *testing.T) { rule38Free(t, may) })
 		})
 	}
@@ -120,9 +121,10 @@ func rule38Press(t *testing.T, may model.List[string]) {
 		model.ActWidgetSessions:  "",
 		model.ActWidgetGit:       "",
 		model.ActWidgetClock:     "",
+		model.ActWidgetUsage:     "",
 	}
 	onPhone := []string{model.ActClaudePrompt, model.ActClaudeApprovals, model.ActPage, model.ActProfile,
-		model.ActSliderVolume, model.ActWidgetSessions, model.ActWidgetGit, model.ActWidgetClock}
+		model.ActSliderVolume, model.ActWidgetSessions, model.ActWidgetGit, model.ActWidgetClock, model.ActWidgetUsage}
 
 	r := newRig(t)
 	d := r.addPhone("iPhone", may...)
@@ -374,6 +376,22 @@ func rule38Repo(t *testing.T, may model.List[string]) {
 		t.Errorf("detail = %+v", got)
 	}
 	wantError(t, ask("nope"), http.StatusNotFound, "notfound", "No pull request")
+}
+
+// GET /api/talk needs MayRead, here over an encrypted connection.
+func rule38Talk(t *testing.T, may model.List[string]) {
+	kept := &fakeTalk{view: model.TalkView{Kept: true}}
+	r := newRig(t, with(&fakePrivate{host: tailHost}), withTalk(kept))
+	d := r.addPhone("iPhone", may...)
+	w := serve(r.phone, signedProxy(d, "GET", talkPath("s", "0"), ""))
+	if !slices.Contains(may, model.MayRead) {
+		wantForbidden(t, w)
+		if asked := kept.calls(); len(asked) != 0 {
+			t.Errorf("refused, but asked for %q", asked)
+		}
+		return
+	}
+	wantOK(t, w)
 }
 
 // Every phone may watch and remove itself. No other request exists.

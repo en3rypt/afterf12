@@ -37,16 +37,25 @@ func (d Deps) pulls() func(string) string {
 	return d.Repos.URL
 }
 
-// repo tells the title and the names of the checks of the pull request of a
-// session. Only this answer holds them, and only a phone with the right to read
-// gets it, over an encrypted connection. The right is checked first.
-func (p *phone) repo(w http.ResponseWriter, r *http.Request, by caller, secret bool) {
+// reads reports whether the caller may be told private text: it needs the right
+// to read and an encrypted connection, as secret says. The right is checked
+// first. It answers itself if not.
+func reads(w http.ResponseWriter, by caller, secret bool) bool {
 	switch {
 	case !model.Allows(by.may, model.MayRead):
 		writeError(w, actions.ErrForbidden.Code, actions.ErrForbidden.Message)
-		return
 	case !secret:
 		writeError(w, model.ErrForbidden, msgNotEncrypted)
+	default:
+		return true
+	}
+	return false
+}
+
+// repo tells the title and the names of the checks of the pull request of a
+// session. Only this answer holds them, and only a phone that reads gets it.
+func (p *phone) repo(w http.ResponseWriter, r *http.Request, by caller, secret bool) {
+	if !reads(w, by, secret) {
 		return
 	}
 	var detail model.RepoDetail

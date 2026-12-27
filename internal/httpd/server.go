@@ -65,6 +65,11 @@ type Deps struct {
 	// Repos tells about the repositories of the sessions. nil means that there
 	// is no repository.
 	Repos Repos
+	// Talk holds the conversations of the sessions. nil means that none are kept.
+	Talk Talk
+	// Usage holds the limits of the agents. nil means that none are known, and
+	// that the status line's input is dropped.
+	Usage Usage
 	// Quit ends the program, as the menu's Quit does.
 	Quit func()
 	Log  *slog.Logger

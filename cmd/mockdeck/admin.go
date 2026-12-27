@@ -94,6 +94,10 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/codex/install", action(maxAdminBody, m.codexInstall))
 	mux.HandleFunc("POST /admin/codex/uninstall", delayed(m.codexUninstall))
 	mux.HandleFunc("GET /admin/git", m.gitStatus)
+	mux.HandleFunc("GET /admin/usage", m.usageStatus)
+	mux.HandleFunc("POST /admin/usage/plan", delayed(m.usagePlan))
+	mux.HandleFunc("POST /admin/usage/install", action(maxAdminBody, m.usageInstall))
+	mux.HandleFunc("POST /admin/usage/uninstall", delayed(m.usageUninstall))
 	mux.HandleFunc("GET /admin/system", m.getSystem)
 	mux.HandleFunc("PUT /admin/system", action(maxAdminBody, m.putSystem))
 	mux.HandleFunc("GET /admin/private", m.getPrivate)
@@ -231,10 +235,11 @@ func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
 			}
 		}
 	}
-	git := m.config.Config.Settings.Git
+	old := m.config.Config.Settings
 	m.config = model.ConfigEnvelope{Rev: req.Rev + 1, Config: req.Config}
 	m.relayout()
-	if m.config.Config.Settings.Git != git {
+	m.followSwitches(old)
+	if m.config.Config.Settings.Git != old.Git {
 		m.publish(true, false) // the sessions change with it
 	}
 	return ok(model.RevResponse{Rev: m.config.Rev})

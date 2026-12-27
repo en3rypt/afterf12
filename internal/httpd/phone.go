@@ -237,6 +237,8 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 		p.run(w, r, by)
 	case get && r.URL.Path == "/api/repo":
 		p.repo(w, r, by, secret)
+	case get && r.URL.Path == "/api/talk":
+		p.talk(w, r, by, secret)
 	case post && r.URL.Path == "/api/press":
 		p.act(w, r, by, body, strict(p.press))
 	case post && r.URL.Path == "/api/slide":

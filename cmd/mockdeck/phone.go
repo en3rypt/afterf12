@@ -45,6 +45,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("GET /api/events", m.events)
 	mux.HandleFunc("GET /api/run", m.run)
 	mux.HandleFunc("GET /api/repo", m.repoDetail)
+	mux.HandleFunc("GET /api/talk", m.talkView)
 	mux.HandleFunc("POST /api/pair", action(maxPhoneBody, m.pair))
 	mux.HandleFunc("POST /api/press", phoneAction(m, m.press))
 	mux.HandleFunc("POST /api/slide", m.slide)

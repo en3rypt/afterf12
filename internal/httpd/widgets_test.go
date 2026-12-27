@@ -267,12 +267,16 @@ func TestRule66(t *testing.T) {
 	}
 	symbols := map[string]string{
 		model.ActWidgetSessions: "terminal", model.ActWidgetGit: "branch", model.ActWidgetClock: "clock",
+		model.ActWidgetUsage: "adjust",
 	}
 	for _, key := range widgets {
 		got := views[key.ID]
 		ref := ""
 		if key.Action.Project != "" {
 			ref = projectName
+		}
+		if key.Action.Agent != "" {
+			ref = key.Action.Agent // of a usage widget
 		}
 		// The place is rule 64's. Beside it there is only what was typed for the
 		// key and the name of its project.

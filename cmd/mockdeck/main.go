@@ -41,13 +41,18 @@ func main() {
 	audio := flag.String("audio", "ok", "sound of the mock's Mac: ok, muted or none (no volume control)")
 	lag := flag.Int("lag", 0, "milliseconds until /api/slide is answered")
 	story := flag.Bool("story", false, "change the sessions at set seconds, once a stream has opened, to try alerts")
+	usage := flag.String("usage", "normal", "usage limits of the mock's agents: none, normal, high or old")
+	talk := flag.String("talk", "long", "conversations of the mock's sessions: off, empty, long or hostile")
+	wrap := flag.String("wrap", "off",
+		"status line as the editor shows it: off, noline (off, and there is none), on, edited or unusable")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex,
-		withGit(*git, *github), withAudio(*audio, *lag), withStory(*story))
+		withGit(*git, *github), withAudio(*audio, *lag), withStory(*story),
+		withUsage(*usage, *wrap), withTalk(*talk))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

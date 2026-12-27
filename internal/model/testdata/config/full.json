@@ -952,6 +952,88 @@
               }
             }
           ]
+        },
+        {
+          "id": "usage",
+          "name": "Usage",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_usage_big",
+              "slot": 0,
+              "w": 2,
+              "h": 2,
+              "label": "Usage limits",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.usage",
+                "agent": "claude"
+              }
+            },
+            {
+              "id": "k_usage_high",
+              "slot": 2,
+              "w": 1,
+              "h": 2,
+              "label": "Usage limits",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.usage",
+                "agent": "claude"
+              }
+            },
+            {
+              "id": "k_usage",
+              "slot": 3,
+              "w": 1,
+              "h": 1,
+              "label": "Usage limits",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.usage",
+                "agent": "claude"
+              }
+            },
+            {
+              "id": "k_usage_codex",
+              "slot": 7,
+              "w": 1,
+              "h": 1,
+              "label": "Usage limits",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.usage",
+                "agent": "codex"
+              }
+            },
+            {
+              "id": "k_usage_wide",
+              "slot": 8,
+              "w": 2,
+              "h": 1,
+              "label": "Usage limits",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.usage",
+                "agent": "claude"
+              }
+            }
+          ]
         }
       ]
     },

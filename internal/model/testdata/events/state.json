@@ -120,5 +120,35 @@
       "canStop": true
     }
   ],
-  "runs": []
+  "runs": [],
+  "usage": [
+    {
+      "agent": "claude",
+      "kind": "5h",
+      "used": 42,
+      "resetsAt": 1798214400000,
+      "at": 1798199940000
+    },
+    {
+      "agent": "claude",
+      "kind": "week",
+      "used": 18,
+      "resetsAt": 1798545600000,
+      "at": 1798199940000
+    },
+    {
+      "agent": "codex",
+      "kind": "5h",
+      "used": 7,
+      "resetsAt": 1798207200000,
+      "at": 1798199940000
+    },
+    {
+      "agent": "codex",
+      "kind": "week",
+      "used": 63,
+      "resetsAt": 1798459200000,
+      "at": 1798199940000
+    }
+  ]
 }

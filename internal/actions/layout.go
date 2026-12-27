@@ -141,6 +141,8 @@ func ref(a model.Action, projects map[string]string) string {
 		return a.Profile
 	case model.ActClaudePrompt:
 		return a.Prompt
+	case model.ActWidgetUsage:
+		return a.Agent
 	case model.ActWidgetGit:
 		return projects[a.Project] // the name only, never the ID or the folder
 	}
@@ -184,7 +186,7 @@ func symbolOf(a model.Action) string {
 		return "clip"
 	case model.ActPage:
 		return "grid"
-	case model.ActProfile:
+	case model.ActProfile, model.ActWidgetUsage:
 		return "adjust"
 	case model.ActClaudeApprovals:
 		return "ask"
