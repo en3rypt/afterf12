@@ -1,0 +1,30 @@
+/* The conversation view. */
+
+.sheet:has(.talk) { height: 80%; }
+.talk { padding: 0 var(--s4) var(--s4); }
+.talk section { margin-top: var(--s4); }
+.talk h3 { display: flex; justify-content: space-between; color: var(--dim); font: var(--t-strip); }
+.talk h3 time { font: var(--t-small); }
+.talk :is(p, pre) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.talk section > p { margin-top: var(--s1); }
+.talk section > .dim { color: var(--dim); font: var(--t-small); }
+.talk pre {
+  margin: var(--s2) 0;
+  padding: var(--s3);
+  border-radius: var(--radius);
+  background: var(--well);
+  font: var(--t-code);
+}
+.talk [data-kind="error"] p { color: var(--bad); }
+.talk-tool { margin-top: var(--s2); color: var(--dim); font: var(--t-small); }
+.talk-tool code { font-family: var(--mono); }
+.talk-tool[data-bad] { color: var(--bad); }
+.talk-wait {
+  position: sticky;
+  bottom: 0;
+  width: 100%;
+  min-height: 48px;
+  background: var(--accent);
+  color: var(--bg);
+  font: var(--t-button);
+}

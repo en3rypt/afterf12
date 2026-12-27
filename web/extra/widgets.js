@@ -283,7 +283,52 @@ function clock() {
   return { lines: [line('b', time), line('p', day)] };
 }
 
-const WIDGETS = { sessions, git, clock };
+// A limit of a week and one of five hours are told apart by these.
+const kind = (window) => (window.kind === '5h' ? '5 h' : `${window.kind[0].toUpperCase()}${window.kind.slice(1)}`);
+const OLD = 30 * 60000; // ms after which a reading shows its age
+
+// A reset today is a time; a later one has its weekday.
+function until(ms, time) {
+  const date = new Date(ms);
+  const day = date.toDateString() === new Date(time).toDateString()
+    ? '' : `${date.toLocaleDateString([], { weekday: 'short' })} `;
+  return `until ${day}${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+function usage(key, data, { now }) {
+  const agent = key.ref === 'codex' ? 'Codex' : 'Claude';
+  const time = now();
+  // Never a limit after its reset. They come the shorter window first.
+  const windows = (data.state.usage ?? []).filter((w) => w.agent === key.ref && w.resetsAt > time);
+  if (!windows.length) {
+    return { lines: [line('p', 'Unknown'), line('small', agent)], said: `${agent} limits: unknown` };
+  }
+  const since = time - Math.max(...windows.map((w) => w.at));
+  const old = since > OLD;
+  const row = key.w === 2 && key.h === 1;
+  const shown = key.w === 1 && key.h === 1
+    ? [windows.reduce((a, b) => (b.used > a.used ? b : a))]
+    : windows.slice(0, key.w === 2 && key.h === 2 ? 3 : 2);
+  const tone = (w) => (w.used >= 90 ? 'bad' : undefined);
+  const bar = (w) => ({
+    tag: 'span', cls: 'bar', tone: tone(w), value: w.used, kids: [line('i')],
+  });
+  const lines = shown.flatMap((w) => (row
+    ? [{ tag: 'p', cls: 'pair', kids: [line('span', kind(w)), line('span', `${w.used}%`, tone(w))] }, bar(w)]
+    : [line('b', `${w.used}%`, tone(w)), line('p', kind(w)), bar(w), key.h === 2 && line('p', until(w.resetsAt, time))]));
+  const said = windows.map((w) => `${kind(w).toLowerCase()} ${w.used} percent used ${until(w.resetsAt, time)}`);
+  if (old) said.push(age(since));
+  return {
+    lines: [...lines, old ? line('small', age(since)) : !row && line('small', agent)],
+    lamp: shown.some(tone) && 'bad',
+    old,
+    said: `${agent} limits: ${said.join(', ')}`,
+  };
+}
+
+const WIDGETS = {
+  sessions, git, clock, usage,
+};
 
 // One timer for all widgets: at each full minute of the phone's clock, and when
 // the page shows again. It redraws clocks and ages.
@@ -313,11 +358,20 @@ function every(redraw) {
   };
 }
 
+// The node of a line. A bar has its value, a pair its two parts.
+function build({
+  tag, text, tone, n, cls, value, kids,
+}) {
+  const node = el(tag, { class: cls, 'data-tone': tone }, n && el('b', {}, n), text, kids?.map(build));
+  if (value !== undefined) node.style.setProperty('--value', value);
+  return node;
+}
+
 function mountWidget(node, key, name, tools) {
   const facts = el('span', { class: 'facts' });
   node.replaceChildren(el('span', { class: 'lamp' }), facts);
   node.dataset.fill = 'normal';
-  node.disabled = name === 'clock'; // it has nothing to tap, but keeps its surface
+  node.disabled = name === 'clock' || name === 'usage'; // nothing to tap, but they keep their surface
   let data = null;
   let drawn = ''; // what the content was made from
   let tap;
@@ -328,17 +382,15 @@ function mountWidget(node, key, name, tools) {
     tap = view.tap;
     const lines = view.lines.filter(Boolean);
     const lamp = view.lamp || 'none';
-    const mark = JSON.stringify([lines, lamp, !!view.old]);
+    const mark = JSON.stringify([lines, lamp, !!view.old, view.said]);
     if (mark === drawn) return;
     drawn = mark;
     node.dataset.lamp = lamp;
     node.toggleAttribute('data-old', !!view.old);
-    facts.replaceChildren(...lines.map(({
-      tag, text, tone, n,
-    }) => el(tag, { 'data-tone': tone }, n && el('b', {}, n), text)));
+    facts.replaceChildren(...lines.map(build));
     // Read aloud are all lines, also those that the size hides, and the label only once.
     const said = lines.map((l) => `${l.n ?? ''}${l.text}`).filter((t, i) => lines[i].tag !== 'small' || t !== key.label);
-    node.setAttribute('aria-label', `${key.label}: ${said.join(', ')}`);
+    node.setAttribute('aria-label', view.said ?? `${key.label}: ${said.join(', ')}`);
   }
 
   const enabled = () => data?.link === 'on';

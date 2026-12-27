@@ -301,3 +301,40 @@
   }
   .key[data-live="clock"][data-w="2"][data-h="2"] .facts > p { font: var(--t-body); }
 }
+
+/* Usage limits: each window has its number, its name and a bar. */
+.key .bar {
+  display: block;
+  height: var(--lamp);
+  margin: 2px 3px 4px 0;
+  background: var(--down);
+}
+.key .bar i {
+  display: block;
+  width: min(var(--value, 0) * 1%, 100%);
+  height: 100%;
+  background: var(--text);
+}
+.key .bar[data-tone="bad"] i { background: var(--bad); }
+.key[data-old] .bar i { background: var(--dim); }
+.key[data-live="usage"] .facts > b { font: var(--t-title); }
+.key[data-live="usage"] .facts > .pair {
+  display: flex;
+  justify-content: space-between;
+  padding-right: 3px;
+  color: var(--text);
+  font: var(--t-key);
+}
+.key[data-live="usage"][data-w="2"][data-h="2"] .facts > b { font-size: 28px; line-height: 30px; }
+
+/* In a pair only the number takes the tone, and an old one is dim as the rest. */
+.key .facts > .pair [data-tone="bad"] { color: var(--bad); }
+.key[data-old] .facts > .pair, .key[data-old] .facts > .pair [data-tone] { color: var(--dim); }
+
+/* The last line, the agent or the age, always shows: the lines above it that have
+   no room go to a further column, out of sight, each one whole. */
+.key[data-live="usage"] .facts { flex-wrap: wrap; align-content: flex-start; }
+.key[data-live="usage"] .facts:has(> small) { padding-bottom: 14px; }
+.key[data-live="usage"] .facts > * { width: 100%; }
+.key[data-live="usage"] .facts > .bar { width: calc(100% - 3px); }
+.key[data-live="usage"] .facts > small { position: absolute; bottom: 0; left: 0; }

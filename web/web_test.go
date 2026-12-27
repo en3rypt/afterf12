@@ -484,3 +484,74 @@ func TestRule70(t *testing.T) {
 		t.Errorf("feel.js does not have these choices:\n%s", want)
 	}
 }
+
+// Conversation text is shown as text only. The one link of talk.js is its own
+// style file, and of an entry only data-kind and data-bad become attributes.
+func TestRule77(t *testing.T) {
+	const sheet = `'/s/extra/talk.css'`
+	src := readFile(t, "extra/talk.js")
+	// No other way to a node or an attribute than el and its object.
+	other := regexp.MustCompile(`setAttribute|toggleAttribute|\.attributes|dataset|createElement|innerHTML|` +
+		`insertAdjacent|Object\.assign|\.(href|src|style|className|id|title|on[a-z]+)\s*=[^=]`)
+	for _, found := range other.FindAllString(src, -1) {
+		t.Errorf("talk.js has %q", found)
+	}
+	calls := regexp.MustCompile(`\bel\(`).FindAllString(src, -1)
+	objects := regexp.MustCompile(`\bel\([^,()]*,\s*\{([^{}]*)\}`).FindAllStringSubmatch(src, -1)
+	if len(calls) == 0 || len(objects) != len(calls) {
+		t.Fatalf("%d of %d calls of el have their attributes written out", len(objects), len(calls))
+	}
+	written := regexp.MustCompile(`^'?([\w-]+)'?:\s*(.+)$`)
+	literal := regexp.MustCompile(`^'[^'\\]*'$`)
+	for _, object := range objects {
+		for _, part := range strings.Split(object[1], ",") {
+			if part = strings.TrimSpace(part); part == "" {
+				continue
+			}
+			m := written.FindStringSubmatch(part)
+			switch {
+			case m == nil:
+				t.Errorf("talk.js sets an attribute as %q", part)
+			case m[1] == "data-kind" || m[1] == "data-bad":
+			case !slices.Contains([]string{"class", "role", "rel", "href"}, m[1]) || !literal.MatchString(m[2]):
+				t.Errorf("talk.js sets the attribute %s to %s", m[1], m[2])
+			case m[1] == "href" && m[2] != sheet:
+				t.Errorf("talk.js links to %s", m[2])
+			}
+		}
+	}
+	if n := len(regexp.MustCompile(`\bhref\b`).FindAllString(src, -1)); n != 1 {
+		t.Errorf("talk.js names href %d times, want once", n)
+	}
+}
+
+// The phone's part of rule 78: a limit is never shown after its reset, and not
+// without its age once it is older than 30 minutes. What shows is checked in a
+// browser; here, every file that shows a limit has both conditions.
+func TestRule78(t *testing.T) {
+	var show []string
+	for _, name := range files(t, "extra", "phone", "shared") {
+		if path.Ext(name) != ".mp4" && strings.Contains(readFile(t, name), ".used") {
+			show = append(show, name)
+		}
+	}
+	if want := []string{"extra/session.js", "extra/widgets.js"}; !slices.Equal(show, want) {
+		t.Fatalf("limits are shown in %v, want %v", show, want)
+	}
+	for _, name := range show {
+		src := readFile(t, name)
+		for _, need := range []string{".resetsAt > time", "30 * 60000", "min ago"} {
+			if !strings.Contains(src, need) {
+				t.Errorf("%s does not have %q", name, need)
+			}
+		}
+	}
+	// On a low key the widget's last line, which holds the age, is not cut off.
+	for _, rule := range cssFile(t, "extra/widgets.css") {
+		if rule.selector == `.key[data-live="usage"] .facts > small` &&
+			slices.Contains(rule.decls, [2]string{"position", "absolute"}) {
+			return
+		}
+	}
+	t.Error("widgets.css does not keep the last line of a usage widget in place")
+}

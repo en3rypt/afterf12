@@ -64,6 +64,7 @@ function start(device) {
   const layers = [];
   let approval = null; // {layer, first}
   let session = null; // {layer, id}
+  let talk = null; // the conversation's layer
   let offered = null; // the setup notice's layer, kept once closed
   let known = new Set(); // approval IDs
   let fresh = true; // at start and after being hidden, a waiting approval opens
@@ -109,6 +110,7 @@ function start(device) {
       const layer = layers.pop();
       if (layer === approval?.layer) approval = null;
       if (layer === session?.layer) session = null;
+      if (layer === talk) talk = null;
       app.inert = layers.length > 0;
       layer.node.classList.add('out');
       setTimeout(() => {
@@ -118,7 +120,14 @@ function start(device) {
         offer();
       }, 120);
     }
+    shut();
   });
+
+  // Without the right to read, the conversation closes: at once, or when it is on
+  // top again.
+  function shut() {
+    if (talk && !can('read')) talk.close();
+  }
 
   // Fills a layer from a file that is loaded when it is first needed.
   const lazy = (file, mount) => (box, close) => {
@@ -165,7 +174,22 @@ function start(device) {
     session = { id };
     session.layer = openLayer('sheet', lazy('session', (module, box, close) => module.mountSession(box, {
       session: opened, prompts: data.layout.prompts, act: net.act, get: net.get, now: net.now, close, buzz, can,
+      openTalk, usage: () => data.state.usage ?? [],
     })));
+  }
+
+  const tellTalk = () => talk?.handle.update({ waiting: data.approvals.items.length });
+
+  // The conversation lies above the session's sheet.
+  function openTalk(id) {
+    if (talk) return;
+    const opened = sessionById(id);
+    talk = openLayer('sheet', lazy('talk', (module, box) => module.mountTalk(box, {
+      session: opened,
+      load: (after) => net.get(`/api/talk?id=${encodeURIComponent(id)}&after=${after}`),
+      answer: () => openApproval(data.approvals.items[0].id),
+    })));
+    tellTalk();
   }
 
   function setProfile(id) {
@@ -299,6 +323,7 @@ function start(device) {
     if (name === 'hello') {
       data.host = value.host;
       if (approval && !can('approve')) approval.layer.close();
+      shut();
     }
     if (name === 'state') {
       alerts?.update(value.sessions, away);
@@ -307,6 +332,7 @@ function start(device) {
     }
     refresh();
     if (name === 'approvals') arrived();
+    if (name === 'state' || name === 'approvals') tellTalk();
     if (name === 'state' && session) {
       const next = sessionById(session.id);
       if (next) session.layer.handle.update(next);
