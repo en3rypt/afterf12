@@ -147,7 +147,7 @@ func (m *mock) usageInstall(_ *http.Request, req model.InstallRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.usage.plans[req.PlanID] {
-		return fail(model.ErrConflict, "Show what will be added again")
+		return fail(model.ErrConflict, "This is out of date. Show it again.")
 	}
 	m.usage.wrap = "on"
 	return ok(model.InstallResponse{Backup: "~/.claude/settings.json.bak"})

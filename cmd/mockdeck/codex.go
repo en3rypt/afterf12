@@ -117,7 +117,7 @@ func (m *mock) codexInstall(_ *http.Request, req model.InstallRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.codex.plans[req.PlanID] {
-		return fail(model.ErrConflict, "Show what will be added again")
+		return fail(model.ErrConflict, "This is out of date. Show it again.")
 	}
 	var backup string // a file that did not exist has none
 	if m.codex.file {

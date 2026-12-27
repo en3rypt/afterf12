@@ -459,7 +459,7 @@ func (m *mock) claudeInstall(_ *http.Request, req model.InstallRequest) reply {
 	defer m.mu.Unlock()
 	settings, found := m.plans[req.PlanID]
 	if !found {
-		return fail(model.ErrConflict, "Show what will be added again")
+		return fail(model.ErrConflict, "This is out of date. Show it again.")
 	}
 	m.installed = true
 	return ok(model.InstallResponse{Backup: settings + ".bak"})

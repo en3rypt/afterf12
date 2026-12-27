@@ -321,7 +321,7 @@ function usage(key, data, { now }) {
     tag: 'span', cls: 'bar', tone: tone(w), value: w.used, kids: [line('i')],
   });
   const lines = shown.flatMap((w) => {
-    const end = until(w.resetsAt, time, wide);
+    const end = until(w.resetsAt, time, wide && !row);
     const name = large ? `${kind(w)}, ${end}` : kind(w);
     return row
       ? [{ tag: 'p', cls: 'pair', kids: [line('span', name), line('span', `${w.used}%`, tone(w))] }, bar(w)]
@@ -343,7 +343,9 @@ const WIDGETS = {
 };
 
 // A kind this page doesn't know: the page is older than the program.
-const newer = () => ({ lines: [line('p', 'Reload this page')], tap: () => location.reload() });
+const newer = (key) => ({
+  lines: [line('p', key.w === 2 ? 'Reload this page' : 'Reload')], tap: () => location.reload(),
+});
 
 // One timer for all widgets: at each full minute of the phone's clock, and when
 // the page shows again. It redraws clocks and ages.
