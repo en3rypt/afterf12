@@ -43,6 +43,13 @@ export function shortcutSigns(keys) {
   return key && signsOf(mods) + (namedKey(key)?.[2] ?? upper(key));
 }
 
+// The picture of a shortcut's key: its signs, or '' if they are too wide for one.
+// The Mac decides the same way for the phone (internal/actions/layout.go).
+export function shortcutPicture(keys) {
+  const signs = shortcutSigns(keys);
+  return parseKeys(keys).mods.length <= 2 && Array.from(signs).length <= 4 ? signs : '';
+}
+
 // A shortcut in the list "Switched off": a key with a name is called by it, as
 // in the list of the editor, because not every sign is known.
 export function shortcutText(keys) {

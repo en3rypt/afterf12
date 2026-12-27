@@ -6,7 +6,7 @@ import { STARTERS } from './starters.js';
 import { scriptTest } from './script.js';
 import { isOff, offCount, offText, offBlock, offList, templatesView, takeWanted } from './templates.js';
 import { STEP_TYPES, CONTROLS } from './macros.js';
-import { MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutSigns, sendsKeys } from './typing.js';
+import { MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutPicture, sendsKeys } from './typing.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -20,7 +20,6 @@ const TOO_MANY = 'Too many script keys';
 const MAX_UNDO = 50;
 const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const SAVED_AFTER = 600; // ms after a change before asking whether it was saved
-const MAX_SIGNS = 4; // of a shortcut, on its key; else it shows a symbol, as on the Mac
 const PASSWORDS = "Don't store passwords here: the text is in your configuration. In a terminal, Return runs "
   + 'what was typed.';
 const NOT_USABLE = "Not usable yet. See Settings, 'Keyboard'.";
@@ -823,8 +822,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         return macro ? of(macro.icon, run) : run();
       }
       if (action.type === 'input.keys') {
-        const signs = shortcutSigns(action.keys);
-        if (signs && Array.from(signs).length <= MAX_SIGNS) return { text: signs };
+        const signs = shortcutPicture(action.keys);
+        if (signs) return { text: signs };
       }
       return { symbol: TYPES[action.type]?.[1] };
     });

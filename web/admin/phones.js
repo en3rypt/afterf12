@@ -53,7 +53,7 @@ const BLOCKERS = {
 // name and what it covers.
 const RIGHTS = [
   ['keys', 'Press keys', 'press keys',
-    'Open apps and links, sound, lock, copy text, bring a session to the front'],
+    'Open apps and links, sound and media keys, lock, copy text, bring a session to the front'],
   ['macros', 'Run macros and shortcuts', 'run macros',
     'They can run commands on this Mac. Includes stopping them and seeing their output'],
   ['approve', 'Answer requests', 'answer requests',

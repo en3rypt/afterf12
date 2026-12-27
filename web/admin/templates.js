@@ -106,7 +106,8 @@ function gate(box, focus, label, items, act, gates) {
 // --- The list "Switched off" ---
 
 const HEADINGS = [
-  'Apps', 'Addresses', 'Texts', 'Commands', 'Macros', 'Prompts', 'New sessions', 'Shortcuts', 'Other keys',
+  'Apps', 'Addresses', 'Texts', 'Commands', 'Macros', 'Prompts', 'New sessions', 'Shortcuts',
+  'Keyboard shortcuts', 'Typed texts', 'Other keys',
 ];
 // The heading of a key by its action. A key of any other kind is one of "Other keys".
 const HEADING_OF = {
@@ -116,6 +117,8 @@ const HEADING_OF = {
   'widget.script': 'Commands',
   'claude.new': 'New sessions',
   shortcut: 'Shortcuts',
+  'input.keys': 'Keyboard shortcuts',
+  'input.text': 'Typed texts',
 };
 const ALL_AT_ONCE = ['Apps', 'Addresses']; // never anything else
 const MODES = { terminal: 'Terminal', background: 'Background' };
@@ -283,7 +286,8 @@ export function offList({ config, apps, keyName, stepTypes, controls, runs, turn
 
   return [
     el('h2', {}, 'Switched off'),
-    (entries.get('Commands').length > 0 || entries.get('Macros').length > 0) && el('p', {}, RIGHTS),
+    ['Commands', 'Macros', 'Keyboard shortcuts', 'Typed texts'].some((heading) => entries.get(heading).length > 0)
+      && el('p', {}, RIGHTS),
     ...HEADINGS.filter((heading) => entries.get(heading).length).map(section),
   ].filter(Boolean);
 }
