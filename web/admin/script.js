@@ -126,10 +126,9 @@ export function scriptTest({ api, key, look }) {
     id,
     node,
     paint,
-    // A request that is dropped ends the run on the Mac.
+    // A run goes on without its panel, as after a tap. The Mac ends it after 30 s.
     destroy() {
       alive = false;
-      request?.abort();
       live?.destroy();
     },
   };

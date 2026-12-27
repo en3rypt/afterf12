@@ -340,6 +340,16 @@ function usage(key, data, { now }) {
 
 const OLD_SCRIPT = (key) => (key.ref ? Math.max(2 * key.ref * 1000, 300000) : OLD);
 
+// Shorter words for a narrow key.
+const BRIEF = {
+  'Printed too much': 'Too much',
+  'Too many presses': 'Too fast',
+  'Not allowed on this phone': 'Not allowed',
+  'This key no longer exists': 'Key is gone',
+  'Not connected': 'Offline',
+};
+const brief = (text, key) => (key.w === 2 ? text : BRIEF[text] ?? text);
+
 function script(key, data, { now }, may) {
   if (!may) return { lines: [line('p', 'Not allowed'), line('small', key.label)], well: true };
   const view = data.widgets?.items[key.id];
@@ -353,8 +363,8 @@ function script(key, data, { now }, may) {
       view.value !== undefined && { tag: 'span', cls: 'bar', tone: view.state, value: view.value, kids: [line('i')] },
       ...rest.map((text) => line('p', text))];
   return {
-    lines: [...lines, line('small', view.error || (old ? age(since) : key.label))],
-    lamp: (view.error || view.state === 'bad') ? 'bad' : (view.running && 'busy') || (view.state === 'ok' && 'ok'),
+    lines: [...lines, line('small', view.error ? brief(view.error, key) : (old ? age(since) : key.label))],
+    lamp: (view.error || view.state === 'bad') ? 'bad' : (view.running && 'busy') || (view.state === 'ok' && !old && 'ok'),
     old,
   };
 }
@@ -424,7 +434,7 @@ function mountWidget(node, key, name, tools) {
     const view = (WIDGETS[name] ?? newer)(key, data, tools, may);
     tap = view.tap;
     const lines = view.lines.filter(Boolean);
-    if (note) lines[lines.length - 1] = line('small', note);
+    if (note) lines[lines.length - 1] = line('small', brief(note, key));
     const lamp = view.lamp || 'none';
     const mark = JSON.stringify([lines, lamp, !!view.old, view.said, !!view.well]);
     if (mark === drawn) return;
