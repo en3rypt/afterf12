@@ -69,6 +69,7 @@ func TestInput(t *testing.T) {
 					key("k_text_in", 1, model.Action{Type: model.ActInputText, Text: "x", App: model.AnyApp}),
 					key("k_play_in", 2, model.Action{Type: model.ActSystem, Op: model.OpMediaPlay}),
 					key("k_far_in", 3, model.Action{Type: model.ActInputText, Text: "x", App: "com.apple.TextEdit"}),
+					key("k_none_in", 4, model.Action{Type: model.ActInputKeys, Keys: "cmd+p", App: "com.example.none"}),
 				}
 			})
 			press := func(key, want string) {
@@ -95,8 +96,11 @@ func TestInput(t *testing.T) {
 			}
 			if tt.press == fine {
 				press("k_far_in", `{"error":"failed","message":"Only in TextEdit"}`)
+				// An app the mock doesn't have is not named.
+				press("k_none_in", `{"error":"failed","message":"App not found"}`)
 			} else {
 				press("k_far_in", notAllowedHere)
+				press("k_none_in", notAllowedHere)
 			}
 
 			// The hello has the right to type only over an encrypted connection,

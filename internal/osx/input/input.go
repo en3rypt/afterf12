@@ -42,7 +42,7 @@ func (realClock) Sleep(d time.Duration) { time.Sleep(d) }
 type Options struct {
 	On       func() bool            // whether the user's switch is on
 	Front    func() (App, bool)     // the app in front
-	Name     func(id string) string // an app's name for "Only in …"; "" or nil: the identifier
+	Name     func(id string) string // an app's name for "Only in …"; "" or nil: "App not found"
 	Allowed  func() bool            // whether macOS lets the program send
 	Password func() bool            // whether a password field is active
 	Held     func() bool            // whether ⌘, ⇧, ⌥ or ⌃ is held
@@ -224,9 +224,6 @@ func (s *Sender) onlyIn(id string) error {
 	name := ""
 	if s.o.Name != nil {
 		name = s.o.Name(id)
-	}
-	if name == "" {
-		name = id
 	}
 	return platform.OnlyIn(name)
 }

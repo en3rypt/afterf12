@@ -916,7 +916,10 @@ func jsonOf(v any) (string, error) {
 
 func TestPermit(t *testing.T) {
 	// An unknown kind of action is refused, also with every right.
-	for _, kind := range []string{model.ActInputKeys, model.ActInputText, "nonsense", ""} {
+	for _, kind := range []string{
+		model.ActInputKeys, model.ActInputText, // need the right to type, which full control lacks
+		"nonsense", "",
+	} {
 		wantError(t, permit(kind, model.FullControl()), model.ErrForbidden, "Not allowed on this phone")
 	}
 	// The phone handles these itself, so they need no right.

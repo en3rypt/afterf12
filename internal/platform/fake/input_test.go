@@ -98,7 +98,7 @@ func TestInputRefused(t *testing.T) {
 		{"no permission", func(f *Fake) { f.SetCanInput(false) }, "*", notAllowed, notAllowed, notAllowed},
 		{"the switch before the app", func(f *Fake) { f.SetInputOn(func() bool { return false }) }, "com.apple.TextEdit", notAllowed, notAllowed, notAllowed},
 		{"another app", func(*Fake) {}, "com.apple.TextEdit", platform.OnlyIn("TextEdit"), platform.OnlyIn("TextEdit"), nil},
-		{"an app that the fake has not", func(*Fake) {}, "com.example.other", platform.OnlyIn("com.example.other"), platform.OnlyIn("com.example.other"), nil},
+		{"an app that the fake has not", func(*Fake) {}, "com.example.other", platform.OnlyIn(""), platform.OnlyIn(""), nil},
 		{"no front app", func(f *Fake) { f.SetFront("") }, "com.apple.Notes", platform.OnlyIn("Notes"), platform.OnlyIn("Notes"), nil},
 	} {
 		f := New()
@@ -138,6 +138,21 @@ func TestInputRefused(t *testing.T) {
 	boom := errors.New("boom")
 	f.Fail("SendKeys", boom)
 	if err := f.SendKeys(ctx, "cmd+p", ""); err != boom || len(f.Calls()) != 0 || log.Len() != 0 {
+		t.Errorf("%v, calls %v, written %q", err, f.Calls(), log.String())
+	}
+}
+
+// A text that names no app is refused before the other checks, and is neither
+// recorded nor written.
+func TestInputTextWithoutApp(t *testing.T) {
+	f := New()
+	var log bytes.Buffer
+	f.NoteInput(&log)
+	f.SetCanInput(false)
+	f.SetInputOn(func() bool { return false })
+	f.Fail("SendText", errors.New("boom"))
+	if err := f.SendText(context.Background(), "x", false, ""); err != platform.ErrInputApp ||
+		len(f.Calls()) != 0 || log.Len() != 0 {
 		t.Errorf("%v, calls %v, written %q", err, f.Calls(), log.String())
 	}
 }

@@ -232,11 +232,9 @@ func TestInputErrorTexts(t *testing.T) {
 		platform.ErrInputNotAllowed, platform.ErrInputPassword, platform.ErrInputLocked, platform.ErrInputHeld,
 		platform.ErrInputStopped, platform.ErrInputNoKey, platform.ErrInputBusy, platform.ErrInputFailed,
 		platform.ErrInputKeys, platform.ErrInputText, platform.ErrInputApp, platform.ErrInputMedia,
-		platform.OnlyIn("iTerm"),
+		platform.OnlyIn("iTerm"), platform.OnlyIn(""),
 	}
 	keys := []struct{ id, method string }{{"k_in_keys", "SendKeys"}, {"k_in_text", "SendText"}, {"k_in_play", "SendMedia"}}
-	// The answer of a press holds the text word for word. Not wantError: one of
-	// the spec's texts is two sentences without a full stop at the end.
 	d := r.addPhone("Phone", model.Rights()...)
 	for _, sentinel := range all {
 		for _, key := range keys {
@@ -244,11 +242,7 @@ func TestInputErrorTexts(t *testing.T) {
 			// Each press is of a phone of its own, so that none is told it is too
 			// quick.
 			d = r.addPhone("Phone", model.Rights()...)
-			w := r.press(d, key.id)
-			want := model.ErrorResponse{Error: model.ErrFailed, Message: sentinel.Error()}
-			if got := decode[model.ErrorResponse](t, w); w.Code != http.StatusInternalServerError || got != want {
-				t.Errorf("%s: %d %+v, want %+v", key.id, w.Code, got, want)
-			}
+			wantError(t, r.press(d, key.id), http.StatusInternalServerError, model.ErrFailed, sentinel.Error())
 		}
 		wantOK(t, r.press(r.addPhone("Phone", model.Rights()...), "k_in_macro"))
 		if run := r.run(); run.Status != model.RunFailed || run.Error != sentinel.Error() {
@@ -267,6 +261,15 @@ func TestInputErrorTexts(t *testing.T) {
 	d = r.addPhone("Phone", model.Rights()...)
 	wantError(t, r.press(d, "k_in_keys"), http.StatusInternalServerError, model.ErrFailed, "Only in iTerm")
 	wantError(t, r.press(d, "k_in_text"), http.StatusInternalServerError, model.ErrFailed, "Only in TextEdit")
+	// An app this Mac doesn't have is not named.
+	r.change(func(c *model.Config) {
+		c.Profiles[0].Pages[0].Keys[0].Action.App = "com.example.none"
+		c.Profiles[0].Pages[0].Keys[1].Action.App = "com.example.none"
+	})
+	d = r.addPhone("Phone", model.Rights()...)
+	for _, key := range []string{"k_in_keys", "k_in_text"} {
+		wantError(t, r.press(d, key), http.StatusInternalServerError, model.ErrFailed, "App not found")
+	}
 }
 
 // Rule 100: nothing asks for the permission but the button in the editor.

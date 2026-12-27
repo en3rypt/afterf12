@@ -664,11 +664,8 @@ func (f *Fake) send(method, app string, line any, args ...any) error {
 	case !on || !f.canInput:
 		return platform.ErrInputNotAllowed
 	case app != "" && app != model.AnyApp && app != f.front:
-		name := app
-		if a, ok := lookup(app); ok {
-			name = a.Name
-		}
-		return platform.OnlyIn(name)
+		a, _ := lookup(app) // without a name if the fake doesn't have it
+		return platform.OnlyIn(a.Name)
 	}
 	if err := f.failures[method]; err != nil {
 		return err
@@ -687,8 +684,11 @@ func (f *Fake) SendKeys(_ context.Context, keys, app string) error {
 }
 
 // SendText records the text, whether Return would follow, and the app. Nothing
-// is typed.
+// is typed. As the real one, it refuses a text that names no app.
 func (f *Fake) SendText(_ context.Context, text string, enter bool, app string) error {
+	if app == "" {
+		return platform.ErrInputApp
+	}
 	return f.send("SendText", app, struct {
 		Text  string `json:"text"`
 		Enter bool   `json:"enter"`

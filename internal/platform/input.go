@@ -11,7 +11,7 @@ const (
 	ErrInputPassword   InputError = "A password field is active"
 	ErrInputLocked     InputError = "The Mac is locked"
 	ErrInputHeld       InputError = "A key is held on the Mac"
-	ErrInputStopped    InputError = "Stopped. Another app came forward"
+	ErrInputStopped    InputError = "Stopped: another app came forward"
 	ErrInputNoKey      InputError = "Not on this keyboard"
 	ErrInputBusy       InputError = "Still typing"
 	ErrInputFailed     InputError = "Couldn't send it"
@@ -22,8 +22,14 @@ const (
 	ErrInputMedia InputError = "Not a media key"
 )
 
-// OnlyIn means that another app is in front than the one the key names.
-func OnlyIn(name string) InputError { return InputError("Only in " + name) }
+// OnlyIn means that another app is in front than the one the key names. name is
+// "" for an app that this Mac doesn't have. The app's ID is never told.
+func OnlyIn(name string) InputError {
+	if name == "" {
+		return "App not found"
+	}
+	return InputError("Only in " + name)
+}
 
 // InputInfo is what the editor tells about the permission to send keys.
 type InputInfo struct {

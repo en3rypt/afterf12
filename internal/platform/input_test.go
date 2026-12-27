@@ -16,7 +16,7 @@ func TestInputErrorTexts(t *testing.T) {
 		{ErrInputPassword, "A password field is active"},
 		{ErrInputLocked, "The Mac is locked"},
 		{ErrInputHeld, "A key is held on the Mac"},
-		{ErrInputStopped, "Stopped. Another app came forward"},
+		{ErrInputStopped, "Stopped: another app came forward"},
 		{ErrInputNoKey, "Not on this keyboard"},
 		{ErrInputBusy, "Still typing"},
 		{ErrInputFailed, "Couldn't send it"},
@@ -25,6 +25,7 @@ func TestInputErrorTexts(t *testing.T) {
 		{ErrInputApp, "Choose where it may type"},
 		{ErrInputMedia, "Not a media key"},
 		{OnlyIn("iTerm"), "Only in iTerm"},
+		{OnlyIn(""), "App not found"},
 	} {
 		if c.err.Error() != c.text {
 			t.Errorf("%q, want %q", c.err.Error(), c.text)

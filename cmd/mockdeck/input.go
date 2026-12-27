@@ -80,7 +80,7 @@ func (m *mock) sends(app string) reply {
 	return done
 }
 
-// appName is the name of one of the mock's apps, else the ID.
+// appName is the name of one of the mock's apps, else "".
 func appName(id string) string {
 	apps, _ := fake.New().InstalledApps() // a new fake never fails
 	for _, a := range apps {
@@ -88,7 +88,7 @@ func appName(id string) string {
 			return a.Name
 		}
 	}
-	return id
+	return ""
 }
 
 // actionOf is the action of the stored key with the ID. The caller holds the

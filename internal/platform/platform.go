@@ -94,7 +94,7 @@ type Platform interface {
 	InputInfo() InputInfo
 	// The three Send functions send keys. Without the switch given to the
 	// platform, or without the permission, they send nothing and return
-	// ErrInputNotAllowed.
+	// ErrInputNotAllowed. Unsupported returns ErrUnsupported.
 	//
 	// SendKeys presses the shortcut keys, such as "cmd+shift+p". app is the only
 	// app that may be in front; "*" and "" are any.

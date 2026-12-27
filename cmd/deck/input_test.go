@@ -345,6 +345,8 @@ func TestRule104(t *testing.T) {
 		short = "ctrl+9"
 		// Neither runs or is in front, so the state doesn't name them.
 		first, second = "com.apple.TextEdit", "com.apple.dt.Xcode"
+		// No app has this ID: it neither runs nor is installed.
+		none = "com.example.MARK-no-app"
 	)
 	var fails atomic.Bool
 	g := newTyper(t, func(_ *app, ui *fake.Fake) platform.Platform { return telling{ui, &fails} },
@@ -353,6 +355,8 @@ func TestRule104(t *testing.T) {
 			"k_2": {Type: model.ActInputKeys, Keys: short, App: model.AnyApp},
 			"k_3": {Type: model.ActInputText, Text: text, App: model.AnyApp},
 			"k_4": {Type: model.ActInputText, Text: text, Enter: true, App: second},
+			"k_5": {Type: model.ActInputKeys, Keys: long, App: none},
+			"k_6": {Type: model.ActInputText, Text: text, App: none},
 		})
 	seen := []*syncBuffer{g.watch(true), g.watch(false)}
 
@@ -369,9 +373,11 @@ func TestRule104(t *testing.T) {
 	press(true, "k_2", http.StatusOK, `"ok"`)
 	press(true, "k_3", http.StatusOK, `"ok"`)
 	press(true, "k_4", http.StatusInternalServerError, `"Only in Xcode"`)
+	press(true, "k_5", http.StatusInternalServerError, `"App not found"`)
+	press(true, "k_6", http.StatusInternalServerError, `"App not found"`)
 	press(false, "k_3", http.StatusForbidden, `"Needs an encrypted connection"`)
 	fails.Store(true)
-	for _, key := range []string{"k_1", "k_2", "k_3", "k_4"} {
+	for _, key := range []string{"k_1", "k_2", "k_3", "k_4", "k_5", "k_6"} {
 		press(true, key, http.StatusInternalServerError, `"Didn't work"`)
 	}
 	fails.Store(false)
@@ -393,7 +399,7 @@ func TestRule104(t *testing.T) {
 	all := map[string]string{"an answer": strings.Join(answers, "\n"), "the log": logged,
 		"the encrypted stream": seen[0].String(), "the plain stream": seen[1].String()}
 	for where, held := range all {
-		for _, mark := range []string{text, long, short, first, second} {
+		for _, mark := range []string{text, long, short, first, second, none} {
 			if strings.Contains(held, mark) {
 				t.Errorf("%s holds %q: %s", where, mark, held)
 			}

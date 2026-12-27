@@ -753,17 +753,17 @@ func TestOneAtATime(t *testing.T) {
 }
 
 func TestErrorTexts(t *testing.T) {
-	// The app without a name is named by its identifier, and an unknown front
-	// app is not the named one.
+	// An app without a name is not found, its identifier is never told, and an
+	// unknown front app is not the named one.
 	w := newWorld()
 	w.front = ""
 	err := w.sender().Keys(t.Context(), "escape", "com.example.unnamed")
-	if err != platform.OnlyIn("com.example.unnamed") || err.Error() != "Only in com.example.unnamed" {
+	if err != platform.OnlyIn("") || err.Error() != "App not found" {
 		t.Errorf("err %v", err)
 	}
 	s := w.sender()
 	s.o.Name = nil
-	if err := s.Text(t.Context(), "x", false, iTerm); err == nil || err.Error() != "Only in "+iTerm || len(w.events) != 0 {
+	if err := s.Text(t.Context(), "x", false, iTerm); err == nil || err.Error() != "App not found" || len(w.events) != 0 {
 		t.Errorf("err %v", err)
 	}
 

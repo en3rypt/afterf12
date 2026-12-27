@@ -46,6 +46,8 @@ func New(dataDir string, inputOn func() bool) (platform.Platform, error) {
 		shortcuts: shortcutsPath,
 		sender:    input.New(input.Options{On: inputOn, Front: apps.Front, Name: appName}),
 	}
+	// Found out now: later the terminal that started the program may be gone.
+	input.Info()
 	apps.Observe(d.emit)
 	audio.Observe(func() { d.emit(platform.AudioChanged) })
 	if err := shell.RepairLoginItem(); err != nil {
