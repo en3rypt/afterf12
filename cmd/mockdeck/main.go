@@ -40,13 +40,14 @@ func main() {
 		"GitHub as the editor shows it while asked: ok, waiting, missing, signedout, failed or nogit (no git)")
 	audio := flag.String("audio", "ok", "sound of the mock's Mac: ok, muted or none (no volume control)")
 	lag := flag.Int("lag", 0, "milliseconds until /api/slide is answered")
+	story := flag.Bool("story", false, "change the sessions at set seconds, once a stream has opened, to try alerts")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex,
-		withGit(*git, *github), withAudio(*audio, *lag))
+		withGit(*git, *github), withAudio(*audio, *lag), withStory(*story))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)
@@ -146,6 +147,9 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 	}
 	servers := []*http.Server{serve(phone, m.phoneHandler()), serve(admin, m.adminHandler())}
 	go m.readTriggers(os.Stdin)
+	if m.story {
+		go m.tellStory(ctx)
+	}
 
 	select {
 	case err := <-failed:

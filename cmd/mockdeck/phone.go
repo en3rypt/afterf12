@@ -148,6 +148,7 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 			}
 			approvalsRev = approvals.Rev
 		}
+		m.streamOpened() // once the start state is out
 		select {
 		case <-r.Context().Done():
 			return

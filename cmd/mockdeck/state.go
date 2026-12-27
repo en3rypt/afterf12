@@ -88,6 +88,12 @@ type mock struct {
 	lag          time.Duration      // the -lag flag
 	seenAfter    time.Duration      // a setup is seen this long after it opens; tests shorten it
 
+	story       bool                                 // the -story flag
+	storySecond time.Duration                        // one second of the story; tests shorten it
+	storyAfter  func(time.Duration) <-chan time.Time // time.After; tests pace the story with it
+	opened      chan struct{}                        // closed when the first stream has opened
+	openedOnce  sync.Once
+
 	mu          sync.Mutex
 	gen         int                      // changes on reset, so that older timers do nothing
 	shown       model.Layout             // what the phones show of config
@@ -131,6 +137,7 @@ func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		gitStart: "busy", githubStart: "ok", audioStart: "ok",
+		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.reset()
 	return m
@@ -190,6 +197,17 @@ func (m *mock) reset() {
 	m.resetCodex()
 	m.repos = gitSessions(m.gitStart, now)
 	m.downUntil = time.Time{}
+}
+
+// startOver returns to the start state, as trigger 0 does. The caller holds the
+// lock and publishes.
+func (m *mock) startOver() {
+	// Streams of a phone whose rights go back end, as after a change.
+	before := m.mayOf(pairedPhone)
+	m.reset()
+	if !slices.Equal(before, m.mayOf(pairedPhone)) {
+		m.closeStreams(pairedPhone)
+	}
 }
 
 // relayout builds the layout of the configuration as the program does, and
@@ -475,12 +493,7 @@ func (m *mock) trigger(digit string) bool {
 	defer m.mu.Unlock()
 	switch digit {
 	case "0":
-		// Streams of a phone whose rights go back end, as after a change.
-		before := m.mayOf(pairedPhone)
-		m.reset()
-		if !slices.Equal(before, m.mayOf(pairedPhone)) {
-			m.closeStreams(pairedPhone)
-		}
+		m.startOver()
 		m.publish(true, true)
 	case "1":
 		m.inject(m.fx.tools, &m.toolNext, "")
