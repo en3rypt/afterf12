@@ -320,9 +320,13 @@ func replies(a model.Approval, input json.RawMessage, questionTexts []asked, rul
 		},
 		Deny: func(message string, stop bool) []byte {
 			if message == "" {
-				message = "Denied from phone"
-				if plan {
+				switch a.Kind {
+				case model.KindPlan:
 					message = "Keep planning"
+				case model.KindQuestion:
+					message = "The user skipped this question"
+				default:
+					message = "Denied from phone"
 				}
 			}
 			return denyReply(message, stop)

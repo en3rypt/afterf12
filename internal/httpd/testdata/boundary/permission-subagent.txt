@@ -171,29 +171,13 @@ hook is told: 200 "application/json"
 approvals sent: []
 sessions sent: as in "allow", after
 
-=== deny with a message
+=== a denial with a text of its own
 --- held
 approvals sent: as in "give back", held
 sessions sent: as in "give back", held
 phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","message":"Use \u003cpnpm\u003e \u0026 \"nothing else\"\nThanks"}
-phone is told: 200 {"status":"ok"}
-hook is told: 200 "application/json"
-{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Use <pnpm> & \"nothing else\"\nThanks","interrupt":false}}}
---- after
-approvals sent: []
-sessions sent: as in "allow", after
-
-=== deny with a long message
---- held
-approvals sent: as in "give back", held
-sessions sent: as in "give back", held
-phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","message":"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}
-phone is told: 200 {"status":"ok"}
-hook is told: 200 "application/json"
-{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","interrupt":false}}}
---- after
-approvals sent: []
-sessions sent: as in "allow", after
+phone is told: 400 {"error":"invalid","message":"The request isn't valid"}
+still held
 
 === deny and stop
 --- held
@@ -203,18 +187,6 @@ phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","interrupt":true
 phone is told: 200 {"status":"ok"}
 hook is told: 200 "application/json"
 {"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from phone","interrupt":true}}}
---- after
-approvals sent: []
-sessions sent: as in "allow", after
-
-=== deny and stop with a message
---- held
-approvals sent: as in "give back", held
-sessions sent: as in "give back", held
-phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","interrupt":true,"message":"Stop there"}
-phone is told: 200 {"status":"ok"}
-hook is told: 200 "application/json"
-{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Stop there","interrupt":true}}}
 --- after
 approvals sent: []
 sessions sent: as in "allow", after

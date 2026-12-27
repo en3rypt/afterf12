@@ -1090,6 +1090,34 @@ func TestDenyMessageCut(t *testing.T) {
 	})
 }
 
+// Without a text of the Mac's, what Claude is told says what was asked.
+func TestDenyTextOfAQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		want := `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"The user skipped this question","interrupt":false}}}`
+		c, a := h.holdRequest(fixture(t, "permission-question"))
+		h.decide(a.ID, model.Decision{Choice: "deny"})
+		if got := c.reply(t); got != want {
+			t.Errorf("skipped\n got %s\nwant %s", got, want)
+		}
+
+		want = strings.Replace(want, `"interrupt":false`, `"interrupt":true`, 1)
+		c, a = h.holdRequest(fixture(t, "permission-question"))
+		h.decide(a.ID, model.Decision{Choice: "deny", Interrupt: true})
+		if got := c.reply(t); got != want {
+			t.Errorf("skipped and stopped\n got %s\nwant %s", got, want)
+		}
+
+		c, _ = h.holdRequest(fixture(t, "permission-question"))
+		if !h.b.RequestStop(session) {
+			t.Fatal("not immediate")
+		}
+		if got := c.reply(t); got != want {
+			t.Errorf("stopped\n got %s\nwant %s", got, want)
+		}
+	})
+}
+
 func TestStopFlow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)

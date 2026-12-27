@@ -62,7 +62,7 @@ type Decision struct {
 	Choice     string            `json:"decision"` // allow | always | deny | answer | release
 	Held       bool              `json:"held"`
 	Interrupt  bool              `json:"interrupt,omitempty"`
-	Message    string            `json:"message,omitempty"`    // deny only, at most 500 characters
+	Message    string            `json:"-"`                    // set on the Mac only
 	Suggestion *int              `json:"suggestion,omitempty"` // AlwaysChoice.Index
 	Answers    map[string]string `json:"answers,omitempty"`
 }

@@ -624,10 +624,12 @@ func TestRule09(t *testing.T) {
 	}
 }
 
+// jsonNames lists the members a JSON value of type t can have. A field tagged
+// "-" is none: it is neither read nor written.
 func jsonNames(t reflect.Type) []string {
 	var names []string
 	for _, field := range reflect.VisibleFields(t) {
-		if field.Anonymous {
+		if field.Anonymous || field.Tag.Get("json") == "-" {
 			continue
 		}
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
@@ -648,7 +650,7 @@ func TestRule10(t *testing.T) {
 		{model.PairRequest{}, "name pairId"},
 		{model.PressRequest{}, "held keyId rid"},
 		{model.SlideRequest{}, "keyId rid value"},
-		{model.ApprovalRequest{}, "answers decision held id interrupt message rid suggestion"},
+		{model.ApprovalRequest{}, "answers decision held id interrupt rid suggestion"},
 		{model.SessionRequest{}, "held op promptId rid sessionId"},
 		{model.CancelRequest{}, "rid runId"},
 		{model.UnpairRequest{}, "rid"},

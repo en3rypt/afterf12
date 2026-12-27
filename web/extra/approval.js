@@ -45,7 +45,6 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
       question: ['Answer sent', 'Skipped', 'Stop Claude', 'Stopped'],
       plan: ['Plan approved', 'Sent back', 'Stop Claude', 'Stopped'],
     }[item.kind] ?? ['Approved', 'Denied', 'Deny and stop', 'Denied and stopped'];
-    const why = question ? { message: 'The user skipped this question' } : {};
     const detach = [];
     const picked = new Set();
     let seen = false; // the body has been shown to its end
@@ -154,8 +153,8 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
 
     const deny = { question: 'Skip', plan: 'Keep planning' }[item.kind] ?? 'Deny';
     const no = button({ class: 'ap-no' }, {
-      onTap: () => send(refused, 'deny', why),
-      onHold: item.stop && (() => held(stopped, 'deny', { interrupt: true, ...why })),
+      onTap: () => send(refused, 'deny'),
+      onHold: item.stop && (() => held(stopped, 'deny', { interrupt: true })),
     }, deny);
     // 300 ms into a hold the button says what the hold will do.
     const watch = new MutationObserver(() => {

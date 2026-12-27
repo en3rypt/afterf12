@@ -423,8 +423,7 @@ func TestCodexAnswers(t *testing.T) {
 		{"permission-bash", "allow", `,"held":true`, "Run a command", model.BodyCommand, codexAllow},
 		{"permission-bash", "deny", "", "Run a command", model.BodyCommand, codexDeny},
 		{"permission-patch", "allow", `,"held":true`, "Change files", model.BodyDiff, codexAllow},
-		{"permission-patch", "deny", `,"message":"Use <pnpm> & \"that\"\nThanks"`, "Change files", model.BodyDiff,
-			codexDenyStart + `"Use <pnpm> & \"that\"\nThanks"}}}`},
+		{"permission-patch", "deny", "", "Change files", model.BodyDiff, codexDeny},
 		{"permission-mcp", "release", "", "Use github: create_issue", model.BodyJSON, ""},
 	} {
 		hook := p.ask(request, p.codexHook(c.file, nil), 1)
@@ -505,7 +504,6 @@ func TestRule50(t *testing.T) {
 		{"always", `,"held":true,"suggestion":0`},
 		{"always", `,"held":true`},
 		{"deny", `,"interrupt":true`},
-		{"deny", `,"interrupt":true,"message":"Stop there"`},
 		{"answer", `,"held":true,"answers":{"Which?":"This"}`},
 	} {
 		code, e := p.decide(d, a.ID, c.decision, c.rest)
@@ -590,7 +588,12 @@ func TestCodexLog(t *testing.T) {
 	p.event("/hook/v1/codex/UserPromptSubmit", p.codexHook("prompt-submit", map[string]any{"prompt": prompt}))
 	hook := p.ask("/hook/v1/codex/PermissionRequest", p.codexHook("permission-bash", map[string]any{
 		"tool_input": map[string]any{"command": command, "description": reason}}), 1)
-	if code, e := p.decide(d, p.pendingItems()[0].ID, "deny", `,"message":"denial-marker"`); code != http.StatusOK {
+	id := p.pendingItems()[0].ID
+	// A denial with a text of its own is refused, and the text isn't logged.
+	if code, e := p.decide(d, id, "deny", `,"message":"denial-marker"`); code != http.StatusBadRequest || e.Error != model.ErrInvalid {
+		t.Errorf("deny with a text: %d %+v", code, e)
+	}
+	if code, e := p.decide(d, id, "deny", ""); code != http.StatusOK {
 		t.Fatalf("deny: %d %+v", code, e)
 	}
 	p.reply(hook)

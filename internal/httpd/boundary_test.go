@@ -807,10 +807,10 @@ func boundaryPermission(t *testing.T, f *boundaryFile, name string) {
 	}
 
 	answered("deny", map[string]any{"decision": "deny"})
-	answered("deny with a message", map[string]any{"decision": "deny", "message": "Use <pnpm> & \"nothing else\"\nThanks"})
-	answered("deny with a long message", map[string]any{"decision": "deny", "message": strings.Repeat("é", maxBoundaryMessage+1)})
+	f.add(t, "a denial with a text of its own", model.HoldHandoff, asked(func(b *boundary, c *boundaryCall, a model.Approval) {
+		refused(b, c, a, map[string]any{"decision": "deny", "message": "Use <pnpm> & \"nothing else\"\nThanks"})
+	}))
 	answered("deny and stop", map[string]any{"decision": "deny", "interrupt": true})
-	answered("deny and stop with a message", map[string]any{"decision": "deny", "interrupt": true, "message": "Stop there"})
 
 	f.add(t, "answers that are refused", model.HoldHandoff, asked(func(b *boundary, c *boundaryCall, a model.Approval) {
 		wrong := []map[string]any{
@@ -874,9 +874,6 @@ func boundaryPermission(t *testing.T, f *boundaryFile, name string) {
 		b.snapshot("the phone returns", 0)
 	})
 }
-
-// maxBoundaryMessage is the longest deny message that is kept today.
-const maxBoundaryMessage = 500
 
 // boundaryEvent records the reply to one hook test file that asks for nothing,
 // and what it does to the sessions and to held requests, in each situation where
