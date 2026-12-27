@@ -12,8 +12,8 @@ export function button(kind, label, handlers, ...more) {
 }
 
 // A button that acts only after a hold.
-export function holdButton(kind, label, onHold) {
-  return button(`${kind} hold`, label, { onHold }, el('span', { class: 'fill' }));
+export function holdButton(kind, label, onHold, onEarly) {
+  return button(`${kind} hold`, label, { onHold, onEarly }, el('span', { class: 'fill' }));
 }
 
 // Puts the panel into root; destroy also drops its timers.
@@ -23,7 +23,11 @@ export function panel(root, ...kids) {
   root.append(node);
   return {
     node,
-    later: (fn, ms) => timers.push(setTimeout(fn, ms)),
+    later(fn, ms) {
+      const timer = setTimeout(fn, ms);
+      timers.push(timer);
+      return timer;
+    },
     destroy() {
       timers.forEach(clearTimeout);
       node.remove();
@@ -31,12 +35,21 @@ export function panel(root, ...kids) {
   };
 }
 
-// Shows a failure in place of the label for 3 s.
-export function complain(own, node, message) {
+const said = new WeakMap(); // for a node with a message: its label and the timer
+
+// Shows a message in place of the label, for 3 s unless told otherwise.
+export function say(own, node, message, ms = 3000) {
   const label = node.firstChild;
-  const before = label.textContent;
+  const { word, timer } = said.get(node) ?? { word: label.textContent };
+  clearTimeout(timer);
   label.textContent = message;
-  own.later(() => { label.textContent = before; }, 3000);
+  said.set(node, {
+    word,
+    timer: own.later(() => {
+      label.textContent = word;
+      said.delete(node);
+    }, ms),
+  });
 }
 
 export function mountHelp(root, { retry, close }) {

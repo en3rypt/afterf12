@@ -16,6 +16,7 @@ export function mountApproval(root, {
   items, reasons, act, close, now, buzz,
 }) {
   let list = items;
+  let texts = reasons; // the stored reasons, as last heard
   let view = null; // what is shown: {item, count, sending}
   let drop = () => {}; // frees the listeners and timers of the view
   let after; // from a result to the next item
@@ -53,6 +54,7 @@ export function mountApproval(root, {
     let keep;
     let swap;
     let guard;
+    let why = false; // the reasons have the screen
 
     const press = (node, handlers) => {
       detach.push(attachPress(node, handlers));
@@ -63,6 +65,12 @@ export function mountApproval(root, {
       const node = el('button', { type: 'button', ...attrs }, kids);
       const enabled = () => !node.disabled && !ap.hasAttribute('data-guard') && test(node);
       return press(node, { ...handlers, enabled });
+    };
+    // What lies under the finger has changed: every answer is deaf for 400 ms.
+    const hush = () => {
+      clearTimeout(guard);
+      ap.dataset.guard = 'moved';
+      guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
     };
     // Approving waits for the end of the body; "Next" waits for a choice.
     const sync = () => ap.querySelectorAll('button:not(.ap-back)').forEach((node) => {
@@ -122,7 +130,7 @@ export function mountApproval(root, {
     const whole = (node) => {
       const a = node.getBoundingClientRect();
       const b = extra.getBoundingClientRect();
-      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+      return a.top >= b.top - 1 && a.bottom <= b.bottom - rest.offsetHeight + 1;
     };
     // A tap on a partly hidden one brings it into view.
     function always(rule) {
@@ -138,8 +146,10 @@ export function mountApproval(root, {
       return node;
     }
 
-    const back = press(el('button', { class: 'ap-back', type: 'button', 'aria-label': 'Back' }, symbol('back', 24)),
-      { onTap: close });
+    const back = press(el('button', { class: 'ap-back', type: 'button', 'aria-label': 'Back' }, symbol('back', 24)), {
+      enabled: () => ap.dataset.guard !== 'moved',
+      onTap: () => (why ? turn(false) : close()),
+    });
     const count = el('span', { class: 'ap-count' });
     const body = el('div', { class: 'ap-body', tabindex: '0', 'data-body': item.bodyKind }, asked ? choices() : item.body.split('\n')
       .map((line) => {
@@ -147,27 +157,25 @@ export function mountApproval(root, {
         return el('div', { class: 'ln', 'data-t': type }, type === 'path' ? line.slice(2) : line);
       }));
     const more = press(el('div', { class: 'ap-more', hidden: true }), {
-      onTap: () => body.scrollBy(0, body.clientHeight),
+      onTap: () => {
+        hush();
+        body.scrollBy(0, body.clientHeight);
+      },
     });
     const note = el('p', { class: 'ap-note', role: 'status' }, long);
-    // The reasons take the place of the other choices until one is tapped.
-    function offer() {
-      ap.toggleAttribute('data-guard', true);
-      guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
-      extra.replaceChildren(
-        ...reasons.map(({ id, text }) => button({}, {
-          onTap: () => send('Denied with your reason', 'deny', { reasonId: id }),
-        }, text)),
-        button({}, { onTap: () => { extra.replaceChildren(...usual); sync(); } }, 'Back'));
-      sync();
-    }
-    const usual = [
-      ...(item.truncated ? [] : item.always.map(always)),
-      reasons.length > 0 && !question && button({ class: 'ap-why' }, { onTap: offer },
-        item.kind === 'plan' ? 'Keep planning, with a reason' : 'Deny with a reason'),
-      button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer'),
-    ].filter(Boolean);
-    const extra = el('div', { class: 'ap-extra' }, usual);
+    const rules = item.truncated ? [] : item.always.map(always);
+    const because = item.kind === 'plan' ? 'Keep planning, with a reason' : 'Deny with a reason';
+    const ask = button({ class: 'ap-why' }, { onTap: () => turn(true) }, because);
+    const desk = button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer');
+    // Says that the list goes on, while it does.
+    const rest = press(el('div', { class: 'ap-more', hidden: true }), {
+      onTap: () => {
+        hush();
+        extra.scrollBy(0, extra.clientHeight - rest.offsetHeight);
+      },
+    });
+    const extra = el('div', { class: 'ap-extra' });
+    const title = el('h1', {}, item.title);
 
     const deny = { question: 'Skip', plan: 'Keep planning' }[item.kind] ?? 'Deny';
     const no = button({ class: 'ap-no' }, {
@@ -202,11 +210,46 @@ export function mountApproval(root, {
     const where = `${item.project} · ${item.cwd.replace(/^\/Users\/[^/]+/, '~')}`;
     const ap = el('article', { class: 'ap', 'data-kind': item.kind, 'data-tier': item.tier, 'data-guard': !step },
       el('header', { class: 'ap-top' }, back, el('span', { class: 'ap-name' }, item.session), count),
-      el('h1', {}, item.title),
+      title,
       el('p', { class: 'ap-where' }, where, item.agent ? [el('br'), `Asked by the ${item.agent} agent`] : null),
       el('p', { class: 'ap-reason', hidden: !item.reason }, `${item.source === 'codex' ? 'Codex' : 'Claude'} says: ${item.reason}`),
       body, more, note, extra,
       el('footer', {}, no, yes));
+
+    // Fills the list: the usual choices, or the reasons, which get the screen.
+    const fixed = detach.length; // what comes after belongs to the shown reasons
+    function fill() {
+      const has = texts.length > 0 && !question;
+      why &&= has;
+      detach.splice(fixed).forEach((off) => off());
+      ap.toggleAttribute('data-reasons', has);
+      ap.toggleAttribute('data-why', why);
+      title.textContent = why ? because : item.title;
+      const usual = has ? [ask, desk, ...rules] : [...rules, desk];
+      extra.replaceChildren(...(why ? texts.map(({ id, text }) => button({}, {
+        onTap: () => send('Denied with your reason', 'deny', { reasonId: id }),
+      }, text)) : usual), rest);
+      extra.scrollTop = 0;
+      sync();
+      reach();
+    }
+    function turn(on) {
+      why = on;
+      hush();
+      fill();
+    }
+    // Shows the bar while a choice lies below it. Without reasons there is none.
+    function reach() {
+      const bar = rest.hidden ? 0 : rest.offsetHeight + 8; // with the gap above it
+      const below = extra.scrollHeight - extra.clientHeight - extra.scrollTop - bar;
+      rest.hidden = !ap.hasAttribute('data-reasons') || below <= 4;
+      if (rest.hidden) return;
+      const end = extra.getBoundingClientRect().bottom - rest.offsetHeight + 1;
+      const n = [...extra.querySelectorAll('button')]
+        .filter((node) => node.getBoundingClientRect().bottom > end).length;
+      rest.textContent = `${n} more ${why ? 'reason' : 'choice'}${n === 1 ? '' : 's'}`;
+    }
+    extra.addEventListener('scroll', reach, { passive: true });
 
     // Seen once the body does not overflow or is within 4 px of its end.
     function measure() {
@@ -222,18 +265,23 @@ export function mountApproval(root, {
       more.textContent = `${lines} more ${lines === 1 ? 'line' : 'lines'}`;
     }
     body.addEventListener('scroll', measure, { passive: true });
-    const sizes = new ResizeObserver(measure);
+    const sizes = new ResizeObserver(() => {
+      measure();
+      reach();
+    });
 
     me.count = () => {
       const { length } = waiting();
       count.textContent = length > 1 ? `${place() + 1} of ${length}` : '';
     };
+    me.refill = () => turn(why);
     view = me;
     root.replaceChildren(ap);
     guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
-    sync();
+    fill();
     measure();
     sizes.observe(body);
+    sizes.observe(extra);
     me.count();
 
     drop = () => {
@@ -248,8 +296,11 @@ export function mountApproval(root, {
   next();
   return {
     update(value) {
-      list = value;
+      const same = JSON.stringify(texts) === JSON.stringify(value.reasons);
+      list = value.items;
+      texts = value.reasons;
       if (!view) return;
+      if (!same) view.refill();
       // While an answer is on its way, its reply says what happened.
       if (place() >= 0) view.count();
       else if (!view.sending) elsewhere();

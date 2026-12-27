@@ -167,12 +167,13 @@ function start(device) {
 
   // The chosen item comes first.
   const ordered = (first) => [...data.approvals.items].sort((a, b) => (b.id === first) - (a.id === first));
+  const asked = (first) => ({ items: ordered(first), reasons: data.approvals.reasons ?? [] });
 
   function openApproval(id) {
     if (approval) return;
     approval = { first: id };
     approval.layer = openLayer('screen', lazy('approval', (module, box, close) => module.mountApproval(box, {
-      items: ordered(id), reasons: data.approvals.reasons ?? [], act: net.act, close, now: net.now, buzz,
+      ...asked(id), act: net.act, close, now: net.now, buzz,
     })));
   }
 
@@ -306,7 +307,7 @@ function start(device) {
     known = new Set(items.map((a) => a.id));
     if (approval) {
       // Without the right the list is empty, which says nothing about the request.
-      if (can('approve')) approval.layer.handle.update(ordered(approval.first));
+      if (can('approve')) approval.layer.handle.update(asked(approval.first));
     } else if (fresh && items.length && (!layers.length || layers.at(-1) === offered)
       && !document.hidden) {
       openApproval(items[0].id);

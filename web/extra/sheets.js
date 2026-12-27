@@ -1,7 +1,7 @@
 // The sheets opened by a tap: profiles, session chooser, output, home screen,
 // certificate setup.
 
-import { button, complain, holdButton, panel } from '/s/phone/panels.js';
+import { button, holdButton, panel, say } from '/s/phone/panels.js';
 import { SECURE } from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
 import { b64uEncode } from '/s/shared/sign.js';
@@ -27,7 +27,7 @@ export function mountProfiles(root, {
     }, value);
   });
   const leave = holdButton('row', 'Disconnect this phone',
-    () => disconnect().catch((error) => complain(own, leave, error.message)));
+    () => disconnect().catch((error) => say(own, leave, error.message)));
   const own = panel(root,
     choice(null, 'Follow the front app'),
     profiles.map((p) => choice(p.id, p.name)),
@@ -45,16 +45,16 @@ export function mountChooser(root, {
   sessions, send, follow, close, buzz,
 }) {
   let busy = false;
-  const rows = sessions.map((session) => {
+  const row = (session) => {
     const run = async () => {
       busy = true;
       try {
         const reply = await (session.canFollow ? follow : send)(session);
-        node.firstChild.textContent = reply.message || (session.canFollow ? 'Sent' : 'Copied');
+        say(own, node, reply.message || (session.canFollow ? 'Sent' : 'Copied'));
         own.later(close, 1200);
       } catch (error) {
         busy = false;
-        complain(own, node, error.message);
+        say(own, node, error.message);
       }
     };
     const node = session.canFollow
@@ -62,15 +62,21 @@ export function mountChooser(root, {
         if (busy) return;
         buzz('hold');
         run();
+      }, () => {
+        if (!busy) say(own, node, 'Hold to send', 1200);
       })
       : button('row', session.name, { enabled: () => !busy, onTap: run });
     node.append(el('span', { class: 'dim' }, session.project));
     return node;
-  });
+  };
+  const note = (text) => el('p', { class: 'note' }, text);
+  const waits = sessions.filter((s) => s.canFollow);
+  const others = sessions.filter((s) => !s.canFollow);
   const own = panel(root,
-    sessions.some((s) => s.canFollow)
-      && el('p', { class: 'note' }, 'Hold to send. The others get it on the clipboard.'),
-    rows.length ? rows : el('p', { class: 'note' }, 'No sessions'));
+    waits.length > 0 && [note('Hold to send. Claude starts at once.'), waits.map(row)],
+    waits.length > 0 && others.length > 0 && note('Tap to copy. Paste it in the session.'),
+    others.map(row),
+    !sessions.length && note('No sessions'));
   return own;
 }
 

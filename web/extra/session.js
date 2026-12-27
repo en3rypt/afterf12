@@ -63,7 +63,7 @@ export function mountSession(root, {
     return item.node;
   });
   const sent = []; // the rows of sends
-  const sends = list('Hold a prompt to send it. Claude starts at once.', ({ id, name }) => {
+  const sends = list('Hold to send. Claude starts at once.', ({ id, name }) => {
     const item = row(name, {
       onHold: () => {
         buzz('hold');
