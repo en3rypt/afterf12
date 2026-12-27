@@ -123,6 +123,8 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.api(w, r, ip, connection(private, own), encrypted(r, private))
 	case path == "/ping" && r.Method == http.MethodGet:
 		p.ping(w, r, private)
+	case path == workerPath:
+		p.worker(w, r, encrypted(r, private))
 	case strings.HasPrefix(path, iconPrefix):
 		p.d.Icons.ServeHTTP(w, r)
 	default:
@@ -232,7 +234,7 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 	get := r.Method == http.MethodGet
 	// The stream reads the rights itself, once a change of them would close it.
 	if get && r.URL.Path == "/api/events" {
-		p.events(w, r, device)
+		p.events(w, r, device, secret)
 		return
 	}
 	// Read once, so that every check of this request agrees.
@@ -256,6 +258,12 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 		p.act(w, r, by, body, strict(p.cancel))
 	case post && r.URL.Path == "/api/unpair":
 		p.act(w, r, by, body, strict(p.unpair))
+	case post && r.URL.Path == "/api/push":
+		p.act(w, r, by, body, strict(p.signUp(secret)))
+	case post && r.URL.Path == "/api/push/off":
+		p.act(w, r, by, body, strict(p.signOff))
+	case post && r.URL.Path == "/api/push/test":
+		p.act(w, r, by, body, strict(p.testMessage))
 	default:
 		writeError(w, model.ErrNotFound, msgNotFound)
 	}
@@ -387,6 +395,7 @@ func (p *phone) unpair(_ context.Context, by caller, _ model.UnpairRequest) (any
 		return nil, err
 	}
 	p.d.Hub.Kick(by.device)
+	p.d.pushChanged() // its registration went with it
 	p.log.Info("phone unpaired", "device", by.device)
 	return done, nil
 }

@@ -24,8 +24,8 @@ func frame(event string, data []byte) []byte {
 	return []byte("event: " + event + "\ndata: " + string(data) + "\n\n")
 }
 
-// events keeps a phone's live stream open.
-func (p *phone) events(w http.ResponseWriter, r *http.Request, device string) {
+// events keeps a phone's live stream open. secret says that it is encrypted.
+func (p *phone) events(w http.ResponseWriter, r *http.Request, device string, secret bool) {
 	sub, err := p.d.Hub.Subscribe(device)
 	if err != nil {
 		status, body := encodeReply(p.log, nil, err)
@@ -62,8 +62,17 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string) {
 		return control.Flush() == nil
 	}
 
-	hello, err := json.Marshal(p.hello(devices[i]))
-	if err != nil || !send(frame(model.EvHello, hello)) {
+	var key string // the Push of the latest hello
+	greet := func(d model.Device) bool {
+		hello := p.hello(d, secret)
+		key = hello.Push
+		data, err := json.Marshal(hello)
+		return err == nil && send(frame(model.EvHello, data))
+	}
+	// Taken before the hello and the first list are sent, so that no save is
+	// missed.
+	saved := p.saves.next()
+	if !greet(devices[i]) {
 		return
 	}
 	var list []byte                      // the hub's latest list of requests
@@ -86,12 +95,19 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string) {
 		}
 		return send(frame(model.EvApprovals, data))
 	}
-	// Taken before the first list is sent, so that no save is missed.
-	saved := p.saves.next()
 	beat := time.Now().Add(heartbeat)
 	for {
 		if saved.Err() != nil {
 			saved = p.saves.next()
+			// The switch of the notifications changes what the hello says, so it
+			// is told anew.
+			if key != p.pushKey(secret) {
+				devices := p.d.Store.Devices()
+				i := slices.IndexFunc(devices, func(d model.Device) bool { return d.ID == device })
+				if i < 0 || !greet(devices[i]) {
+					return
+				}
+			}
 			// Changed reasons send the list again.
 			if list != nil && mayApprove() && !slices.Equal(reasons, p.reasons()) && !sendList() {
 				return
@@ -211,12 +227,13 @@ func (s *saves) saved() {
 	}
 }
 
-func (p *phone) hello(device model.Device) model.Hello {
+func (p *phone) hello(device model.Device, secret bool) model.Hello {
 	host := strings.TrimSuffix(p.d.Platform.Hostname(), ".local")
 	if host == "" {
 		host = "your computer"
 	}
 	config, _ := p.d.Store.Config()
+	key := p.pushKey(secret)
 	return model.Hello{
 		Inst:      p.d.Store.Inst(),
 		Name:      brand.Name,
@@ -226,5 +243,7 @@ func (p *phone) hello(device model.Device) model.Hello {
 		Now:       model.Ms(time.Now()),
 		Device:    model.HelloDevice{ID: device.ID, Name: device.Name, May: p.d.Store.May(device.ID)},
 		KeepAwake: config.Settings.KeepAwake,
+		Push:      key,
+		Pushed:    key != "" && p.d.signedUp(device.ID),
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -42,6 +44,7 @@ type options struct {
 	codexHome                  string
 	tailscale                  string
 	git, gh                    string
+	pushHost                   string // the tests' stand-in for the push services
 }
 
 var errUsage = errors.New("wrong usage")
@@ -69,6 +72,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	f.StringVar(&o.tailscale, "tailscale", "", "tailscale program")
 	f.StringVar(&o.git, "git", "", "git program")
 	f.StringVar(&o.gh, "gh", "", "gh program")
+	f.StringVar(&o.pushHost, "push-host", "", "stand-in for the push services, as 127.0.0.1:port (needs -fake)")
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
@@ -89,6 +93,10 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		return fail("-claude-settings needs -dev")
 	case o.codexHome != "" && !o.dev:
 		return fail("-codex-home needs -dev")
+	case o.pushHost != "" && !o.fake:
+		return fail("-push-host needs -fake")
+	case o.pushHost != "" && !loopbackPort(o.pushHost):
+		return fail("-push-host is 127.0.0.1:<port>")
 	}
 	o.lan = lan == "on"
 	// A command runs in another folder, so a path must not depend on this one.
@@ -103,6 +111,13 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		*path = abs
 	}
 	return o, nil
+}
+
+// loopbackPort reports whether address is 127.0.0.1 with a port.
+func loopbackPort(address string) bool {
+	port, found := strings.CutPrefix(address, loopback+":")
+	n, err := strconv.ParseUint(port, 10, 16)
+	return found && err == nil && n > 0 && strconv.FormatUint(n, 10) == port
 }
 
 // folders returns the data folder and the cache folder. A data folder given by

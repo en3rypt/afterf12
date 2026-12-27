@@ -88,6 +88,7 @@ type mock struct {
 	gitStart     string             // the -git flag; a reset returns to it
 	githubStart  string             // the -github flag
 	audioStart   string             // the -audio flag; a reset returns to it
+	pushStart    string             // the -push flag; a reset returns to it
 	lag          time.Duration      // the -lag flag
 	usageStart   string             // the -usage flag; a reset returns to it
 	wrapStart    string             // the -wrap flag; a reset returns to it
@@ -128,6 +129,7 @@ type mock struct {
 	switching   bool   // the private connection is being switched
 	own         ownMock
 	codex       codexMock
+	push        pushMock
 	usage       usageMock
 	script      scriptMock
 	repos       map[string]gitSession // by session ID
@@ -154,7 +156,7 @@ type subscriber struct {
 func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
-		gitStart: "busy", githubStart: "ok", audioStart: "ok",
+		gitStart: "busy", githubStart: "ok", audioStart: "ok", pushStart: "off",
 		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
 		scriptStart: "ok", tapRun: scriptTap, slowRun: scriptSlow,
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
@@ -217,6 +219,7 @@ func (m *mock) reset() {
 	m.private, m.switching = m.privateStart, false
 	m.resetOwn()
 	m.resetCodex()
+	m.resetPush(now)
 	m.resetUsage(now)
 	m.resetTalk()
 	m.resetFollow()
@@ -542,6 +545,10 @@ func (m *mock) trigger(digit string) bool {
 		}
 	case "7":
 		m.moreTalk()
+	case "8": // the Mac forgets the registrations for notifications
+		m.push.phones = nil
+	case "9": // and has a new key, as after its switch was off while no deck saw it
+		m.push.key = newPushKey()
 	default:
 		return false
 	}

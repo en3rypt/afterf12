@@ -178,4 +178,5 @@ func (m *mock) followSwitches(old model.Settings) {
 	if old.Usage.Codex && !set.Usage.Codex {
 		m.dropUsage(model.SourceCodex)
 	}
+	m.followPush(old)
 }

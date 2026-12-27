@@ -40,6 +40,9 @@ var phoneAPI = []struct{ method, path, body string }{
 	{"POST", "/api/session", `{"rid":"c","sessionId":"x","op":"jump","held":false}`},
 	{"POST", "/api/run/cancel", `{"rid":"d","runId":"x"}`},
 	{"POST", "/api/unpair", `{"rid":"e"}`},
+	{"POST", "/api/push", `{"rid":"g","endpoint":"x","p256dh":"x","auth":"x","done":false}`},
+	{"POST", "/api/push/off", `{"rid":"h"}`},
+	{"POST", "/api/push/test", `{"rid":"i"}`},
 }
 
 var adminAPI = []struct{ method, path string }{
@@ -58,6 +61,7 @@ var adminAPI = []struct{ method, path string }{
 	{"GET", "/admin/git"},
 	{"GET", "/admin/usage"}, {"POST", "/admin/usage/plan"}, {"POST", "/admin/usage/install"},
 	{"POST", "/admin/usage/uninstall"},
+	{"GET", "/admin/push"}, {"POST", "/admin/push/test"},
 }
 
 // Rule 1: the LAN port serves no admin or hook route.
@@ -654,6 +658,7 @@ func TestRule10(t *testing.T) {
 		{model.SessionRequest{}, "held op promptId rid sessionId"},
 		{model.CancelRequest{}, "rid runId"},
 		{model.UnpairRequest{}, "rid"},
+		{model.PushRequest{}, "auth done endpoint p256dh rid"},
 	} {
 		if got := strings.Join(jsonNames(reflect.TypeOf(tt.request)), " "); got != tt.fields {
 			t.Errorf("%T has the fields %q, want %q", tt.request, got, tt.fields)
@@ -663,6 +668,7 @@ func TestRule10(t *testing.T) {
 	r := newRig(t)
 	d := r.addDevice("iPhone")
 	for i, extra := range []string{`"command":"ls"`, `"path":"/etc"`, `"url":"http://a"`, `"script":"x"`} {
+		r.phone.rate.times = nil // more requests than one phone may send in a second
 		for _, route := range phoneAPI {
 			if route.method != "POST" || route.path == "/api/pair" {
 				continue

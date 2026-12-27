@@ -95,6 +95,7 @@ type privateConn struct {
 	log       *slog.Logger
 	ctx       context.Context // the program's; a change ends with it
 	workers   *sync.WaitGroup // the program's
+	removed   func()          // follows the removal of the phones; may be nil
 
 	// mu holds one value while a look or a change is under way. It is a channel
 	// so that a look can give up waiting.
@@ -440,7 +441,7 @@ func (p *privateConn) switchTo(name string) string {
 }
 
 // removal removes the paired phones.
-func (p *privateConn) removal() removal { return removal{p.store, p.hub, p.log} }
+func (p *privateConn) removal() removal { return removal{p.store, p.hub, p.log, p.removed} }
 
 // record notes the rule that is about to be set, so that it is never forgotten.
 func (p *privateConn) record(name string, port int) bool {

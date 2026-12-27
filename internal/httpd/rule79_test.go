@@ -216,6 +216,16 @@ func TestRule79(t *testing.T) {
 		{"/api/unpair", model.UnpairRequest{}, func(rule79Held, string) []map[string]any {
 			return []map[string]any{{}}
 		}},
+		{"/api/push", model.PushRequest{}, func(rule79Held, string) []map[string]any {
+			return []map[string]any{{"endpoint": "https://fcm.googleapis.com/fcm/send/x",
+				"p256dh": "x", "auth": "x", "done": false}}
+		}},
+		{"/api/push/off", model.UnpairRequest{}, func(rule79Held, string) []map[string]any {
+			return []map[string]any{{}}
+		}},
+		{"/api/push/test", model.UnpairRequest{}, func(rule79Held, string) []map[string]any {
+			return []map[string]any{{}}
+		}},
 	}
 	reads := []string{"/api/run", "/api/repo", "/api/talk"} // with a text in the query
 

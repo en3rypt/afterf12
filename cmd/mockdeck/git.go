@@ -155,12 +155,11 @@ func (m *mock) pullRequest(id string) *model.PRView {
 }
 
 // reads answers itself, and reports false, unless the phone may read and its
-// request counts as encrypted. The mock speaks no TLS, so it takes a request as
-// encrypted while -private or -own says that the connection is on.
+// request counts as encrypted.
 func (m *mock) reads(w http.ResponseWriter, r *http.Request) bool {
 	m.mu.Lock()
 	may := model.Allows(m.mayOf(deviceOf(r)), model.MayRead)
-	encrypted := m.private == "on" || m.own.state == "on"
+	encrypted := m.encrypted()
 	m.mu.Unlock()
 	switch {
 	case !may:

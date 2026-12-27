@@ -222,7 +222,14 @@ func (a *app) publishSessions() {
 		}
 		s.Claude.Roster = a.table.RosterState()
 		s.Claude.Installed = a.installed.Load() || a.hooked.Load()
+		// The first call of State is the start, from which nothing is news, so
+		// there is none before the roster was read. One that can't be read
+		// counts as read.
+		if s.Claude.Roster != "off" {
+			a.notify.watcher.State(s.Sessions) // the hub's lock first, then the watcher's
+		}
 	})
+	a.keepForPush()
 }
 
 // finished reports whether a session with the status has ended its turn, so that
@@ -235,23 +242,39 @@ func finished(status string) bool {
 	return false
 }
 
-// pollRoster reads the roster once and returns when to read it again.
-func (a *app) pollRoster(ctx context.Context) time.Duration {
-	var entries []claudecli.Entry
-	err := error(claudecli.ErrNotFound)
-	if cli := a.cli(); cli != nil {
-		entries, err = cli.Roster(ctx)
-		// A single slow or failed answer should not change the tiles.
-		if err != nil && !errors.Is(err, claudecli.ErrNotFound) {
-			entries, err = cli.Roster(ctx)
-		}
+// readRoster asks Claude Code for its sessions.
+func (a *app) readRoster(ctx context.Context) ([]claudecli.Entry, error) {
+	cli := a.cli()
+	if cli == nil {
+		return nil, claudecli.ErrNotFound
 	}
+	entries, err := cli.Roster(ctx)
+	// A single slow or failed answer should not change the tiles.
+	if err != nil && !errors.Is(err, claudecli.ErrNotFound) {
+		entries, err = cli.Roster(ctx)
+	}
+	return entries, err
+}
+
+// pollRoster reads the roster once and returns when to read it again, 0 for not
+// by time.
+func (a *app) pollRoster(ctx context.Context) time.Duration {
+	entries, err := a.roster(ctx)
 	installed := a.hooksInstalled()
 	// A poll cut off by the end of the program says nothing about Claude.
 	if ctx.Err() == nil {
 		a.installed.Store(installed)
 		a.table.SetRoster(entries, err)
 		a.publishSessions()
+	}
+	// With no phone connected it is read only for a phone that is locked. With
+	// hooks and no turn under way, their events alone say when to read again.
+	if a.hub.Phones() == 0 && a.signedUp() {
+		unfinished := func(s model.Session) bool { return !finished(s.Status) }
+		if installed && !slices.ContainsFunc(a.table.View(), unfinished) {
+			return 0
+		}
+		return pollAway
 	}
 	if installed {
 		return pollWithHooks
@@ -263,14 +286,17 @@ func (a *app) pollRoster(ctx context.Context) time.Duration {
 const (
 	pollWithHooks    = 10 * time.Second
 	pollWithoutHooks = 4 * time.Second
+	pollAway         = 30 * time.Second // for a locked phone
 	burstDelay       = time.Second
 )
 
-// poller decides when the roster is read: only while a phone is connected, when
-// asked, one second after a burst of hook events, and at an interval.
+// poller decides when the roster is read: only while a phone is connected or a
+// locked one is to be told, when asked, one second after a burst of hook events,
+// and at an interval.
 type poller struct {
 	phones func() int
-	poll   func(context.Context) (next time.Duration)
+	away   func() bool                                // a phone is to be told while it is locked
+	poll   func(context.Context) (next time.Duration) // 0: not by time
 	now    chan struct{}
 	hooks  chan struct{}
 }
@@ -278,6 +304,7 @@ type poller struct {
 func newPoller(phones func() int, poll func(context.Context) time.Duration) *poller {
 	return &poller{
 		phones: phones,
+		away:   func() bool { return false },
 		poll:   poll,
 		now:    make(chan struct{}, 1),
 		hooks:  make(chan struct{}, 1),
@@ -307,7 +334,7 @@ func (p *poller) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-p.hooks:
-			if p.phones() > 0 {
+			if p.phones() > 0 || p.away() {
 				burst = time.After(burstDelay)
 			}
 			continue
@@ -316,8 +343,10 @@ func (p *poller) run(ctx context.Context) {
 		case <-burst:
 		}
 		periodic, burst = nil, nil
-		if p.phones() > 0 {
-			periodic = time.After(p.poll(ctx))
+		if p.phones() > 0 || p.away() {
+			if next := p.poll(ctx); next > 0 {
+				periodic = time.After(next)
+			}
 		}
 	}
 }

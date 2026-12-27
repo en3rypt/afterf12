@@ -47,3 +47,20 @@ func TestHelloPushLeftOut(t *testing.T) {
 		}
 	}
 }
+
+// That the Mac holds a registration is said only when it does.
+func TestHelloPushedLeftOut(t *testing.T) {
+	for _, pushed := range []bool{false, true} {
+		data, err := json.Marshal(Hello{Push: "a-public-key", Pushed: pushed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := fields["pushed"]; ok != pushed || ok && got != true {
+			t.Errorf("pushed %v: in the hello %v, %v", pushed, got, ok)
+		}
+	}
+}

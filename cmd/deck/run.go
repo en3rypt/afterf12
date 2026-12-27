@@ -24,6 +24,7 @@ import (
 	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/claude"
+	"deck/internal/claudecli"
 	"deck/internal/codex"
 	"deck/internal/follow"
 	"deck/internal/httpd"
@@ -89,6 +90,7 @@ type app struct {
 	phone   *phonePort
 	private *privateConn
 	own     *ownConn
+	notify  *notifier    // of locked phones
 	server  *http.Server // the admin server
 	changed chan struct{}
 	workers sync.WaitGroup
@@ -101,7 +103,16 @@ type app struct {
 
 	awakeMu         sync.Mutex
 	phones, pending bool // a phone is connected; an approval is pending
+	notifying       bool // a locked phone may have to be told soon
 	awake           bool
+
+	pushOn atomic.Bool // the switch of the notifications in the latest configuration
+
+	// roster reads Claude's roster; tests give a stand-in.
+	roster func(context.Context) ([]claudecli.Entry, error)
+	// pushClient makes the requests to push services, nil for the usual one.
+	// Tests give a stand-in that needs no network.
+	pushClient *http.Client
 
 	streams int // open streams; used by the hub's callback only
 
@@ -253,9 +264,12 @@ func (a *app) open(dataDir string) (fresh bool, err error) {
 // assemble builds the parts and connects them. Nothing is served yet.
 func (a *app) assemble(cacheDir string) {
 	a.hub = hub.New()
+	a.notify = a.newNotifier()
+	a.roster = a.readRoster
 	a.table = sessions.New(a.publishSessions)
 	a.follow = follow.New(a.publishSessions)
 	a.poller = newPoller(a.hub.Phones, a.pollRoster)
+	a.poller.away = a.signedUp
 	a.menu = &menu{phones: a.connectedPhones, login: a.platform.LoginItem}
 	a.broker = agents.NewBroker(agents.Options{
 		Adapters: []agents.Adapter{claude.Adapter{}, codex.Adapter{}},
@@ -330,6 +344,7 @@ func (a *app) start(adminListener net.Listener) {
 		adminPort: a.adminPort,
 		find:      a.findTailscale,
 		log:       a.log,
+		removed:   a.pushChanged,
 	}
 	a.own = &ownConn{
 		store:     a.store,
@@ -344,10 +359,57 @@ func (a *app) start(adminListener net.Listener) {
 		blocked:   a.menu.setBlocked,
 		tlsPort:   cmp.Or(a.opts.tlsPort, defaultTLSPort),
 		setupPort: cmp.Or(a.opts.setupPort, defaultSetupPort),
+		removed:   a.pushChanged,
 	}
 	a.own.load()
 
-	deps := httpd.Deps{
+	deps := a.deps()
+	// One handler for both phone ports, so that nonces, the limit of failures and
+	// the check for repeated requests are shared.
+	a.own.phoneHandler = httpd.NewPhone(deps)
+	a.own.setupHandler = httpd.NewSetup(deps)
+	a.phone.server = httpd.NewServer(a.own.phoneHandler)
+	a.server = httpd.NewServer(httpd.NewAdmin(deps))
+
+	a.hub.OnPhones(a.phonesChanged)
+	a.store.OnConfig(a.setLayout)
+	a.setLayout(config, rev)
+	a.platform.Subscribe(a.platformEvent)
+	a.readPlatform()
+	a.installed.Store(a.hooksInstalled())
+	a.publishSessions()
+
+	a.workers.Go(func() { a.poller.run(a.ctx) })
+	// For a phone that is signed up, the roster is read at the start.
+	a.poller.refresh()
+	// It returns once no message is on its way any more.
+	a.workers.Go(func() { a.notify.watcher.Run(a.ctx) })
+	a.workers.Go(func() { a.repos.Run(a.ctx) })
+	a.workers.Go(func() { a.usage.Run(a.ctx) })
+	// It ends every run of a script key before it returns.
+	a.workers.Go(func() { a.scripts.Run(a.ctx) })
+	a.workers.Go(func() {
+		for {
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-a.changed:
+				a.readPlatform()
+			}
+		}
+	})
+
+	serve(a.server, adminListener, a.log)
+	// The network is only opened here for a phone that was paired before.
+	paired := len(a.store.Devices()) > 0
+	a.phone.start(a.opts.lan && paired)
+	a.own.start(paired)
+	a.log.Info("started", "version", brand.Version, "editor", a.adminPort)
+}
+
+// deps is what the servers work with.
+func (a *app) deps() httpd.Deps {
+	return httpd.Deps{
 		Store: a.store,
 		Hub:   a.hub,
 		Actions: actions.New(actions.Deps{
@@ -389,45 +451,9 @@ func (a *app) start(adminListener net.Listener) {
 		Follow:     a.follow,
 		Usage:      a.usage,
 		RunScript:  a.testScript,
+		Push:       a.notify,
 		Log:        a.log,
 	}
-	// One handler for both phone ports, so that nonces, the limit of failures and
-	// the check for repeated requests are shared.
-	a.own.phoneHandler = httpd.NewPhone(deps)
-	a.own.setupHandler = httpd.NewSetup(deps)
-	a.phone.server = httpd.NewServer(a.own.phoneHandler)
-	a.server = httpd.NewServer(httpd.NewAdmin(deps))
-
-	a.hub.OnPhones(a.phonesChanged)
-	a.store.OnConfig(a.setLayout)
-	a.setLayout(config, rev)
-	a.platform.Subscribe(a.platformEvent)
-	a.readPlatform()
-	a.installed.Store(a.hooksInstalled())
-	a.publishSessions()
-
-	a.workers.Go(func() { a.poller.run(a.ctx) })
-	a.workers.Go(func() { a.repos.Run(a.ctx) })
-	a.workers.Go(func() { a.usage.Run(a.ctx) })
-	// It ends every run of a script key before it returns.
-	a.workers.Go(func() { a.scripts.Run(a.ctx) })
-	a.workers.Go(func() {
-		for {
-			select {
-			case <-a.ctx.Done():
-				return
-			case <-a.changed:
-				a.readPlatform()
-			}
-		}
-	})
-
-	serve(a.server, adminListener, a.log)
-	// The network is only opened here for a phone that was paired before.
-	paired := len(a.store.Devices()) > 0
-	a.phone.start(a.opts.lan && paired)
-	a.own.start(paired)
-	a.log.Info("started", "version", brand.Version, "editor", a.adminPort)
 }
 
 // stop ends everything. Held approvals go back to the computer first.
@@ -493,20 +519,23 @@ func (a *app) phonesChanged(n int) {
 	}
 	// Such a phone may have connected: the script keys that are due run.
 	a.scripts.Wake()
+
 	// The first phone starts the polls, and the last one to leave stops them.
 	if first || n == 0 {
 		a.poller.refresh()
 	}
 	a.menu.refresh()
+	// A deck that is open is told nothing, and has seen what there is.
+	a.notify.watcher.Look()
 }
 
-// keepAwake keeps the program responsive while a phone is connected or an
-// approval is pending.
+// keepAwake keeps the program responsive while a phone is connected, an
+// approval is pending or a locked phone may have to be told soon.
 func (a *app) keepAwake(change func()) {
 	a.awakeMu.Lock()
 	defer a.awakeMu.Unlock()
 	change()
-	if on := a.phones || a.pending; on != a.awake {
+	if on := a.phones || a.pending || a.notifying; on != a.awake {
 		a.awake = on
 		a.platform.KeepResponsive(on)
 	}

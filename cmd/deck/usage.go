@@ -38,4 +38,8 @@ func (a *app) followSwitches(set model.Settings) {
 	if a.keepTalk.Swap(set.Talk.Keep) != set.Talk.Keep {
 		a.talk.Clear()
 	}
+	// The store has made or removed the key and the registrations already.
+	if a.pushOn.Swap(set.Push.On) != set.Push.On {
+		a.pushChanged()
+	}
 }

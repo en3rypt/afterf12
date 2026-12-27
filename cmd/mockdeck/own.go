@@ -157,12 +157,12 @@ func (m *mock) doOwn(do string) bool {
 	case do == "done" && state == "on":
 		m.own.until = time.Time{}
 	case do == "switch" && state == "setup" && m.setupOpen() && m.setupSeen():
-		m.own.state, m.own.until, m.devices = "on", time.Time{}, nil
+		m.own.state, m.own.until, m.devices, m.push.phones = "on", time.Time{}, nil, nil
 	case do == "cancel" && state == "setup":
 		m.own.state, m.own.until, m.own.remove = "off", time.Time{}, true
 	case do == "off" && state != "off" && state != "setup":
 		m.own.state, m.own.until, m.own.remove = "off", time.Time{}, true
-		m.devices = nil
+		m.devices, m.push.phones = nil, nil
 	case do == "dismiss":
 		m.own.remove = false
 	default:

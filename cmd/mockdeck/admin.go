@@ -129,6 +129,8 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/usage/plan", delayed(m.usagePlan))
 	mux.HandleFunc("POST /admin/usage/install", action(maxAdminBody, m.usageInstall))
 	mux.HandleFunc("POST /admin/usage/uninstall", delayed(m.usageUninstall))
+	mux.HandleFunc("GET /admin/push", m.listPush)
+	mux.HandleFunc("POST /admin/push/test", action(maxAdminBody, m.editorTest))
 	mux.HandleFunc("GET /admin/system", m.getSystem)
 	mux.HandleFunc("PUT /admin/system", action(maxAdminBody, m.putSystem))
 	mux.HandleFunc("GET /admin/private", m.getPrivate)
@@ -438,6 +440,7 @@ func (m *mock) deleteDevice(_ http.ResponseWriter, r *http.Request) reply {
 	if i < 0 {
 		return fail(model.ErrNotFound, "No such phone")
 	}
+	m.dropPush(m.devices[i].ID)
 	m.devices = slices.Delete(m.devices, i, i+1)
 	return done
 }
@@ -611,11 +614,11 @@ func (m *mock) switchPrivate(on bool) {
 	m.switching = false
 	switch {
 	case on && (m.private == "ready" || m.private == "left"):
-		m.private, m.devices = "on", nil
+		m.private, m.devices, m.push.phones = "on", nil, nil
 	case on && m.private == "broken":
 		m.private = "on"
 	case !on && m.privateOn():
-		m.private, m.devices = "ready", nil
+		m.private, m.devices, m.push.phones = "ready", nil, nil
 	case !on && m.private == "left":
 		m.private = "ready"
 	}

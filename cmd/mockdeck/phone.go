@@ -54,6 +54,10 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("POST /api/session", phoneAction(m, m.sessionOp))
 	mux.HandleFunc("POST /api/run/cancel", phoneAction(m, m.cancel))
 	mux.HandleFunc("POST /api/unpair", phoneAction(m, m.unpair))
+	mux.HandleFunc("POST /api/push", phoneAction(m, m.signUp))
+	mux.HandleFunc("POST /api/push/off", phoneAction(m, m.signOff))
+	mux.HandleFunc("POST /api/push/test", phoneAction(m, m.phoneTest))
+	mux.HandleFunc("GET /sw.js", m.serviceWorker)
 	return withHeaders(m.phoneGate(mux))
 }
 
@@ -112,18 +116,37 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 		return err == nil && write(fmt.Sprintf("event: %s\ndata: %s\n\n", event, data))
 	}
 
-	hello := m.fx.hello
-	hello.Now = model.Ms(time.Now())
-	m.mu.Lock()
-	hello.Device.May = m.mayOf(sub.device)
-	m.mu.Unlock()
-	if !send(model.EvHello, hello) {
+	key, switches := "", 0 // the Push of the latest hello, and the switches it knew
+	greet := func() bool {
+		hello := m.fx.hello
+		hello.Now = model.Ms(time.Now())
+		m.mu.Lock()
+		hello.Device.May = m.mayOf(sub.device)
+		hello.Push, hello.Pushed = m.helloPush(sub.device)
+		key, switches = hello.Push, m.push.switches
+		m.mu.Unlock()
+		return send(model.EvHello, hello)
+	}
+	if !greet() {
 		return
 	}
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
 	layoutRev, stateRev, approvalsRev, widgetsRev := 0, 0, 0, 0
 	for {
+		m.mu.Lock()
+		again := false
+		if switches != m.push.switches {
+			switches = m.push.switches
+			now, _ := m.helloPush(sub.device)
+			again = now != key
+		}
+		m.mu.Unlock()
+		// The switch of the notifications changes what the hello says, so it is
+		// told anew.
+		if again && !greet() {
+			return
+		}
 		m.mu.Lock()
 		layout := m.shown // replaced as a whole, never changed in place
 		state, approvals := m.snapshot()
@@ -394,6 +417,7 @@ func (m *mock) unpair(r *http.Request, _ model.UnpairRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.closeStreams(deviceOf(r))
+	m.dropPush(deviceOf(r))
 	return done
 }
 

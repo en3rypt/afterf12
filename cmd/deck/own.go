@@ -105,6 +105,8 @@ type ownConn struct {
 	name   func() string       // this computer's .local name, or ""
 	listen func(host string, port int) (net.Listener, error)
 	now    func() time.Time
+	// removed follows the removal of the phones; it may be nil.
+	removed func()
 	// blocked tells the menu that the certificate port cannot be opened, or with
 	// 0 that nothing is in the way. It is used while the mode is on only.
 	blocked func(port int, err error)
@@ -458,7 +460,7 @@ func (c *ownConn) setRemove(remove bool, tag string) {
 	c.remove, c.removeTag = remove, tag
 }
 
-func (c *ownConn) removal() removal { return removal{c.store, c.hub, c.log} }
+func (c *ownConn) removal() removal { return removal{c.store, c.hub, c.log, c.removed} }
 
 // The state. c.mu is held.
 

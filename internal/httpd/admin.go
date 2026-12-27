@@ -114,6 +114,8 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/usage/plan":       a.usagePlan,
 		"POST /admin/usage/install":    a.usageInstall,
 		"POST /admin/usage/uninstall":  a.usageUninstall,
+		"GET /admin/push":              a.listPush,
+		"POST /admin/push/test":        a.testPush,
 	}
 	return a
 }
@@ -527,6 +529,7 @@ func (a *admin) revoke(id string) error {
 		return err
 	}
 	a.d.Hub.Kick(id)
+	a.d.pushChanged() // its registration went with it
 	a.log.Info("phone removed", "device", id)
 	return nil
 }

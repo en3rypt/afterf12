@@ -68,6 +68,9 @@ type Hello struct {
 	// Push is the public key to sign up for notifications with. It is there only
 	// while they are on and over an encrypted connection.
 	Push string `json:"push,omitempty"`
+	// Pushed says that the Mac holds a registration of this phone. It is there
+	// only together with Push.
+	Pushed bool `json:"pushed,omitempty"`
 }
 
 // HelloDevice names the phone that opened the stream.

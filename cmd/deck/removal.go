@@ -10,9 +10,10 @@ import (
 // removal removes the paired phones, as every switch of either private
 // connection does.
 type removal struct {
-	store *store.Store
-	hub   *hub.Hub
-	log   *slog.Logger
+	store   *store.Store
+	hub     *hub.Hub
+	log     *slog.Logger
+	removed func() // follows the removal; nil means nothing does
 }
 
 // delete removes every phone on disk and returns their IDs, whose streams are
@@ -35,6 +36,10 @@ func (r removal) end(ids []string) {
 		r.hub.Kick(id)
 	}
 	r.log.Info("phones removed", "count", len(ids))
+	// Their registrations for notifications went with them.
+	if r.removed != nil {
+		r.removed()
+	}
 }
 
 // all removes every phone, on disk first, and then ends its streams.
