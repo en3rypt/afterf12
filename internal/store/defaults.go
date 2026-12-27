@@ -59,6 +59,7 @@ func DefaultConfig(pinned []platform.App, hasAgent bool) model.Config {
 			Git:        model.GitSettings{Show: true, GitHub: false},
 			Talk:       model.TalkSettings{Keep: false},
 			Usage:      model.UsageSettings{Codex: false},
+			Push:       model.PushSettings{On: false},
 		},
 		Projects: model.List[model.Project]{},
 		Prompts:  model.List[model.Prompt]{},

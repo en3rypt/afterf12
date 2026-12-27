@@ -65,6 +65,9 @@ type Hello struct {
 	Now       int64       `json:"now"`
 	Device    HelloDevice `json:"device"`
 	KeepAwake bool        `json:"keepAwake"`
+	// Push is the public key to sign up for notifications with. It is there only
+	// while they are on and over an encrypted connection.
+	Push string `json:"push,omitempty"`
 }
 
 // HelloDevice names the phone that opened the stream.

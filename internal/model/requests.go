@@ -95,6 +95,16 @@ type UnpairRequest struct {
 	RID string `json:"rid"`
 }
 
+// PushRequest signs the calling phone up for notifications, in place of what it
+// signed up with before.
+type PushRequest struct {
+	RID      string `json:"rid"`
+	Endpoint string `json:"endpoint"` // the address at the push service
+	P256dh   string `json:"p256dh"`   // the phone's public key, base64url
+	Auth     string `json:"auth"`     // its secret, base64url
+	Done     bool   `json:"done"`     // also when a session has finished
+}
+
 // ErrorResponse is the body of every API error.
 type ErrorResponse struct {
 	Error   string `json:"error"`

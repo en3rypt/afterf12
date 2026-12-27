@@ -77,6 +77,15 @@ var migrations = map[int]func(map[string]any) error{
 	8: func(map[string]any) error {
 		return nil
 	},
+	// Version 10 added notifications on a locked phone. They are off.
+	9: func(doc map[string]any) error {
+		settings, ok := doc["settings"].(map[string]any)
+		if !ok {
+			return errors.New("no settings")
+		}
+		settings["push"] = map[string]any{"on": false}
+		return nil
+	},
 }
 
 // objects returns the objects in the list v. Anything else is left for the

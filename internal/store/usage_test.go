@@ -31,7 +31,7 @@ func TestConfigOlderGetsTalkAndUsage(t *testing.T) {
 		write(t, dir, configName, content)
 		s := open(t, dir)
 		c, _ := s.Config()
-		if c.Version != 9 || c.Settings.Talk.Keep || c.Settings.Usage.Codex {
+		if c.Version != 10 || c.Settings.Talk.Keep || c.Settings.Usage.Codex {
 			t.Fatalf("from %d: version %d, talk %+v, usage %+v", from, c.Version, c.Settings.Talk, c.Settings.Usage)
 		}
 		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -42,7 +42,7 @@ func TestConfigOlderGetsTalkAndUsage(t *testing.T) {
 		}
 		save(t, s, c)
 		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 9 || read(t, dir, configName+bakSuffix) != content {
+		if err != nil || version != 10 || read(t, dir, configName+bakSuffix) != content {
 			t.Fatalf("from %d: saved as %v, %v", from, version, err)
 		}
 	}

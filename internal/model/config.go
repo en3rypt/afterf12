@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 9
+	ConfigVersion = 10
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
@@ -140,6 +140,7 @@ type Settings struct {
 	Git        GitSettings    `json:"git"`
 	Talk       TalkSettings   `json:"talk"`
 	Usage      UsageSettings  `json:"usage"`
+	Push       PushSettings   `json:"push"`
 }
 
 // LookSettings says how the deck looks on every phone.
@@ -162,6 +163,11 @@ type TalkSettings struct {
 // UsageSettings says which usage limits are read after a click.
 type UsageSettings struct {
 	Codex bool `json:"codex"` // from the end of Codex's session files
+}
+
+// PushSettings says whether phones may be notified while they are locked.
+type PushSettings struct {
+	On bool `json:"on"` // only then is anything sent outside
 }
 
 // ClaudeSettings holds the Claude options.

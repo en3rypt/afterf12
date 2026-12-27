@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -26,6 +26,9 @@
     },
     "usage": {
       "codex": false
+    },
+    "push": {
+      "on": false
     }
   },
   "projects": [],

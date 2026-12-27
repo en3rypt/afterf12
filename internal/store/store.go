@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"deck/internal/model"
+	"deck/internal/push"
 )
 
 // The errors of the package.
@@ -89,6 +90,9 @@ type Store struct {
 	certificateOn     bool        // there is a certificate.json
 	certificateUsable bool
 
+	notify    pushFile  // empty while notifications are off
+	notifyKey *push.Key // of notify.Key, nil while there is none
+
 	dirty   bool      // a LastSeen is not yet on disk
 	written time.Time // last write of devices.json
 }
@@ -122,6 +126,9 @@ func Open(dir string) (*Store, error) {
 	if err := s.openCertificate(); err != nil {
 		return nil, err
 	}
+	if err := s.openPush(); err != nil {
+		return nil, err
+	}
 	if err := s.openConfig(); err != nil {
 		return nil, err
 	}
@@ -130,6 +137,9 @@ func Open(dir string) (*Store, error) {
 	}
 	// Only now, so that a folder of a newer version stays as it was.
 	if err := removeKeyBackups(dir); err != nil {
+		return nil, err
+	}
+	if err := s.settlePush(); err != nil {
 		return nil, err
 	}
 	if s.hook, err = openToken(dir, hookName, hookPrefix, "\n"); err != nil {
@@ -318,7 +328,8 @@ func decodeConfig(data []byte) model.Config {
 }
 
 // SaveConfig validates and writes c, if rev is the current revision, and
-// returns the new revision.
+// returns the new revision. It also makes or removes push.json, as the switch
+// for notifications in c says.
 func (s *Store) SaveConfig(c model.Config, rev int) (int, error) {
 	if verr := Validate(c); verr != nil {
 		return 0, verr
@@ -343,7 +354,17 @@ func (s *Store) saveConfig(c model.Config, rev int) ([]byte, int, []func(model.C
 	if err != nil {
 		return nil, 0, nil, err
 	}
+	// Before the configuration, so that a switch that is stored as on has its key,
+	// and one stored as off has no file.
+	before := s.notify
+	if err := s.switchPush(c.Settings.Push.On); err != nil {
+		return nil, 0, nil, err
+	}
 	if err := writeJSON(s.dir, configName, c, true); err != nil {
+		// The switch stays as it was, and so does its file.
+		if perr := s.writePush(before); perr != nil {
+			slog.Warn("store: could not write "+pushName, "err", perr)
+		}
 		return nil, 0, nil, err
 	}
 	s.config = data
@@ -464,7 +485,8 @@ func (s *Store) SetDeviceMay(id string, may model.List[string]) (bool, error) {
 	return true, s.writeDevices(next)
 }
 
-// DeleteDevice removes a device. An unknown ID is not an error.
+// DeleteDevice removes a device and its registration for notifications. An
+// unknown ID is not an error.
 func (s *Store) DeleteDevice(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -474,17 +496,26 @@ func (s *Store) DeleteDevice(id string) error {
 	}
 	next := s.devices
 	next.Devices = slices.Delete(slices.Clone(next.Devices), i, i+1)
-	return s.writeDevices(next)
+	if err := s.writeDevices(next); err != nil {
+		return err
+	}
+	s.dropRemovedPush()
+	return nil
 }
 
-// DeleteAllDevices removes every device. Nothing changes if the file cannot be
-// written, so that a removed key can never come back after a restart.
+// DeleteAllDevices removes every device and every registration for
+// notifications. Nothing changes if the file cannot be written, so that a removed
+// key can never come back after a restart.
 func (s *Store) DeleteAllDevices() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.devices
 	next.Devices = model.List[model.Device]{}
-	return s.writeDevices(next)
+	if err := s.writeDevices(next); err != nil {
+		return err
+	}
+	s.dropRemovedPush()
+	return nil
 }
 
 // Private reports whether the private connection is on, and the name it is

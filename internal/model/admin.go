@@ -59,6 +59,15 @@ type DeviceView struct {
 	May       List[string] `json:"may"`
 }
 
+// PushPhone is a phone that has signed up for notifications, as the editor sees
+// it.
+type PushPhone struct {
+	Device string `json:"device"`
+	Name   string `json:"name"`
+	At     int64  `json:"at"`    // when a message was last accepted, ms, 0: none
+	Error  string `json:"error"` // why the last one was not, "" for no problem
+}
+
 // PairOfferRequest asks for a pairing code and says what its phone may do.
 type PairOfferRequest struct {
 	May List[string] `json:"may"`

@@ -23,7 +23,7 @@ const (
 )
 
 // ownFiles are the files this package writes, without their backups.
-var ownFiles = []string{configName, devicesName, hookName, controlName, privateName, certificateName}
+var ownFiles = []string{configName, devicesName, hookName, controlName, privateName, certificateName, pushName}
 
 func makeDir(dir string) error {
 	if err := os.MkdirAll(dir, dirMode); err != nil {
@@ -66,7 +66,7 @@ func restrictFiles(dir string) error {
 // removeKeyBackups deletes the backups of the files that hold keys and tokens.
 // Such a backup could bring back a removed phone or an old token.
 func removeKeyBackups(dir string) error {
-	for _, name := range []string{devicesName, hookName, controlName, certificateName} {
+	for _, name := range []string{devicesName, hookName, controlName, certificateName, pushName} {
 		err := os.Remove(filepath.Join(dir, name+bakSuffix))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err

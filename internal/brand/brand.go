@@ -9,3 +9,7 @@ const (
 	LaunchAgent = "local.sidekey.agent" // LaunchAgent label
 	Version     = "0.1.0"
 )
+
+// PushSubject is the "sub" of the token that goes with a notification: the
+// address a push service is given for whoever sends.
+const PushSubject = "https://example.com/"
