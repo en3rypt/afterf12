@@ -34,8 +34,9 @@ func gitEnv(home string) []string {
 	}
 }
 
-// TestRule57: nothing in a repository can start a program, write a file or use
-// the network through us. Without the sandbox, Git isn't run.
+// TestRule57: nothing in a repository can start a program other than Git itself,
+// write a file or use the network through us. A Git started that way stays in
+// the same sandbox. Without the sandbox, Git isn't run.
 func TestRule57(t *testing.T) {
 	t.Run("the command", func(t *testing.T) {
 		if runtime.GOOS == "darwin" && sandboxPath != "/usr/bin/sandbox-exec" {

@@ -16447,3 +16447,83 @@ AB3b: 5. "⌘⇧F1" needs 82.4 % of the key at 360×740 (93.2 estimated about 75
 AB2c: none.
 
 **Never verified anywhere, for the whole backlog:** anything on a real phone; a real Claude or Codex session; a real `gh`; a real iTerm; Tailscale; a real status line or session file; a real push service; the Accessibility permission and a sent key; Windows.
+
+
+---
+
+## 95. Follow-ups 54
+
+### 95.1 Rulings
+
+| Note | Ruling |
+|---|---|
+| **A** | **Confirmed.** The two `:not([data-note])` belong there: a message must win over the larger type of large keys |
+| B1 | Right. 93.1 meant ordinary keys. Script keys and the slider have had their own way for refusals since 59.3 and 80.3 |
+| B2, B3 | Accepted |
+| B4 | Accepted. 92.3 % is in a small view, whose line is 100 %. Other wide characters are the user's own choice; the symbol `keyboard` is always there |
+| B5 | Accepted |
+| B6 | Accepted, all three |
+
+Nothing has to be built for these.
+
+### 95.2 What was put off and never built
+
+I searched sections 45 to 94 for everything put off, left for later or not ruled on.
+
+**Features: none.** All tasks of all ten items are in. Every list of notes got its rulings in a later section, the last ones here.
+
+| Left over | Section | Weight |
+|---|---|---|
+| The comment above `TestRule57` still says "nothing … can start a program". It should say "other than Git itself" | 53.2 | One line. **When the file is next touched** |
+
+**Only mentioned as possible later,** promised nowhere: follow-ups to Codex (65.12), an alert at a high usage limit (55.12). What 45.2 left out stays out: marketplace, smart home and streaming, free typing, Windows.
+
+**Checks that no acceptance contains**
+
+| Not checked | Section | What covers it |
+|---|---|---|
+| **The program without `-fake`.** Since these rules began, agents have started it only with the made-up system. The real one is compiled, and its parts are tested one by one | 75.10, 94 | **Part 1 of the hand check, below** |
+| The three files of the setup page, fetched from the packed program | 81 | `TestPacked` compares their bytes |
+| A save refused after "Add"; "This file is too large" on export | 84 | Neither was produced. Tests of the server cover the two refusals, not how the editor shows them |
+| A tap on a real notification | 88 (C) | Row 4 of 74.12 |
+
+### 95.3 The hand checks, in order
+
+**One build for everything: `build/Sidekey-keys.app`.** It holds all items, and only as an app can it get the permission for keys. The older copies in `bin` aren't needed any more. Those before `deck-usage` have a gap (66.2), `deck-templates` has another (85.1), and all of them refuse the data folder once the new one has saved.
+
+**Before the first start:** quit the running copy from its menu. Copy the folder `~/Library/Application Support/Sidekey` to a safe place. Then the old copy can be used again with it, if need be. The copy holds the phones' keys and the certificate's, so keep it on this Mac and delete it afterwards.
+
+**What you have already done and seen working can be skipped.**
+
+| Part | About | Table | With the changes of |
+|---|---|---|---|
+| **1** | **Start, phone, Claude as before** | 43.11 A | |
+| 2 | Rights of a phone | 41.7 | 42.5 |
+| 3 | Private connection with your own certificate. Parts 6, 7, 11 and 12 need this one or Tailscale | 38.10 A, then steps 12 to 17 of section 37 | 39.4, 39.6 |
+| 4 | Styles and themes | 46.9 | 49.4 |
+| 5 | Key sizes, slider, widgets | 51.12 | 60.8; 63.4: "Swipe quickly and shortly: does the page turn?" |
+| 6 | Git, pull request, checks | 48.11 | 52.8 |
+| 7 | Alerts and switching; usage limits and conversation | 54.9, 55.11 | 67.1 B4 (iPhone only) |
+| 8 | Reasons and follow-ups to Claude | 65.11 | 76.8 |
+| 9 | Script key | 68.10 | |
+| 10 | Templates | 72.10 | 85.6 (row 4) |
+| 11 | Notifications on a locked phone | 74.12 | 86.7, 87.5 |
+| 12 | Keyboard, text, media keys. **T1 first** | 75.11 | 93.7, which has all additions |
+| Any time | Codex, if you use it | 43.11 B | |
+
+- **Part 1 comes first and alone.** If something is wrong there, stop and say so.
+- **On this company Mac, ask IT before** part 3 (two more ports), part 7's status line and part 8's hook (they change Claude's settings), part 11 (contact with Google, Apple or Mozilla) and part 12 (control of other apps). Everything of these is off until you switch it on.
+- **What matters most to know,** because nobody here could find out: part 8 row 1 (does Claude wake up and act), part 11 rows 2 and 3 (does signing up work with your certificate), part 12 T1.
+- Parts 4 to 10 can be done in any order, a few a day. Each stands alone.
+
+### 95.4 What was checked
+
+- **Read:** section 94; the two rules in `widgets.css` and the new one in `keys.css`; all places in sections 45 to 94 that say "later", "may wait", "not ruled on", "not repeated", "not tested", "can follow" and the like, by search and then each in its section; every table of hand checks and the build named for it.
+- **Confirmed in the code:** the two late one-line changes of 90.3 are in (`run.go`, `phones.js`). The comment of `TestRule57` isn't changed.
+- **The data folder's name** is read from `cmd/deck/main.go` and `internal/brand`. I didn't open the folder.
+- **Not checked:** a search by words can miss a promise that was worded differently. I didn't read all 9,700 lines again from start to end.
+- I changed no file, started no agent and contacted no service.
+
+**Coordinator's notes to section 95.**
+- The comment above `TestRule57` now carries the statement of 53.2; that was the one line left over.
+- 95.3 names the default data folder. This user's copy has been started with `-dev -data /tmp/deck-try` throughout, so the steps handed over name that folder: back it up with `cp -Rp /tmp/deck-try /tmp/deck-try-backup`, and start the app with `open -n build/Sidekey-keys.app --args -dev -data /tmp/deck-try`. Moving the data out of `/tmp` is still on the user's list.
