@@ -15175,3 +15175,206 @@ The row reads `deck.push` itself, so `push.js` isn't loaded for it.
 - **So not certain:** whether every browser makes the new registration without a tap. If one doesn't, decision 4 catches it. The hand check shows it for the user's phone.
 - **Not checked:** none of the code of this section has run.
 - I changed no file, started no agent and contacted no push service; only the three public pages were read.
+
+
+---
+
+## 87. Follow-ups 48
+
+### 87.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **Before a message goes, the Mac looks once more.** The watcher asks for one fresh read of the roster and then decides anew. `pollAway` stays at 30 s |
+| 2 | **`-fake` without `-push-host` sends to nobody,** and no phone can sign up there |
+| 3 | The switch for notifications isn't turned off together with the private connection. The editor shows that nothing can be sent |
+| 4 | After "Send a test" the editor reads its list every second until the result is there |
+
+**One task, AA2b,** now, beside AA3 and O4b. **It must be in before AA5's test is accepted,** since that test's stand-in for `claude` is asked one time more.
+
+### 87.2 A: one read before sending
+
+**Why not a shorter `pollAway`:** below 20 s there would still be a gap between the last read and the message, and it would run all day. One read at the right moment closes the gap and costs almost nothing.
+
+| | Reads of the roster while the phone is locked |
+|---|---|
+| As built | Every 30 s without hooks, or while a session works or waits |
+| New, in addition | One before each message that is due. At most three a minute, usually a few an hour |
+
+**`internal/push/watcher.go`**
+
+In `Options`, after `Online`:
+```go
+	// Refresh brings the sessions up to date by a call of State, as far as asking
+	// can do that. It is called before a message goes, never twice at a time, and
+	// must return when ctx ends. nil: the sessions are always up to date.
+	Refresh func(ctx context.Context)
+```
+Constants:
+```go
+	freshFor     = 2 * time.Second  // after a Refresh, before another is asked for
+	refreshLimit = 15 * time.Second // for a Refresh; then what is known counts
+```
+In `Watcher`, below `mu`:
+```go
+	asking bool      // a Refresh is under way
+	fresh  time.Time // when the last one ended
+```
+In `step`, after the block `if now.Before(due) { … }` and before `m := w.count(p)`:
+```go
+		// What is told must hold now, not only at the last look. The end of the
+		// Refresh wakes Run, and this phone is looked at again.
+		if w.o.Refresh != nil && !w.fresh.After(now.Add(-freshFor)) {
+			w.refresh(ctx)
+			continue
+		}
+```
+```go
+// refresh asks for the sessions as they are now, unless that is under way. The
+// caller holds w.mu.
+func (w *Watcher) refresh(ctx context.Context) {
+	if w.asking {
+		return
+	}
+	w.asking = true
+	w.sent.Go(func() {
+		limited, cancel := context.WithTimeout(ctx, refreshLimit)
+		defer cancel()
+		w.o.Refresh(limited)
+		w.mu.Lock()
+		w.asking, w.fresh = false, time.Now()
+		w.mu.Unlock()
+		w.signal()
+	})
+}
+```
+Test messages don't ask. If the read fails or takes too long, the message goes by what is known.
+
+**`cmd/deck/claude.go`.** The poller stays the only one that reads, so that an older answer never overwrites a newer one. `poller` gets `asked chan chan struct{}` (made in `newPoller`, without a buffer) and:
+```go
+// read asks for a poll that starts now, and waits until it is done or ctx ends.
+func (p *poller) read(ctx context.Context) {
+	done := make(chan struct{})
+	select {
+	case p.asked <- done:
+	case <-ctx.Done():
+		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+```
+In `run`:
+```go
+	for {
+		var done chan struct{} // of the one who waits for this poll
+		select {
+		// the cases as they are, and:
+		case done = <-p.asked:
+		}
+		// polling as it is
+		if done != nil {
+			close(done)
+		}
+	}
+```
+`pollRoster` publishes the sessions before it returns, so `State` has been called when `read` returns.
+
+**`cmd/deck/push.go`,** in `newNotifier`:
+```go
+			Refresh: func(ctx context.Context) { a.poller.read(ctx) },
+```
+`a.poller` is made later than the notifier. That is fine, since it is used only once the watcher runs.
+
+### 87.3 B: nobody with `-fake`
+
+`cmd/deck/push.go`, in place of the `if` about the flag:
+```go
+	switch {
+	case a.opts.pushHost != "":
+		// The flag's receiver is then the only address that may be contacted.
+		options.Allowed = onlyPushHost(a.opts.pushHost)
+	case a.opts.fake && a.pushClient == nil:
+		// A program for tests contacts no push service, whatever a test signs up.
+		options.Allowed = func(*url.URL) bool { return false }
+	}
+```
+- Signing up then answers 400 `invalid`, because `Check` asks the same function.
+- The help text of `-push-host` becomes: "stand-in for the push services, as 127.0.0.1:port (needs -fake; without it, -fake sends to nobody)".
+
+**Addition to rule 94:** "A program started with `-fake` contacts at most the receiver named by `-push-host`." Test: `TestRule94Fake`, `cmd/deck`.
+
+### 87.4 C: the other readings
+
+| Note | Ruling |
+|---|---|
+| 1, 2, 3 | Confirmed |
+| **4** | See below |
+| 5 | Accepted. Without timers, a program that is kept responsive uses next to nothing, and the Mac may sleep |
+| 6 | Confirmed. The limit itself has its own test |
+| 7 | Good |
+| **8** | See below |
+
+**C4, for AA4.** Switching the connection removes the phones, and their registrations with them. So nothing can be sent, and the user's wish may stand until a private connection is there again.
+
+| Private connection | Switch | The box | Below it |
+|---|---|---|---|
+| Off | Off | Not ticked, can't be ticked | "This needs a private connection first. Turn one on above." |
+| **Off** | **On** | **Ticked, can be unticked** | "Nothing can be sent now: this needs a private connection. Turn one on above." |
+| On | Off or on | As in 74.7 | As in 74.7 |
+
+While the connection is being switched, the box can't be changed. "Connection" means either of the two private ways.
+
+**C8, for AA4.** `error` wins over `at`.
+
+| Moment | The row |
+|---|---|
+| "Send a test" pressed | The button is off and says "Sending". The list is read again after each second, until `at` or `error` differs from before, but at most 12 times |
+| `at` is newer | "Pixel: last sent just now" |
+| `error` is new | "Pixel: " and the error |
+| Nothing changed after 12 s | If `error` was there before, it stays. Else, for this row: "Pixel: no answer yet" until the next read |
+| The request is refused | Its message in place of the row's text for 5 s, e.g. "Wait a minute before the next test" |
+
+- "just now" up to one minute, then "1 min ago", "12 min ago", "3 h ago", "2 days ago".
+- While the page is visible, the list is read every 30 s if a phone has signed up, and at once when it becomes visible.
+- Several rows can be sending at the same time. Leaving the page ends the reading.
+
+### 87.5 Tasks
+
+The coders decide nothing. As in 61.5, misses go into the report. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply; nobody contacts a push service.
+
+**AA2b. Owns:** `internal/push/*`, `cmd/deck/{push,claude,main}.go` and their tests. Does 87.2 and 87.3. The line of the binary stays 10,028,978 for the whole item.
+
+| # | Check, with the changed clock |
+|---|---|
+| 1 | **Without hooks:** the need is read at 30 s, answered at 35 s: a read at 50 s, no message |
+| 2 | **With hooks:** a request at the computer, approved after 5 s, then a command of ten minutes: a read 20 s after the request, no message. The next request in the same session is told |
+| 3 | Not answered: the message goes 20 s after the need was seen, right after the read |
+| 4 | The read takes 5 s: the message comes 5 s later, once. The need ends during the read: none |
+| 5 | The read fails: the message goes. It hangs: the message goes after 15 s |
+| 6 | Three phones due at the same time: one read, three messages |
+| 7 | A deck is opened during the read: no message to that phone |
+| 8 | The program quits during the read: within the usual time |
+| 9 | Two requests of `read` and a `refresh` during a slow poll: the polls run one after another, and each `read` returns only after a poll that began after it was asked for |
+| 10 | Nobody due: no read beyond the table of 78.5 |
+| 11 | `TestRule94Fake`: with `fake` and no host, each of the four real hosts and an address on 127.0.0.1 is refused by `Check`, and `Send` says "Address not allowed" without a request reaching a counting client; the started program answers 400 to signing up. With `-push-host`, only that receiver. Without `-fake`, `Check` takes the four hosts; nothing is sent in the test |
+| 12 | Rule 98 as before, `-race`, `make check` |
+
+**Tests that count the reads** (`TestPollAway` and others) get one read more before each message, and the 30 s run anew from it. That is expected; the coder changes the expected times and lists them.
+
+**For AA5:** the stand-in for `claude` must say `waiting` for the session for as long as the request is open. If it says `busy` or `idle`, the read before sending rightly ends the need, and no message comes. One more case for `TestPush`: the stand-in changes to `busy` within the 20 s, and the receiver gets nothing.
+
+**AA4** follows 87.4 in addition to 74.7, 78.5 and 86. It waits for O4b as before, not for AA2b.
+
+**In the hand check of 74.12,** row 5 gets: "Then once more, but answer at the computer within 10 s: no notification."
+
+### 87.6 What was checked
+
+- **Read at `1ccca84`:** `cmd/deck/push.go`, the poller, `pollRoster` and `publishSessions` in `claude.go`, the start in `run.go`, `internal/httpd/push.go`, the watcher's `step`, `start` and `answered`, the setup of the program's push tests, the stand-in of the end-to-end tests, the beginning of `phones.js`.
+- **The session table:** a roster that says `busy` or `idle` ends "waiting at the computer" 5 s after it began at the earliest. The read comes after 20 s, so it takes effect.
+- **Limits:** one read of the roster may take 10 s and is tried twice; the watcher waits 15 s at most.
+- **Locks:** the watcher calls `Refresh` without its lock; the way back to `State` goes through the hub's lock first and then the watcher's, as everywhere.
+- **Not checked:** none of this code has run. What one read costs in time and battery on this Mac hasn't been measured; nobody has started a real `claude` for it. That Claude's roster really says `busy` while an approved command runs is taken from the earlier sections; the new half of row 5 of the hand check shows it.
+- I changed no file, started no agent and contacted no service.
