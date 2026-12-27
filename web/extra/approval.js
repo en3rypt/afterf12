@@ -244,6 +244,7 @@ export function mountApproval(root, {
       fill();
     }
     function page() {
+      const focused = document.activeElement === rest;
       const nodes = [...extra.querySelectorAll('button:not(.ap-more)')];
       nodes.forEach((node) => { node.hidden = false; });
       rest.hidden = true;
@@ -266,6 +267,7 @@ export function mountApproval(root, {
       // The bar stays at the lower edge, whatever the page holds.
       rest.style.marginTop = `${Math.max(0, Math.floor(room - 52 - (boxes[to - 1].bottom - top)))}px`;
       rest.hidden = false;
+      if (focused) rest.focus({ preventScroll: true }); // hiding it took the focus away
     }
 
     // Seen once the body does not overflow or is within 4 px of its end.
