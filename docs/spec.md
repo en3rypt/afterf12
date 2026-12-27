@@ -11252,3 +11252,316 @@ The last line returns `{ update, line, signal, play }`.
 - **Read:** all phone files as committed, `alerts.js`, the approval screen and its styles, who names the two moved files (only `index.html` and `app.js`), how files are cached, the test of rule 51, section 62, and the free places in the test data.
 - **Not run:** the new code. That the approval screen looks the same after the move is what check 1 is for.
 - **Estimates:** the first load after W2b (about 25,950), and all lines for items 5 to 10.
+
+---
+
+## 64. Follow-ups 36
+
+### 64.1 X3 (adapters)
+
+| # | Ruling |
+|---|---|
+| 1 | **Change, in `internal/talk`** (64.3): a `prompt`, `answer` or `error` without text isn't kept. The adapters stay |
+| 2 | Accepted. Refusing a whole hook for one unreadable text was worse. For a permission request nothing changes: its input is checked as before |
+| 3, 4 | Accepted, better than my wording |
+| 5, 6 | Accepted |
+| 7 | Accepted. A subagent's file holds the same account's limits |
+| 8, 9 | Accepted |
+
+### 64.2 X2 (`internal/usage`, `internal/talk`)
+
+| # | Ruling |
+|---|---|
+| **1** | **Change** (64.3). Use only rises until a reset, so an old first reading can be recognised |
+| 2, 3 | Accepted |
+| 4, 5, 6, 7 | Accepted |
+| 8 | Accepted, right about sleep |
+| **9** | **`Clear("claude")` is called after "Turn off" of the status line has worked,** by the route `POST /admin/usage/uninstall`. Not when it was refused. That the sessions are remembered is right |
+| 10, 11, 12 | Accepted |
+| 13 | Accepted. The entry says "Cut here" |
+| 14 | Accepted, good |
+| 15 | Confirmed, all four points |
+
+### 64.3 Task X2b
+
+**Owns:** `internal/usage/*`, `internal/talk/*`. **Beside:** W2b, X4.
+
+- **`usage`:** the first reading of a session is taken only if one of these is true; else it is only remembered.
+  - No window of Claude is known.
+  - A window of the reading is not known yet, or its reset is later than the known one by more than 60 s.
+  - For the same reset (60 s apart at most), its number is higher than the known one.
+- **`talk`:** an entry of the kinds `prompt`, `answer` and `error` whose text is empty or only blanks is dropped before it is counted. `tool` and `stop` stay.
+
+**Checks:** after a restart, an idle session with 10 % doesn't replace 42 % of an active one; after a reset, a first reading with 1 % does; the second reading of a session counts as before. Empty prompt: no entry, `n` doesn't jump.
+
+**X4** needs one more line for 9 in its own files. If X4 is finished, X2b does it in `internal/httpd` and says so.
+
+---
+
+## 65. Follow-ups to an agent
+
+Item 6 of 45.2. Nothing here is built yet. Everything is off or empty at first.
+
+### 65.1 Decisions in short
+
+| Decision | Why |
+|---|---|
+| **Deny with a stored reason,** for Claude and Codex | Documented for both: the text tells the agent why. Needs no new hook |
+| **Stored prompts wake a Claude session that has finished.** By a second `Stop` hook that waits in the background | The documentation says that such a hook "wakes an idle session immediately". It needs no extra software in Claude |
+| **A hold sends it** | The session starts working at once, perhaps without asking, depending on its mode |
+| **The phone sends IDs, never a text** | Rule 10 |
+| **A gap is closed on the way:** today a phone could send a free text of 500 characters when denying. That field goes | Nothing used it but "The user skipped this question", which the Mac now says itself |
+| **No plugin ("mod") inside Claude** | It would give a real user turn, but runs unprotected with all rights inside Claude and may be blocked on a company Mac |
+| **Not for Codex** | Its background hooks can't wake a session. `codex queue` depends on its experimental service |
+| **"Send a prompt" stays one row.** Where a session waits for it, holding sends; elsewhere it copies, as today | One place, no second concept |
+
+**Needs Claude Code 2.1.333 or newer.** An older one might not know this kind of hook and would then wait for it at the end of each turn. In 2.1.333 endless waking was fixed too.
+
+### 65.2 What Claude does with it
+
+| Fact | Source |
+|---|---|
+| `"asyncRewake": true`: runs in the background, wakes Claude on exit code 2. Its error output is shown to Claude as a system reminder | Documentation, read today |
+| "An `asyncRewake` hook that exits with code 2 wakes an idle session immediately" | Same |
+| `timeout` is enforced on it, 600 s if not set. No maximum is given | Same |
+| `claude -p` ends such hooks when it ends | Same |
+| Texts should state facts. One that reads like a system command can be shown to the user instead of being followed | Same |
+| After 8 wakes in a row that end quickly, waking stops | Changelog 2.1.333 |
+| `message` of a denial "tells Claude why the permission was denied" | Documentation, read today |
+| **A script of others says a hook on `Stop` doesn't wake an idle session.** It ended at once at each `Stop` and so had nothing left waiting. Ours waits | One source. **Step 1 of the hand check settles it** |
+
+### 65.3 Contracts
+
+```go
+// model
+const ConfigVersion = 7
+Config.Reasons List[Reason] `json:"reasons"` // at most 12
+type Reason struct {
+	ID   string `json:"id"`
+	Text string `json:"text"` // 1 to 200 characters, one line
+}
+Approvals.Reasons List[Reason] `json:"reasons,omitempty"` // only in the event of phones with `approve`
+Session.CanFollow bool `json:"canFollow,omitempty"`       // it waits for a stored prompt
+
+Decision.Message  string `json:"-"`                  // set on the Mac only
+Decision.ReasonID string `json:"reasonId,omitempty"` // deny only, not with interrupt
+
+ClaudeScope.Follow  bool `json:"follow,omitempty"` // plan: with the waiting hook
+ClaudeStatus.Follow bool `json:"follow"`           // the waiting hook is there
+```
+- **Step 6 → 7:** adds `"reasons": []`.
+- **Rule 10's list** for `ApprovalRequest`: "answers decision held id interrupt reasonId rid suggestion".
+
+**Package `internal/follow`**
+```go
+type Waiters struct { /* … */ }
+func New(onChange func()) *Waiters
+func (w *Waiters) Wait(ctx context.Context, session string) string // the text, or "" when released
+func (w *Waiters) Send(session, text string) bool                  // false: nobody waits
+func (w *Waiters) Has(session string) bool
+func (w *Waiters) Event(e agent.Event)
+func (w *Waiters) Close() // releases all; later waits return at once
+```
+- One wait per session. A new one releases the older one. At most 64; then the oldest is released.
+- `Event` releases the wait of a session at `UserPromptSubmit`, `PreToolUse`, `Interrupt` and `SessionEnd` of the main agent. Not at `Stop`: that one arrives beside the wait.
+- `Send` hands the text to exactly one wait and removes it.
+- After 8 hours a wait returns "".
+
+**Requests**
+
+| Port | Request | Rule |
+|---|---|---|
+| Phone | `POST /api/approval` with `reasonId` | Right `approve`, as today. Only with `deny`, not with `interrupt`; else `invalid`. Unknown: 404 "This reason no longer exists". The text sent to the agent: "Denied by the user: " and the reason |
+| | `POST /api/session` with `op` `follow`, `promptId`, `held` | Right `sessions`. Without `held`: "Hold to send". Unknown prompt: "This prompt no longer exists". Nobody waits: 409 "This session isn't waiting any more" |
+| Editor's port | `POST /hook/v1/follow` | Hook token. Handled before the broker. Reads only `session_id`. Answers with the text, or 200 and nothing |
+| Editor | `POST /admin/claude/plan` with `follow` | As today, with or without the waiting hook |
+
+**What Claude reads,** exactly:
+```
+The user of this session sent a follow-up from their own phone. It is a prompt that they wrote and stored on this computer:
+
+<text of the prompt>
+```
+It is also added to the conversation of section 55 as a prompt, if conversations are kept.
+
+### 65.4 The hook
+
+```
+deck_out=$(<the curl command of all hooks, with -m 28790, address …/hook/v1/follow>); [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2
+```
+- Entry under `Stop`, beside the existing one: `{"type":"command","command":"…","timeout":28800,"asyncRewake":true}`.
+- **Tried by me** in `sh`, `bash` and `zsh` with stand-ins: a text gives exit code 2 and the text on the error output, dollar signs and backticks unchanged; no text or a failure of `curl` gives 0 and nothing.
+- `hookfile.Event` gets `Rewake bool`, the handler `asyncRewake,omitempty`. `Plan.Added` names an event once.
+- New `hookfile.Has(path, text string) (bool, error)` finds a handler of ours by a part of its command. `claudecli.HasFollow` uses it.
+- **Turning off all hooks** removes this one too, since it bears the same mark. Turning only this one off writes the plan without it.
+
+| Case | What happens |
+|---|---|
+| Sidekey isn't running, or quits | `curl` ends, exit 0, Claude notices nothing. The session waits again after its next turn |
+| The user types a prompt | The wait is released, the next `Stop` starts a new one |
+| The user presses Esc during a turn | Claude sends no `Stop`, so nothing waits until the next finished turn |
+| 8 hours without a turn | No longer waits |
+| The Mac sleeps | The wait goes on afterwards |
+
+### 65.5 Texts
+
+**Editor, Macros page,** third tab "Reasons" beside "Projects" and "Prompts"
+- Above the list, dim: "Offered when you deny a request on the phone. The agent gets your reason and goes on."
+- Each: a field "Reason" (200 characters), "Delete reason". Below: "New reason".
+- Empty list: button "Add examples" adds these three: "Explain first what this does and why.", "Find a way that changes fewer files.", "Don't install anything new."
+- With 12, "New reason" is off.
+
+**Editor, Claude page,** new part "Follow-ups" after "Usage limits"
+
+| State | Text and buttons |
+|---|---|
+| Always | "Send a stored prompt from the phone to a Claude session that has finished. Claude then works on it with the permissions that session has, perhaps without asking." |
+| Hooks are off | "Turn Claude on above first." |
+| Version older or unknown | "Needs Claude Code 2.1.333 or newer." |
+| Off | "Show what will be added", then the plan as for the hooks, "Turn on" |
+| Just turned on | "Added. A backup is at …. Restart open Claude sessions." |
+| On | "On. A session that has finished waits up to 8 hours for a prompt." Button "Turn off" |
+
+**Phone, approval screen,** for tools and plans, only if there are reasons: button "Deny with a reason" (for a plan "Keep planning, with a reason") above "Answer at computer". A tap shows the reasons in its place, each a button, and "Back". A tap on one denies. Result: "Denied with your reason".
+
+**Phone, session sheet,** under "Send a prompt"
+
+| Session | Note above the prompts | Row |
+|---|---|---|
+| Waits | "Hold a prompt to send it. Claude starts at once." | Hold; a tap shows "Hold to send" for 1.2 s; then "Sent" |
+| Doesn't | "Copies the prompt. Paste it in the session." (as today) | Tap: "Copied" |
+
+**Phone, key "Send prompt":** in the list of sessions, a waiting one is a hold row and sends; the others copy. Note above, only if one waits: "Hold to send. The others get it on the clipboard."
+
+### 65.6 Code on the phone
+
+**`approval.js`:** `mountApproval` gets `reasons`. The constant `why` goes, and with it `message`.
+```js
+    // The reasons take the place of the other choices until one is tapped.
+    function offer() {
+      ap.toggleAttribute('data-guard', true);
+      guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
+      extra.replaceChildren(
+        ...reasons.map(({ id, text }) => button({}, {
+          onTap: () => send('Denied with your reason', 'deny', { reasonId: id }),
+        }, text)),
+        button({}, { onTap: () => { extra.replaceChildren(...usual); sync(); } }, 'Back'));
+      sync();
+    }
+    const usual = [
+      ...(item.truncated ? [] : item.always.map(always)),
+      reasons.length > 0 && !question && button({ class: 'ap-why' }, { onTap: offer },
+        item.kind === 'plan' ? 'Keep planning, with a reason' : 'Deny with a reason'),
+      button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer'),
+    ].filter(Boolean);
+    const extra = el('div', { class: 'ap-extra' }, usual);
+```
+- `guard` becomes a `let` declared with `keep` and `swap`.
+- The guard keeps a double tap on "Deny with a reason" from choosing the first reason.
+- `app.js` passes `reasons: data.approvals.reasons ?? []`.
+
+**`session.js`:** two lists in place of one, `copies` (as today) and `sends` (hold rows, `op: 'follow'`, `held: true`). `render` shows the one that fits `current.canFollow`, if the row is open.
+
+**`sheets.js`:** in `mountChooser`, a session with `canFollow` gets `holdButton` and calls `follow(session)`; `app.js` passes `follow` beside `send`.
+
+### 65.7 Safety
+
+| Risk | Answer |
+|---|---|
+| A phone makes an agent do something of its own choosing | It can only name a prompt or reason stored on the Mac. Rule 79 |
+| An accident | Hold, on the phone and checked on the Mac. Reasons only deny, so a tap is enough |
+| Claude works without asking | Said before switching on. It is the mode that the user chose for that session. "Stop" on the phone still works |
+| A lost phone | It could wake sessions with stored prompts, if it has `sessions`. That right already starts sessions with stored prompts |
+| An endless loop | Nothing is sent by itself. Each follow-up is one hold |
+| Another program sends a text | It would need the token file. With it, it could already answer requests |
+| Claude takes the text for an attack | It states a fact and names the user. If Claude shows it instead of acting, the hand check finds out |
+| Reasons seen by others | They come only to phones with `approve`, with the requests |
+| Texts in the log | None. Only event, session and the kind of request |
+
+### 65.8 Rules
+
+Rules 1–78 are unchanged but for rule 10's list.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **79** | No text that a phone sends reaches an agent. Reasons and prompts are looked up on the Mac; answers to questions must be among those offered | `TestRule79`, `internal/httpd`: every field of every request filled with a marked text; it is in no reply to a hook |
+| **80** | A follow-up is sent only by a hold, with `sessions`, to a session that waits, once, and as stored | `TestRule80`, `internal/httpd` and `internal/follow` |
+| **81** | The wait never holds up Claude or the end of Sidekey | `TestRule81`: `internal/claudecli` runs the command in three shells without a receiver, with an empty and with a full answer; `internal/follow` checks each release; `cmd/deck` quits with ten waits within the usual time |
+| **82** | The waiting hook is written only after it was shown, and only for a version that knows it. Turning it off gives back the file as it was with the hooks alone | `TestRule82`, `internal/httpd` |
+| **83** | Neither reasons nor prompts are in the log or in the stream of a phone without the right | `TestRule83`, `cmd/deck` |
+
+**Rule 48's recording:** the cases "deny with a message" and "deny and stop with a message" send a field that no longer exists, and "deny with a long message" can't occur. The first becomes "deny with a reason", the other two go. **All other lines stay byte for byte the same.**
+
+### 65.9 Sizes
+
+| | Line |
+|---|---|
+| Binary | + 4 steps, as in 45.4 |
+| First load, download | + 100 on what item 5 ends with (63.1 allows 400) |
+| `approval.js` | 4,300 (63.1: 3,900) |
+| `session.js`, `sheets.js` | + 250 and + 150 |
+
+### 65.10 Tasks
+
+| Task | Owns | Needs | May run beside |
+|---|---|---|---|
+| **Y1** Waiting | `internal/follow/*`, `internal/hookfile/hookfile.go`, `internal/claudecli/install.go`, their tests | nothing | Everything of section 55 |
+| **Y0** Contracts | `internal/model/*`, `internal/store/*`, `test/e2e/sizes_test.go` (the version) | Item 5 accepted | Y1 |
+| **Y2** Agents | `internal/agent/*`, `internal/claude/*`, `internal/codex/*` | Y0 | Y1, Y4, Y5 |
+| **Y3** Servers, program, mock | `internal/httpd/*`, `internal/actions/*`, `cmd/deck/*`, `cmd/mockdeck/*` | Y1, Y2 | Y4, Y5 |
+| **Y4** Phone | `web/extra/{approval,session,sheets}.js`, `web/phone/app.js`, `web/web_test.go` | Y0; Y3's mock for its checks | Y5 |
+| **Y5** Editor | `web/admin/{macros,claude}.js` and their styles | Y0; Y3's mock for its checks | Y4 |
+| **Y6** End-to-end | `test/e2e/*` | Y3 | Y4, Y5 |
+
+**Details**
+- **Y2:** a denied question says "The user skipped this question" from the Mac. `Decision.Message` stays inside the program.
+- **Y3:** `publishSessions` sets `CanFollow`: someone waits and the status is `done`, `idle` or `failed`. Changed reasons publish the approvals again. Mock: `-follow on|off` (default `on`: every finished Claude session waits), `-reasons 0|3|12`.
+
+**Checks**
+- **Y0:** version 6 becomes 7; a reason with a line break, empty, 201 characters, a 13th.
+- **Y1:** rule 81's parts; two waits of one session; 65 waits; sent exactly once with ten senders at the same time; `-race`. The hooks written without `Follow` are byte for byte those of today.
+- **Y3:** rules 79, 80, 82, 83; a reason with `allow` and with `interrupt`; the version 2.1.332, 2.1.333, unknown.
+- **Y4,** Chrome at 360×740 and 740×360: reasons with 0, 3 and 12, one of 200 characters; double tap; Back; tool, plan, question, Codex; a truncated request (denying with a reason is possible); two requests one after another; the session's list changing while open; hold, early release, error; the key "Send prompt" with both kinds of session; without `sessions` no list, without `approve` no reasons.
+- **Y5,** Chrome at 960 and 1400: the tab with every state; all states of "Follow-ups"; undo.
+- **Y6:** `TestReason` (a stand-in hook gets "Denied by the user: …"), `TestFollow` (the real command of the settings file in a temporary folder, run by `sh`: exit code 2 and the exact text; a second phone gets "isn't waiting any more").
+
+**As in 61.5:** misses go into the report; stop only if the given code can't work, a check needs another file, or a call is blocked. **No agent starts a real Claude or Codex.**
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, sizes, rules 79 to 83, the changed lines of the recording, screenshots of the approval screen with three and twelve reasons (upright, sideways, Matte, Paper), the session's list in both states, both parts of the editor.
+
+### 65.11 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| **1** | Editor, Claude, "Follow-ups": turn on. Start a **new** Claude session in a test folder, ask something short, wait until "Done". On the phone: the session, "Send a prompt", hold one | **Claude starts by itself and works on the prompt. If nothing happens, or it only shows the text, note which**, and what the terminal prints |
+| 2 | While the session has finished, look at the terminal | Nothing unusual, no running mark. **Note anything you see** |
+| 3 | Type a prompt yourself while it waits | Works as ever; afterwards it waits again |
+| 4 | Press Esc while Claude works on a follow-up | It stops. **Note whether a further follow-up still wakes it** |
+| 5 | Two follow-ups one after the other | Both are done |
+| 6 | Quit Sidekey while a session waits | Claude notices nothing |
+| 7 | Editor, Macros, "Reasons": "Add examples". Let Claude ask for a command, "Deny with a reason" | Claude takes the reason up and goes on |
+| 8 | The same with Codex, if you use it | The same |
+| 9 | "Turn off" | The hook is gone, the others are still there |
+
+**If step 1 fails,** turn it off. Reasons and copying aren't affected. The part can then be left out without loss.
+
+### 65.12 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| Typing or speaking a text on the phone | Decision 40.4 #2. It would let a phone run anything |
+| A prompt for a session that is still working | It would mix into the running work. The phone shows it only for finished ones |
+| Approving with a remark | No such answer for tools |
+| Mods, channels, the socket between sessions | Unprotected plugin, a start option each time, an undocumented form |
+| `claude -p --resume` | Two programs would write one conversation |
+| Codex follow-ups | See 65.1. Possible later with `codex queue` |
+| A new session that hasn't had a turn | No `Stop` yet. The same kind of hook at the start was reported to block the start |
+| Waiting longer than 8 hours | No maximum is documented. A working day is enough |
+
+### 65.13 What was checked
+
+- **Documentation of Claude Code, read today:** the fields of this hook, its time limit, waking an idle session, the end of `-p`, the advice on wording, the size limits, the answers of `Stop`, the denial's `message`. The changelog: the hook appears in 2.1.287 and 2.1.333.
+- **From the research notes, not read again:** what Codex's background hooks can't do.
+- **In our code:** what a phone may send with a denial today (the gap above), that answers to questions are matched against those offered, how prompts are copied, that requests come only to phones with `approve`, that the server sets no limit on long answers, and the three cases of the recording.
+- **Tried by me:** the hook's shell form, with stand-ins.
+- **Not checked:** that waking works in practice for a hook on `Stop` that waits for hours; what the terminal shows; what Esc does to it; whether Claude acts on the text; whether it works in VS Code; since which version the hook exists. A copy of Claude inside an editor can be older than the one we ask for its version.
