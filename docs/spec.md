@@ -14226,3 +14226,32 @@ Screenshots, Matte Graphite and Paper: three rules at 640×360 and 360×640, eac
 - **Looked at:** Z3's pictures of the refused taps and errors, and Y4d's of the choices at 640×360.
 - **Not checked:** none of this code has run, and nothing was built. The gain of 245,760 and the table of pages are calculated. How long unpacking takes at the start wasn't measured; I expect a few milliseconds.
 - I changed no file, started no agent and contacted no service.
+
+---
+
+## 81. The packed build is in: lines from here on
+
+Added by the coordinator, not the planner.
+
+**P1 of 80.6** is built (`53dc180`) and repeated by me in a `git archive` copy of that commit: `make check` exit 0 (30 packages and the packed test), `make e2e` ok (44 s), `make app` exit 0 with `codesign --verify --deep --strict` accepting the bundle.
+
+**B = 9,749,426 bytes**, measured by the coder on `1d508b7` with the change and again by me. Without the tag the same code is 9,997,090: the gain is 247,664 (80.2 estimated 245,760). `web/packed` holds 50 files with 127,475 bytes, from 378,732.
+
+| After | Line (80.2, with the measured B) |
+|---|---|
+| P1 | 9,767,714 (met: 18,288 under) |
+| Item 8 | B + 98,304 = **9,847,730** |
+| Item 9 | B + 229,376 = **9,978,802** |
+| Item 10 | B + 376,832 = **10,126,258** |
+| Left to the limit of 10,485,760 | 359,502 |
+
+A program of more than 10,240,000 bytes at an acceptance goes back to the planner for a size task first (80.2).
+
+**What the coder checked and I did not repeat:** 28 addresses on the phone's port and 38 on the editor's, each with and without gzip, from a program with and one without the tag: all 132 requests gave the same status, bytes, ETag and headers. A deleted page file is no longer in the program. Two builds are byte for byte the same. From start to the first answer: 80.7 ms without the tag, 84.3 ms with it (medians of ten). The three files of the setup page could not be fetched, since its port opens only once the own certificate is switched on; `TestPacked` compares their bytes.
+
+**Departs from 80.2, decided by the coordinator, for the planner to confirm or correct:** `web/web_test.go` is compiled with the tag too; it has a function `files` and calls `FS.ReadFile` and `FS.ReadDir`. So in `web/packed.go` the embedded variable is named `packed`, and `var FS = unpacked{}` has its own type in place of `fs.FS`. The test file is untouched.
+
+**Notes not ruled on.**
+1. A `.DS_Store` in a page folder makes `TestPacked` fail: the test compares with every name on the disk, while the Makefile's `*` and both embeds leave hidden files out. The folders hold no hidden file today. The coder suggests that the test skips names that start with a dot.
+2. One of the coder's commands was denied by the harness: it wrote the Makefile through the shell, and its text held the `rm -rf` lines, which the check could not read. Nothing of it ran. The files were then written with the edit tools, and every plain `make` call ran. Coders must not write files that hold `rm` lines through a shell here-document.
+3. `make check` and `make build` now write `web/packed` into the folder where they run (ignored by git). Two runs at the same moment in one folder can fail once (80.2).
