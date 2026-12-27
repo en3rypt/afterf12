@@ -4,6 +4,8 @@ import { button, panel } from '/s/phone/panels.js';
 import { isIOS, store } from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
 
+let working = false; // one step at a time, also after the sheet was closed and opened again
+
 const MINE = 'deck.push'; // {key, endpoint, done}, or with again: a tap is needed
 const mine = () => {
   try { return JSON.parse(store.get(MINE)); } catch { return null; }
@@ -78,7 +80,6 @@ export function mountPush(root, {
   hello, act, done, home, close, changed,
 }) {
   const own = panel(root);
-  let working = false; // one step at a time
   const tap = (label, onTap) => button('btn', label, { enabled: () => !working, onTap });
 
   // As things stand, or with a message in place of the text.
@@ -121,7 +122,7 @@ export function mountPush(root, {
   const off = () => step(async () => {
     // The phone is off even if the page is closed now. The Mac is told if it can
     // be; else it learns it from the push service.
-    await forget();
+    await forget().catch(() => {});
     changed();
     draw();
     await act('/api/push/off', {}).catch(() => {});
