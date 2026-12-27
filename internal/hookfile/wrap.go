@@ -1,8 +1,8 @@
 package hookfile
 
-// Putting our command around one the user wrote: the "command" text of a member
-// such as "statusLine". Only the content of that text is edited, and the user's
-// own bytes in it stay as they are.
+// Putting our command in front of one the user wrote: the "command" text of a
+// member such as "statusLine". Only the content of that text is edited, and the
+// user's own bytes in it stay as they are.
 
 import (
 	"bytes"
@@ -20,17 +20,17 @@ var (
 	ErrUnusable = errors.New("This status line has an unexpected form and is left alone.")
 )
 
-// Wrap is what goes around the user's command.
+// Wrap is what goes in front of the user's command. All that follows it is the
+// user's.
 type Wrap struct {
-	Prefix, Suffix string
-	Ours           *regexp.Regexp // matches the prefix of every version, port and token file
+	Prefix  string
+	Ours    *regexp.Regexp // matches the prefix of every port and token file
+	Address *regexp.Regexp // names us in a command, whatever the port
 }
 
-// none is the command of a member that we added, where there was none.
-const none = ":"
-
-// address names us in a command, whatever the port.
-var address = regexp.MustCompile(`127\.0\.0\.1:[0-9]+/hook/v1/usage`)
+// none is the command of a member that we added, where there was none. The shell
+// ignores the words after ":", and they tell it from a ":" of the user's own.
+const none = ": no status line before"
 
 // wrappable is a file and what it says about the member.
 type wrappable struct {
@@ -69,11 +69,11 @@ func (f wrappable) state(w Wrap) string {
 	case f.value == nil:
 		return "unusable"
 	}
-	if rest, ok := strings.CutPrefix(f.command, w.Prefix); ok && strings.HasSuffix(rest, w.Suffix) {
+	if strings.HasPrefix(f.command, w.Prefix) {
 		return "on"
 	}
-	// A whole wrap of ours for another port or token file counts as off.
-	if _, ok := outer(f.command, w); !ok && address.MatchString(f.command) {
+	// A prefix of ours for another port or token file counts as off.
+	if _, ok := outer(f.command, w); !ok && w.Address.MatchString(f.command) {
 		return "edited"
 	}
 	return "off"
@@ -100,18 +100,15 @@ func (f wrappable) with(raw []byte) []byte {
 	return splice(f.doc, f.value.start, f.value.end, quoted(raw))
 }
 
-// outer returns the prefix of ours that command begins with, and whether the
-// suffix ends it too.
+// outer returns the prefix of ours that command begins with.
 func outer(command string, w Wrap) (prefix string, ok bool) {
-	prefix = w.Prefix
-	if !strings.HasPrefix(command, prefix) {
-		at := w.Ours.FindStringIndex(command)
-		if at == nil || at[0] != 0 {
-			return "", false
-		}
-		prefix = command[:at[1]]
+	if strings.HasPrefix(command, w.Prefix) {
+		return w.Prefix, true
 	}
-	return prefix, strings.HasSuffix(command[len(prefix):], w.Suffix)
+	if at := w.Ours.FindStringIndex(command); at != nil && at[0] == 0 {
+		return command[:at[1]], true
+	}
+	return "", false
 }
 
 // peel takes our wraps off a command. raw is what stands between the quotes in
@@ -122,21 +119,19 @@ func peel(raw []byte, command string, w Wrap) (innerRaw []byte, inner string, n 
 		if !ok {
 			return raw, command, n
 		}
-		command = command[len(prefix) : len(command)-len(w.Suffix)]
-		raw = cut(raw, inJSON(prefix), inJSON(w.Suffix), command)
+		command = command[len(prefix):]
+		raw = cut(raw, inJSON(prefix), command)
 		n++
 	}
 }
 
-// cut takes prefix and suffix off raw by their bytes. If the file was written
-// anew, so that the bytes differ, inner is encoded again.
-func cut(raw, prefix, suffix []byte, inner string) []byte {
+// cut takes prefix off raw by its bytes. If the file was written anew, so that
+// the bytes differ, inner is encoded again.
+func cut(raw, prefix []byte, inner string) []byte {
 	if rest, ok := bytes.CutPrefix(raw, prefix); ok {
-		if rest, ok = bytes.CutSuffix(rest, suffix); ok {
-			var says string
-			if json.Unmarshal(quoted(rest), &says) == nil && says == inner {
-				return rest
-			}
+		var says string
+		if json.Unmarshal(quoted(rest), &says) == nil && says == inner {
+			return rest
 		}
 	}
 	return inJSON(inner)
@@ -153,9 +148,10 @@ func inJSON(s string) []byte {
 }
 
 // PlanWrap works out how the file at path changes when w is put around the
-// command of member. before and after are the command alone; before is "" if
-// there is no such member. An older wrap of ours is taken off first. It writes
-// nothing, and Install makes the change.
+// command of member. before and after are the command alone; before is the
+// user's own, and "" if there is no such member or only the one we added. An
+// older wrap of ours is taken off first. It writes nothing, and Install makes
+// the change.
 func PlanWrap(path, member string, w Wrap) (p Plan, before, after string, err error) {
 	f, err := readWrappable(path, member)
 	if err != nil {
@@ -166,7 +162,7 @@ func PlanWrap(path, member string, w Wrap) (p Plan, before, after string, err er
 	}
 	var doc []byte
 	if f.member == nil {
-		after = w.Prefix + none + w.Suffix
+		after = w.Prefix + none
 		value, err := encode(struct {
 			Type    string `json:"type"`
 			Command string `json:"command"`
@@ -179,8 +175,11 @@ func PlanWrap(path, member string, w Wrap) (p Plan, before, after string, err er
 		}
 	} else {
 		raw, inner, _ := peel(f.raw(), f.command, w)
-		before, after = f.command, w.Prefix+inner+w.Suffix
-		doc = f.with(slices.Concat(inJSON(w.Prefix), raw, inJSON(w.Suffix)))
+		if inner != none {
+			before = inner
+		}
+		after = w.Prefix + inner
+		doc = f.with(slices.Concat(inJSON(w.Prefix), raw))
 	}
 	return Plan{Path: path, Before: f.before, After: doc}, before, after, nil
 }

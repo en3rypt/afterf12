@@ -28,12 +28,17 @@ const hung = 60 * time.Second
 
 const madeUpToken = "made-up-token"
 
-// The commands a user's status line stands for here.
-var statusCommands = []struct {
+type statusCommand struct {
 	name, command string
 	exit          int
 	ownErrors     bool // the shell's own message holds a line number
-}{
+	// bare: only stdout and the exit code are compared, and which exit code that
+	// is, the shell decides.
+	bare bool
+}
+
+// The commands a user's status line stands for here.
+var statusCommands = []statusCommand{
 	{name: "cat", command: `cat`},
 	{name: "count", command: `/usr/bin/wc -c`},
 	{name: "variable", command: `input=$(cat); echo "$input" | tr a b`},
@@ -48,6 +53,34 @@ var statusCommands = []struct {
 	// Not one of the eleven: all of the environment, but the name of the last program.
 	{name: "environment", command: `env | grep -v '^_=' | sort`},
 }
+
+// More of what a user's status line may hold, all of them bare.
+var moreCommands = []statusCommand{
+	{name: "empty", command: ``, bare: true},
+	{name: "three spaces", command: `   `, bare: true},
+	{name: "only a comment", command: `# only a comment`, bare: true},
+	{name: "ends in a backslash", command: `echo a \`, bare: true},
+	{name: "backslash on a word", command: `cat\`, bare: true},
+	{name: "here-document without its end", command: "cat <<END\nleft open", bare: true},
+	{name: "trap", command: `trap 'echo bye' EXIT`, bare: true},
+	{name: "trap and exit", command: `trap 'echo bye' EXIT; cat; exit 4`, bare: true},
+	{name: "last job", command: `echo "[$!]"; wait; echo waited`, bare: true},
+	{name: "own job", command: `sleep 0.1 & wait; echo x`, bare: true},
+	{name: "jobs", command: `jobs; echo j`, bare: true},
+	{name: "cat twice", command: `cat; cat`, bare: true},
+	{name: "brackets and a pipe", command: `(cat) | cat`, bare: true},
+	{name: "exec", command: `exec cat`, bare: true},
+	{name: "another descriptor", command: `exec 3<&0; cat <&3`, bare: true},
+	{name: "last exit code", command: `echo "[$?]"`, bare: true},
+	{name: "set -e", command: `set -e; false; echo no`, bare: true},
+	{name: "closing brace", command: `}`, bare: true},
+	{name: "open if", command: `if true`, bare: true},
+	{name: "colon", command: `:`, bare: true},
+}
+
+// hostileInput holds what a shell could take for its own.
+const hostileInput = `{"a":"$HOME ${PATH} $(echo no) $((1+1)) 'q' \"d\" \\ \\n \$ é ` + "`echo no`" + `"}` +
+	"\ndeck_end\n$deck_in\n`echo no`\n  trailing \\\nlast \\"
 
 func statusInputs() []string {
 	const input = `{"session_id":"s","note":"100% \\n 'q' \"d\" $HOME é"}` + "\n" + `{"a":1}`
@@ -77,13 +110,13 @@ type outcome struct {
 
 // runIn runs command as Claude Code would: with the input on a pipe, waiting
 // until the command has ended and nothing holds its output open.
-func runIn(t *testing.T, shell, home, command, input string) outcome {
+func runIn(t *testing.T, shell, home, command, input string, env ...string) outcome {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), hung)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shell, "-c", command)
 	cmd.Dir = home
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "ZDOTDIR=" + home, "COLUMNS=80"}
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + home, "ZDOTDIR=" + home, "COLUMNS=80"}, env...)
 	cmd.Stdin = strings.NewReader(input)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -165,32 +198,79 @@ func TestRule71(t *testing.T) {
 		{"a receiver that never answers", hdr, silentPort},
 	}
 
-	for _, shell := range shells(t) {
-		for _, c := range statusCommands {
+	behind := func(command string) []behindOurs {
+		var list []behindOurs
+		for _, c := range cases {
+			list = append(list, behindOurs{c.name, wrapped(t, command, c.hdr, c.port)})
+		}
+		return list
+	}
+	input := statusInputs()[0]
+	all := slices.Concat(statusCommands, moreCommands)
+	for _, c := range all {
+		with := behind(c.command)
+		for _, shell := range shells(t) {
 			t.Run(filepath.Base(shell)+"/"+c.name, func(t *testing.T) {
-				for _, input := range statusInputs() {
-					plain := runIn(t, shell, home, c.command, input)
-					if plain.exit != c.exit {
-						t.Fatalf("%s, plain: %+v", shell, plain)
-					}
-					for _, with := range cases {
-						got := runIn(t, shell, home, wrapped(t, c.command, with.hdr, with.port), input)
-						if c.ownErrors {
-							got.errOut = plain.errOut
-						}
-						if got != plain {
-							t.Errorf("%s, %s, input ending %q:\n%+v\nplain:\n%+v", shell, with.name, input[len(input)-3:], got, plain)
-						}
-					}
-				}
+				sameAsAlone(t, shell, home, c, input, with)
 			})
+		}
+	}
+
+	// An input that holds what a shell could take for its own, for commands that
+	// show what they got.
+	for _, command := range []string{
+		`cat`, `/usr/bin/wc -c`, `read -r l; printf '%s\n' "$l"`, `cat; cat`, `(cat) | cat`, `exec cat`, `exec 3<&0; cat <&3`,
+	} {
+		c := statusCommand{name: command, command: command}
+		with := behind(command)
+		for _, shell := range shells(t) {
+			t.Run(filepath.Base(shell)+"/hostile input", func(t *testing.T) {
+				sameAsAlone(t, shell, home, c, hostileInput, with)
+			})
+		}
+	}
+
+	// Shells may keep the new input in a temporary file. One run with a receiver,
+	// where TMPDIR names a folder that doesn't exist.
+	t.Run("no temporary folder", func(t *testing.T) {
+		missing := "TMPDIR=" + filepath.Join(home, "no-such-folder")
+		for _, c := range all {
+			with := []behindOurs{{"with a receiver", wrapped(t, c.command, hdr, answeringPort)}}
+			for _, shell := range shells(t) {
+				sameAsAlone(t, shell, home, c, input, with, missing)
+			}
+		}
+	})
+}
+
+// behindOurs is a command behind our prefix, and what our part meets there.
+type behindOurs struct{ name, command string }
+
+// sameAsAlone runs c.command alone, with one line break at the end of input, and
+// behind our prefix with none, one and two, and compares.
+func sameAsAlone(t *testing.T, shell, home string, c statusCommand, input string, with []behindOurs, env ...string) {
+	t.Helper()
+	plain := runIn(t, shell, home, c.command, input+"\n", env...)
+	if !c.bare && plain.exit != c.exit {
+		t.Fatalf("%s, %s, plain: %+v", shell, c.name, plain)
+	}
+	for _, end := range []string{"", "\n", "\n\n"} {
+		for _, w := range with {
+			got := runIn(t, shell, home, w.command, input+end, env...)
+			if c.ownErrors || c.bare {
+				got.errOut = plain.errOut
+			}
+			if got != plain {
+				t.Errorf("%s, %s, %s, %q after the input:\n%+v\nplain:\n%+v", shell, c.name, w.name, end, got, plain)
+			}
 		}
 	}
 }
 
-// The receiver gets the input byte for byte, and the status line has ended while
-// it still waits for its answer. The limits of curl are raised here, so that
-// this does not depend on how fast the machine is.
+// The receiver gets the input, but for line breaks at its end, and the status
+// line has ended while it still waits for its answer, also if the old command
+// waits for its jobs. The limits of curl are raised here, so that this does not
+// depend on how fast the machine is.
 func notHeldUp(t *testing.T) {
 	home := t.TempDir()
 	hdr := filepath.Join(home, "hook.hdr")
@@ -199,8 +279,9 @@ func notHeldUp(t *testing.T) {
 	}
 	silent, port := listen(t)
 
+	commands := append(slices.Clone(statusCommands), statusCommand{name: "wait", command: `wait`})
 	for _, shell := range shells(t) {
-		for _, c := range statusCommands {
+		for _, c := range commands {
 			command := wrapped(t, c.command, hdr, port)
 			patient := strings.Replace(command, "--connect-timeout 0.5 -m 2 ", "--connect-timeout 50 -m 50 ", 1)
 			if patient == command {
@@ -208,7 +289,7 @@ func notHeldUp(t *testing.T) {
 			}
 			for _, input := range statusInputs() {
 				runIn(t, shell, home, patient, input)
-				received(t, silent, input)
+				received(t, silent, strings.TrimRight(input, "\n"))
 				if t.Failed() {
 					t.Fatalf("%s, %s", shell, c.name)
 				}
@@ -261,17 +342,20 @@ func received(t *testing.T, l *net.TCPListener, input string) {
 }
 
 func TestStatusWrap(t *testing.T) {
-	// The command of 55.4, word for word.
+	// The command of 57.3, word for word.
 	w := StatusWrap("/d/hook.hdr", 47801)
-	const prefix = `deck_in=$(/bin/cat; printf x); deck_in=${deck_in%x}; { printf %s "$deck_in" | /usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 2 -H 'Content-Type: application/json' -H @'/d/hook.hdr' --data-binary @- 'http://127.0.0.1:47801/hook/v1/usage'; } >/dev/null 2>&1 & printf %s "$deck_in" | {` + "\n"
-	if w.Prefix != prefix || w.Suffix != "\n}" {
-		t.Errorf("prefix = %q, suffix = %q", w.Prefix, w.Suffix)
+	const prefix = `deck_in=$(/bin/cat); ( { printf %s "$deck_in" | /usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 2 -H 'Content-Type: application/json' -H @'/d/hook.hdr' --data-binary @- 'http://127.0.0.1:47801/hook/v1/usage'; } >/dev/null 2>&1 & ); exec <<deck_end; unset deck_in` + "\n$deck_in\ndeck_end\n"
+	if w.Prefix != prefix {
+		t.Errorf("prefix = %q", w.Prefix)
+	}
+	if got := w.Address.String(); got != `127\.0\.0\.1:[0-9]+/hook/v1/usage` {
+		t.Errorf("address = %q", got)
 	}
 
 	for _, hdr := range []string{testHdr, "/d/hook.hdr", `/it's ''/$(x)"; {` + "/hook.hdr", `/a' --x 'b`, "/two\nlines"} {
 		for _, port := range []int{1, 47801, 65535} {
 			p := StatusWrap(hdr, port).Prefix
-			if got := w.Ours.FindString(p + "date\n}"); got != p {
+			if got := w.Ours.FindString(p + "date"); got != p {
 				t.Errorf("Ours in %q: %q", p, got)
 			}
 		}
@@ -279,6 +363,9 @@ func TestStatusWrap(t *testing.T) {
 	for _, command := range []string{
 		"date", "x " + prefix, strings.Replace(prefix, "-m 2", "-m 9", 1), strings.Replace(prefix, " >/dev/null", "", 1),
 		strings.Replace(prefix, "'/d/hook.hdr'", "'/d/hook.hdr' -v", 1), HookCommand("Stop", testHdr, testPort),
+		strings.Replace(prefix, "\ndeck_end\n", "\n", 1),
+		// The form of 55.4, which no copy of the program ever wrote.
+		`deck_in=$(/bin/cat; printf x); deck_in=${deck_in%x}; { printf %s "$deck_in" | /usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 2 -H 'Content-Type: application/json' -H @'/d/hook.hdr' --data-binary @- 'http://127.0.0.1:47801/hook/v1/usage'; } >/dev/null 2>&1 & printf %s "$deck_in" | {` + "\n",
 	} {
 		if w.Ours.MatchString(command) {
 			t.Errorf("Ours matches %q", command)
@@ -297,7 +384,7 @@ func TestStatusWrap(t *testing.T) {
 	}
 	state(testPort, "off")
 	p, before, after, err := PlanWrap(path, testHdr, testPort)
-	if err != nil || p.Path != path || before != "date" || after != StatusWrap(testHdr, testPort).Prefix+"date\n}" {
+	if err != nil || p.Path != path || before != "date" || after != StatusWrap(testHdr, testPort).Prefix+"date" {
 		t.Fatalf("PlanWrap = %q, %q, %v", before, after, err)
 	}
 	if read(t, path) != original {
@@ -323,7 +410,7 @@ func TestStatusWrap(t *testing.T) {
 	// The reasons to leave a status line alone reach the caller.
 	for content, want := range map[string]error{
 		`{"statusLine":"date"}`: ErrUnusable,
-		`{"statusLine":{"type":"command","command":` + strconv.Quote(prefix+"date") + `}}`: ErrEdited,
+		`{"statusLine":{"type":"command","command":` + strconv.Quote(strings.Replace(prefix, "-m 2", "-m 9", 1)+"date") + `}}`: ErrEdited,
 	} {
 		path := tempFile(t, content)
 		if _, _, _, err := PlanWrap(path, "/d/hook.hdr", 47801); !errors.Is(err, want) {

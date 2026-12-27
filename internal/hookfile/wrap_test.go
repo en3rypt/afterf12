@@ -19,13 +19,14 @@ import (
 const member = "statusLine"
 
 func testPrefix(port string) string {
-	return `deck_in=$(/bin/cat; printf x); { printf %s "$deck_in" | send 'http://127.0.0.1:` + port +
-		`/hook/v1/usage'; } >/dev/null 2>&1 & printf %s "$deck_in" | {` + "\n"
+	return `deck_in=$(/bin/cat); ( { printf %s "$deck_in" | send 'http://127.0.0.1:` + port +
+		`/hook/v1/usage'; } >/dev/null 2>&1 & ); exec <<deck_end; unset deck_in` + "\n$deck_in\ndeck_end\n"
 }
 
 func testWrap(port int) Wrap {
 	ours := strings.Replace(regexp.QuoteMeta(testPrefix("PORT")), "PORT", "[0-9]+", 1)
-	return Wrap{Prefix: testPrefix(strconv.Itoa(port)), Suffix: "\n}", Ours: regexp.MustCompile("^" + ours)}
+	address := regexp.MustCompile(`127\.0\.0\.1:[0-9]+/hook/v1/usage`)
+	return Wrap{Prefix: testPrefix(strconv.Itoa(port)), Ours: regexp.MustCompile("^" + ours), Address: address}
 }
 
 // escaped is s between the quotes of a JSON text, for what testWrap holds.
@@ -160,9 +161,9 @@ func TestRule72(t *testing.T) {
 			before, after, backup := wrapIt(t, path, w)
 			inner := old
 			if !exists {
-				inner = ":"
+				inner = none
 			}
-			if before != old || after != w.Prefix+inner+w.Suffix {
+			if before != old || after != w.Prefix+inner {
 				t.Errorf("plan: before %q, after %q", before, after)
 			}
 			wrapped := contents(t, path)
@@ -171,7 +172,7 @@ func TestRule72(t *testing.T) {
 			}
 			if exists {
 				end -= len("«")
-				want := original[:start] + escaped(w.Prefix) + original[start:end] + escaped(w.Suffix) + original[end:]
+				want := original[:start] + escaped(w.Prefix) + original[start:]
 				if wrapped != want {
 					t.Errorf("wrapped file:\n%q\nwant:\n%q", wrapped, want)
 				}
@@ -181,9 +182,9 @@ func TestRule72(t *testing.T) {
 			}
 			wantState(t, path, w, "on", true)
 
-			// Planning again does not wrap twice.
-			if p, _, again, err := PlanWrap(path, member, w); err != nil || again != after || string(p.After) != wrapped {
-				t.Errorf("again: %q, %v", again, err)
+			// Planning again does not wrap twice, and shows the user's command.
+			if p, now, again, err := PlanWrap(path, member, w); err != nil || now != old || again != after || string(p.After) != wrapped {
+				t.Errorf("again: %q, %q, %v", now, again, err)
 			}
 
 			unwrapIt(t, path, w, true)
@@ -198,7 +199,7 @@ func TestRule72(t *testing.T) {
 		path := settingsFile(t, "{\n  \"model\": \"x\"\n}\n")
 		wrapIt(t, path, w)
 		want := "{\n  \"model\": \"x\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"" +
-			escaped(w.Prefix+":"+w.Suffix) + "\"\n  }\n}\n"
+			escaped(w.Prefix+": no status line before") + "\"\n  }\n}\n"
 		if got := contents(t, path); got != want {
 			t.Errorf("file:\n%s", got)
 		}
@@ -230,12 +231,14 @@ func TestRule72(t *testing.T) {
 			wrapIt(t, path, old)
 			wantState(t, path, other, "off", true)
 			before, after, _ := wrapIt(t, path, other)
-			if before != statusCommand(t, original) && exists {
-				// before is what the file held: the old wrap.
-				inner := statusCommand(t, original)
-				if before != old.Prefix+inner+old.Suffix || after != other.Prefix+inner+other.Suffix {
-					t.Errorf("%s: before %q, after %q", c.name, before, after)
-				}
+			// before is the user's own command, not the old wrap.
+			own := statusCommand(t, original)
+			inner := own
+			if !exists {
+				inner = none
+			}
+			if before != own || after != other.Prefix+inner {
+				t.Errorf("%s: before %q, after %q", c.name, before, after)
 			}
 			if strings.Contains(statusCommand(t, contents(t, path)), ":5/") {
 				t.Errorf("%s: the old wrap is still there", c.name)
@@ -263,7 +266,7 @@ func TestRule72(t *testing.T) {
 	t.Run("changes made meanwhile", func(t *testing.T) {
 		original := "{\n  \"model\": \"x\",\n  \"statusLine\": {\"type\": \"command\", \"command\": \"date\"}\n}\n"
 		change := strings.NewReplacer(
-			`date`+escaped(w.Suffix), `date -u \u0026 echo \"new\"`+escaped(w.Suffix),
+			escaped("deck_end\n")+`date"`, escaped("deck_end\n")+`date -u \u0026 echo \"new\""`,
 			`"model": "x"`, `"model": "y",`+"\n"+`  "added": [1]`,
 			`"type": "command",`, `"type": "command", "padding": 3,`,
 		)
@@ -290,7 +293,7 @@ func TestRule72(t *testing.T) {
 		// With a command of their own in our member, the member stays.
 		path = settingsFile(t, "{}\n")
 		wrapIt(t, path, w)
-		put(t, path, strings.Replace(contents(t, path), `{\n:\n}`, `{\ndate\n}`, 1))
+		put(t, path, strings.Replace(contents(t, path), escaped("\ndeck_end\n"+none), escaped("\ndeck_end\ndate"), 1))
 		unwrapIt(t, path, w, true)
 		if got := statusCommand(t, contents(t, path)); got != "date" {
 			t.Errorf("command = %q", got)
@@ -315,24 +318,94 @@ func TestRule72(t *testing.T) {
 		put(t, path, string(anew))
 		wantState(t, path, w, "on", true)
 		unwrapIt(t, path, w, true)
-		want := strings.Replace(string(anew), escapedByGo(t, w.Prefix+`a && b > "c"`+w.Suffix), `a && b > \"c\"`, 1)
+		want := strings.Replace(string(anew), escapedByGo(t, w.Prefix+`a && b > "c"`), `a && b > \"c\"`, 1)
 		if got := contents(t, path); got != want {
 			t.Errorf("file:\n%s\nwant:\n%s", got, want)
 		}
 	})
 
+	t.Run("a colon of the user's own", func(t *testing.T) {
+		other := testWrap(47802)
+		for _, original := range []string{
+			`{"statusLine":{"type":"command","command":":"}}`,
+			"{\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \":\",\n    \"padding\": 2\n  }\n}\n",
+		} {
+			path := settingsFile(t, original)
+			before, after, _ := wrapIt(t, path, w)
+			if before != ":" || after != w.Prefix+":" {
+				t.Errorf("%q: before %q, after %q", original, before, after)
+			}
+			unwrapIt(t, path, w, true)
+			if got := contents(t, path); got != original {
+				t.Errorf("after turning off: %q, want %q", got, original)
+			}
+
+			// Also after a change of the port.
+			wrapIt(t, path, w)
+			before, after, _ = wrapIt(t, path, other)
+			if before != ":" || after != other.Prefix+":" {
+				t.Errorf("%q, new port: before %q, after %q", original, before, after)
+			}
+			unwrapIt(t, path, other, true)
+			if got := contents(t, path); got != original {
+				t.Errorf("after turning off: %q, want %q", got, original)
+			}
+		}
+	})
+
+	// Whatever follows the prefix is the user's.
+	t.Run("text added after the old command", func(t *testing.T) {
+		for _, c := range []struct{ old, added string }{
+			{"date", " | tr a b"},
+			{"date", "\necho more"},
+			{"date", "\n}"},
+			{"", "uptime"},
+			{none, "; date"},
+		} {
+			path := settingsFile(t, `{"statusLine":{"type":"command","command":"`+escaped(c.old)+`"}}`)
+			wrapIt(t, path, w)
+			put(t, path, strings.Replace(contents(t, path), `"}}`, escaped(c.added)+`"}}`, 1))
+			wantState(t, path, w, "on", true)
+			unwrapIt(t, path, w, true)
+			if got := statusCommand(t, contents(t, path)); got != c.old+c.added {
+				t.Errorf("%q with %q added: left %q", c.old, c.added, got)
+			}
+		}
+	})
+
+	t.Run("a member that we made", func(t *testing.T) {
+		other := testWrap(47802)
+		for _, content := range []string{"{}\n", "{\n  \"model\": \"x\"\n}\n"} {
+			path := settingsFile(t, content)
+			wrapIt(t, path, w)
+			made := contents(t, path)
+			p, before, after, err := PlanWrap(path, member, w)
+			if err != nil || before != "" || after != w.Prefix+none || string(p.After) != made {
+				t.Errorf("%q, again: %q, %q, %v", content, before, after, err)
+			}
+			before, after, _ = wrapIt(t, path, other)
+			if before != "" || after != other.Prefix+none {
+				t.Errorf("%q, new port: before %q, after %q", content, before, after)
+			}
+			// The whole member goes, also with a padding added to it.
+			put(t, path, strings.Replace(contents(t, path), `"type": "command",`, `"type": "command", "padding": 2,`, 1))
+			unwrapIt(t, path, other, true)
+			if got := contents(t, path); got != content {
+				t.Errorf("after turning off: %q, want %q", got, content)
+			}
+		}
+	})
+
 	t.Run("edited", func(t *testing.T) {
 		old := testWrap(5)
-		whole := w.Prefix + "date" + w.Suffix
+		whole := w.Prefix + "date"
 		for name, command := range map[string]string{
 			"cut into the prefix":     strings.Replace(whole, "/bin/cat", "cat", 1),
+			"cut into its end":        strings.Replace(whole, "\ndeck_end\n", "\n", 1),
+			"the last line break":     strings.TrimSuffix(w.Prefix, "\n"),
 			"something in front":      "true; " + whole,
-			"something after":         whole + " | tr a b",
-			"no suffix":               w.Prefix + "date",
-			"the prefix alone":        w.Prefix,
-			"suffix within prefix":    w.Prefix + "}",
 			"the address alone":       "curl http://127.0.0.1:47801/hook/v1/usage",
-			"older port, cut into it": old.Prefix + "date",
+			"older port, cut into it": strings.Replace(old.Prefix, "/bin/cat", "cat", 1) + "date",
 		} {
 			content := "{\n  \"statusLine\": {\"type\": \"command\", \"command\": \"" + escaped(command) + "\"}\n}\n"
 			path := settingsFile(t, content)
