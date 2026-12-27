@@ -67,11 +67,14 @@ function makeKey(key) {
   return node;
 }
 
-// The file with the looks is loaded the first time the page opens.
+// The file with the looks is loaded the first time a preview shows.
 let looks;
+export function loadLooks() {
+  looks ??= document.head.appendChild(el('link', { rel: 'stylesheet', href: '/s/extra/look.css' }));
+}
 
 export function mount(root, { config, save }) {
-  looks ??= document.head.appendChild(el('link', { rel: 'stylesheet', href: '/s/extra/look.css' }));
+  loadLooks();
 
   const look = config.settings.look;
   const keys = KEYS.map(makeKey);

@@ -37,6 +37,31 @@ function macro(id, name, note, icon, { needsProject = false, hold = false, label
   };
 }
 
+// A starter that makes a script key (spec 68.2): every is in seconds.
+function scriptKey(id, name, every, script, needsProject = false) {
+  return {
+    id,
+    name,
+    needsProject,
+    build: ({ projectId }) => ({
+      label: name,
+      hold: false,
+      action: { type: 'widget.script', script, every, ...(needsProject && { project: projectId }) },
+    }),
+  };
+}
+
+const BATTERY = `p=$(pmset -g batt | grep -Eo "[0-9]+%" | head -1 | tr -d %)
+[ -n "$p" ] || { echo "No battery"; exit; }
+echo "$p%"
+pmset -g batt | grep -q "AC Power" && echo "Charging" || echo "On battery"
+echo "@value $p"
+[ "$p" -gt 15 ] || echo "@state bad"`;
+const DISK = `df -H /System/Volumes/Data | awk 'NR == 2 { print $4 "B"; print "free"; sub("%", "", $5); print "@value " $5; if ($5 > 90) print "@state bad" }'`;
+const COMMITS = `n=$(git log --since=midnight --oneline | wc -l | tr -d " ")
+echo "$n"
+echo "commits today"`;
+
 export const STARTERS = [
   macro('start', 'Start project',
     'Opens the project in your editor and terminal, runs npm run dev, then opens localhost:3000',
@@ -100,4 +125,7 @@ export const STARTERS = [
       return { label: prompt.name, hold: false, action: { type: 'claude.prompt', prompt: prompt.id }, prompt };
     },
   },
+  scriptKey('battery', 'Battery', 300, BATTERY),
+  scriptKey('disk', 'Free disk space', 3600, DISK),
+  scriptKey('commits', 'Commits today', 300, COMMITS, true),
 ];

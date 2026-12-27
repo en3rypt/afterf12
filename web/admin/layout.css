@@ -288,3 +288,47 @@
   flex-direction: column;
   gap: var(--s4);
 }
+
+/* A script key: its command, and the test below it */
+.layout .panel textarea.l-command { font: var(--t-code); }
+
+.layout .l-test {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+.layout .l-test > .field { align-self: stretch; }
+
+.layout .l-test .btn[aria-disabled="true"] {
+  background: var(--well);
+  color: var(--faint);
+  cursor: default;
+}
+
+/* The key with the size it has on a phone 360 px wide, as on the Look page. */
+.layout .l-preview {
+  padding: var(--s3);
+  border-radius: var(--radius);
+  color: var(--text);
+}
+
+.layout .l-preview .key { width: 79.5px; height: 92px; }
+.layout .l-preview .key[data-w="2"] { width: 165px; }
+.layout .l-preview .key[data-h="2"] { height: 190px; }
+
+/* The header's .bar must not reach the bar of a key. */
+.layout .l-preview .key .bar { padding: 0; border: 0; }
+
+.layout .l-test pre {
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--s3);
+  border-radius: var(--radius);
+  background: var(--well);
+  font: var(--t-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

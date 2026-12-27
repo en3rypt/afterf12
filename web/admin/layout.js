@@ -3,6 +3,7 @@
 import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
 import { STARTERS } from './starters.js';
+import { scriptTest } from './script.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -11,6 +12,8 @@ const GAP = 6; // px between cells, as in layout.css
 const MAX_PROFILES = 8;
 const MAX_PAGES = 10;
 const MAX_MACROS = 64;
+const MAX_SCRIPTS = 16; // script keys, across the configuration
+const TOO_MANY = 'Too many script keys';
 const MAX_UNDO = 50;
 const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const SAVED_AFTER = 600; // ms after a change before asking whether it was saved
@@ -42,6 +45,7 @@ const TYPES = {
   'widget.git': ['Git status', 'branch'],
   'widget.clock': ['Clock', 'clock'],
   'widget.usage': ['Usage limits', 'adjust'],
+  'widget.script': ['Script', 'terminal'],
 };
 
 // The widgets, and the label of a new one.
@@ -51,6 +55,7 @@ const WIDGETS = {
   'widget.git': 'Git status',
   'widget.clock': 'Clock',
   'widget.usage': 'Claude limits', // a new one shows Claude's
+  'widget.script': 'Script',
 };
 const isWidget = (type) => Object.hasOwn(WIDGETS, type);
 
@@ -65,6 +70,16 @@ const WIDGET_ITEMS = Object.keys(WIDGETS).map((type) => ({ kind: 'action', type,
 // The agents whose usage limits a widget can show.
 const AGENTS = [['claude', 'Claude'], ['codex', 'Codex']];
 
+// How often a script key runs by itself, in seconds; '' only on a tap.
+const RUNS = [
+  ['', 'Only when tapped'], ['30', 'Every 30 seconds'], ['60', 'Every minute'],
+  ['300', 'Every 5 minutes'], ['900', 'Every 15 minutes'], ['3600', 'Every hour'],
+];
+
+const PRINTS = "What it prints is shown on the key. A line '@value 42' draws a bar, "
+  + "'@state ok' or '@state bad' gives it a colour. It may take up to 30 seconds.";
+const WHEN = 'Runs only while a phone is connected that may run macros. Such phones see what it prints.';
+
 // The sizes of a key, as width x height.
 const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
 
@@ -77,6 +92,7 @@ const NEEDS = {
   shortcut: 'name',
   'claude.new': 'project',
   'claude.prompt': 'prompt',
+  'widget.script': 'script',
 };
 
 const ARROWS = {
@@ -160,6 +176,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let shown = ''; // which panel is on screen
   let options = ''; // what the profile list was built from
   let inView = ''; // the page whose tab was last scrolled into view
+  let tester = null; // the test of the script key in the panel
 
   const picker = el('select', { class: 'l-profile', 'aria-label': 'Profile' });
   const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
@@ -179,6 +196,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const board = el('div', { class: 'l-board' }, grid, sessions);
   const full = el('p', { class: 'error l-say', role: 'alert' });
   const panel = el('aside', { class: 'panel' });
+  // The preview of a test follows what is typed or chosen.
+  for (const type of ['input', 'change']) panel.addEventListener(type, () => tester?.paint());
   const box = el('div', { class: 'layout' },
     el('div', { class: 'l-main' },
       el('div', { class: 'l-bar' }, pick, newProfile),
@@ -209,6 +228,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   };
   const appById = (id) => apps?.find((a) => a.id === id);
   const macroById = (id) => config.macros.find((m) => m.id === id);
+
+  // True where there is no room for one more script key. but is a key that
+  // would go or change.
+  const noScript = (but) => config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys)
+    .filter((k) => k !== but && k.action.type === 'widget.script').length >= MAX_SCRIPTS;
 
   function freeSlot(on, size) {
     if (on.kind !== 'keys') return null;
@@ -336,6 +360,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       }
       case 'claude.prompt': return { type, prompt: config.prompts[0]?.id ?? '' };
       case 'widget.usage': return { type, agent: 'claude' };
+      case 'widget.script': return { type, script: '' };
       default: return { type };
     }
   }
@@ -381,8 +406,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       render();
       return;
     }
-    if (slot !== null && !landing(on, areaOf(slot, size))) {
+    const spot = slot !== null ? landing(on, areaOf(slot, size)) : undefined;
+    if (spot === null) {
       notice = "It doesn't fit there";
+      render();
+      return;
+    }
+    if (item.type === 'widget.script' && noScript(spot?.there)) {
+      notice = TOO_MANY;
       render();
       return;
     }
@@ -420,16 +451,18 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function addStarter(starter, slot, projectId, project) {
     const on = page();
     // The page may have changed while the starter asked for a project.
-    if (slot !== null && !landing(on, areaOf(slot, ONE))) {
+    const spot = slot !== null ? landing(on, areaOf(slot, ONE)) : undefined;
+    if (spot === null) {
       notice = "It doesn't fit there";
       renderGrid();
       return;
     }
     const target = slot ?? freeSlot(on, ONE);
     const made = starter.build({ projectId, apps: apps ?? [], newId });
-    const tooMany = made.macro && config.macros.length >= MAX_MACROS;
+    let tooMany = made.macro && config.macros.length >= MAX_MACROS && 'Too many macros';
+    if (made.action.type === 'widget.script' && noScript(spot?.there)) tooMany = TOO_MANY;
     if (target === null || tooMany) {
-      notice = tooMany ? 'Too many macros' : 'This page is full';
+      notice = tooMany || 'This page is full';
       renderGrid();
       return;
     }
@@ -632,8 +665,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   // The line under the grid.
+  // A save refused for the number of script keys stays said until one is saved.
   function say() {
-    const text = removing ? 'Release to remove' : notice;
+    const text = removing ? 'Release to remove' : notice || (invalid?.message === TOO_MANY ? TOO_MANY : '');
     if (full.textContent !== text) full.textContent = text;
   }
 
@@ -828,11 +862,19 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // list holds [value, text] pairs. The panel is rebuilt only when the choice
   // changes other fields, so that typing ahead in a long list still works.
   // cleared names the fields that the choice replaces.
-  function selectField(name, label, value, list, apply, { rebuild = false, cleared = name } = {}) {
+  // refuse gives why a choice is not taken, or nothing.
+  function selectField(name, label, value, list, apply, { rebuild = false, cleared = name, refuse: why } = {}) {
     const control = el('select', {}, list.map(([v, text]) => el('option', { value: v }, text)));
     if (value && !list.some(([v]) => v === value)) control.append(el('option', { value }, value));
     control.value = value ?? '';
     control.addEventListener('change', () => {
+      const refused = why?.(control.value);
+      if (refused) {
+        control.value = value ?? '';
+        notice = refused;
+        say();
+        return;
+      }
       change(() => apply(control.value));
       clearInvalid(cleared);
       if (rebuild) render();
@@ -850,9 +892,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function markInvalid() {
     markLamps();
+    say();
     for (const { error } of fields) error.textContent = '';
     if (other) other.textContent = inUse;
-    if (!invalid || invalid.type !== selection?.type || invalid.id !== selection.id) return;
+    if (!invalid || invalid.message === TOO_MANY) return; // that one stands under the grid
+    if (invalid.type !== selection?.type || invalid.id !== selection.id) return;
     const match = fields.find((f) => f.name === invalid.field)
       ?? fields.find((f) => covers(f.name, invalid.field) || covers(invalid.field, f.name));
     const node = match?.error ?? other;
@@ -967,9 +1011,44 @@ export function mount(root, { api, config: given, save, whenSaved }) {
           action.agent = value;
           key.label = `${new Map(AGENTS).get(value)} limits`;
         })];
+      case 'widget.script':
+        return scriptFields(key);
       default:
         return [];
     }
+  }
+
+  // The command of a script key, where and how often it runs, and its test.
+  function scriptFields(key) {
+    const { action } = key;
+    const input = el('textarea', {
+      rows: 6, maxlength: 10000, class: 'l-command', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off',
+    });
+    input.value = action.script ?? '';
+    const step = `${selection.id} action.script`;
+    input.addEventListener('input', () => {
+      change(() => { action.script = input.value; }, step);
+      clearInvalid('action.script');
+      renderGrid();
+    });
+    input.addEventListener('blur', () => { typing = null; });
+    const command = field('action.script', 'Command', input);
+    command.append(el('p', { class: 'dim' }, PRINTS));
+    const folder = selectField('action.project', 'Folder', action.project ?? '',
+      [['', 'Home folder'], ...named(config.projects)], (value) => {
+        if (value) action.project = value;
+        else delete action.project;
+      });
+    const runs = selectField('action.every', 'Runs', String(action.every ?? ''), RUNS, (value) => {
+      if (value) action.every = Number(value);
+      else delete action.every;
+    });
+    runs.append(el('p', { class: 'dim' }, WHEN));
+    if (tester?.id !== key.id) {
+      tester?.destroy();
+      tester = scriptTest({ api, key: selectedKey, look: () => config.settings.look });
+    }
+    return [command, folder, runs, tester.node];
   }
 
   function holdField(key) {
@@ -1030,10 +1109,15 @@ export function mount(root, { api, config: given, save, whenSaved }) {
             if (type === 'slider.volume') key.h = 2;
           }
           autoHold(key);
-        }, { rebuild: true, cleared: 'action' }),
+        }, {
+          rebuild: true,
+          cleared: 'action',
+          refuse: (type) => type === 'widget.script' && noScript(key) && TOO_MANY,
+        }),
       ...actionFields(key),
       sizeField(key),
-      ...(widget ? [] : [holdField(key)]),
+      // A tap on a script key runs a command, so it can ask for a hold.
+      ...(widget && key.action.type !== 'widget.script' ? [] : [holdField(key)]),
       button('remove', 'Remove key', () => removeKey(page(), key.id), { 'data-danger': true }),
     ];
   }
@@ -1191,8 +1275,17 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return [form];
   }
 
+  // The test of a key that is left goes, and a run under way with it.
+  function dropTest() {
+    const key = selectedKey();
+    if (key?.id === tester?.id && key?.action.type === 'widget.script') return;
+    tester?.destroy();
+    tester = null;
+  }
+
   function renderPanel() {
     normalize();
+    dropTest();
     const view = selection ? `${selection.type} ${selection.id ?? selection.starter}` : 'library';
     const scroll = view === shown ? [panel.scrollTop, panel.querySelector('.l-apps')?.scrollTop ?? 0] : [0, 0];
     const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
@@ -1201,6 +1294,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const build = { key: () => keyPanel(selectedKey()), page: pagePanel, profile: profilePanel, project: projectForm };
     panel.replaceChildren(...(selection ? build[selection.type]() : library()), other);
     shown = view;
+    tester?.paint();
     panel.scrollTop = scroll[0];
     const list = panel.querySelector('.l-apps');
     if (list) list.scrollTop = scroll[1];
@@ -1507,6 +1601,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     destroy() {
       dropDraft();
       alive = false;
+      tester?.destroy();
       clearTimeout(waiting);
       leaveTab();
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);

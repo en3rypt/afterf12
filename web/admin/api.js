@@ -3,7 +3,8 @@
 const LIMIT = 15000; // ms for one request, body included
 
 export function createApi({ onSignedOut }) {
-  async function call(method, path, body) {
+  // signal: ends a request that may take longer than the limit.
+  async function call(method, path, body, signal) {
     const headers = {};
     const token = sessionStorage.getItem('deck.token');
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -17,7 +18,7 @@ export function createApi({ onSignedOut }) {
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: 'no-store',
-        signal: AbortSignal.timeout(LIMIT),
+        signal: signal ?? AbortSignal.timeout(LIMIT),
       });
       data = await response.json();
     } catch {
@@ -36,7 +37,7 @@ export function createApi({ onSignedOut }) {
 
   return {
     get: (path) => call('GET', path),
-    post: (path, body) => call('POST', path, body),
+    post: (path, body, signal) => call('POST', path, body, signal),
     put: (path, body) => call('PUT', path, body),
     patch: (path, body) => call('PATCH', path, body),
     del: (path) => call('DELETE', path),
