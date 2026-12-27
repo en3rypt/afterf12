@@ -49,6 +49,7 @@ function mountSlider(node, key, { slide, buzz }) {
     node.disabled = well;
     node.toggleAttribute('data-muted', muted);
     node.toggleAttribute('data-drag', !!drag?.moving);
+    node.toggleAttribute('data-problem', !!problem);
     node.style.setProperty('--level', word ? 0 : value);
     num.toggleAttribute('data-word', !!word);
     num.textContent = word || (muted ? 'Muted' : `${value}%`);
@@ -59,7 +60,7 @@ function mountSlider(node, key, { slide, buzz }) {
     }
     label.textContent = problem || key.label;
     node.setAttribute('aria-valuenow', value);
-    node.setAttribute('aria-valuetext', word || `${muted ? 'Muted, ' : ''}${value} percent`);
+    node.setAttribute('aria-valuetext', problem || word || `${muted ? 'Muted, ' : ''}${value} percent`);
   }
 
   function say(message) {
