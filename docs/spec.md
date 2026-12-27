@@ -14719,3 +14719,264 @@ O5 (end-to-end): 16. `${project.path}` is never put into a `script`; the test's 
 O3b (phone): 19. A switched-off macro that fails can't show its output from the phone, because its key is disabled once the run ends; only the reason shows for 3 s. 20. While a finger holds a script key that was just switched off, the key still looks usable and reads "Waiting" above the message until the finger lifts. 21. After a tap in the moment of switching off no message appears: the key is rebuilt when the finger lifts.
 
 Y4f (approval screen): 22. If the reasons change on the Mac while the keyboard is on the bar, the focus still goes to the document: the list is filled anew, which removes the bar before `page` runs. 23. After a finger's tap the focus now stays on the bar when the phone is turned; no ring shows.
+
+
+---
+
+## 85. Follow-ups 46
+
+### 85.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **Things are turned on in one place only: the list "Switched off".** A key's panel and the Macros page lead there. 72.5 was wrong to put "Turn on" above the fields; it contradicts "only below the whole text" |
+| 2 | **In the list, "Turn on" appears only once everything above it has been in view,** by mouse, finger or keyboard. Until then the button says "Show the rest" and leads to the first part not yet seen |
+| 3 | The shown file gets line numbers, and lines with a note stand out |
+| 4 | A file dropped beside the panel no longer opens in the browser |
+| 5 | The phone, the approval screen and the end-to-end test stay as they are |
+
+**One task, O4b,** beside AA0 to AA3. **It must be in before AA4,** because both change `admin.css`.
+
+**`bin/deck-templates` still has the gap.** For the hand check of 72.10 the user should get the build with O4b. Until then: no template from someone else.
+
+### 85.2 A: rulings
+
+| Note | Ruling |
+|---|---|
+| 1 | Fixed by decision 2. Tab still goes to the button, but there it says "Show the rest" |
+| 2 | Fixed by decision 1. The panel says "Switched off" with the button "Look at it" |
+| 3 | The same |
+| 4 | **Confirmed, both.** They stay |
+
+**What this can't do:** know whether someone has read a text. It makes sure that it was on the screen.
+
+### 85.3 Code for A
+
+**`web/admin/templates.js`**
+
+**1.** Before "The list":
+```js
+// Something switched off that another page wants to be shown in the list.
+let wanted = null;
+export const wantOff = (id) => { wanted = id; };
+export function takeWanted() {
+  const id = wanted;
+  wanted = null;
+  return id;
+}
+
+// How far what stands above each "Turn on" has been in view. It is kept, because
+// the list is built anew after each change.
+const seen = new Map(); // data-focus of the button to {mark, width, read, done}
+
+// A button below the content of box, for items. It acts only once all that is
+// above it has been in view without a gap; before, it leads to what has not.
+// gates gets the function that looks at this.
+function gate(box, focus, label, items, act, gates) {
+  const mark = JSON.stringify(items);
+  let state = seen.get(focus);
+  if (state?.mark !== mark) {
+    state = { mark, width: 0, read: 0, done: false };
+    seen.set(focus, state);
+  }
+  const word = () => (state.done ? label : 'Show the rest');
+  const node = button(focus, word(), once(() => {
+    if (state.done) {
+      act();
+      return;
+    }
+    const panel = box.closest('.panel');
+    // One line of what was seen is shown again.
+    const from = box.getBoundingClientRect().top + Math.max(0, state.read - 24);
+    panel.scrollTop += from - panel.getBoundingClientRect().top;
+    // Not on the button, so that a key held down turns on nothing.
+    (box.matches('[tabindex]') ? box : box.querySelector('[tabindex]')).focus({ preventScroll: true });
+  }));
+  gates.push(() => {
+    if (state.done || !box.isConnected) return;
+    if (box.clientWidth !== state.width) {
+      state.width = box.clientWidth; // the lines break elsewhere now
+      state.read = 0;
+    }
+    const view = box.closest('.panel').getBoundingClientRect();
+    const { top } = box.getBoundingClientRect();
+    const first = Math.max(view.top, 0) - top;
+    const last = Math.min(view.bottom, innerHeight) - top;
+    if (first <= state.read + 1) state.read = Math.max(state.read, last);
+    state.done = state.read >= node.getBoundingClientRect().top - top;
+    node.textContent = word();
+  });
+  return node;
+}
+```
+
+**2.** `offList` takes `gates` too. In `row`, the button becomes the last child in a second step:
+```js
+    node.append(gate(node, `on:${item.id}`, 'Turn on', [item], () => turnOn([item], node), gates));
+```
+In `section`, the same for "Turn on all": build the section with heading and list, then
+```js
+    if (ALL_AT_ONCE.includes(heading) && listed.length > 1) {
+      node.append(gate(node, `all:${heading}`, `Turn on all ${listed.length}`, listed.map((e) => e.item),
+        () => turnOn(listed.map((e) => e.item), rows[0]), gates));
+    }
+```
+
+**3.** `offBlock` always leads to the list, so it loses its label:
+```js
+// What stands above the fields of something that is switched off. It is turned on
+// in the list only, below its whole text.
+export function offBlock(text, focus, onClick) {
+  return el('div', { class: 'off-block' }, el('strong', {}, text), button(focus, 'Look at it', once(onClick)));
+}
+```
+
+**`web/admin/layout.js`**
+
+**1.** Beside `panel`:
+```js
+  let gates = []; // each looks whether what is above its "Turn on" has been in view
+  const lookAtGates = () => gates.forEach((look) => look());
+  panel.addEventListener('scroll', lookAtGates, { passive: true });
+  const panelSize = new ResizeObserver(lookAtGates);
+  panelSize.observe(panel);
+```
+`destroy` calls `panelSize.disconnect()`.
+
+**2.** In `renderPanel`: `gates = [];` before the panel is built, and `requestAnimationFrame(lookAtGates);` as the last line. Only the next frame counts, so that nothing counts as seen that was passed over by a jump. `offPanel` passes `gates` to `offList`.
+
+**3.** `showOff` can go to one row:
+```js
+  function showOff(id) {
+    select({ type: 'off' });
+    panel.scrollTop = 0;
+    const row = id && panel.querySelector(`[data-focus="${CSS.escape(`off:${id}`)}"]`);
+    row?.scrollIntoView({ block: 'start' });
+    (row || panel.querySelector('.off-item'))?.focus({ preventScroll: true });
+  }
+```
+The two places that pass `showOff` as a click handler now pass `() => showOff()`.
+
+**4.** `offBlocks`:
+```js
+  function offBlocks(key) {
+    const { type, macro, prompt } = key.action;
+    let its = null;
+    if (type === 'macro' && macroById(macro)?.off) its = ['macro', macro];
+    else if (type === 'claude.prompt' && config.prompts.find((p) => p.id === prompt)?.off) its = ['prompt', prompt];
+    return [
+      key.off && offBlock('Switched off', 'look', () => showOff(key.id)),
+      its && offBlock(`Its ${its[0]} is switched off`, 'look-its', () => showOff(its[1])),
+    ].filter(Boolean);
+  }
+```
+
+**5.** After the first `render()` of `mount`:
+```js
+  const asked = takeWanted();
+  if (asked) showOff(asked);
+```
+If that name is taken there, use `wantedOff`. If the thing isn't switched off any more, the library shows, as `normalize` already does for an empty list.
+
+**`web/admin/macros.js`**
+- `switchedOff` becomes:
+```js
+  const switchedOff = (item) => item.off && offBlock('Switched off', `${uid(item)}.off`, () => {
+    wantOff(item.id);
+    location.hash = 'layout';
+  });
+```
+- `turnOn`, `lookAt`, the outer `wanted` and what `mount` does with it at its end go. Nothing calls them any more.
+
+**The rest of 72.5 stays:** the count under the grid, "Turn on all" only for apps and addresses, no "Test" while something is off.
+
+### 85.4 B: the other gaps
+
+| Note | Ruling |
+|---|---|
+| **1** | **Changed,** code below |
+| 2 | All texts confirmed. "Look at it" now leads to the list |
+| 3 | Confirmed: one button for each of the two kinds. One for both would sit below neither |
+| 4 | Confirmed. The template's step is one step, so undo takes back all of it. A starter's project stays, as before |
+| **5** | **Changed,** code below |
+| 6 | Accepted. The icon and label tell a pale key from an empty slot |
+| 7, 8, 10 to 13 | Accepted, none changes anything |
+
+**Line numbers,** `templates.js`, in `drawFile`. The `pre` gets lines in place of the text; "Save file" and "Copy" still use `file.text`:
+```js
+    const noted = new Set(file.notes.map((n) => n.line));
+    const lines = file.text.replace(/\n$/, '').split('\n')
+      .map((line, i) => el('span', { 'data-note': noted.has(i + 1) }, `${line}\n`));
+```
+`el('pre', { class: 'tpl-file', … }, lines)`
+
+`layout.css`, after `.layout .tpl-file`:
+```css
+.layout .tpl-file { counter-reset: line; }
+.layout .tpl-file span { position: relative; display: block; padding-left: 40px; counter-increment: line; }
+.layout .tpl-file span::before {
+  content: counter(line);
+  position: absolute;
+  left: 0;
+  width: 28px;
+  color: var(--dim);
+  text-align: right;
+}
+.layout .tpl-file span[data-note] { color: var(--bad); }
+```
+
+**Dropped files,** `web/admin/admin.js`, at the top level:
+```js
+// A file dropped where none is taken would replace the editor in this tab.
+for (const type of ['dragover', 'drop']) {
+  addEventListener(type, (e) => {
+    if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    if (type === 'dragover') e.dataTransfer.dropEffect = 'none';
+  });
+}
+```
+
+### 85.5 C and D
+
+| Note | Ruling |
+|---|---|
+| C1 | Accepted. It fits on every real phone, shows only in a rare moment, and the key says "Switched off" right after |
+| C2 | Accepted. The reason is shown, and whoever switched the macro off is at the Mac |
+| C3 | Accepted. The Mac refuses in any case, and the picture is right once the finger lifts |
+| C4 | Accepted. A changed list may take the focus away. The second part is harmless without a ring |
+| D 16 | Right. Text put into a command could change its meaning, so commands get the path from the environment |
+| D 17 | Fine. Rule 93's own test in `internal/httpd` compares the data folder |
+| D 18 | Fine |
+
+### 85.6 Task O4b
+
+**Owns:** `web/admin/{templates,layout,macros,admin}.js`, `web/admin/{admin,layout}.css`. Does 85.3 and 85.4. The coder decides nothing. As in 61.5, misses go into the report with numbers and a screenshot. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply. The binary stays under item 9's line of 10,028,978; report what it adds.
+
+| # | Check, Chrome with the mock, 960×700 and 1400×900 |
+|---|---|
+| 1 | **A command of 200 lines, and one with a single line of 10,000 characters:** "Turn on" appears only after the last line was in view. By wheel, by dragging the scrollbar to the end, by Tab, End, Page Down |
+| 2 | Tab from the row to the button, then Enter held down for 3 s: nothing is turned on |
+| 3 | "Show the rest" pressed again and again, with the pointer resting on the same spot: each press shows the next part, no part is left out, and nothing is turned on by a double click |
+| 4 | A short row that is fully in view says "Turn on" at once. One below the edge doesn't count as seen before it was scrolled to |
+| 5 | "Look at it" from a key, for its own switch, for its macro and for its prompt, and from the Macros page for a macro and a prompt: the list opens at that row. **The rows that were jumped over don't count as seen** |
+| 6 | After a row is turned on, a save arrives, or the apps are loaded: what was seen stays seen. The text is edited, or the panel gets another width before the end was reached: it counts anew |
+| 7 | "Turn on all" for apps and for addresses, with more rows than fit |
+| 8 | **No other way:** no button in a key's panel or on the Macros page removes `off`; searched in the code too |
+| 9 | Undo after turning on; the last row is turned on and the library returns |
+| 10 | Line numbers with wrapped lines and with notes; copied by selecting, the text holds no numbers; "Copy" and "Save file" give the same bytes as before; a file of 256 KiB |
+| 11 | A file dropped on the grid, the side list, the header and another page: the editor stays. Dropped on the panel "Templates": it is read. Dragging keys, items and macro steps works as before |
+| 12 | `make check` |
+
+Screenshots: the list with a long command before and after, a key's panel with both lines, a prompt on the Macros page, the shown file with a note.
+
+**The coordinator** accepts it with this report, and builds the copy for the hand check of 72.10 anew. Row 4 of 72.10 gets: "A long command must be scrolled to its end before 'Turn on' appears."
+
+### 85.7 What was checked
+
+- **Read as built at `99ab088`:** all of `templates.js`; in `layout.js` the list, the panel, dragging and dropping; in `macros.js` the switched-off parts and the way from the layout; `admin.js` for the pages; the styles they use.
+- **Looked at:** O4's pictures of the list after Tab, of a script key's panel, of the export's note and of the pale keys.
+- **`lookAt`** is used in one place only, the one that changes here.
+- **Scrolling:** the panel scrolls by itself (`overflow: auto` in `admin.css`), so its edges and those of the window are what limits the view.
+- **Not checked:** none of the code of this section has run. That the browser calls `requestAnimationFrame` before it paints the new list is how the standard describes it; check 5 shows whether it holds. How dragging the scrollbar quickly behaves is for check 1: a gap then leads back to the first part not seen.
+- I changed no file, started no agent and contacted no service.
