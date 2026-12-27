@@ -255,7 +255,7 @@ func (h hosts) allowed(r *http.Request, private string) bool {
 // and under the private name that is the HTTPS one. private is as for allowed.
 func ownOrigin(r *http.Request, private string) bool {
 	scheme := "http://"
-	if r.TLS != nil || underName(r, private) {
+	if encrypted(r, private) {
 		scheme = "https://"
 	}
 	for _, origin := range r.Header.Values("Origin") {

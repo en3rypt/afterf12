@@ -47,6 +47,10 @@ func (e *Error) Error() string { return e.Message }
 // ErrForbidden is what a phone is told that lacks the right to what it asks.
 var ErrForbidden = &Error{model.ErrForbidden, "Not allowed on this phone"}
 
+// ErrNoPull is what a phone is told that asks about the pull request of a
+// session that has none.
+var ErrNoPull = &Error{model.ErrNotFound, "No pull request"}
+
 // permit refuses an action of a type that needs a right may lacks, and one of an
 // unknown type.
 func permit(action string, may model.List[string]) error {

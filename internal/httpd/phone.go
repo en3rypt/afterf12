@@ -115,7 +115,7 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch path := r.URL.Path; {
 	case strings.HasPrefix(path, "/api/"):
-		p.api(w, r, ip, connection(private, own))
+		p.api(w, r, ip, connection(private, own), encrypted(r, private))
 	case path == "/ping" && r.Method == http.MethodGet:
 		p.ping(w, r, private)
 	case strings.HasPrefix(path, iconPrefix):
@@ -201,8 +201,8 @@ func (p *phone) ping(w http.ResponseWriter, r *http.Request, private string) {
 }
 
 // api serves /api/*. Nothing happens for a request whose signature is not
-// right, whatever it asks for.
-func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string) {
+// right, whatever it asks for. secret says that the request came encrypted.
+func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secret bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPhoneBody))
 	if err != nil {
 		message := msgBadRequest
@@ -235,6 +235,8 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string) {
 	switch {
 	case get && r.URL.Path == "/api/run":
 		p.run(w, r, by)
+	case get && r.URL.Path == "/api/repo":
+		p.repo(w, r, by, secret)
 	case post && r.URL.Path == "/api/press":
 		p.act(w, r, by, body, strict(p.press))
 	case post && r.URL.Path == "/api/approval":
@@ -333,7 +335,7 @@ func (p *phone) approval(_ context.Context, by caller, req model.ApprovalRequest
 }
 
 func (p *phone) session(ctx context.Context, by caller, req model.SessionRequest) (any, error) {
-	return p.d.Actions.Session(ctx, req, by.may)
+	return p.d.Actions.SessionWith(ctx, req, by.may, p.d.pulls())
 }
 
 func (p *phone) cancel(_ context.Context, by caller, req model.CancelRequest) (any, error) {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -24,12 +25,15 @@ import (
 
 const msgForbidden = "Not allowed on this phone"
 
-// rightSets are the rights a phone is tried with: none, each alone and all.
+// rightSets are the rights a phone is tried with: none, each alone and all,
+// and MayRead without and with them.
 func rightSets() map[string]model.List[string] {
 	sets := map[string]model.List[string]{"none": {}, "all": model.FullControl()}
 	for _, right := range model.FullControl() {
 		sets[right] = model.List[string]{right}
 	}
+	sets["read"] = model.List[string]{model.MayRead}
+	sets["all and read"] = model.Rights()
 	return sets
 }
 
@@ -65,6 +69,7 @@ func TestRule38(t *testing.T) {
 			t.Run("session", func(t *testing.T) { rule38Session(t, may) })
 			t.Run("approval", func(t *testing.T) { rule38Approval(t, may) })
 			t.Run("run", func(t *testing.T) { rule38Run(t, may) })
+			t.Run("repo", func(t *testing.T) { rule38Repo(t, may) })
 			t.Run("no right needed", func(t *testing.T) { rule38Free(t, may) })
 		})
 	}
@@ -198,6 +203,7 @@ func rule38Session(t *testing.T, may model.List[string]) {
 	r.phone.d.Actions = actions.New(actions.Deps{
 		Store: r.store, Platform: r.fake, Macros: r.macros, Broker: r.broker, Sessions: table, RunDir: t.TempDir(),
 	})
+	r.phone.d.Repos = &fakeRepos{urls: map[string]string{id: pullAddress}}
 	status := func() string { return table.View()[0].Status }
 
 	rid := 0
@@ -233,6 +239,7 @@ func rule38Session(t *testing.T, may model.List[string]) {
 	try("jump", model.MayKeys, false, func() bool { return calls("OpenApp") > 0 })
 	before := calls("SetClipboard")
 	try("prompt", model.MaySessions, false, func() bool { return calls("SetClipboard") > before })
+	try("pr", model.MayKeys, false, func() bool { return calls("OpenURL") > 0 })
 
 	// The right comes before "Hold to stop".
 	w, code := send(id, "stop", false)
@@ -317,6 +324,31 @@ func rule38Run(t *testing.T, may model.List[string]) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+// GET /api/repo needs MayRead, here over an encrypted connection.
+func rule38Repo(t *testing.T, may model.List[string]) {
+	detail := model.RepoDetail{Title: "Fix the parser", Checks: model.List[model.CheckView]{}}
+	repos := &fakeRepos{details: map[string]model.RepoDetail{"s": detail}}
+	r := newRig(t, with(&fakePrivate{host: tailHost}), withRepos(repos))
+	d := r.addPhone("iPhone", may...)
+	ask := func(id string) *httptest.ResponseRecorder {
+		return serve(r.phone, signedProxy(d, "GET", "/api/repo?id="+id, ""))
+	}
+	if !slices.Contains(may, model.MayRead) {
+		wantForbidden(t, ask("s"))
+		wantForbidden(t, ask("nope"))
+		if asked := repos.askedDetails(); len(asked) != 0 {
+			t.Errorf("refused, but asked for %q", asked)
+		}
+		return
+	}
+	w := ask("s")
+	wantOK(t, w)
+	if got := decode[model.RepoDetail](t, w); !reflect.DeepEqual(got, detail) {
+		t.Errorf("detail = %+v", got)
+	}
+	wantError(t, ask("nope"), http.StatusNotFound, "notfound", "No pull request")
 }
 
 // Every phone may watch and remove itself. No other request exists.

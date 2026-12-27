@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,6 +50,7 @@ const (
 	opStop   = "stop"
 	opAck    = "ack"
 	opPrompt = "prompt"
+	opPR     = "pr"
 )
 
 // opNeeds is the right each operation on a session needs.
@@ -57,6 +59,7 @@ var opNeeds = map[string]string{
 	opStop:   model.MaySessions,
 	opAck:    model.MaySessions,
 	opPrompt: model.MaySessions,
+	opPR:     model.MayKeys,
 }
 
 var (
@@ -159,8 +162,16 @@ func (a *Actions) startInBackground(ctx context.Context, start func(context.Cont
 }
 
 // Session carries out an operation on a session, if a phone that has the rights
-// may ask for it. A failure is an *Error, found with errors.As.
+// may ask for it. A failure is an *Error, found with errors.As. No session has a
+// pull request.
 func (a *Actions) Session(ctx context.Context, r model.SessionRequest, may model.List[string]) (model.ActionResponse, error) {
+	return a.SessionWith(ctx, r, may, nil)
+}
+
+// SessionWith is Session with pull requests. pull returns the address of the
+// pull request of a session, or "", and nothing else says what "pr" opens. nil
+// is as for Session.
+func (a *Actions) SessionWith(ctx context.Context, r model.SessionRequest, may model.List[string], pull func(sessionID string) string) (model.ActionResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
@@ -189,6 +200,14 @@ func (a *Actions) Session(ctx context.Context, r model.SessionRequest, may model
 		return a.stop(ctx, info)
 	case opAck:
 		a.d.Sessions.Ack(info.ID)
+	case opPR:
+		address := ""
+		if pull != nil {
+			address = pull(info.ID)
+		}
+		if err := a.openPull(ctx, address); err != nil {
+			return none, err
+		}
 	case opPrompt:
 		config, _ := a.d.Store.Config()
 		i := slices.IndexFunc(config.Prompts, func(p model.Prompt) bool { return p.ID == r.PromptID })
@@ -205,6 +224,19 @@ func (a *Actions) Session(ctx context.Context, r model.SessionRequest, may model
 		done.Message = "Copied. Paste it in the session."
 	}
 	return done, nil
+}
+
+// openPull opens the pull request at address on this computer. Only an https
+// address without a user name is one.
+func (a *Actions) openPull(ctx context.Context, address string) error {
+	u, err := url.Parse(address)
+	if err != nil || !strings.HasPrefix(address, "https://") || u.User != nil || u.Host == "" {
+		return ErrNoPull
+	}
+	if err := a.d.Platform.OpenURL(ctx, address); err != nil {
+		return failure(private(err))
+	}
+	return nil
 }
 
 // jump brings the session to the front.

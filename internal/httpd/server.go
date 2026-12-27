@@ -62,6 +62,9 @@ type Deps struct {
 	Private Private
 	// Own is the own certificate mode. nil means there is none, so it is off.
 	Own Own
+	// Repos tells about the repositories of the sessions. nil means that there
+	// is no repository.
+	Repos Repos
 	// Quit ends the program, as the menu's Quit does.
 	Quit func()
 	Log  *slog.Logger

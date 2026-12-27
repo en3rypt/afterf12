@@ -103,6 +103,7 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/private":          a.setPrivate,
 		"GET /admin/own":               a.getOwn,
 		"POST /admin/own":              a.setOwn,
+		"GET /admin/git":               a.getGit,
 	}
 	return a
 }
