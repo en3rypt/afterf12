@@ -121,6 +121,7 @@ func TestStory(t *testing.T) {
 	if a := event[model.Approvals](t, next, model.EvApprovals); len(a.Items) != 0 {
 		t.Errorf("at the start: %d approvals", len(a.Items))
 	}
+	event[model.Widgets](t, next, model.EvWidgets)
 
 	const zero = "busy busy idle busy done failed idle busy"
 	for round := 1; round <= 3; round++ {

@@ -38,6 +38,8 @@ type View struct {
 
 // Read turns the end of one run into what the key shows. A run that failed gives
 // its Error only. Only the standard output counts. At and Running are not set.
+// A line of text loses the blanks on both sides; a mark has to stand at the start
+// of its line.
 func Read(o macro.Output) View {
 	switch {
 	case o.Flooded:
@@ -66,7 +68,7 @@ func Read(o macro.Output) View {
 			v.State = stateBad
 		default:
 			if len(v.Lines) < maxLines {
-				v.Lines = append(v.Lines, shorten(agent.Visible(line)))
+				v.Lines = append(v.Lines, shorten(agent.Visible(strings.TrimLeft(line, " \t"))))
 			}
 		}
 	}

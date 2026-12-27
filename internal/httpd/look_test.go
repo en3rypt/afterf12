@@ -139,6 +139,7 @@ func TestSavedLookReachesStream(t *testing.T) {
 	}
 	st.next(t) // state
 	st.next(t) // approvals
+	st.next(t) // widgets
 
 	for _, look := range []model.LookSettings{
 		{Style: model.StyleGlass, Theme: model.ThemeMoss},

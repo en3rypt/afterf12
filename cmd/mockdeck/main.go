@@ -48,6 +48,7 @@ func main() {
 	follow := flag.String("follow", "on",
 		"waits for a stored prompt: on (every finished Claude session waits) or off")
 	reasons := flag.Int("reasons", 0, "stored reasons for a denial: 0, 3 or 12")
+	scripts := flag.String("script", "ok", "what the mock's script keys show: ok, bad, old, failed, long, empty or slow")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -55,7 +56,7 @@ func main() {
 	defer stop()
 	err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex,
 		withGit(*git, *github), withAudio(*audio, *lag), withStory(*story),
-		withUsage(*usage, *wrap), withTalk(*talk), withFollow(*follow, *reasons))
+		withUsage(*usage, *wrap), withTalk(*talk), withFollow(*follow, *reasons), withScript(*scripts))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

@@ -5,6 +5,7 @@
 package httpd
 
 import (
+	"context"
 	"crypto/tls"
 	"io/fs"
 	"log"
@@ -73,6 +74,10 @@ type Deps struct {
 	// Usage holds the limits of the agents. nil means that none are known, and
 	// that the status line's input is dropped.
 	Usage Usage
+	// RunScript runs a script for the editor's test. ctx ends with the editor's
+	// request; the program also ends the run when it quits, and waits for it. nil
+	// means Macros.RunScript.
+	RunScript func(ctx context.Context, s macro.Script) (macro.Output, error)
 	// Quit ends the program, as the menu's Quit does.
 	Quit func()
 	Log  *slog.Logger

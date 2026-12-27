@@ -177,9 +177,10 @@ func TestRule65(t *testing.T) {
 	})
 }
 
-// Rule 66: a widget makes the Mac do and send nothing: the state is the same with
-// and without widgets, pressing one is refused, and the layout holds at most a
-// project's name.
+// Rule 66: a widget of the kinds sessions, git, clock and usage makes the Mac do
+// and send nothing: the state is the same with and without them, pressing one is
+// refused, and the layout holds at most a project's name. A script key runs a
+// command of the user's and is not of these; rules 38, 84 and 87 cover it.
 func TestRule66(t *testing.T) {
 	// A name that is neither the project's ID nor its folder.
 	const projectName = "Shop front"
@@ -187,7 +188,9 @@ func TestRule66(t *testing.T) {
 	s := server(t, r.phone)
 	d := r.addDevice("iPhone")
 
-	isWidget := func(k model.Key) bool { return strings.HasPrefix(k.Action.Type, "widget.") }
+	isWidget := func(k model.Key) bool {
+		return strings.HasPrefix(k.Action.Type, "widget.") && k.Action.Type != model.ActWidgetScript
+	}
 	with, rev := r.store.Config()
 	with.Projects[0].Name = projectName
 	var widgets []model.Key
@@ -233,6 +236,7 @@ func TestRule66(t *testing.T) {
 		st.next(t) // hello
 		layout, state = st.next(t).data, st.next(t).data
 		st.next(t) // approvals
+		st.next(t) // widgets
 		return st, layout, state
 	}
 

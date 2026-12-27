@@ -30,6 +30,7 @@ const (
 	secLayout = iota
 	secState
 	secApprovals
+	secWidgets
 	numSections
 )
 
@@ -39,7 +40,7 @@ type section struct {
 	data []byte // never changed in place
 }
 
-// Hub holds the current layout, state and approvals.
+// Hub holds the current layout, state, approvals and widgets.
 type Hub struct {
 	mu       sync.Mutex
 	sections [numSections]section
@@ -68,6 +69,7 @@ func New() *Hub {
 	h.sections[secLayout] = section{1, encode(model.Layout{Rev: 1})}
 	h.sections[secState] = section{1, encode(h.state)}
 	h.sections[secApprovals] = section{1, encode(model.Approvals{Rev: 1})}
+	h.sections[secWidgets] = section{1, encode(widgets(1, nil))}
 	return h
 }
 
@@ -108,6 +110,23 @@ func (h *Hub) SetApprovals(items []model.Approval) {
 	h.publish(secApprovals, &a, &a.Rev)
 }
 
+// SetWidgets replaces what the script keys show, by key ID.
+func (h *Hub) SetWidgets(items map[string]model.WidgetView) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	w := widgets(0, items)
+	h.publish(secWidgets, &w, &w.Rev)
+}
+
+// widgets is the event of the script keys. Its items are never null, which the
+// phone could not read.
+func widgets(rev int, items map[string]model.WidgetView) model.Widgets {
+	if items == nil {
+		items = map[string]model.WidgetView{}
+	}
+	return model.Widgets{Rev: rev, Items: items}
+}
+
 // Subscribe opens a stream for a device. A fourth stream of a device closes
 // its oldest one.
 func (h *Hub) Subscribe(deviceID string) (*Sub, error) {
@@ -143,7 +162,7 @@ func (h *Hub) add(deviceID string) (*Sub, error) {
 	s := &Sub{
 		hub:    h,
 		device: deviceID,
-		dirty:  [numSections]bool{true, true, true},
+		dirty:  [numSections]bool{true, true, true, true},
 		wake:   make(chan struct{}, 1),
 	}
 	h.subs = append(h.subs, s)
@@ -204,7 +223,7 @@ func (h *Hub) Close() {
 }
 
 // Next waits for a section the stream has not had and returns its event name
-// and latest JSON, in the order layout, state, approvals.
+// and latest JSON, in the order layout, state, approvals, widgets.
 func (s *Sub) Next(ctx context.Context) (event string, data []byte, err error) {
 	for {
 		event, data, err = s.take(ctx)
@@ -228,7 +247,7 @@ func (s *Sub) take(ctx context.Context) (string, []byte, error) {
 	if err := ctx.Err(); err != nil {
 		return "", nil, err
 	}
-	for i, event := range [numSections]string{model.EvLayout, model.EvState, model.EvApprovals} {
+	for i, event := range [numSections]string{model.EvLayout, model.EvState, model.EvApprovals, model.EvWidgets} {
 		if s.dirty[i] {
 			s.dirty[i] = false
 			return event, bytes.Clone(s.hub.sections[i].data), nil

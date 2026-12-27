@@ -58,6 +58,8 @@ type admin struct {
 
 	// codexSeen says that a hook of Codex's has called since the start.
 	codexSeen atomic.Bool
+	// testing says that the editor's test of a script is running.
+	testing atomic.Bool
 
 	mu        sync.Mutex // guards what follows
 	plans     []plan     // oldest first
@@ -84,6 +86,7 @@ func NewAdmin(d Deps) http.Handler {
 		"GET /admin/pair":              a.pairStatus,
 		"DELETE /admin/pair":           a.endOffer,
 		"GET /admin/devices":           a.listDevices,
+		"POST /admin/script/test":      a.scriptTest,
 		"POST /admin/macro/run":        a.macroRun,
 		"POST /admin/macro/cancel":     a.macroCancel,
 		"GET /admin/macro/run":         a.macroStatus,

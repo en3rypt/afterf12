@@ -62,14 +62,14 @@ func TestStreamOrder(t *testing.T) {
 	}
 	var names []string
 	var first event
-	for i := range 4 {
+	for i := range 5 {
 		e := st.next(t)
 		if i == 0 {
 			first = e
 		}
 		names = append(names, e.name)
 	}
-	if got := strings.Join(names, " "); got != "hello layout state approvals" {
+	if got := strings.Join(names, " "); got != "hello layout state approvals widgets" {
 		t.Errorf("events = %s", got)
 	}
 	var hello model.Hello
@@ -137,7 +137,7 @@ func TestHeartbeat(t *testing.T) {
 				t.Errorf("step %d: %d heartbeats, want %d", i, n, step.want)
 			}
 		}
-		if got := strings.Count(w.body.String(), "event: "); got != 4 {
+		if got := strings.Count(w.body.String(), "event: "); got != 5 {
 			t.Errorf("%d events", got)
 		}
 		cancel()

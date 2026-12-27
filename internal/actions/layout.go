@@ -2,6 +2,7 @@ package actions
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"deck/internal/model"
@@ -145,6 +146,12 @@ func ref(a model.Action, projects map[string]string) string {
 		return a.Agent
 	case model.ActWidgetGit:
 		return projects[a.Project] // the name only, never the ID or the folder
+	case model.ActWidgetScript:
+		// How often it runs by itself, in seconds: nothing of the command or its
+		// folder.
+		if a.Every > 0 {
+			return strconv.Itoa(a.Every)
+		}
 	}
 	return ""
 }

@@ -83,6 +83,32 @@ type rig struct {
 	pending  chan model.Approval
 	follow   *follow.Waiters
 	talk     *talk.Log // takes what the actions say, and keeps it
+	scripts  *taps     // stands in for the runner of the script keys
+}
+
+// taps notes each tap on a script key and passes it on to next, if that is set.
+// Without next no script runs, and every tap counts as started.
+type taps struct {
+	mu   sync.Mutex
+	ids  []string
+	next actions.Scripts
+}
+
+func (s *taps) Press(id string) (started, known bool) {
+	s.mu.Lock()
+	s.ids = append(s.ids, id)
+	next := s.next
+	s.mu.Unlock()
+	if next != nil {
+		return next.Press(id)
+	}
+	return true, true
+}
+
+func (s *taps) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.ids)
 }
 
 func page(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(text)} }
@@ -128,7 +154,8 @@ type setup func(*Deps)
 
 func newRig(t *testing.T, options ...setup) *rig {
 	t.Helper()
-	r := &rig{t: t, fake: fake.New(), log: &syncBuffer{}, pending: make(chan model.Approval, 32)}
+	r := &rig{t: t, fake: fake.New(), log: &syncBuffer{}, pending: make(chan model.Approval, 32),
+		scripts: &taps{}}
 	logger := slog.New(slog.NewTextHandler(r.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	var err error
@@ -196,6 +223,7 @@ func newRig(t *testing.T, options ...setup) *rig {
 		Sessions: table,
 		Follow:   r.follow,
 		Talk:     r.talk,
+		Scripts:  r.scripts,
 		RunDir:   t.TempDir(),
 	})
 	r.deps.Icons = NewIcons(r.deps.Platform, filepath.Join(t.TempDir(), "icons"))
@@ -417,10 +445,10 @@ func (s *stream) next(t *testing.T) event {
 	return event{}
 }
 
-// ready reads the four events every stream starts with.
+// ready reads the five events every stream starts with.
 func (s *stream) ready(t *testing.T) *stream {
 	t.Helper()
-	for range 4 {
+	for range 5 {
 		s.next(t)
 	}
 	return s

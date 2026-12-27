@@ -108,6 +108,18 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string) {
 			if !sendList() {
 				return
 			}
+		case err == nil && event == model.EvWidgets:
+			// What the scripts print goes only to a phone that may run macros
+			// now. The right is read each time, as for requests.
+			if !model.Allows(p.d.Store.May(device), model.MayMacros) {
+				if data, err = withoutWidgets(data); err != nil {
+					p.log.Error("widgets not sent", "err", err)
+					return
+				}
+			}
+			if !send(frame(event, data)) {
+				return
+			}
 		case err == nil:
 			if !send(frame(event, data)) {
 				return
@@ -134,6 +146,17 @@ func withoutItems(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(model.Approvals{Rev: head.Rev})
+}
+
+// withoutWidgets is a widgets event with the same revision and no items.
+func withoutWidgets(data []byte) ([]byte, error) {
+	var head struct {
+		Rev int `json:"rev"`
+	}
+	if err := json.Unmarshal(data, &head); err != nil {
+		return nil, err
+	}
+	return json.Marshal(model.Widgets{Rev: head.Rev, Items: map[string]model.WidgetView{}})
 }
 
 // withReasons is an approvals event with the stored reasons added. The requests

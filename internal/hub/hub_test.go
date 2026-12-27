@@ -50,11 +50,16 @@ func approvals(t *testing.T, s *Sub) model.Approvals {
 	return next[model.Approvals](t, s, model.EvApprovals)
 }
 
+func widgetsOf(t *testing.T, s *Sub) model.Widgets {
+	return next[model.Widgets](t, s, model.EvWidgets)
+}
+
 func drain(t *testing.T, s *Sub) {
 	t.Helper()
 	layout(t, s)
 	state(t, s)
 	approvals(t, s)
+	widgetsOf(t, s)
 }
 
 // quiet checks that the stream has nothing to send for d.
@@ -96,6 +101,9 @@ func TestInitialOrder(t *testing.T) {
 		}
 		if a := approvals(t, s); a.Rev != 1 {
 			t.Errorf("approvals rev = %d, want 1", a.Rev)
+		}
+		if w := widgetsOf(t, s); w.Rev != 1 || w.Items == nil || len(w.Items) != 0 {
+			t.Errorf("widgets = %+v", w)
 		}
 		quiet(t, s, time.Second)
 
@@ -234,6 +242,7 @@ func TestSlowClientLatestOnly(t *testing.T) {
 		if a := approvals(t, slow); a.Rev != rounds+1 || a.Items[0].ID != "a_100" {
 			t.Errorf("approvals = %+v", a)
 		}
+		widgetsOf(t, slow) // what it had not read since it began
 		quiet(t, slow, time.Second)
 	})
 }
@@ -594,4 +603,45 @@ func TestDevices(t *testing.T) {
 	want("d3", "d3", "d3")
 	h.Close()
 	want()
+}
+
+// The widgets are the fourth section: sent after the approvals, only when they
+// change, and never with null for the items.
+func TestWidgets(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := New()
+		defer h.Close()
+		s := subscribe(t, h, "d1")
+		drain(t, s)
+
+		h.SetWidgets(nil)
+		h.SetWidgets(map[string]model.WidgetView{})
+		quiet(t, s, time.Second)
+
+		items := map[string]model.WidgetView{"k": {Lines: model.List[string]{"42%"}, At: 1}}
+		h.SetWidgets(items)
+		h.SetApprovals([]model.Approval{{ID: "a_1"}})
+		approvals(t, s)
+		if w := widgetsOf(t, s); w.Rev != 2 || len(w.Items) != 1 || w.Items["k"].Lines[0] != "42%" {
+			t.Errorf("widgets = %+v", w)
+		}
+		// The caller keeps its map, and may change it.
+		items["k2"] = model.WidgetView{}
+		quiet(t, s, time.Second)
+		h.SetWidgets(map[string]model.WidgetView{"k": {Lines: model.List[string]{"42%"}, At: 1}})
+		quiet(t, s, time.Second)
+
+		late := subscribe(t, h, "d2")
+		layout(t, late)
+		state(t, late)
+		approvals(t, late)
+		if w := widgetsOf(t, late); w.Rev != 2 || len(w.Items) != 1 {
+			t.Errorf("a new stream: %+v", w)
+		}
+
+		h.SetWidgets(nil)
+		if w := widgetsOf(t, s); w.Rev != 3 || w.Items == nil || len(w.Items) != 0 {
+			t.Errorf("emptied: %+v", w)
+		}
+	})
 }

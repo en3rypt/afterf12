@@ -105,6 +105,13 @@ func failure(err error) error {
 	return &caused{&Error{model.ErrFailed, message}, err}
 }
 
+// Scripts runs the commands of the script keys, *script.Runner.
+type Scripts interface {
+	// Press is a tap on a key. started is false if it already runs; known is
+	// false if there is no such script key.
+	Press(keyID string) (started, known bool)
+}
+
 // Deps is what the actions work with.
 type Deps struct {
 	Store    *store.Store
@@ -115,6 +122,7 @@ type Deps struct {
 	Sessions *sessions.Table
 	Follow   Follower // sends a stored prompt to a session; nil means that none waits
 	Talk     Talk     // the conversations, which take a sent prompt; nil means none
+	Scripts  Scripts  // the script keys; nil means that none runs
 	RunDir   string
 	Refresh  func()       // Refresh asks for a roster poll
 	Log      *slog.Logger // nil discards
@@ -172,6 +180,8 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.
 		}
 	case model.ActClaudeNew:
 		err = a.newSession(ctx, config, act)
+	case model.ActWidgetScript:
+		return a.runScript(key.ID)
 	default:
 		return none, &Error{model.ErrInvalid, "This key is handled on the phone"}
 	}
@@ -222,6 +232,22 @@ func (a *Actions) startMacro(config model.Config, id string) (model.ActionRespon
 		return none, failure(err)
 	}
 	return model.ActionResponse{Status: statusStarted, RunID: runID}, nil
+}
+
+// runScript taps the script key with the ID. The command is the stored one: the
+// phone names only the key.
+func (a *Actions) runScript(keyID string) (model.ActionResponse, error) {
+	var none model.ActionResponse
+	if a.d.Scripts == nil {
+		return none, errNoKey
+	}
+	switch started, known := a.d.Scripts.Press(keyID); {
+	case !known: // removed since the key was found
+		return none, errNoKey
+	case !started:
+		return model.ActionResponse{Status: statusBusy}, nil
+	}
+	return model.ActionResponse{Status: statusStarted}, nil
 }
 
 func findKey(config model.Config, id string) (model.Key, bool) {

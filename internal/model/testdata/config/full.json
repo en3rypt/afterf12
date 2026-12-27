@@ -1035,6 +1035,92 @@
               }
             }
           ]
+        },
+        {
+          "id": "scripts",
+          "name": "Scripts",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_script_big",
+              "slot": 0,
+              "w": 2,
+              "h": 2,
+              "label": "Battery",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.script",
+                "script": "p=$(pmset -g batt | grep -Eo \"[0-9]+%\" | head -1 | tr -d %)\n[ -n \"$p\" ] || { echo \"No battery\"; exit; }\necho \"$p%\"\npmset -g batt | grep -q \"AC Power\" && echo \"Charging\" || echo \"On battery\"\necho \"@value $p\"\n[ \"$p\" -gt 15 ] || echo \"@state bad\"",
+                "every": 300
+              }
+            },
+            {
+              "id": "k_script_high",
+              "slot": 2,
+              "w": 1,
+              "h": 2,
+              "label": "Free disk space",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.script",
+                "script": "df -H /System/Volumes/Data | awk 'NR == 2 { print $4 \"B\"; print \"free\"; sub(\"%\", \"\", $5); print \"@value \" $5; if ($5 > 90) print \"@state bad\" }'",
+                "every": 3600
+              }
+            },
+            {
+              "id": "k_script",
+              "slot": 3,
+              "w": 1,
+              "h": 1,
+              "label": "Script",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.script",
+                "script": "date +%H:%M"
+              }
+            },
+            {
+              "id": "k_script_hold",
+              "slot": 7,
+              "w": 1,
+              "h": 1,
+              "label": "Deploy",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": true,
+              "action": {
+                "type": "widget.script",
+                "script": "echo \"Ready\""
+              }
+            },
+            {
+              "id": "k_script_wide",
+              "slot": 8,
+              "w": 2,
+              "h": 1,
+              "label": "Commits today",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.script",
+                "project": "web",
+                "script": "n=$(git log --since=midnight --oneline | wc -l | tr -d \" \")\necho \"$n\"\necho \"commits today\"",
+                "every": 300
+              }
+            }
+          ]
         }
       ]
     },

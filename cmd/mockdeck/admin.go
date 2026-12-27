@@ -110,6 +110,7 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("GET /admin/devices", m.listDevices)
 	mux.HandleFunc("PATCH /admin/devices/{id}", action(maxAdminBody, m.updateDevice))
 	mux.HandleFunc("DELETE /admin/devices/{id}", delayed(m.deleteDevice))
+	mux.HandleFunc("POST /admin/script/test", action(maxAdminBody, m.testScript))
 	mux.HandleFunc("POST /admin/macro/run", action(maxAdminBody, m.macroRun))
 	mux.HandleFunc("POST /admin/macro/cancel", action(maxAdminBody, m.macroCancel))
 	mux.HandleFunc("GET /admin/macro/run", m.macroStatus)

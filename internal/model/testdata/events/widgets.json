@@ -1,0 +1,22 @@
+{
+  "rev": 4,
+  "items": {
+    "k_script_big": {
+      "lines": ["42%", "Charging"],
+      "value": 42,
+      "state": "ok",
+      "at": 1798200000000
+    },
+    "k_script_high": {
+      "lines": ["365GB", "free"],
+      "value": 62,
+      "error": "Exit code 1",
+      "at": 1798196400000
+    },
+    "k_script": {
+      "lines": [],
+      "at": 0,
+      "running": true
+    }
+  }
+}

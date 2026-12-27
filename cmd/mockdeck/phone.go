@@ -121,7 +121,7 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 	}
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
-	layoutRev, stateRev, approvalsRev := 0, 0, 0
+	layoutRev, stateRev, approvalsRev, widgetsRev := 0, 0, 0, 0
 	for {
 		m.mu.Lock()
 		layout := m.shown // replaced as a whole, never changed in place
@@ -130,6 +130,7 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 		if !model.Allows(m.mayOf(sub.device), model.MayApprove) {
 			approvals.Items, approvals.Reasons = nil, nil
 		}
+		widgets := m.widgets(sub.device)
 		m.mu.Unlock()
 		if layout.Rev != layoutRev {
 			if !send(model.EvLayout, layout) {
@@ -148,6 +149,12 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			approvalsRev = approvals.Rev
+		}
+		if widgets.Rev != widgetsRev {
+			if !send(model.EvWidgets, widgets) {
+				return
+			}
+			widgetsRev = widgets.Rev
 		}
 		m.streamOpened() // once the start state is out
 		select {
@@ -208,6 +215,8 @@ func (m *mock) press(r *http.Request, req model.PressRequest) reply {
 		m.system(key.Ref)
 	case model.ActMacro:
 		return m.startRun(key.Ref)
+	case model.ActWidgetScript:
+		return m.tapScript(req.KeyID)
 	case model.ActURL, model.ActClipboard, model.ActShortcut, model.ActClaudeNew:
 	default:
 		return fail(model.ErrInvalid, "This key is handled on the phone")

@@ -122,6 +122,7 @@ func rule38Press(t *testing.T, may model.List[string]) {
 		model.ActWidgetGit:       "",
 		model.ActWidgetClock:     "",
 		model.ActWidgetUsage:     "",
+		model.ActWidgetScript:    model.MayMacros,
 	}
 	onPhone := []string{model.ActClaudePrompt, model.ActClaudeApprovals, model.ActPage, model.ActProfile,
 		model.ActSliderVolume, model.ActWidgetSessions, model.ActWidgetGit, model.ActWidgetClock, model.ActWidgetUsage}
@@ -153,10 +154,10 @@ func rule38Press(t *testing.T, may model.List[string]) {
 	rid := 0
 	press := func(keyID string, held bool) (answer interface{ Result() *http.Response }, code int, effect bool) {
 		rid++
-		calls, runs := len(r.fake.Calls()), len(r.macros.Runs())
+		calls, runs, scripts := len(r.fake.Calls()), len(r.macros.Runs()), r.scripts.count()
 		w := r.post(d, "/api/press",
 			`{"rid":"`+strconv.Itoa(rid)+`","keyId":"`+keyID+`","held":`+strconv.FormatBool(held)+`}`)
-		return w, w.Code, len(r.fake.Calls()) > calls || len(r.macros.Runs()) > runs
+		return w, w.Code, len(r.fake.Calls()) > calls || len(r.macros.Runs()) > runs || r.scripts.count() > scripts
 	}
 	for _, kind := range slices.Sorted(maps.Keys(needs)) {
 		key, ok := first[kind]
@@ -448,7 +449,9 @@ func TestRule39(t *testing.T) {
 		for range 3 {
 			next(st, got)
 		}
-		return st, approvalsOf(t, next(st, got))
+		list := approvalsOf(t, next(st, got))
+		next(st, got) // widgets
+		return st, list
 	}
 	answering, _ := open(answers, &toAnswers)
 	running, _ := open(runs, &toRuns)

@@ -57,6 +57,7 @@ func TestEventFixtures(t *testing.T) {
 		EvLayout:    func() any { return new(Layout) },
 		EvState:     func() any { return new(State) },
 		EvApprovals: func() any { return new(Approvals) },
+		EvWidgets:   func() any { return new(Widgets) },
 	}
 	for _, file := range fixtures(t, "events", len(types)) {
 		name := strings.TrimSuffix(filepath.Base(file), ".json")

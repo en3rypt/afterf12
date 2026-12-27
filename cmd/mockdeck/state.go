@@ -93,6 +93,9 @@ type mock struct {
 	wrapStart    string             // the -wrap flag; a reset returns to it
 	talkStart    string             // the -talk flag; a reset returns to it
 	followStart  bool               // the -follow flag
+	scriptStart  string             // the -script flag
+	tapRun       time.Duration      // a tapped script runs this long; tests shorten it
+	slowRun      time.Duration      // with -script slow; tests shorten it
 	reasonsStart int                // the -reasons flag; a reset returns to it
 	seenAfter    time.Duration      // a setup is seen this long after it opens; tests shorten it
 
@@ -126,6 +129,7 @@ type mock struct {
 	own         ownMock
 	codex       codexMock
 	usage       usageMock
+	script      scriptMock
 	repos       map[string]gitSession // by session ID
 	failNext    bool
 	downUntil   time.Time
@@ -152,6 +156,7 @@ func newMock(fx *fixtures, web string) *mock {
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		gitStart: "busy", githubStart: "ok", audioStart: "ok",
 		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
+		scriptStart: "ok", tapRun: scriptTap, slowRun: scriptSlow,
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.talk = talk.New(m.keep.Load)
@@ -199,6 +204,7 @@ func (m *mock) reset() {
 	if m.gitStart != "none" {
 		m.config.Config.Settings.Git.GitHub = true
 	}
+	m.resetScript()
 	m.relayout()
 	now := time.Now()
 	m.devices = []model.DeviceView{
@@ -246,7 +252,7 @@ func (m *mock) relayout() {
 			}
 		}
 	}
-	m.publish(false, false)
+	m.publishWidgets() // there may be other script keys now
 }
 
 // iconURL is the address of the icon of one of the mock's apps, or "".

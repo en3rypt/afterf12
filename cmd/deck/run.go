@@ -34,6 +34,7 @@ import (
 	"deck/internal/platform"
 	"deck/internal/platform/fake"
 	"deck/internal/repo"
+	"deck/internal/script"
 	"deck/internal/sessions"
 	"deck/internal/store"
 	"deck/internal/tailnet"
@@ -74,6 +75,9 @@ type app struct {
 	projects atomic.Pointer[[]projectDir] // the folders of the user's projects
 
 	follow *follow.Waiters // the sessions that wait for a stored prompt
+
+	scripts *script.Runner // of the script keys
+	tests   scriptTests    // of a script in the editor
 
 	usage *usage.Table // the limits of the agents' plans
 	talk  *talk.Log    // the conversations of the sessions
@@ -282,6 +286,7 @@ func (a *app) assemble(cacheDir string) {
 		Log:      a.log,
 	})
 	a.talk = talk.New(a.keepTalk.Load)
+	a.scripts = script.New(a.scriptOptions())
 }
 
 // start connects the events, fills the hub and serves both ports.
@@ -354,6 +359,7 @@ func (a *app) start(adminListener net.Listener) {
 			Sessions: a.table,
 			Follow:   a.follow,
 			Talk:     a.talk,
+			Scripts:  a.scripts,
 			RunDir:   filepath.Join(filepath.Dir(a.store.LogDir()), "run"),
 			Refresh:  a.poller.refresh,
 			Log:      a.log,
@@ -382,6 +388,7 @@ func (a *app) start(adminListener net.Listener) {
 		Talk:       a.talk,
 		Follow:     a.follow,
 		Usage:      a.usage,
+		RunScript:  a.testScript,
 		Log:        a.log,
 	}
 	// One handler for both phone ports, so that nonces, the limit of failures and
@@ -402,6 +409,8 @@ func (a *app) start(adminListener net.Listener) {
 	a.workers.Go(func() { a.poller.run(a.ctx) })
 	a.workers.Go(func() { a.repos.Run(a.ctx) })
 	a.workers.Go(func() { a.usage.Run(a.ctx) })
+	// It ends every run of a script key before it returns.
+	a.workers.Go(func() { a.scripts.Run(a.ctx) })
 	a.workers.Go(func() {
 		for {
 			select {
@@ -443,6 +452,7 @@ func (a *app) stop() {
 		_ = s.Close()
 	}
 	a.workers.Wait()
+	a.tests.wait()
 	if err := a.store.Close(); err != nil {
 		a.log.Error("settings not saved", "err", err)
 	}
@@ -481,6 +491,8 @@ func (a *app) phonesChanged(n int) {
 		a.publishSessions()
 		a.repos.Wake()
 	}
+	// Such a phone may have connected: the script keys that are due run.
+	a.scripts.Wake()
 	// The first phone starts the polls, and the last one to leave stops them.
 	if first || n == 0 {
 		a.poller.refresh()
@@ -521,6 +533,7 @@ func (a *app) setLayout(c model.Config, rev int) {
 		before = *old
 	}
 	a.hub.SetLayout(actions.BuildLayout(c, rev, a.icons.URL))
+	a.scripts.Set(scriptKeys(c))
 	// The sessions name their projects, and nothing else may happen for a while.
 	if !slices.Equal(before, dirs) {
 		a.publishSessions()
