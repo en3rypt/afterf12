@@ -130,7 +130,7 @@ export function mountApproval(root, {
     const whole = (node) => {
       const a = node.getBoundingClientRect();
       const b = extra.getBoundingClientRect();
-      return a.top >= b.top - 1 && a.bottom <= b.bottom - rest.offsetHeight + 1;
+      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
     };
     // A tap on a partly hidden one brings it into view.
     function always(rule) {
@@ -167,14 +167,15 @@ export function mountApproval(root, {
     const because = item.kind === 'plan' ? 'Keep planning, with a reason' : 'Deny with a reason';
     const ask = button({ class: 'ap-why' }, { onTap: () => turn(true) }, because);
     const desk = button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer');
-    // Says that the list goes on, while it does, and covers what isn't whole.
-    let hop = 0; // from the top of the list to the first choice that isn't whole
-    const label = el('div', { class: 'ap-more' });
-    const rest = press(el('div', { class: 'ap-rest', hidden: true }, label), {
+    // With reasons stored the list has pages, each with whole choices only. The bar
+    // below leads to the next one, and from the last back to the first.
+    let from = 0; // the first choice of the page
+    let to = 0; // the first one after it
+    const rest = press(el('button', { class: 'ap-more', type: 'button', hidden: true }), {
       onTap: () => {
         hush();
-        // A choice higher than the list is read page by page.
-        extra.scrollBy(0, hop > 1 ? hop : extra.clientHeight - rest.offsetHeight);
+        from = to;
+        page();
       },
     });
     const extra = el('div', { class: 'ap-extra' });
@@ -234,29 +235,38 @@ export function mountApproval(root, {
       }, text)) : usual), rest);
       extra.scrollTop = 0;
       sync();
-      reach();
+      from = 0;
+      page();
     }
     function turn(on) {
       why = on;
       hush();
       fill();
     }
-    // Shows the bar while a choice lies below. It reaches up to the last whole one,
-    // but is at least 44 px high, with 8 px above. Without reasons there is none.
-    function reach() {
-      const bar = rest.hidden ? 0 : rest.offsetHeight + 8; // with the gap above it
-      const below = extra.scrollHeight - extra.clientHeight - extra.scrollTop - bar;
-      rest.hidden = !ap.hasAttribute('data-reasons') || below <= 4;
-      if (rest.hidden) return;
-      const { top, bottom } = extra.getBoundingClientRect();
-      const boxes = [...extra.querySelectorAll('button')].map((node) => node.getBoundingClientRect());
-      const ends = boxes.filter((b) => b.top >= top - 1 && b.bottom <= bottom - 51).map((b) => b.bottom);
-      rest.style.height = `${ends.length ? bottom - Math.max(...ends) : 52}px`;
-      const covered = boxes.filter((b) => b.bottom > bottom - rest.offsetHeight + 1);
-      hop = covered[0].top - top;
-      label.textContent = `${covered.length} more ${why ? 'reason' : 'choice'}${covered.length === 1 ? '' : 's'}`;
+    function page() {
+      const nodes = [...extra.querySelectorAll('button:not(.ap-more)')];
+      nodes.forEach((node) => { node.hidden = false; });
+      rest.hidden = true;
+      if (!ap.hasAttribute('data-reasons')) return;
+      extra.scrollTop = 0;
+      const room = extra.getBoundingClientRect().height;
+      const boxes = nodes.map((node) => node.getBoundingClientRect());
+      if (!room || boxes.at(-1).bottom - boxes[0].top <= room + 0.5) {
+        from = 0;
+        return;
+      }
+      if (from >= nodes.length) from = 0;
+      const { top } = boxes[from];
+      // 44 px for the bar and 8 above it. At least one choice always shows.
+      to = nodes.findIndex((_, i) => i > from && boxes[i].bottom - top > room - 52);
+      if (to < 0) to = nodes.length;
+      nodes.forEach((node, i) => { node.hidden = i < from || i >= to; });
+      const left = nodes.length - to;
+      rest.textContent = left ? `${left} more ${why ? 'reason' : 'choice'}${left === 1 ? '' : 's'}` : 'Back to the first';
+      // The bar stays at the lower edge, whatever the page holds.
+      rest.style.marginTop = `${Math.max(0, Math.floor(room - 52 - (boxes[to - 1].bottom - top)))}px`;
+      rest.hidden = false;
     }
-    extra.addEventListener('scroll', reach, { passive: true });
 
     // Seen once the body does not overflow or is within 4 px of its end.
     function measure() {
@@ -274,7 +284,7 @@ export function mountApproval(root, {
     body.addEventListener('scroll', measure, { passive: true });
     const sizes = new ResizeObserver(() => {
       measure();
-      reach();
+      page();
     });
 
     me.count = () => {
