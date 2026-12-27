@@ -25,6 +25,7 @@ import (
 	"deck/internal/brand"
 	"deck/internal/claude"
 	"deck/internal/codex"
+	"deck/internal/follow"
 	"deck/internal/httpd"
 	"deck/internal/hub"
 	"deck/internal/macro"
@@ -71,6 +72,8 @@ type app struct {
 	repos    *repo.Watcher // of the sessions' repositories
 	git      atomic.Pointer[model.GitSettings]
 	projects atomic.Pointer[[]projectDir] // the folders of the user's projects
+
+	follow *follow.Waiters // the sessions that wait for a stored prompt
 
 	usage *usage.Table // the limits of the agents' plans
 	talk  *talk.Log    // the conversations of the sessions
@@ -247,6 +250,7 @@ func (a *app) open(dataDir string) (fresh bool, err error) {
 func (a *app) assemble(cacheDir string) {
 	a.hub = hub.New()
 	a.table = sessions.New(a.publishSessions)
+	a.follow = follow.New(a.publishSessions)
 	a.poller = newPoller(a.hub.Phones, a.pollRoster)
 	a.menu = &menu{phones: a.connectedPhones, login: a.platform.LoginItem}
 	a.broker = agents.NewBroker(agents.Options{
@@ -348,6 +352,8 @@ func (a *app) start(adminListener net.Listener) {
 			Broker:   a.broker,
 			CLI:      a.cli,
 			Sessions: a.table,
+			Follow:   a.follow,
+			Talk:     a.talk,
 			RunDir:   filepath.Join(filepath.Dir(a.store.LogDir()), "run"),
 			Refresh:  a.poller.refresh,
 			Log:      a.log,
@@ -374,6 +380,7 @@ func (a *app) start(adminListener net.Listener) {
 		Own:        a.own,
 		Repos:      a.repos,
 		Talk:       a.talk,
+		Follow:     a.follow,
 		Usage:      a.usage,
 		Log:        a.log,
 	}
@@ -418,6 +425,8 @@ func (a *app) start(adminListener net.Listener) {
 func (a *app) stop() {
 	a.private.close() // a change under way is waited for below
 	a.broker.ReleaseAll()
+	// The waits for a stored prompt end too: their server would wait for them.
+	a.follow.Close()
 	// This ends the streams, which would otherwise keep their server waiting.
 	a.hub.Close()
 	a.macros.Stop()

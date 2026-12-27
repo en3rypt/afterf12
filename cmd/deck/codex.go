@@ -68,6 +68,7 @@ func (a *app) hookEvent(e agents.Event) {
 	if ofClaude {
 		a.hooked.Store(true) // before the table's change is published
 	}
+	a.follow.Event(e) // ends the wait of a session that goes on or ends
 	a.usage.Event(e)
 	a.talk.Event(e)
 	a.repos.Event(e) // first, so that the table's change is published with it

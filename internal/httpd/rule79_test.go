@@ -123,10 +123,19 @@ func TestRule79(t *testing.T) {
 		}
 	}()
 
-	// hold sends the request of s and waits until it is held.
+	// The waiting hook of the session, whose answer is plain text. Only a
+	// session of Claude's has one.
+	var waiting *boundaryCall
+	sent := 0 // the stored prompts that reached it
+	// hold sends the request of s and waits until it is held, and the waiting
+	// hook of its session with it.
 	hold := func(s rule79Held) (*boundaryCall, string) {
 		t.Helper()
 		c := p.ask(s.address, s.body, 1)
+		waiting = nil
+		if !strings.Contains(s.session, "/") {
+			waiting = p.listen(s.session)
+		}
 		return c, p.pendingItems()[0].ID
 	}
 	// told fails if a reply to a hook holds the mark.
@@ -148,6 +157,10 @@ func TestRule79(t *testing.T) {
 		reply := told(what, c)
 		for _, hook := range s.after {
 			told(what+", then "+hook[0], p.start(http.MethodPost, hook[0], hook[1], nil))
+		}
+		// One of the hooks above has ended the wait, if the phone didn't.
+		if waiting != nil && strings.Contains(told(what+", the waiting hook", waiting), "Run the test suite") {
+			sent++
 		}
 		return reply
 	}
@@ -194,6 +207,7 @@ func TestRule79(t *testing.T) {
 				{"sessionId": s.session, "op": "prompt", "promptId": "pr_test", "held": true},
 				{"sessionId": s.session, "op": "ack", "held": false},
 				{"sessionId": s.session, "op": "pr", "held": false},
+				{"sessionId": s.session, "op": "follow", "promptId": "pr_test", "held": true},
 			}
 		}},
 		{"/api/run/cancel", model.CancelRequest{}, func(rule79Held, string) []map[string]any {
@@ -295,6 +309,11 @@ func TestRule79(t *testing.T) {
 		}
 		p.pairWith(id, secret, string(data))
 		finish("pairing, "+name, tool, c)
+	}
+
+	// A follow-up did reach the waiting hooks, so their answers were checked.
+	if sent == 0 {
+		t.Error("no stored prompt reached a waiting hook")
 	}
 
 	// The mark would be seen: a text of the Mac's own does reach the hook.

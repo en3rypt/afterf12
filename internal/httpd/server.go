@@ -67,6 +67,9 @@ type Deps struct {
 	Repos Repos
 	// Talk holds the conversations of the sessions. nil means that none are kept.
 	Talk Talk
+	// Follow is where the hooks wait for a stored prompt. nil means that nothing
+	// waits, so such a hook is answered at once.
+	Follow Follow
 	// Usage holds the limits of the agents. nil means that none are known, and
 	// that the status line's input is dropped.
 	Usage Usage

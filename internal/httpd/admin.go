@@ -174,6 +174,11 @@ func (a *admin) hook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.ErrNotFound, msgNotFound)
 		return
 	}
+	// Nor is the hook that waits for a stored prompt one the broker knows.
+	if event == followEvent {
+		a.followWait(w, r)
+		return
+	}
 	// Claude's status line is no hook: its input never reaches the broker.
 	if event == usageEvent {
 		a.usageInput(w, r)
@@ -601,8 +606,14 @@ func (a *admin) claudeStatus(w http.ResponseWriter, r *http.Request) {
 		a.answer(w, nil, err)
 		return
 	}
+	follows, err := claudecli.HasFollow(path, adminPort(r))
+	if err != nil {
+		a.answer(w, nil, err)
+		return
+	}
 	config, _ := a.d.Store.Config()
 	status := model.ClaudeStatus{
+		Follow:    follows,
 		Installed: installed,
 		Foreign:   model.List[string](foreign),
 		Policy:    a.policy(r.Context(), path),
@@ -630,7 +641,13 @@ func (a *admin) claudePlan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, err := claudecli.PlanInstall(path, a.d.Store.HookHeaderPath(), adminPort(r))
+	// The waiting hook is only shown, and so written, for a Claude Code that
+	// knows it. Planned without it, one that is there goes.
+	if req.Follow && !a.followKnown(r.Context()) {
+		writeError(w, model.ErrConflict, msgOldClaude)
+		return
+	}
+	p, err := claudecli.PlanHooks(path, a.d.Store.HookHeaderPath(), adminPort(r), req.Follow)
 	if err != nil {
 		a.answer(w, nil, err)
 		return

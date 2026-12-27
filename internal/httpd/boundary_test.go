@@ -810,6 +810,18 @@ func boundaryPermission(t *testing.T, f *boundaryFile, name string) {
 	f.add(t, "a denial with a text of its own", model.HoldHandoff, asked(func(b *boundary, c *boundaryCall, a model.Approval) {
 		refused(b, c, a, map[string]any{"decision": "deny", "message": "Use <pnpm> & \"nothing else\"\nThanks"})
 	}))
+	// A stored reason is named by its ID, and the Mac says its text.
+	f.add(t, "deny with a reason", model.HoldHandoff, func(b *boundary) {
+		config, rev := b.r.store.Config()
+		config.Reasons = model.List[model.Reason]{{ID: "rs_1", Text: `Use <pnpm> & "nothing else"`}}
+		if _, err := b.r.store.SaveConfig(config, rev); err != nil {
+			b.t.Fatal(err)
+		}
+		asked(func(b *boundary, c *boundaryCall, a model.Approval) {
+			b.decide(a.ID, map[string]any{"decision": "deny", "reasonId": "rs_1"})
+			b.end(c)
+		})(b)
+	})
 	answered("deny and stop", map[string]any{"decision": "deny", "interrupt": true})
 
 	f.add(t, "answers that are refused", model.HoldHandoff, asked(func(b *boundary, c *boundaryCall, a model.Approval) {

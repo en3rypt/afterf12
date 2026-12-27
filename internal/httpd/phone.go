@@ -42,6 +42,7 @@ type phone struct {
 	offers  *auth.Verifier // signed with a pairing secret
 	rate    rate
 	seen    dedupe
+	saves   saves // tells the streams that the configuration was saved
 
 	pairing sync.Mutex // one new name at a time
 }
@@ -49,7 +50,7 @@ type phone struct {
 // NewPhone returns the handler of the phone port.
 func NewPhone(d Deps) http.Handler {
 	log := logger(d)
-	return &phone{
+	p := &phone{
 		d:       d,
 		log:     log,
 		hosts:   hosts{d: d, addrs: newAddrCache()},
@@ -58,6 +59,10 @@ func NewPhone(d Deps) http.Handler {
 		devices: auth.NewVerifier(d.Store.DeviceKey, nil),
 		offers:  auth.NewVerifier(d.Pairing.Secret, nil),
 	}
+	// The stored reasons come with the requests, so a stream looks at them
+	// after each save.
+	d.Store.OnConfig(func(model.Config, int) { p.saves.saved() })
+	return p
 }
 
 func logger(d Deps) *slog.Logger {
@@ -335,6 +340,16 @@ func (p *phone) slide(ctx context.Context, by caller, req model.SlideRequest) (a
 func (p *phone) approval(_ context.Context, by caller, req model.ApprovalRequest) (any, error) {
 	if !model.Allows(by.may, model.MayApprove) {
 		return nil, actions.ErrForbidden
+	}
+	// A stored reason is named by its ID, and the Mac says its text. A reason
+	// that comes with anything but a plain denial is refused by the broker.
+	if req.ReasonID != "" && req.Choice == "deny" && !req.Interrupt {
+		reasons := p.reasons()
+		i := slices.IndexFunc(reasons, func(r model.Reason) bool { return r.ID == req.ReasonID })
+		if i < 0 {
+			return nil, &apiError{model.ErrNotFound, "This reason no longer exists"}
+		}
+		req.Message = "Denied by the user: " + reasons[i].Text
 	}
 	if err := p.d.Broker.Decide(req.ID, req.Decision); err != nil {
 		return nil, err

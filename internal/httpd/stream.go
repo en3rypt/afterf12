@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"deck/internal/brand"
@@ -65,24 +66,54 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string) {
 	if err != nil || !send(frame(model.EvHello, hello)) {
 		return
 	}
+	var list []byte                      // the hub's latest list of requests
+	var reasons model.List[model.Reason] // those that were sent with it
+	mayApprove := func() bool { return model.Allows(p.d.Store.May(device), model.MayApprove) }
+	// sendList sends list: with the stored reasons to a phone that may answer
+	// requests now, else empty. The rights are read each time.
+	sendList := func() bool {
+		var data []byte
+		var err error
+		if mayApprove() {
+			reasons = p.reasons()
+			data, err = withReasons(list, reasons)
+		} else {
+			data, err = withoutItems(list)
+		}
+		if err != nil {
+			p.log.Error("approvals not sent", "err", err)
+			return false
+		}
+		return send(frame(model.EvApprovals, data))
+	}
+	// Taken before the first list is sent, so that no save is missed.
+	saved := p.saves.next()
 	beat := time.Now().Add(heartbeat)
 	for {
+		if saved.Err() != nil {
+			saved = p.saves.next()
+			// Changed reasons send the list again.
+			if list != nil && mayApprove() && !slices.Equal(reasons, p.reasons()) && !sendList() {
+				return
+			}
+		}
 		ctx, cancel := context.WithDeadline(r.Context(), beat)
+		stop := context.AfterFunc(saved, cancel) // a save ends the waiting
 		event, data, err := sub.Next(ctx)
+		stop()
 		cancel()
 		switch {
-		case err == nil:
-			// Read again each time: the text of requests is only for a phone
-			// that may answer them now.
-			if event == model.EvApprovals && !model.Allows(p.d.Store.May(device), model.MayApprove) {
-				if data, err = withoutItems(data); err != nil {
-					p.log.Error("approvals not emptied", "err", err)
-					return
-				}
+		case err == nil && event == model.EvApprovals:
+			list = data
+			if !sendList() {
+				return
 			}
+		case err == nil:
 			if !send(frame(event, data)) {
 				return
 			}
+		case errors.Is(err, context.Canceled) && r.Context().Err() == nil:
+			// The configuration was saved.
 		case errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil:
 			if !send([]byte(": hb\n\n")) {
 				return
@@ -103,6 +134,58 @@ func withoutItems(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(model.Approvals{Rev: head.Rev})
+}
+
+// withReasons is an approvals event with the stored reasons added. The requests
+// stay byte for byte.
+func withReasons(data []byte, reasons model.List[model.Reason]) ([]byte, error) {
+	if len(reasons) == 0 {
+		return data, nil
+	}
+	var list struct {
+		Rev     int                      `json:"rev"`
+		Items   json.RawMessage          `json:"items"`
+		Reasons model.List[model.Reason] `json:"reasons"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, err
+	}
+	list.Reasons = reasons
+	return json.Marshal(list)
+}
+
+// reasons are the stored reasons for a denial.
+func (p *phone) reasons() model.List[model.Reason] {
+	config, _ := p.d.Store.Config()
+	return config.Reasons
+}
+
+// saves tells the open streams that the configuration was saved. It is safe for
+// concurrent use.
+type saves struct {
+	mu   sync.Mutex
+	ctx  context.Context // done at the next save; nil until somebody asks
+	done context.CancelFunc
+}
+
+// next returns a context that ends at the next save.
+func (s *saves) next() context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil {
+		s.ctx, s.done = context.WithCancel(context.Background())
+	}
+	return s.ctx
+}
+
+// saved ends what next has returned.
+func (s *saves) saved() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done != nil {
+		s.done()
+		s.ctx, s.done = nil, nil
+	}
 }
 
 func (p *phone) hello(device model.Device) model.Hello {

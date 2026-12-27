@@ -128,7 +128,7 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 		state, approvals := m.snapshot()
 		// The rights are read for each event. Without the right, no request is named.
 		if !model.Allows(m.mayOf(sub.device), model.MayApprove) {
-			approvals.Items = nil
+			approvals.Items, approvals.Reasons = nil, nil
 		}
 		m.mu.Unlock()
 		if layout.Rev != layoutRev {
@@ -304,6 +304,10 @@ func (m *mock) approval(r *http.Request, req model.ApprovalRequest) reply {
 	switch {
 	case !allowing && req.Choice != "deny" && req.Choice != "answer" && req.Choice != "release":
 		return fail(model.ErrInvalid, "Unknown decision")
+	case req.ReasonID != "" && (req.Choice != "deny" || req.Interrupt):
+		return fail(model.ErrInvalid, "The request isn't valid")
+	case req.ReasonID != "" && !m.reason(req.ReasonID):
+		return fail(model.ErrNotFound, "This reason no longer exists")
 	case !req.Held && (req.Choice == "always" || allowing && a.Tier == model.TierHold):
 		return fail(model.ErrHold, "Hold the button to approve")
 	case allowing && a.Truncated:
@@ -348,6 +352,8 @@ func (m *mock) sessionOp(r *http.Request, req model.SessionRequest) reply {
 		}
 	case "prompt":
 		return ok(model.ActionResponse{Status: "ok", Message: "Copied. Paste it in the session."})
+	case "follow":
+		return m.followUp(req)
 	case "jump":
 	case "pr": // the mock opens nothing
 		if m.pullRequest(req.SessionID) == nil {

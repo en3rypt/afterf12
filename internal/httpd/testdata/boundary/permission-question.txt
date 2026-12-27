@@ -147,6 +147,18 @@ phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","message":"Use \
 phone is told: 400 {"error":"invalid","message":"The request isn't valid"}
 still held
 
+=== deny with a reason
+--- held
+approvals sent: as in "give back", held
+sessions sent: as in "give back", held
+phone sends /api/approval: {"decision":"deny","id":"APPROVAL-1","reasonId":"rs_1"}
+phone is told: 200 {"status":"ok"}
+hook is told: 200 "application/json"
+{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied by the user: Use <pnpm> & \"nothing else\"","interrupt":false}}}
+--- after
+approvals sent: []
+sessions sent: as in "answer 1", after
+
 === deny and stop
 --- held
 approvals sent: as in "give back", held

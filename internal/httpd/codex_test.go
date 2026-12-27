@@ -83,8 +83,11 @@ func newProgram(t *testing.T, options ...setup) *program {
 			defer p.mu.Unlock()
 			p.items = items
 		},
-		OnEvent: table.Apply,
-		Log:     r.deps.Log,
+		OnEvent: func(e agent.Event) {
+			r.follow.Event(e)
+			table.Apply(e)
+		},
+		Log: r.deps.Log,
 	})
 	r.hub.OnPhones(func(int) { r.broker.PhonesChanged(approvers()) })
 	r.deps.Broker = r.broker
@@ -95,6 +98,8 @@ func newProgram(t *testing.T, options ...setup) *program {
 		Broker:   r.broker,
 		CLI:      r.deps.CLI,
 		Sessions: table,
+		Follow:   r.follow,
+		Talk:     r.talk,
 		RunDir:   t.TempDir(),
 	})
 	lan := r.phone.hosts.addrs.read

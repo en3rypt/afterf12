@@ -64,6 +64,34 @@ const sampleSettings = `{
 }
 `
 
+// sampleFollowSettings is what a plan with the waiting hook shows.
+const sampleFollowSettings = `{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl … ; exit 0",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "deck_out=$(/usr/bin/curl … /hook/v1/follow) || exit 0; … exit 2",
+            "timeout": 28800,
+            "asyncRewake": true
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+
 func (m *mock) adminHandler() http.Handler {
 	mux := http.NewServeMux()
 	m.pageRoutes(mux, "admin")
@@ -235,10 +263,16 @@ func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
 			}
 		}
 	}
-	old := m.config.Config.Settings
+	if where, message := reasonProblem(req.Config.Reasons); message != "" {
+		return invalidConfig(where, message)
+	}
+	old, reasons := m.config.Config.Settings, m.config.Config.Reasons
 	m.config = model.ConfigEnvelope{Rev: req.Rev + 1, Config: req.Config}
 	m.relayout()
 	m.followSwitches(old)
+	if !slices.Equal(reasons, m.config.Config.Reasons) {
+		m.publish(false, true) // they come with the requests
+	}
 	if m.config.Config.Settings.Git != old.Git {
 		m.publish(true, false) // the sessions change with it
 	}
@@ -428,6 +462,7 @@ func (m *mock) claudeStatus(w http.ResponseWriter, _ *http.Request) {
 		Found:     true,
 		Version:   "2.1.358",
 		Installed: m.installed,
+		Follow:    m.installed && m.followHook,
 		Foreign:   model.List[string]{"Logi Options+"},
 		Policy:    m.policy,
 		Hold:      m.config.Config.Settings.Claude.Hold,
@@ -450,8 +485,12 @@ func (m *mock) claudePlan(_ *http.Request, req model.ClaudeScope) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	id := model.NewID("plan")
-	m.plans[id] = settings
-	return ok(model.ClaudePlan{ID: id, Path: settings, Added: hookEvents, After: sampleSettings})
+	m.plans[id], m.followPlans[id] = settings, req.Follow
+	after := sampleSettings
+	if req.Follow {
+		after = sampleFollowSettings
+	}
+	return ok(model.ClaudePlan{ID: id, Path: settings, Added: hookEvents, After: after})
 }
 
 func (m *mock) claudeInstall(_ *http.Request, req model.InstallRequest) reply {
@@ -461,7 +500,7 @@ func (m *mock) claudeInstall(_ *http.Request, req model.InstallRequest) reply {
 	if !found {
 		return fail(model.ErrConflict, "This is out of date. Show it again.")
 	}
-	m.installed = true
+	m.installed, m.followHook = true, m.followPlans[req.PlanID]
 	return ok(model.InstallResponse{Backup: settings + ".bak"})
 }
 
@@ -473,8 +512,12 @@ func (m *mock) claudeUninstall(w http.ResponseWriter, r *http.Request) reply {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.installed = false
-	return ok(model.UninstallResponse{Removed: len(hookEvents)})
+	removed := len(hookEvents)
+	if m.followHook {
+		removed++ // the waiting hook
+	}
+	m.installed, m.followHook = false, false
+	return ok(model.UninstallResponse{Removed: removed})
 }
 
 // systemInfo describes the mock. The caller holds the lock.

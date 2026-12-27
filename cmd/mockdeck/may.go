@@ -11,6 +11,7 @@ import (
 // The right each session operation needs.
 var sessionNeeds = map[string]string{
 	"jump": model.MayKeys, "pr": model.MayKeys, "stop": model.MaySessions, "prompt": model.MaySessions, "ack": model.MaySessions,
+	"follow": model.MaySessions,
 }
 
 var notAllowed = fail(model.ErrForbidden, "Not allowed on this phone")

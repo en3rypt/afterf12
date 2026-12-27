@@ -208,6 +208,10 @@ func (a *app) publishSessions() {
 		// Read under the hub's lock, so that the latest call wins.
 		s.Sessions = a.table.View()
 		a.repos.Fill(s.Sessions) // the hub's lock first, then the watcher's
+		for i := range s.Sessions {
+			// The hub's lock first, then that of the waits.
+			s.Sessions[i].CanFollow = finished(s.Sessions[i].Status) && a.follow.Has(s.Sessions[i].ID)
+		}
 		if dirs := a.projects.Load(); dirs != nil {
 			for i := range s.Sessions {
 				// The hub's lock first, then the table's.
@@ -219,6 +223,16 @@ func (a *app) publishSessions() {
 		s.Claude.Roster = a.table.RosterState()
 		s.Claude.Installed = a.installed.Load() || a.hooked.Load()
 	})
+}
+
+// finished reports whether a session with the status has ended its turn, so that
+// a stored prompt can be sent to it if it waits for one.
+func finished(status string) bool {
+	switch status {
+	case model.StDone, model.StIdle, model.StFailed:
+		return true
+	}
+	return false
 }
 
 // pollRoster reads the roster once and returns when to read it again.

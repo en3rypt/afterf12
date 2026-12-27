@@ -22,6 +22,7 @@ const (
 	stepTime     = 800 * time.Millisecond
 	approvalLife = 45 * time.Second
 	stopTime     = 3 * time.Second
+	followTime   = 4 * time.Second // a session works this long on a follow-up
 	downTime     = 10 * time.Second
 	// The phone that the mock pairs. -may says what it may do.
 	pairedPhone = "d_0123456789abcdef"
@@ -91,6 +92,8 @@ type mock struct {
 	usageStart   string             // the -usage flag; a reset returns to it
 	wrapStart    string             // the -wrap flag; a reset returns to it
 	talkStart    string             // the -talk flag; a reset returns to it
+	followStart  bool               // the -follow flag
+	reasonsStart int                // the -reasons flag; a reset returns to it
 	seenAfter    time.Duration      // a setup is seen this long after it opens; tests shorten it
 
 	story       bool                                 // the -story flag
@@ -115,6 +118,8 @@ type mock struct {
 	offers      map[string]*offer
 	plans       map[string]string // plan ID → settings path
 	installed   bool
+	followHook  bool            // the waiting hook is there, as the editor shows it
+	followPlans map[string]bool // by plan ID: the plan holds the waiting hook
 	login       bool
 	private     string // state of the private connection
 	switching   bool   // the private connection is being switched
@@ -146,7 +151,7 @@ func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		gitStart: "busy", githubStart: "ok", audioStart: "ok",
-		usageStart: "normal", wrapStart: "off", talkStart: "long",
+		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.talk = talk.New(m.keep.Load)
@@ -208,6 +213,7 @@ func (m *mock) reset() {
 	m.resetCodex()
 	m.resetUsage(now)
 	m.resetTalk()
+	m.resetFollow()
 	m.repos = gitSessions(m.gitStart, now)
 	m.downUntil = time.Time{}
 }
@@ -318,13 +324,15 @@ func (m *mock) snapshot() (model.State, model.Approvals) {
 			state.Sessions[i].Status = model.StQuestion
 		}
 	}
-	// Every status is final here, so canStop always follows it.
+	// Every status is final here, so canStop and canFollow always follow it.
 	for i, s := range state.Sessions {
 		// The program can't stop a Codex session.
 		state.Sessions[i].CanStop = s.Source != model.SourceCodex && canStop(s.Kind, s.Status)
+		state.Sessions[i].CanFollow = m.waits(s)
 	}
 	approvals := m.approvals
 	approvals.Items = slices.Clone(m.approvals.Items)
+	approvals.Reasons = slices.Clone(m.config.Config.Reasons)
 	return state, approvals
 }
 

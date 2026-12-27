@@ -51,6 +51,7 @@ const (
 	opAck    = "ack"
 	opPrompt = "prompt"
 	opPR     = "pr"
+	opFollow = "follow"
 )
 
 // opNeeds is the right each operation on a session needs.
@@ -60,6 +61,7 @@ var opNeeds = map[string]string{
 	opAck:    model.MaySessions,
 	opPrompt: model.MaySessions,
 	opPR:     model.MayKeys,
+	opFollow: model.MaySessions,
 }
 
 var (
@@ -208,13 +210,19 @@ func (a *Actions) SessionWith(ctx context.Context, r model.SessionRequest, may m
 		if err := a.openPull(ctx, address); err != nil {
 			return none, err
 		}
-	case opPrompt:
-		config, _ := a.d.Store.Config()
-		i := slices.IndexFunc(config.Prompts, func(p model.Prompt) bool { return p.ID == r.PromptID })
-		if i < 0 {
-			return none, &Error{model.ErrNotFound, "This prompt no longer exists"}
+	case opFollow:
+		if !r.Held {
+			return none, &Error{model.ErrHold, "Hold to send"}
 		}
-		if err := a.d.Platform.SetClipboard(config.Prompts[i].Text); err != nil {
+		if err := a.follow(info.ID, r.PromptID); err != nil {
+			return none, err
+		}
+	case opPrompt:
+		text, err := a.prompt(r.PromptID)
+		if err != nil {
+			return none, err
+		}
+		if err := a.d.Platform.SetClipboard(text); err != nil {
 			return none, failure(private(err))
 		}
 		if err := a.jump(ctx, info); err != nil {

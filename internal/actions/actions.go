@@ -113,6 +113,8 @@ type Deps struct {
 	Broker   *agent.Broker
 	CLI      func() *claudecli.CLI
 	Sessions *sessions.Table
+	Follow   Follower // sends a stored prompt to a session; nil means that none waits
+	Talk     Talk     // the conversations, which take a sent prompt; nil means none
 	RunDir   string
 	Refresh  func()       // Refresh asks for a roster poll
 	Log      *slog.Logger // nil discards

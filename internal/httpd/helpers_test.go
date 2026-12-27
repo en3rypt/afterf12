@@ -31,6 +31,7 @@ import (
 	"deck/internal/auth"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
+	"deck/internal/follow"
 	"deck/internal/hub"
 	"deck/internal/macro"
 	"deck/internal/model"
@@ -38,6 +39,7 @@ import (
 	"deck/internal/platform/fake"
 	"deck/internal/sessions"
 	"deck/internal/store"
+	"deck/internal/talk"
 )
 
 const (
@@ -79,6 +81,8 @@ type rig struct {
 	log      *syncBuffer
 	settings string // the file SettingsPath answers with
 	pending  chan model.Approval
+	follow   *follow.Waiters
+	talk     *talk.Log // takes what the actions say, and keeps it
 }
 
 func page(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(text)} }
@@ -158,6 +162,9 @@ func newRig(t *testing.T, options ...setup) *rig {
 	r.pairing = auth.NewPairing(nil)
 	r.tokens = auth.NewAdmin(nil)
 	r.settings = filepath.Join(t.TempDir(), "settings.json")
+	r.follow = follow.New(nil)
+	t.Cleanup(r.follow.Close)
+	r.talk = talk.New(func() bool { return true })
 
 	noCLI := func() *claudecli.CLI { return nil }
 	r.deps = Deps{
@@ -174,6 +181,7 @@ func newRig(t *testing.T, options ...setup) *rig {
 			return r.settings, nil
 		},
 		PhoneURL: func() (string, error) { return "http://" + phoneHost, nil },
+		Follow:   r.follow,
 		Log:      logger,
 	}
 	for _, option := range options {
@@ -186,6 +194,8 @@ func newRig(t *testing.T, options ...setup) *rig {
 		Broker:   r.broker,
 		CLI:      r.deps.CLI,
 		Sessions: table,
+		Follow:   r.follow,
+		Talk:     r.talk,
 		RunDir:   t.TempDir(),
 	})
 	r.deps.Icons = NewIcons(r.deps.Platform, filepath.Join(t.TempDir(), "icons"))
