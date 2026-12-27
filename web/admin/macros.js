@@ -43,7 +43,9 @@ const lacks = (item, names) => names.some((name) => !item[name]);
 const needs = (step) => [step.type === 'claude.new' ? 'project' : TYPES[step.type]?.[1]];
 
 // What a key without a label is called.
-const KEY_NAMES = { macro: 'Macro', 'claude.new': 'New Claude session', 'claude.prompt': 'Send prompt' };
+const KEY_NAMES = {
+  macro: 'Macro', 'claude.new': 'New Claude session', 'claude.prompt': 'Send prompt', 'widget.git': 'Git status',
+};
 
 // Numbers for the things on screen. A step keeps its number through undo, so
 // that its row stays open and keeps its lamp.

@@ -7,6 +7,7 @@ import { STARTERS } from './starters.js';
 const COLUMNS = 4;
 const ROWS = 6;
 const SLOTS = COLUMNS * ROWS;
+const GAP = 6; // px between cells, as in layout.css
 const MAX_PROFILES = 8;
 const MAX_PAGES = 10;
 const MAX_MACROS = 64;
@@ -36,7 +37,20 @@ const TYPES = {
   'claude.approvals': ['Approvals', 'ask'],
   'claude.new': ['New Claude session', 'plus'],
   'claude.prompt': ['Send prompt', 'terminal'],
+  'slider.volume': ['Volume slider', 'volume'],
+  'widget.sessions': ['Sessions', 'terminal'],
+  'widget.git': ['Git status', 'branch'],
+  'widget.clock': ['Clock', 'clock'],
 };
+
+// The widgets, and the label of a new one.
+const WIDGETS = {
+  'slider.volume': 'Volume',
+  'widget.sessions': 'Sessions',
+  'widget.git': 'Git status',
+  'widget.clock': 'Clock',
+};
+const isWidget = (type) => Object.hasOwn(WIDGETS, type);
 
 // The actions of the library, in order.
 const ACTIONS = [
@@ -44,6 +58,10 @@ const ACTIONS = [
   ...['url', 'clipboard', 'shortcut', 'page', 'profile', 'claude.approvals', 'claude.new', 'claude.prompt']
     .map((type) => ({ kind: 'action', type, name: TYPES[type][0] })),
 ];
+const WIDGET_ITEMS = Object.keys(WIDGETS).map((type) => ({ kind: 'action', type, name: TYPES[type][0] }));
+
+// The sizes of a key, as width x height.
+const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
 
 // The field an action cannot be saved without, where the editor may have none to give.
 const NEEDS = {
@@ -68,6 +86,40 @@ const short = (text, n) => Array.from(text).slice(0, n).join('');
 // True when a validation path is the field or lies inside it.
 const covers = (name, path) => path === name
   || path.startsWith(`${name}.`) || path.startsWith(`${name}[`);
+
+// An area is {x, y, w, h} in cells of the grid.
+const ONE = { w: 1, h: 1 };
+const column = (slot) => slot % COLUMNS;
+const row = (slot) => Math.floor(slot / COLUMNS);
+const areaOf = (slot, { w, h }) => ({ x: column(slot), y: row(slot), w, h });
+const gridArea = ({ x, y, w, h }) => `${y + 1} / ${x + 1} / span ${h} / span ${w}`;
+const inside = ({ x, y, w, h }) => x >= 0 && y >= 0 && x + w <= COLUMNS && y + h <= ROWS;
+const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const touched = (keys, area) => keys.filter((k) => meets(area, areaOf(k.slot, k)));
+
+// What a new key of a library item is large.
+const sizeOf = (item) => ({ w: 1, h: item.type === 'slider.volume' ? 2 : 1 });
+
+// What a drop on the area would do on the page: null where it is not allowed,
+// else the slot and the key that is there. moved is the dragged key, if any.
+function landing(on, area, moved) {
+  if (!inside(area)) return null;
+  const slot = area.y * COLUMNS + area.x;
+  const met = touched(on.keys.filter((k) => k !== moved), area);
+  const [there] = met;
+  if (!there) return { slot };
+  if (met.length > 1 || there.slot !== slot) return null;
+  // A moved key swaps with one of its own size. A library item replaces the key.
+  if (moved && (there.w !== moved.w || there.h !== moved.h)) return null;
+  return { slot, there };
+}
+
+// The cell beyond a key in the direction, or the key's own at the grid's edge.
+function beyond(slot, { w, h }, [dx, dy]) {
+  const x = column(slot) + (dx > 0 ? w : dx);
+  const y = row(slot) + (dy > 0 ? h : dy);
+  return x >= 0 && x < COLUMNS && y >= 0 && y < ROWS ? y * COLUMNS + x : slot;
+}
 
 // The profile and page shown last, so that the next mount opens on them.
 let last = {};
@@ -94,7 +146,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let query = '';
   let notice = ''; // why nothing was placed
   let inUse = ''; // why nothing was deleted
-  let drag = null; // {type: 'item', item} or {type: 'key', id, from: page ID}
+  let drag = null; // {type: 'item', item} or {type: 'key', id, from: page ID, grab}
+  let grabbed = { x: 0, y: 0 }; // the cell of a key where the pointer went down
+  let sizing = null; // {pointer, key, w, h} while a key's corner is dragged
   let hover = null; // {id, timer} of the tab under a dragged key
   let fields = []; // {name, error} of the panel on screen
   let other = null; // where a message without a field goes
@@ -108,7 +162,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const tabs = el('div', { class: 'l-tabs' });
   const newPage = el('button', { type: 'button', class: 'btn', 'aria-label': 'New page', onClick: addPage }, '+');
   const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
-  const grid = el('div', { class: 'l-grid' }, cells);
+  const frame = el('div', { class: 'l-drop', hidden: true }); // where a key would be
+  const corner = makeCorner(); // of the selected key
+  const grid = el('div', { class: 'l-grid' }, cells, frame, corner);
+  grid.addEventListener('dragover', onGridDragover);
+  grid.addEventListener('dragleave', (e) => {
+    if (!grid.contains(e.relatedTarget)) showFrame(null);
+  });
+  grid.addEventListener('drop', dropOnGrid);
   const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
   const board = el('div', { class: 'l-board' }, grid, sessions);
   const full = el('p', { class: 'error l-say', role: 'alert' });
@@ -125,11 +186,17 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   const profile = () => config.profiles.find((p) => p.id === profileId) ?? config.profiles[0];
   const page = () => profile().pages.find((p) => p.id === pageId) ?? profile().pages[0];
-  // A draft is drawn in its place, over what the configuration has there.
-  const keyAt = (slot) => {
-    if (draft && draft.page === page().id && draft.key.slot === slot) return draft.key;
-    return page().kind === 'keys' ? page().keys.find((k) => k.slot === slot) : undefined;
+  // The keys of the page on screen. A draft is drawn in its place, over what
+  // the configuration has there.
+  const shownKeys = () => {
+    const on = page();
+    const keys = on.kind === 'keys' ? on.keys : [];
+    if (draft?.page !== on.id) return keys;
+    return [...keys.filter((k) => k.slot !== draft.key.slot), draft.key];
   };
+  // The key that starts at a slot, and the one that covers it.
+  const keyAt = (slot) => shownKeys().find((k) => k.slot === slot);
+  const keyOver = (slot) => touched(shownKeys(), areaOf(slot, ONE))[0];
   const selectedKey = () => {
     if (selection?.type !== 'key') return undefined;
     if (draft?.key.id === selection.id) return draft.key;
@@ -138,11 +205,22 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const appById = (id) => apps?.find((a) => a.id === id);
   const macroById = (id) => config.macros.find((m) => m.id === id);
 
-  function freeSlot(on) {
+  function freeSlot(on, size) {
     if (on.kind !== 'keys') return null;
-    const taken = new Set(on.keys.map((k) => k.slot));
-    const slot = cells.findIndex((_, i) => !taken.has(i));
+    const slot = cells.findIndex((_, i) => {
+      const area = areaOf(i, size);
+      return inside(area) && !touched(on.keys, area).length;
+    });
     return slot < 0 ? null : slot;
+  }
+
+  // Why a key cannot have this size where it is, or ''.
+  function unfit(key, w, h) {
+    const area = areaOf(key.slot, { w, h });
+    if (!inside(area)) return 'The key would leave the page';
+    if (touched(shownKeys().filter((k) => k !== key), area).length) return 'Another key is in the way';
+    if (key.action.type === 'slider.volume' && h < 2) return 'A slider is two keys high';
+    return '';
   }
 
   // --- Undo ---
@@ -274,7 +352,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     } else {
       action = newAction(item.type, item.op);
     }
-    const key = { id: newId('k'), slot, label: short(label, 40), icon: { type: 'auto' }, hold: false, action };
+    if (isWidget(item.type)) label = WIDGETS[item.type];
+    const key = {
+      id: newId('k'), slot, ...sizeOf(item), label: short(label, 40), icon: { type: 'auto' }, hold: false, action,
+    };
     autoHold(key);
     return key;
   }
@@ -287,9 +368,15 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function place(item, slot) {
     dropDraft();
     const on = page();
-    const target = slot ?? freeSlot(on);
+    const size = sizeOf(item);
+    const target = slot ?? freeSlot(on, size);
     if (target === null) {
-      notice = 'This page is full';
+      notice = size.w * size.h > 1 ? 'No room for this size' : 'This page is full';
+      render();
+      return;
+    }
+    if (slot !== null && !landing(on, areaOf(slot, size))) {
+      notice = "It doesn't fit there";
       render();
       return;
     }
@@ -326,7 +413,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function addStarter(starter, slot, projectId, project) {
     const on = page();
-    const target = slot ?? freeSlot(on);
+    // The page may have changed while the starter asked for a project.
+    if (slot !== null && !landing(on, areaOf(slot, ONE))) {
+      notice = "It doesn't fit there";
+      renderGrid();
+      return;
+    }
+    const target = slot ?? freeSlot(on, ONE);
     const made = starter.build({ projectId, apps: apps ?? [], newId });
     const tooMany = made.macro && config.macros.length >= MAX_MACROS;
     if (target === null || tooMany) {
@@ -339,7 +432,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       if (made.macro) config.macros.push(made.macro);
       if (made.prompt) config.prompts.push(made.prompt);
       put(on, {
-        id: newId('k'), slot: target, label: made.label, icon: { type: 'auto' }, hold: made.hold, action: made.action,
+        id: newId('k'), slot: target, ...ONE, label: made.label, icon: { type: 'auto' }, hold: made.hold,
+        action: made.action,
       });
     });
     selection = null;
@@ -355,6 +449,19 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
     if (there) there.slot = key.slot;
     key.slot = slot;
+  }
+
+  // Gives the selected key another size, as one step.
+  function resize(key, w, h) {
+    if (w === key.w && h === key.h) return;
+    const why = unfit(key, w, h);
+    if (why) {
+      notice = why;
+      say();
+      return;
+    }
+    change(() => Object.assign(key, { w, h }));
+    render();
   }
 
   function removeKey(on, id) {
@@ -556,8 +663,85 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return el('b', {}, art.text);
   }
 
+  // The cell under the pointer, also when that is a gap between cells.
+  function under(e) {
+    const rect = grid.getBoundingClientRect();
+    return {
+      x: clamp(Math.floor((e.clientX - rect.left) / ((rect.width + GAP) / COLUMNS)), 0, COLUMNS - 1),
+      y: clamp(Math.floor((e.clientY - rect.top) / ((rect.height + GAP) / ROWS)), 0, ROWS - 1),
+    };
+  }
+
+  // Shows where a dragged or resized key would be, or nothing.
+  function showFrame(area, fits) {
+    frame.hidden = !area;
+    if (!area) return;
+    // What lies outside the grid is not drawn.
+    const x = Math.max(area.x, 0);
+    const y = Math.max(area.y, 0);
+    frame.style.gridArea = gridArea({
+      x, y, w: Math.min(area.x + area.w, COLUMNS) - x, h: Math.min(area.y + area.h, ROWS) - y,
+    });
+    frame.toggleAttribute('data-bad', !fits);
+  }
+
+  // --- Resizing with the pointer ---
+
+  // The size for where the pointer is: it snaps to the nearest corner.
+  function measure(e) {
+    const rect = grid.getBoundingClientRect();
+    const width = (rect.width - (COLUMNS - 1) * GAP) / COLUMNS;
+    const height = (rect.height - (ROWS - 1) * GAP) / ROWS;
+    const at = cells[sizing.key.slot].getBoundingClientRect();
+    sizing.w = e.clientX - at.left > 1.5 * width ? 2 : 1;
+    sizing.h = e.clientY - at.top > 1.5 * height ? 2 : 1;
+    showFrame(areaOf(sizing.key.slot, sizing), !unfit(sizing.key, sizing.w, sizing.h));
+  }
+
+  function endSizing() {
+    if (!sizing) return;
+    sizing = null;
+    showFrame(null);
+    box.removeAttribute('data-dragging');
+  }
+
+  function makeCorner() {
+    const node = el('button', {
+      type: 'button', class: 'l-size', tabindex: '-1', 'aria-hidden': 'true', hidden: true,
+    });
+    node.addEventListener('pointerdown', (e) => {
+      const key = selectedKey();
+      if (sizing || !key || e.button !== 0) return;
+      e.preventDefault(); // the focus stays where it is
+      node.setPointerCapture(e.pointerId);
+      sizing = { pointer: e.pointerId, key, w: key.w, h: key.h };
+      box.setAttribute('data-dragging', '');
+      showFrame(areaOf(key.slot, key), true);
+    });
+    node.addEventListener('pointermove', (e) => {
+      if (e.pointerId === sizing?.pointer) measure(e);
+    });
+    node.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== sizing?.pointer) return;
+      measure(e);
+      const { key, w, h } = sizing;
+      endSizing();
+      resize(key, w, h);
+    });
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      node.addEventListener(type, (e) => {
+        if (e.pointerId === sizing?.pointer) endSizing();
+      });
+    }
+    return node;
+  }
+
   function makeCell(slot) {
     const cell = el('button', { type: 'button', class: 'cell', 'data-slot': slot, draggable: 'true' });
+    cell.addEventListener('pointerdown', (e) => {
+      const { x, y } = under(e);
+      grabbed = { x: x - column(slot), y: y - row(slot) };
+    });
     cell.addEventListener('click', () => {
       const key = keyAt(slot);
       select(key ? { type: 'key', id: key.id } : null);
@@ -565,19 +749,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     cell.addEventListener('dragstart', (e) => {
       const key = keyAt(slot);
       // A draft cannot be moved.
-      if (key && key !== draft?.key) startDrag(e, { type: 'key', id: key.id, from: page().id });
-      else e.preventDefault();
+      if (key && key !== draft?.key) {
+        startDrag(e, { type: 'key', id: key.id, from: page().id, grab: grabbed });
+      } else e.preventDefault();
     });
-    cell.addEventListener('dragover', (e) => {
-      if (!drag) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = drag.type === 'key' ? 'move' : 'copy';
-      markDrop(cell);
-    });
-    cell.addEventListener('dragleave', (e) => {
-      if (!cell.contains(e.relatedTarget)) cell.removeAttribute('data-drop');
-    });
-    cell.addEventListener('drop', (e) => dropOnCell(e, slot));
     return cell;
   }
 
@@ -588,6 +763,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     say();
     cells.forEach((cell, slot) => {
       const key = keyAt(slot);
+      cell.hidden = !key && !!keyOver(slot); // a larger key covers it
+      cell.style.gridArea = gridArea(areaOf(slot, key ?? ONE));
+      if (key) Object.assign(cell.dataset, { w: key.w, h: key.h });
+      else {
+        delete cell.dataset.w;
+        delete cell.dataset.h;
+      }
       const selected = !!key && selection?.type === 'key' && selection.id === key.id;
       cell.toggleAttribute('data-key', !!key);
       cell.toggleAttribute('data-selected', selected);
@@ -603,6 +785,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         cell.append(el('span', { class: 'art' }, drawArt(view.art)), el('span', { class: 'label' }, view.label));
       }
     });
+    const held = selectedKey();
+    corner.hidden = !held || held === draft?.key;
+    if (!corner.hidden) corner.style.gridArea = gridArea(areaOf(held.slot, held));
     markLamps();
   }
 
@@ -768,6 +953,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         ];
       case 'claude.prompt':
         return [selectField('action.prompt', 'Prompt', action.prompt, named(config.prompts), set('prompt'))];
+      case 'widget.git':
+        return [selectField('action.project', 'Project', action.project ?? '',
+          [['', 'Whichever needs you first'], ...named(config.projects)], setOptional('project'))];
       default:
         return [];
     }
@@ -784,8 +972,31 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, 'Hold to run')), error);
   }
 
+  function sizeField(key) {
+    const list = key.action.type === 'slider.volume' ? SIZES.filter(([v]) => v.endsWith('2')) : SIZES;
+    const control = el('select', {}, list.map(([v, text]) => el('option', { value: v }, text)));
+    control.value = `${key.w}x${key.h}`;
+    const node = field('size', 'Size', control);
+    const { error } = fields.at(-1);
+    control.addEventListener('change', () => {
+      const [w, h] = control.value.split('x').map(Number);
+      const why = unfit(key, w, h);
+      if (why) {
+        control.value = `${key.w}x${key.h}`;
+        error.textContent = why;
+        return;
+      }
+      change(() => Object.assign(key, { w, h }));
+      clearInvalid('size');
+      render();
+    });
+    return node;
+  }
+
   // False for an action that has nothing to choose from yet.
-  function hasChoice(type) {
+  function hasChoice(type, key) {
+    // A slider is offered where the key is two high or could be.
+    if (type === 'slider.volume') return key.h === 2 || !unfit(key, key.w, 2);
     if (type === 'macro') return config.macros.length > 0;
     if (type === 'claude.new') return config.projects.length > 0;
     if (type === 'claude.prompt') return config.prompts.length > 0;
@@ -793,18 +1004,25 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function keyPanel(key) {
+    const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
+    const labelled = !['widget.git', 'widget.clock'].includes(key.action.type);
     return [
-      textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 }),
-      ...iconFields(key),
+      ...(labelled ? [textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 })] : []),
+      ...(widget ? [] : iconFields(key)),
       selectField('action.type', 'Action', key.action.type,
-        Object.entries(TYPES).filter(([type]) => type === key.action.type || hasChoice(type))
+        Object.entries(TYPES).filter(([type]) => type === key.action.type || hasChoice(type, key))
           .map(([type, [name]]) => [type, name]),
         (type) => {
           key.action = newAction(type);
+          if (isWidget(type)) {
+            Object.assign(key, { label: WIDGETS[type], icon: { type: 'auto' }, hold: false });
+            if (type === 'slider.volume') key.h = 2;
+          }
           autoHold(key);
         }, { rebuild: true, cleared: 'action' }),
       ...actionFields(key),
-      holdField(key),
+      sizeField(key),
+      ...(widget ? [] : [holdField(key)]),
       button('remove', 'Remove key', () => removeKey(page(), key.id), { 'data-danger': true }),
     ];
   }
@@ -892,6 +1110,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       search,
       group('Apps', found, el('p', { class: 'error', role: 'alert' }, appsError)),
       group('Actions', el('ul', { class: 'list' }, ACTIONS.map((item) => entry(item, item.name)))),
+      group('Widgets', el('ul', { class: 'list' }, WIDGET_ITEMS.map((item) => entry(item, item.name)))),
       group('Macros', el('ul', { class: 'list' },
         config.macros.map((m) => entry({ kind: 'macro', id: m.id }, m.name)))),
       group('Starters', el('ul', { class: 'list' },
@@ -987,12 +1206,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function render() {
     normalize();
+    const onGrid = cells.includes(document.activeElement);
     renderBar();
     renderGrid();
     renderPanel();
     // The focus ring follows the selected key.
     const key = selectedKey();
-    if (key && cells.includes(document.activeElement)) cells[key.slot].focus();
+    if (key && onGrid) cells[key.slot].focus();
   }
 
   // --- Drag and drop ---
@@ -1003,10 +1223,6 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     e.dataTransfer.setData('text/plain', '');
     e.dataTransfer.effectAllowed = payload.type === 'key' ? 'move' : 'copy';
     box.setAttribute('data-dragging', '');
-  }
-
-  function markDrop(target) {
-    for (const cell of cells) cell.toggleAttribute('data-drop', cell === target);
   }
 
   function enterTab(id) {
@@ -1034,29 +1250,52 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     inView = null; // the next render brings the current tab into view
     say();
     leaveTab();
-    markDrop(null);
+    showFrame(null);
     box.removeAttribute('data-dragging');
   }
 
-  function dropOnCell(e, slot) {
+  // Where a drag points now: the area on the page, what a drop there would do,
+  // and the dragged key, if it is one.
+  function aim(e) {
+    const key = drag.type === 'key'
+      ? profile().pages.find((p) => p.id === drag.from)?.keys.find((k) => k.id === drag.id) : undefined;
+    const cell = under(e);
+    const grab = drag.grab ?? { x: 0, y: 0 };
+    const { w, h } = key ?? (drag.type === 'item' ? sizeOf(drag.item) : ONE);
+    const area = { x: cell.x - grab.x, y: cell.y - grab.y, w, h };
+    return { area, key, spot: landing(page(), area, key) };
+  }
+
+  function onGridDragover(e) {
+    if (!drag) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = drag.type === 'key' ? 'move' : 'copy';
+    const { area, spot } = aim(e);
+    showFrame(area, !!spot);
+  }
+
+  function dropOnGrid(e) {
     if (!drag) return;
     e.preventDefault();
     const dropped = drag;
+    const { area, key, spot } = aim(e);
     endDrag();
     dropDraft();
     if (dropped.type === 'item') {
-      place(dropped.item, slot);
+      // An item is grabbed at its first cell, so the area starts in the grid.
+      place(dropped.item, area.y * COLUMNS + area.x);
       return;
     }
     const from = profile().pages.find((p) => p.id === dropped.from);
-    const key = from?.keys.find((k) => k.id === dropped.id);
     const to = page();
-    if (key && (from !== to || key.slot !== slot)) change(() => moveKey(from, key, to, slot));
+    const moves = key && spot && (from !== to || key.slot !== spot.slot);
+    if (moves) change(() => moveKey(from, key, to, spot.slot));
+    else if (key && !spot) notice = "It doesn't fit there";
     render();
   }
 
   // A dragged key moves to a tab's page, or is removed on the panel and in the
-  // free space around the grid. Cells handle their own drops.
+  // free space around the grid. The grid handles its own drops.
   const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
   const tabAt = (node) => elementOf(node)?.closest('.l-tab');
   const removes = (node) => box.contains(node) && !board.contains(node)
@@ -1096,10 +1335,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
     const to = profile().pages.find((p) => p.id === tab?.dataset.id);
     if (key && to && to !== source) {
-      const slot = freeSlot(to);
+      const slot = freeSlot(to, key);
       if (to.kind !== 'keys') notice = 'That page fills itself';
-      else if (slot === null) notice = 'That page is full';
-      else change(() => moveKey(source, key, to, slot));
+      else if (slot === null) {
+        notice = key.w * key.h > 1 ? 'No room for this size on that page' : 'That page is full';
+      } else change(() => moveKey(source, key, to, slot));
     }
     render();
   }
@@ -1113,14 +1353,16 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   // --- Keyboard ---
 
-  function neighbour(slot, [dx, dy]) {
-    const column = clamp((slot % COLUMNS) + dx, 0, COLUMNS - 1);
-    const row = clamp(Math.floor(slot / COLUMNS) + dy, 0, ROWS - 1);
-    return row * COLUMNS + column;
-  }
-
   function onKeydown(e) {
     if (e.isComposing) return;
+    // While a corner is dragged, Escape drops it and other keys do nothing.
+    if (sizing) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        endSizing();
+      }
+      return;
+    }
     const control = e.target.closest?.('input, textarea, select');
     const command = e.metaKey || e.ctrlKey;
     if (command && !e.altKey && e.key.toLowerCase() === 'z') {
@@ -1146,22 +1388,40 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     if (at === undefined) return;
     const key = keyAt(at);
     const by = ARROWS[e.key];
-    if (by) {
+    if (by && e.shiftKey && e.altKey) {
       e.preventDefault();
-      const next = neighbour(at, by);
-      if (!e.altKey) {
-        cells[next].focus();
-        const there = keyAt(next);
-        select(there ? { type: 'key', id: there.id } : null);
-      } else if (key && next !== at && key !== draft?.key) {
-        dropDraft();
-        const on = page();
-        const moved = keyAt(at);
-        change(() => moveKey(on, moved, on, next));
-        selection = { type: 'key', id: key.id };
-        cells[next].focus();
+      if (!key || key !== selectedKey()) return;
+      // Right: two wide, Left: one wide, Down: two high, Up: one high.
+      const [dx, dy] = by;
+      resize(key, dx ? (dx > 0 ? 2 : 1) : key.w, dy ? (dy > 0 ? 2 : 1) : key.h);
+    } else if (by && !e.altKey) {
+      e.preventDefault();
+      const next = beyond(at, key ?? ONE, by);
+      // A draft that is left goes, and what it lay over shows again.
+      dropDraft(keyOver(next)?.id);
+      renderGrid();
+      const there = keyOver(next);
+      cells[there?.slot ?? next].focus();
+      select(there ? { type: 'key', id: there.id } : null);
+    } else if (by) {
+      e.preventDefault();
+      const x = column(at) + by[0];
+      const y = row(at) + by[1];
+      // By one cell; a key at the grid's edge stays.
+      if (!key || key === draft?.key || x < 0 || x >= COLUMNS || y < 0 || y >= ROWS) return;
+      dropDraft();
+      const on = page();
+      const moved = keyAt(at);
+      const spot = landing(on, { x, y, w: moved.w, h: moved.h }, moved);
+      if (!spot) {
+        notice = "It doesn't fit there";
         render();
+        return;
       }
+      change(() => moveKey(on, moved, on, spot.slot));
+      selection = { type: 'key', id: moved.id };
+      render();
+      cells[spot.slot].focus();
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && key) {
       e.preventDefault();
       if (key !== draft?.key) dropDraft();
@@ -1230,6 +1490,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       typing = null;
       draft = null;
       invalid = null;
+      endSizing();
       render();
     },
     destroy() {

@@ -15,6 +15,9 @@
 
 /* Twelve keys as on a phone 360 px wide: 4 across, 6 px apart. */
 .look .look-preview {
+  position: sticky; /* it stays in view while the page scrolls */
+  top: 0;
+  align-self: start;
   display: grid;
   flex: none;
   grid-template-columns: repeat(4, minmax(0, 1fr));
