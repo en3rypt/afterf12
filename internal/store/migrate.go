@@ -71,6 +71,12 @@ var migrations = map[int]func(map[string]any) error{
 	7: func(map[string]any) error {
 		return nil
 	},
+	// Version 9 added switching off a key, a macro or a prompt. In an older file
+	// nothing is off, so nothing changes; the number makes an older program, which
+	// would run what is switched off, refuse the file.
+	8: func(map[string]any) error {
+		return nil
+	},
 }
 
 // objects returns the objects in the list v. Anything else is left for the

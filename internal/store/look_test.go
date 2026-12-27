@@ -25,7 +25,7 @@ func TestConfigOlderGetsLook(t *testing.T) {
 		write(t, dir, configName, content)
 		s := open(t, dir)
 		c, _ := s.Config()
-		if c.Version != 8 || c.Settings.Look != defaultLook {
+		if c.Version != 9 || c.Settings.Look != defaultLook {
 			t.Fatalf("from %d: version %d, look %+v", from, c.Version, c.Settings.Look)
 		}
 		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -36,7 +36,7 @@ func TestConfigOlderGetsLook(t *testing.T) {
 		}
 		save(t, s, c)
 		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 8 {
+		if err != nil || version != 9 {
 			t.Fatalf("from %d: saved version %v, %v", from, version, err)
 		}
 		if read(t, dir, configName+bakSuffix) != content {
@@ -48,7 +48,7 @@ func TestConfigOlderGetsLook(t *testing.T) {
 func TestDefaultLook(t *testing.T) {
 	for _, hasAgent := range []bool{false, true} {
 		c := DefaultConfig(nil, hasAgent)
-		if c.Version != 8 || c.Settings.Look != defaultLook {
+		if c.Version != 9 || c.Settings.Look != defaultLook {
 			t.Errorf("hasAgent %v: version %d, look %+v", hasAgent, c.Version, c.Settings.Look)
 		}
 	}

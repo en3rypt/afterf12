@@ -119,6 +119,8 @@ type KeyView struct {
 	Ref   string   `json:"ref"`
 	Hold  bool     `json:"hold"`
 	Need  string   `json:"need"` // the right this key needs, or ""
+	// Off says that the key, its macro or its prompt is switched off.
+	Off bool `json:"off,omitempty"`
 }
 
 // IconView is the phone's view of an icon. Exactly one field is set.

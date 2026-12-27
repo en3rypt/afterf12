@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 8
+	ConfigVersion = 9
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
@@ -187,6 +187,7 @@ type Prompt struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Text string `json:"text"`
+	Off  bool   `json:"off,omitempty"` // switched off: it is not sent
 }
 
 // Reason is a stored reason for denying a request. The phone names it by its ID
@@ -222,6 +223,7 @@ type Key struct {
 	Icon   Icon   `json:"icon"`
 	Hold   bool   `json:"hold"`
 	Action Action `json:"action"`
+	Off    bool   `json:"off,omitempty"` // switched off: a press does nothing
 }
 
 // Icon says what a key or macro shows.
@@ -258,6 +260,7 @@ type Macro struct {
 	Project string     `json:"project,omitempty"`
 	Icon    Icon       `json:"icon"`
 	Steps   List[Step] `json:"steps"`
+	Off     bool       `json:"off,omitempty"` // switched off: it does not run
 }
 
 // Step is one step of a macro. Type selects which other fields apply.

@@ -11,7 +11,8 @@ import (
 	"deck/internal/model"
 )
 
-// Version 7 had no script keys. It becomes version 8 and nothing else changes.
+// Version 7 had no script keys. It becomes the current version and nothing else
+// changes.
 func TestConfigVersion7(t *testing.T) {
 	old := full(t)
 	content := withVersion(t, old, 7)
@@ -22,7 +23,7 @@ func TestConfigVersion7(t *testing.T) {
 	}
 	want := generic(t, []byte(content)).(map[string]any)
 	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != "8" {
+	if fmt.Sprint(got["version"]) != "9" {
 		t.Fatalf("became version %v", got["version"])
 	}
 	delete(want, "version")
@@ -35,7 +36,7 @@ func TestConfigVersion7(t *testing.T) {
 	write(t, dir, configName, content)
 	s := open(t, dir)
 	c, _ := s.Config()
-	if s.Fresh() || c.Version != 8 || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
+	if s.Fresh() || c.Version != 9 || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
 		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
 	}
 	if read(t, dir, configName) != content {
@@ -43,7 +44,7 @@ func TestConfigVersion7(t *testing.T) {
 	}
 	save(t, s, c)
 	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 8 || read(t, dir, configName+bakSuffix) != content {
+	if err != nil || version != 9 || read(t, dir, configName+bakSuffix) != content {
 		t.Fatalf("saved as %v, %v", version, err)
 	}
 }
