@@ -12548,3 +12548,38 @@ As in 61.5: misses go into the report. Stop only if the given code can't work, a
 - **Not checked:** whether a browser saves a file made in the page under our page policy. If not, "Copy" remains, and O4 reports it.
 - **Not known:** how complete the notes on export are. They are a help, not a guarantee, and the text says so.
 - **Not run:** nothing of this exists yet.
+
+---
+
+## 73. Acceptance of item 5: usage limits with a widget; the conversation view
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `373aa3b`, 27 December 2026, as 55.10, 70.3 and 71.3 ask, against the common line of 66.1. The commit also holds item 4 (accepted in section 69), the closing of the denial's free text (Y2a), and what has landed of items 6 and 7 without being used yet (Y1, Y1b, Z1).
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 29 packages ok |
+| `make e2e`, three times | ok each time (41 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | 9,897,890 bytes of 10,485,760 (line for items 4 and 5 together: 9,912,658) |
+| First load | 26,258 bytes to download (line 26,325, limit 32,768); 70,869 of source of 83,968 |
+| On-demand files | `talk.js` 1,538 (line 2,200), `talk.css` 445 (700), `widgets.js` 5,960 (6,050), `widgets.css` 2,260 (2,400), `session.js` 1,984 (2,000); 26,771 together of 40,960 |
+
+Rules 71 to 78 each have their numbered test (`internal/claudecli`, `internal/hookfile`, `internal/httpd` twice, `internal/usage`, `cmd/deck` with `internal/talk`, `web`), and rule 79 its own. The recording of rule 48 differs from phase 3 only as 66.2 allows.
+
+**What I looked at**, made by X5, X6 and X8b with the final code:
+- **The usage widget** (`/private/tmp/claude-502/s/858612263311/scratchpad/X5/shots-final/`): 1×1, 2×1, 1×2 and 2×2 in the four styles with Paper, with normal values and with three high windows; the rows of a large key at 360×740 and 390×844 with a 24-hour and a 12-hour clock. Every number is whole and has its name, all three windows show in 2×2, the last line is there, a high limit is red and never orange, Paper reads well.
+- **The conversation** (`/private/tmp/claude-502/s/858612263311/scratchpad/X5/shots/sheet-talk-long.png`): headings, tool lines and "Cut here" as 55.5 says, in Matte and Paper.
+- **The editor** (`/private/tmp/claude-502/s/858612263311/scratchpad/X6/shots/usage-four-states.png`): "Usage limits" off, with the plan shown ("Now" and "After" wrapped, never wider than the page), on with a reading, and changed by hand.
+- **The two request handlers** `internal/httpd/talk.go` and `usage.go`, and how `internal/usage` opens Codex's session file.
+
+**What misses a measure of 60.1, accepted as 61.6 says** (nothing of ours is cut on the size of a real phone):
+- On the two smallest views only (480×360 and 320×568): a row's name ends in "…" ("Spend, until J…"), and "until 3:23 PM" is cut on a key one cell wide with a 12-hour clock.
+- For lack of height: at 360×480 a bar or an "until" is left out; in Contrast, sideways phones also lose the bar of a 1×1 key, the second bar of 2×1 and the second "until" of 1×2. The number and its name always stay.
+
+**Checks that the coders ran and I did not repeat:** the widget's widths at 11 sizes in two fonts and both clocks (2,816 rows, 5,720 looks of keys); the conversation in all `-talk` states with following, staying put, another app in front, a request arriving, the right taken away, no right, plain Wi-Fi; the hostile conversation (nothing runs, loads or can be tapped); the editor's texts in every state at two sizes; `TestUsage`, which lets a plain shell run the command written into a temporary settings file, and `TestTalk`, ten times each.
+
+The copy for the user's hand check (54.9 with 67.1 B4, and 55.11) is `bin/deck-usage`. **It is the first one without the gap of 66.2:** a phone can no longer send a text of its own with a denial. The older copies in `bin` should no longer be used.
+
+**Nothing here was tried with** a real phone, a real Claude or Codex, a real status line or a real session file. Open for the user's hand check, as 55.13 says: whether this user's plan reports limits at all; which shell Claude Code uses for the status line on this Mac; whether the percentages equal those of `/usage` and of Codex's `/status`; and, only if the company allows it, the conversation on the phone.
