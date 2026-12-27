@@ -72,7 +72,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	f.StringVar(&o.tailscale, "tailscale", "", "tailscale program")
 	f.StringVar(&o.git, "git", "", "git program")
 	f.StringVar(&o.gh, "gh", "", "gh program")
-	f.StringVar(&o.pushHost, "push-host", "", "stand-in for the push services, as 127.0.0.1:port (needs -fake)")
+	f.StringVar(&o.pushHost, "push-host", "", "stand-in for the push services, as 127.0.0.1:port (needs -fake; without it, -fake sends to nobody)")
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}

@@ -15,6 +15,9 @@ const (
 	minGap     = time.Minute      // between two messages to a phone
 	perHour    = 12               // messages to a phone in any hour
 	minAgain   = time.Minute      // before the one further try
+
+	freshFor     = 2 * time.Second  // after a Refresh, before another is asked for
+	refreshLimit = 15 * time.Second // for a Refresh; then what is known counts
 )
 
 // Phone is a phone that has signed up.
@@ -33,6 +36,10 @@ type Options struct {
 	// Online reports whether the deck is open and visible on the phone. Call Look
 	// when it changes.
 	Online func(device string) bool
+	// Refresh brings the sessions up to date by a call of State, as far as asking
+	// can do that. It is called before a message goes, never twice at a time, and
+	// must return when ctx ends. nil: the sessions are always up to date.
+	Refresh func(ctx context.Context)
 	// Send sends one message, as (*Sender).Send does. It must return when ctx ends.
 	Send func(ctx context.Context, sub Subscription, m Message) Reply
 	// Gone deletes the registration of the phone, if it is still sub.
@@ -48,7 +55,9 @@ type Watcher struct {
 	sent sync.WaitGroup
 
 	mu       sync.Mutex
-	started  bool // the first State has been taken
+	asking   bool      // a Refresh is under way
+	fresh    time.Time // when the last one ended
+	started  bool      // the first State has been taken
 	sessions map[string]session
 	moments  uint64 // counts them, so that "since" needs no clock
 	phones   map[string]*phone
@@ -328,6 +337,12 @@ func (w *Watcher) step(ctx context.Context) (next time.Time) {
 			sooner(due)
 			continue
 		}
+		// What is told must hold now, not only at the last look. The end of the
+		// Refresh wakes Run, and this phone is looked at again.
+		if w.o.Refresh != nil && !w.fresh.After(now.Add(-freshFor)) {
+			w.refresh(ctx)
+			continue
+		}
 		m := w.count(p)
 		if m.N == 0 || m.Kind == p.told.Kind && m.N <= p.told.N {
 			p.dealt, p.again = w.moments, 0
@@ -355,6 +370,24 @@ func latest(a, b time.Time) time.Time {
 		return b
 	}
 	return a
+}
+
+// refresh asks for the sessions as they are now, unless that is under way. The
+// caller holds w.mu.
+func (w *Watcher) refresh(ctx context.Context) {
+	if w.asking {
+		return
+	}
+	w.asking = true
+	w.sent.Go(func() {
+		limited, cancel := context.WithTimeout(ctx, refreshLimit)
+		defer cancel()
+		w.o.Refresh(limited)
+		w.mu.Lock()
+		w.asking, w.fresh = false, time.Now()
+		w.mu.Unlock()
+		w.signal()
+	})
 }
 
 // start sends j on its own, so that no phone waits for another. take gets the

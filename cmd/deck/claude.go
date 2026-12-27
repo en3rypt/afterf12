@@ -299,6 +299,7 @@ type poller struct {
 	poll   func(context.Context) (next time.Duration) // 0: not by time
 	now    chan struct{}
 	hooks  chan struct{}
+	asked  chan chan struct{} // closed once a poll that began then is done
 }
 
 func newPoller(phones func() int, poll func(context.Context) time.Duration) *poller {
@@ -308,6 +309,7 @@ func newPoller(phones func() int, poll func(context.Context) time.Duration) *pol
 		poll:   poll,
 		now:    make(chan struct{}, 1),
 		hooks:  make(chan struct{}, 1),
+		asked:  make(chan chan struct{}),
 	}
 }
 
@@ -317,6 +319,20 @@ func (p *poller) refresh() { signalOn(p.now) }
 // hookEvent asks for a poll after the burst of events this one belongs to. It
 // never blocks.
 func (p *poller) hookEvent() { signalOn(p.hooks) }
+
+// read asks for a poll that starts now, and waits until it is done or ctx ends.
+func (p *poller) read(ctx context.Context) {
+	done := make(chan struct{})
+	select {
+	case p.asked <- done:
+	case <-ctx.Done():
+		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
 
 // signalOn leaves a signal in a channel of one, unless there is one already.
 func signalOn(c chan struct{}) {
@@ -330,6 +346,7 @@ func signalOn(c chan struct{}) {
 func (p *poller) run(ctx context.Context) {
 	var periodic, burst <-chan time.Time
 	for {
+		var done chan struct{} // of the one who waits for this poll
 		select {
 		case <-ctx.Done():
 			return
@@ -341,12 +358,16 @@ func (p *poller) run(ctx context.Context) {
 		case <-p.now:
 		case <-periodic:
 		case <-burst:
+		case done = <-p.asked:
 		}
 		periodic, burst = nil, nil
 		if p.phones() > 0 || p.away() {
 			if next := p.poll(ctx); next > 0 {
 				periodic = time.After(next)
 			}
+		}
+		if done != nil {
+			close(done)
 		}
 	}
 }

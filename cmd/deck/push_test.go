@@ -183,12 +183,18 @@ func newLockedApp(t *testing.T, o lockedOptions) *lockedApp {
 	}
 	a.assemble(t.TempDir())
 	h.ui = a.platform.(*fake.Fake)
-	a.roster = func(context.Context) ([]claudecli.Entry, error) {
+	a.roster = func(ctx context.Context) ([]claudecli.Entry, error) {
 		h.mu.Lock()
 		h.reads = append(h.reads, time.Since(h.start).String())
 		takes := h.takes
 		h.mu.Unlock()
-		time.Sleep(takes)
+		if takes > 0 {
+			select {
+			case <-time.After(takes):
+			case <-ctx.Done(): // as the real one ends with the program
+				return nil, ctx.Err()
+			}
+		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		return slices.Clone(h.entries), h.problem
@@ -368,12 +374,12 @@ func TestPollAway(t *testing.T) {
 		h.roster(listedAs("s1", "idle"))
 		h.hook("Stop", "s1")
 		h.until(2 * time.Hour)
-		h.read("1h1m11s")
+		h.read("1h1m11s", "1h1m30s") // the second before the message of its end
 
 		// Neither is a failed session a turn under way.
 		h.hook("StopFailure", "s1")
 		h.until(3 * time.Hour)
-		h.read("2h0m1s")
+		h.read("2h0m1s", "2h0m20s")
 	})
 
 	inBubble(t, "a phone connected: as before, and at once when the last one leaves", func(t *testing.T) {
@@ -469,7 +475,8 @@ func TestPushSending(t *testing.T) {
 		h.hook("PreToolUse", "s1")
 		h.quiet()
 
-		// Left alone, it is told.
+		// Left alone, it is told, as long as the roster says that it waits.
+		h.roster(listedAs("s1", "waiting"))
 		h.hook("PermissionRequest", "s1")
 		h.pass(21 * time.Second)
 		h.svc.mu.Lock()
@@ -552,7 +559,7 @@ func TestPushSending(t *testing.T) {
 		if len(h.a.store.PushPhones()) != 0 || h.responsive() {
 			t.Error("still signed up")
 		}
-		h.read("0s", "30s")
+		h.read("0s", "30s", "50s")
 		h.until(time.Hour)
 		h.read()
 		h.logged("notification registration gone")

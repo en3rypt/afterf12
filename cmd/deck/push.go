@@ -4,6 +4,7 @@ package main
 // internal/push. No address, key or text of a message is ever logged.
 
 import (
+	"context"
 	"net/url"
 	"slices"
 	"sync"
@@ -30,9 +31,13 @@ type notifier struct {
 // which must be there. It sends nothing until the watcher runs.
 func (a *app) newNotifier() *notifier {
 	options := push.SenderOptions{Key: a.store.PushKey, Client: a.pushClient}
-	// The flag's receiver is then the only address that may be contacted.
-	if host := a.opts.pushHost; host != "" {
-		options.Allowed = onlyPushHost(host)
+	switch {
+	case a.opts.pushHost != "":
+		// The flag's receiver is then the only address that may be contacted.
+		options.Allowed = onlyPushHost(a.opts.pushHost)
+	case a.opts.fake && a.pushClient == nil:
+		// A program for tests contacts no push service, whatever a test signs up.
+		options.Allowed = func(*url.URL) bool { return false }
 	}
 	sender := push.NewSender(options)
 	return &notifier{
@@ -40,9 +45,11 @@ func (a *app) newNotifier() *notifier {
 		watcher: push.New(push.Options{
 			Phones: a.store.PushPhones,
 			Online: a.hub.Online,
-			Send:   sender.Send,
-			Gone:   a.pushGone,
-			Log:    a.log,
+			// The poller is made after this and used once the watcher runs.
+			Refresh: func(ctx context.Context) { a.poller.read(ctx) },
+			Send:    sender.Send,
+			Gone:    a.pushGone,
+			Log:     a.log,
 		}),
 		changed: a.pushChanged,
 		tested:  map[string]time.Time{},
