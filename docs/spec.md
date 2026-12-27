@@ -13894,3 +13894,335 @@ Z4: 14. Leaving the panel drops the test's request, which ends the run on the Ma
 Z5: 20. "Not without a phone" is checked by order and by the command noting whether the test had begun to connect the phone. 21. The key with `sleep` has its 30 s from the tap to the quit; that gap is milliseconds in practice.
 
 Y4d (approval screen, section 78), all ten checks but one pass: 22. After the last tap on the bar the choice at the top is cut through or shows as a strip, because the list is held at its end. 23. At 320×568 with three rules the last rule looks whole but ignores the first hold: `reach` hides the bar when 4 px or less lie below, while `whole` allows only 1 px (7 of 146 holds, all with three rules). 24. After the last tap there is no bar back up. 25. The bar can be 106 px high at rest and 151 px while scrolling at 320×568. 26. Chrome 159 knows `field-sizing`: the reason's box grows from 60 to 170 px and shrinks back.
+
+
+---
+
+## 80. Follow-ups 43
+
+### 80.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **The reserve is drawn now** (task P1). It should give back about 245,000 bytes, and all later lines get room |
+| 2 | Its form: the page files are only packed with `gzip`, by the Makefile. **No tool, no new dependency, no changed page.** Plain `go build` still works without it |
+| 3 | Narrow script keys use shorter words, as Git does with `SHORT` |
+| 4 | `.facts { pointer-events: none }` is **right and stays** |
+| 5 | **The list of choices gets pages in place of scrolling,** if reasons are stored. This settles D1 to D4 together. It replaces decisions 2 and 3 of 78.1 |
+| 6 | A test in the editor runs to its end when the panel is left |
+
+**Three small tasks, now, side by side and beside O0:** **P1**, **Z6**, **Y4e**. Z6 must be done before O3 and O4.
+
+### 80.2 A: the binary
+
+**Why now:** with the old plan about 177,000 bytes would be left, if nothing passed its line. Items 8 to 10 bring many page files, and those count about a third once packed. Doing it later means doing it under pressure.
+
+| | Bytes |
+|---|---|
+| Page files today, 50 of them | 378,732 |
+| Each packed with `gzip -9` | 127,953 |
+| Expected gain, in whole steps | about 245,760 |
+| Expected size of today's program | about 9,751,330 = **B** |
+
+**Lines from here on.** B is what P1 measures on `1d508b7` with its own change, not the estimate.
+
+| After | Steps, new (old) | Line | With the estimate |
+|---|---|---|---|
+| P1 | | 9,767,714 | |
+| Item 8 | 6 (5) | B + 98,304 | 9,849,634 |
+| Item 9 | 8 (6) | B + 229,376 | 9,980,706 |
+| Item 10 | 9 (8) | B + 376,832 | 10,128,162 |
+| Left to the limit | | | 357,598 |
+
+- One step more for each item, two for item 9, as experience shows.
+- **If a program at an acceptance has more than 10,240,000 bytes,** I get a size task before anything else is added.
+- The limit of 10,485,760 stays.
+
+**Task P1, the code**
+
+`web/embed.go` gets as its first line `//go:build !packed`, then a blank line. Otherwise it stays.
+
+New `web/packed.go`:
+```go
+//go:build packed
+
+package web
+
+import (
+	"bytes"
+	"compress/gzip"
+	"embed"
+	"io"
+	"io/fs"
+	"path"
+	"strings"
+)
+
+// The files of FS as "make pack" writes them: each one packed by gzip, with .gz
+// added to its name. Only the released program is built this way.
+//
+//go:embed packed
+var files embed.FS
+
+const packedDir = "packed"
+
+// FS holds the same files as in a build without the tag, under the same names.
+// Use fs.ReadFile and fs.ReadDir: a file can't be opened.
+var FS fs.FS = unpacked{}
+
+type unpacked struct{}
+
+func (unpacked) Open(name string) (fs.File, error) {
+	return files.Open(path.Join(packedDir, name))
+}
+
+func (unpacked) ReadFile(name string) ([]byte, error) {
+	data, err := files.ReadFile(path.Join(packedDir, name+".gz"))
+	if err != nil {
+		return nil, err
+	}
+	r, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(r)
+}
+
+func (unpacked) ReadDir(name string) ([]fs.DirEntry, error) {
+	entries, err := files.ReadDir(path.Join(packedDir, name))
+	for i, e := range entries {
+		entries[i] = entry{e}
+	}
+	return entries, err
+}
+
+// entry is a file under its own name.
+type entry struct{ fs.DirEntry }
+
+func (e entry) Name() string { return strings.TrimSuffix(e.DirEntry.Name(), ".gz") }
+```
+
+`Makefile` (add `pack` and `test-packed` to `.PHONY`; recipe lines start with a tab):
+```make
+WEB_DIRS  := shared phone extra admin setup
+
+# The page files as they are, only packed, so that the program is smaller.
+pack:
+	@rm -rf web/packed
+	@for d in $(WEB_DIRS); do \
+	  mkdir -p web/packed/$$d || exit 1; \
+	  for f in web/$$d/*; do gzip -9 -n -c $$f > web/packed/$$d/$${f##*/}.gz || exit 1; done; \
+	done
+
+test-packed: pack
+	go vet -tags packed ./web
+	go test -count=1 -tags packed -run '^TestPacked$$' ./web
+```
+- `build` depends on `pack`, and its `go build` gets `-tags packed`.
+- `check` gets `test-packed` at the end.
+- `clean` also removes `web/packed`. `.gitignore` gets `/web/packed/`.
+
+New `web/packed_test.go` with the tag `packed`, `TestPacked`: for each of the five folders, `fs.ReadDir(FS, dir)` has exactly the names on the disk, and `fs.ReadFile(FS, name)` gives exactly the bytes on the disk. An unknown name gives an error.
+
+**What stays the same:** `internal/httpd/static.go`, what a phone receives, byte for byte, and its ETags. Tests, `go run` and the mock use the unpacked files.
+
+**The rule "no build step" keeps its meaning:** nobody has to build pages to change them, and nothing is translated, joined or shortened.
+
+**If two agents run `make build` in the same folder at the same moment,** one of them can fail over the missing folder `web/packed`. Then run it once more; it isn't a fault.
+
+### 80.3 B: messages on narrow keys
+
+Shorter words rather than a second row: a second row would push out a line of the user's own text.
+
+**`web/extra/widgets.js`,** before `script`:
+```js
+// Shorter words for a narrow key.
+const BRIEF = {
+  'Printed too much': 'Too much',
+  'Too many presses': 'Too fast',
+  'Not allowed on this phone': 'Not allowed',
+  'This key no longer exists': 'Key is gone',
+  'Not connected': 'Offline',
+};
+const brief = (text, key) => (key.w === 2 ? text : BRIEF[text] ?? text);
+```
+- In `script`, the last line: `line('small', view.error ? brief(view.error, key) : (old ? age(since) : key.label))`
+- In `draw`: `if (note) lines[lines.length - 1] = line('small', brief(note, key));`
+
+"Not connected" wasn't in the list. It can come when the connection breaks during a tap, and needs 78 of 72 px.
+
+| Word | Needs, of 72 px | In small views, of 63 |
+|---|---|---|
+| "Not allowed" | 62 (85 %) | 98 % |
+| "Key is gone" | 60 (83 %) | 96 % |
+| "Too much" | 51 | fits |
+| "Too fast" | 42 | fits |
+| "Offline" | 35 | fits |
+
+### 80.4 C: the other notes
+
+| Note | Ruling |
+|---|---|
+| C1 | **Confirmed.** The key takes the touch, not a line that may vanish. It holds for all widgets |
+| C2 | Accepted. New line for `widgets.js`: 6,850, with 80.3 |
+| C3 | Confirmed. 68.3 was wrong, 68.4 and 71.2 count |
+| C4 | Fine. The helper needn't know more than it checks |
+| 1 | Accepted. Nobody writes 10,000 characters there by chance |
+| 2, 3, 5 to 11, 13 | Accepted |
+| 4 | Accepted. The event is empty; it tells only that something changed |
+| **12** | **Changed:** green only while the value is current. In `script`: `(view.state === 'ok' && !old && 'ok')`. Red stays red |
+| **14** | **Changed:** stopping a command halfway is worse than letting it end. In `web/admin/script.js`, `destroy` no longer calls `request?.abort()`. Its comment becomes "A run goes on without its panel, as after a tap. The Mac ends it after 30 s." Until then another test gets "A test is still running". Closing the editor still ends the run |
+| 15 to 21 | Accepted |
+| 26 | Fine |
+
+### 80.5 D: the approval screen
+
+**Why pages:** a list that scrolls stops where its content ends, not where a choice begins. Each repair so far moved that fault to another place. With pages there is no half choice, no hold that does nothing, and the bar is always 44 px high at the same spot. The lists are short: at most 12 reasons and a few rules.
+
+| Note | With pages |
+|---|---|
+| 1 | Every page starts and ends with a whole choice |
+| 2 | One limit, half a pixel. If it doesn't fit, there is a second page |
+| 3 | The last page's bar says "Back to the first" |
+| 4 | Always 44 px |
+
+**What it costs:** a swipe on the list does nothing, and there is some empty space above the bar. **Without reasons nothing changes,** there the list scrolls as before.
+
+**`web/extra/approval.js`**
+
+**1.** `whole` no longer needs the bar. Its last line becomes:
+```js
+      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+```
+
+**2.** `hop`, the outer `label` and `rest` become:
+```js
+    // With reasons stored the list has pages, each with whole choices only. The bar
+    // below leads to the next one, and from the last back to the first.
+    let from = 0; // the first choice of the page
+    let to = 0; // the first one after it
+    const rest = press(el('button', { class: 'ap-more', type: 'button', hidden: true }), {
+      onTap: () => {
+        hush();
+        from = to;
+        page();
+      },
+    });
+```
+
+**3.** In `fill`, `reach();` becomes:
+```js
+      from = 0;
+      page();
+```
+
+**4.** `reach` and the line that adds it as a listener for `scroll` go. In their place:
+```js
+    function page() {
+      const nodes = [...extra.querySelectorAll('button:not(.ap-more)')];
+      nodes.forEach((node) => { node.hidden = false; });
+      rest.hidden = true;
+      if (!ap.hasAttribute('data-reasons')) return;
+      extra.scrollTop = 0;
+      const room = extra.getBoundingClientRect().height;
+      const boxes = nodes.map((node) => node.getBoundingClientRect());
+      if (!room || boxes.at(-1).bottom - boxes[0].top <= room + 0.5) {
+        from = 0;
+        return;
+      }
+      if (from >= nodes.length) from = 0;
+      const { top } = boxes[from];
+      // 44 px for the bar and 8 above it. At least one choice always shows.
+      to = nodes.findIndex((_, i) => i > from && boxes[i].bottom - top > room - 52);
+      if (to < 0) to = nodes.length;
+      nodes.forEach((node, i) => { node.hidden = i < from || i >= to; });
+      const left = nodes.length - to;
+      rest.textContent = left ? `${left} more ${why ? 'reason' : 'choice'}${left === 1 ? '' : 's'}` : 'Back to the first';
+      // The bar stays at the lower edge, whatever the page holds.
+      rest.style.marginTop = `${Math.max(0, Math.floor(room - 52 - (boxes[to - 1].bottom - top)))}px`;
+      rest.hidden = false;
+    }
+```
+
+**5.** In the `ResizeObserver`, `reach();` becomes `page();`.
+
+**`web/extra/approval.css`:** from `/* With stored reasons.` up to, but without, `/* The reasons have the screen` it becomes:
+```css
+/* With stored reasons the list has pages, and a bar that leads on. */
+.ap[data-reasons] .ap-extra .ap-more { height: 44px; min-height: 0; padding: 0; color: var(--dim); font: var(--t-strip); text-align: center; }
+@media (orientation: portrait) {
+  .ap[data-reasons] > .ap-extra { max-height: 36dvh; }
+}
+/* Where height is short, the two main choices stand side by side. */
+@media (orientation: landscape), (max-height: 560px) {
+  .ap[data-reasons] > .ap-extra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; }
+  .ap[data-reasons] .ap-extra button { min-height: 44px; padding: var(--s2); font-size: 14px; line-height: 18px; }
+  .ap-extra :is(.ap-always, .ap-more) { grid-column: 1 / -1; }
+}
+```
+The rest of the file stays.
+
+**What should come out** (calculated):
+
+| View | Pages |
+|---|---|
+| One rule, every view of a real phone | One page, no bar |
+| 640×360, three rules | The pair; then one rule on each page, because each takes two lines |
+| 640×360, 12 reasons | Four on the first page, four or fewer on the others |
+| 360×740, 12 reasons | About ten, then the rest |
+
+**Accepted from the start:** a rule of five lines or more on a low view can be higher than a page. It then has the page to itself and the list scrolls, as it does without reasons.
+
+### 80.6 Tasks
+
+The coders decide nothing. As in 61.5, whatever misses a measure goes into the report with numbers and a screenshot. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply.
+
+**P1, size. Owns:** `Makefile`, `.gitignore`, `web/embed.go`, `web/packed.go`, `web/packed_test.go`. Does 80.2.
+
+| # | Check, in a copy of `1d508b7` with this change |
+|---|---|
+| 1 | `make check`, `make e2e`, `make app`; `git status` names no packed file |
+| 2 | The size of `bin/deck`. **Report it as B.** Line 9,767,714 |
+| 3 | From a program built with and one without the tag, both started with `-fake` in temporary folders and on free ports: each file of the phone, the editor and the setup page has the same bytes and the same ETag, with and without gzip |
+| 4 | `go build ./...` and `go test ./web` work after `make clean` |
+| 5 | A page file is deleted from the copy, then `make build`: it is no longer in the program |
+| 6 | Two builds one after the other are byte for byte the same |
+| 7 | The time from start to the first answer, both programs, ten times. Only reported |
+
+**Z6, script key. Owns:** `web/extra/widgets.js`, `web/admin/script.js`. Does 80.3 and notes 12 and 14. Lines: `widgets.js` 6,850.
+
+| # | Check, Chrome with the mock |
+|---|---|
+| 1 | The five messages on keys 1×1, 1×2, 2×1 and 2×2 in the views of 60.1, normal and Arial: short on narrow keys, full on wide ones, none cut |
+| 2 | The editor's preview shows the same words as the phone |
+| 3 | `@state ok` and an old value: no green lamp. `@state bad` and old: red. A fresh one: green |
+| 4 | A test is started and the panel left at once: the run ends by itself, checked with a stand-in for the answer or a Go test's short command. Back in the panel, a second test meanwhile: "A test is still running". No error in the console |
+| 5 | Git, Sessions, usage and clock look as before. `make check` |
+
+**Y4e, approval screen. Owns:** `web/extra/approval.js`, `web/extra/approval.css`. Does 80.5. Lines: 4,800 and 2,050.
+
+| # | Check, Chrome with the mock, the views of 76.8 |
+|---|---|
+| 1 | Without reasons, pixel for pixel as in `1d508b7`; the list there still scrolls |
+| 2 | 0 to 3 rules × tool, plan, Codex, truncated, and 1, 3 and 12 reasons, one of 200 characters, **on every page:** each choice is whole or not there; the number is right; the bar is 44 px high and at the same place; all choices appear exactly once from the first page to the last |
+| 3 | "Back to the first" shows the first page again |
+| 4 | **Every rule on every page takes the first hold,** also at 320×568 with three rules |
+| 5 | Two taps 100, 150 and 300 ms apart on the bar and on each choice: never an answer from a tap that was meant for the bar, never two answers |
+| 6 | Turning the phone on the second page; reasons changed, deleted, added while on the second page; back with the arrow and in again |
+| 7 | The list doesn't redraw without end: `page` runs at most three times after opening and after turning |
+| 8 | Keyboard: Tab reaches the bar, Enter turns the page |
+| 9 | 2 and 4 again in Arial. `make check` |
+
+Screenshots, Matte Graphite and Paper: three rules at 640×360 and 360×640, each page; 12 reasons at 640×360, first, second and last page.
+
+**The coordinator** accepts Z6 and Y4e with their reports and screenshots. For P1 it repeats `make check`, `make e2e` and `make app`, then writes the lines of 80.2 with the measured B. **The order of 75.13 stays.** Whoever takes the next item's web files starts after Z6.
+
+### 80.7 What was checked
+
+- **Read as built at `1d508b7`:** `widgets.js` and `.css`, `approval.js` and `.css`, `web/admin/script.js`, `internal/httpd/script.go` and `static.go`, `web/embed.go`, the Makefile, the places that use `web.FS`, all messages in `internal/script` and those a tap can get.
+- **Measured:** all page files as they are and packed one by one; the sections of `deck-follow` and `deck-script`; the packages the program links. `compress/gzip` is already among them.
+- **`loadStatic`** uses only `fs.ReadFile` and `fs.ReadDir`, so the packed form suits it without a change.
+- **Widths** of the short words calculated on this Mac at 11 px, in the system font and Arial.
+- **Looked at:** Z3's pictures of the refused taps and errors, and Y4d's of the choices at 640×360.
+- **Not checked:** none of this code has run, and nothing was built. The gain of 245,760 and the table of pages are calculated. How long unpacking takes at the start wasn't measured; I expect a few milliseconds.
+- I changed no file, started no agent and contacted no service.
