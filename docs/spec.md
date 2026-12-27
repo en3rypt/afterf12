@@ -12225,3 +12225,326 @@ The coordinator accepts item 5 as in 55.10, with the common line of 66.1, and gi
 - **Calculated:** the heights of 70.2 from the values in the style files.
 - **Estimated, not measured:** the widths of the new texts. "until Thu" and "until 2 Jan" are shorter than "until 16:30", which fits. "Week, until Wed 15:18" with "104%" needs about 150 of 158 px. If it is cut, it is listed; the weekday and the number matter most, and both would still be seen.
 - **Not run:** none of the new code.
+
+---
+
+## 71. Follow-ups 40
+
+### 71.1 X8 (A)
+
+| # | Ruling |
+|---|---|
+| **1** | **Your rule is confirmed and stays:** a number must never lose a digit, whatever the text beside it. **In addition the words get shorter:** in a row a later day shows only its name, "Week, until Wed". Then nothing of ours ends in "…" |
+| **2** | **Change:** on a key one cell wide only "Reload" |
+| 3 | Accepted, no real phone |
+| **4** | **Change** (71.3) |
+| 5 | Accepted. In Contrast the number and its name always stay |
+| 6, 7, 8 | Accepted |
+| 9 | Noted, good |
+
+**`widgets.js`,** two places:
+```js
+    const end = until(w.resetsAt, time, wide && !row);
+```
+```js
+const newer = (key) => ({
+  lines: [line('p', key.w === 2 ? 'Reload this page' : 'Reload')], tap: () => location.reload(),
+});
+```
+The spoken text keeps weekday and time.
+
+### 71.2 Z1 (B)
+
+| # | Ruling |
+|---|---|
+| 1 | Accepted, also "Done" in large type |
+| **2** | **Change of 68.4's code** for Z3: without lines `key.ref ? 'Waiting' : 'Tap to run'`; the branch with "Done" goes |
+| 3, 4, 6 to 11 | Accepted |
+| **5** | **Change:** text lines lose blanks on both sides, so that `wc -l` shows its number large. A mark still has to stand at the start of the line. Z2 makes this in `internal/script/read.go` with its table |
+| 12 | In Z2's brief, all three points. The test route's context ends with the program and with the editor's request, and `stop` waits for it |
+
+### 71.3 Task X8b, complete
+
+**Owns:** `web/extra/{widgets.js,widgets.css}`, `cmd/mockdeck/{admin,codex,usage}.go` and their tests. If it has already finished with the rule in `widgets.css`, a second short run does the rest.
+
+- The rule of A1, the two changes of 71.1, and in the mock "This is out of date. Show it again." in all three files.
+
+**Checks:** 2×2 with three windows at all 11 sizes, both fonts, both clocks: every number whole, no name of ours cut on a real phone's size; an unknown kind in 1×1 and 2×1; the mock's refusal in the editor in all three places. `make check`. Lines as in 70.3.
+
+**Then item 5 is accepted.** What misses a measure is listed and doesn't hold it up.
+
+---
+
+## 72. Templates
+
+Item 8 of 45.2. Nothing here is built yet.
+
+### 72.1 Decisions in short
+
+| Decision | Why |
+|---|---|
+| **A template is one readable text file** with some pages and what their keys need | It can be read before it is used, by eye or in a pull request |
+| **Export and import by hand, in the editor.** Sidekey sends nothing and fetches nothing | No server, no link that someone else could change |
+| **Importing only adds.** New pages, new IDs, nothing of the user's is changed or replaced | So a bad file can't destroy anything, and undo removes all of it |
+| **What can run or reach out comes switched off** and stays so until the user has seen it and turned it on, on the Mac | This is the protection. A warning alone is clicked away |
+| **The switch is on the content:** a key, a macro, a prompt | One look, one switch, also if five keys use a macro |
+| **The file is made from a list of allowed fields,** not from the configuration minus some | A later field can't slip out by accident |
+| No approval by a checksum | Nothing from outside can change an item that exists. Only the user edits it |
+| Phones have no part in it | They can neither import nor turn on |
+
+### 72.2 The file
+
+Name: `<name>.deck.json`. JSON with two blanks of indentation. IDs are given anew, so none of this Mac's appear.
+```json
+{
+  "kind": "deck-template",
+  "format": 1,
+  "name": "Web work",
+  "note": "Start, test and look after a web project.",
+  "apps": {
+    "com.google.Chrome": "Google Chrome"
+  },
+  "projects": [
+    { "id": "project1", "name": "Project 1" }
+  ],
+  "prompts": [
+    { "id": "prompt1", "name": "Fix tests", "text": "Run the test suite and fix what fails." }
+  ],
+  "macros": [
+    {
+      "id": "macro1",
+      "name": "Run tests",
+      "project": "project1",
+      "icon": { "type": "symbol", "value": "test" },
+      "steps": [
+        { "type": "shell", "script": "npm test" }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "id": "page1",
+      "name": "Web",
+      "kind": "keys",
+      "keys": [
+        { "slot": 0, "w": 1, "h": 1, "label": "Chrome", "icon": { "type": "auto" }, "hold": false,
+          "action": { "type": "app", "app": "com.google.Chrome" } },
+        { "slot": 1, "w": 1, "h": 1, "label": "Tests", "icon": { "type": "auto" }, "hold": true,
+          "action": { "type": "macro", "macro": "macro1" } },
+        { "slot": 2, "w": 2, "h": 2, "label": "Git status", "icon": { "type": "auto" }, "hold": false,
+          "action": { "type": "widget.git", "project": "project1" } },
+        { "slot": 4, "w": 1, "h": 1, "label": "Commits", "icon": { "type": "auto" }, "hold": false,
+          "action": { "type": "widget.script", "project": "project1", "every": 300,
+            "script": "git log --since=midnight --oneline | wc -l\necho commits today" } }
+      ]
+    }
+  ]
+}
+```
+
+**What goes in, and what doesn't**
+
+| In | Not in |
+|---|---|
+| The chosen pages with their keys, sizes, labels, icons | Settings, ports, addresses, look |
+| Macros and prompts that these keys use | Other macros and prompts, reasons |
+| Names of the apps used, so that a missing one can be named | The list of apps a profile follows |
+| Projects as "Project 1", "Project 2" | **Their names and folders** |
+| Paths in macro steps; the home folder becomes `~/` | Phones, rights, keys, certificates, tokens, sessions, conversations, limits |
+| | The name of this Mac, its user, the date, the version of Sidekey |
+
+- A key that leads to a page or profile that isn't exported is left out. The preview says so.
+- **Switched-off items** are exported like others. On import everything is switched off anyway.
+
+### 72.3 What "switched off" means
+
+| Kind | On import | What the user sees before turning it on |
+|---|---|---|
+| `page`, `system`, `slider.volume`, `claude.approvals`, `widget.sessions`, `widget.git`, `widget.clock`, `widget.usage` | **On.** They run nothing and open nothing | |
+| `app` | Off | Name and ID, "Not on this Mac" if so |
+| `url` | Off | The whole address |
+| `clipboard` | Off | The whole text. Pasted into a terminal, it is a command |
+| `shortcut` | Off | The name, and: "Runs whatever Shortcut of this name you have" |
+| `claude.new` | Off | Project, the whole prompt, terminal or background |
+| `widget.script` | Off | The whole command, the folder, how often it runs by itself |
+| Macro | Off | Every step with every field |
+| Prompt | Off | The whole text |
+
+- A key that runs a switched-off macro, or sends a switched-off prompt, is off too, without a switch of its own.
+- **Checked on the Mac** at every press, start and send: "Turn this on in the editor first". A switched-off script never runs, also not in the test's interval.
+- **On the phone:** the unavailable surface; a script key says "Switched off". A switched-off prompt isn't in the lists.
+- Editing doesn't turn it on. Duplicating or moving keeps it off.
+
+### 72.4 Contracts
+
+```go
+// model
+const ConfigVersion = 9 // the step from 8 changes nothing
+Key.Off, Macro.Off, Prompt.Off bool `json:"off,omitempty"`
+KeyView.Off bool `json:"off,omitempty"` // the key, its macro or its prompt
+
+type TemplateExport struct { // POST /admin/template/export
+	Profile string       `json:"profile"`
+	Pages   List[string] `json:"pages"`
+	Name    string       `json:"name"` // 1 to 40 characters
+	Note    string       `json:"note"` // up to 300
+}
+type TemplateFile struct {
+	Text  string             `json:"text"`
+	Notes List[TemplateNote] `json:"notes"`
+}
+type TemplateNote struct { Line int; What string } // line, what
+
+// POST /admin/template/read {text} → what the editor adds
+type TemplateParts struct {
+	Name     string            `json:"name"`
+	Note     string            `json:"note"`
+	Pages    List[Page]        `json:"pages"`    // new IDs, switched off where needed
+	Macros   List[Macro]       `json:"macros"`
+	Prompts  List[Prompt]      `json:"prompts"`
+	Projects List[Hole]        `json:"projects"` // {id, name, needed}
+	Apps     map[string]string `json:"apps"`
+	LeftOut  List[string]      `json:"leftOut"`  // sentences
+}
+```
+**Package `internal/template`:** `Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error)` and `Read(text []byte) (model.TemplateParts, error)`. It touches no file, no network and no configuration.
+
+- **The editor adds the parts itself** and saves in the usual way, so undo, limits and conflicts work as for any change. Both routes only calculate.
+- Projects: in `Read` their new IDs stand in the parts. The editor replaces them by those of the projects the user chose.
+
+**Reading a file**
+
+| Check | Refusal |
+|---|---|
+| Over 256 KiB | "This file is too large for a template." |
+| Not JSON, or not `"kind": "deck-template"` | "This isn't a template." |
+| `format` above 1 | "This template needs a newer version of %NAME%." |
+| An unknown field at the top, in `projects` or `prompts` | "This template is damaged." |
+| Hidden characters in anything that can run or be sent (commands, addresses, texts, paths, names of shortcuts and apps): control characters but line break and tab, reversing and zero-width characters | "This template holds hidden characters, so it isn't opened." |
+| Everything together against the rules of the configuration (`Validate`) | "This template is damaged: " and the place |
+
+- **A key or a macro step that this program doesn't know,** by its type or by one field: the key is left out, for a step the whole macro with its keys. Said in the preview: "2 keys need a newer version and are left out." An old program must never run something while passing over a field that it doesn't understand.
+- A key whose app, macro, prompt, project or page is missing in the file is left out in the same way.
+- A macro with a command sets "Hold to run" on its keys.
+
+**Notes on export.** Lines are named that hold: something like a key or token (`sk-`, `ghp_`, `github_pat_`, `AKIA`, `xox`, `-----BEGIN`, `Bearer `, `password`, `secret`, `token=`), an address with a user name, an e-mail address, a full path outside `~/`, the user's short name, a private or `.local` address. A note never keeps from exporting.
+
+### 72.5 The editor
+
+**Layout page,** button "Templates" beside "New profile". It shows in the panel at the right:
+
+**"Make a template"**
+- "Pages": the pages of this profile, each with a tick, all ticked.
+- "Name", "What it is for" (note).
+- Button "Show the file". Then the whole file as text, and above it the notes, e.g. "Line 24: looks like a token".
+- Dim: "Projects are exported without name and folder. Read the file before you pass it on, above all commands and labels."
+- Buttons "Save file", "Copy". They appear only with the file shown.
+
+**"Use a template"**
+- Button "Choose a file", and a field "or paste it here". A file can also be dropped on the panel.
+- Then the preview: name and note; "3 pages, 14 keys, 2 macros, 1 prompt"; what is left out; "Not on this Mac: Slack, Zoom".
+- For each project a choice: "Project 1", the user's projects, "New project" with name and folder. It must be made where a macro or command needs it.
+- "Add as": "A new profile" or "Pages of ⟨this profile⟩". What has no room is off, with "There is no room for a new profile" or "There is no room for 3 more pages".
+- Button "Add". One undo step.
+- Then: "Added. 9 things are switched off until you have looked at them." and "Look at them".
+
+**"Switched off",** a list in the panel. While anything is off, a line stands under the grid: "9 things are switched off", button "Look at them".
+
+| Part | Content |
+|---|---|
+| Heading by kind | "Apps", "Addresses", "Texts", "Commands", "Macros", "Prompts", "New sessions", "Shortcuts" |
+| Each | Name, where its key is, and everything of 72.3, in full, commands in the type of code |
+| Button | "Turn on". For a macro and a command only below the whole text |
+| Apps and addresses only | "Turn on all 6". **Never for anything else** |
+| Commands and macros, above the list | "These run with all your rights on this Mac. Turn on only what you understand." |
+
+- In the grid a switched-off key is pale. Its panel has, above all fields, "Switched off" and "Turn on"; for a key with a macro or prompt, "Its macro is switched off" with a way to it. The Macros page shows the same for macros and prompts.
+
+### 72.6 Safety
+
+| Risk | Answer |
+|---|---|
+| A template runs something when it is added | Nothing runs, opens or loads. Reading is only calculating |
+| The user turns on a harmful command | Shown in full, one at a time, with the sentence above. **What a person reads and allows can't be prevented** |
+| The text shown is not the text that runs | Hidden characters are refused; shown is what is stored |
+| It declares itself switched on | `off` isn't a field of the file. Such a key is unknown and left out |
+| It changes settings, rights or existing keys | There is no field for it, and only new items are made |
+| A later version of the same template changes a command | It is a new import with new, switched-off items |
+| A huge or nested file | Size, counts and fixed structures; the usual limits of the configuration |
+| Someone's secrets leave with an export | Listed fields only, notes, and the whole file is shown. **The notes can miss something,** and the text says to read it |
+| Company knowledge in labels or commands | Same sentence. Whether sharing is allowed is the user's to know |
+| A Shortcut or app with the same name does something else | Said for Shortcuts; apps are named by their ID |
+
+### 72.7 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **89** | A template holds only the fields of 72.2. Nothing of this Mac, its user, its phones or its secrets | `TestRule89`, `internal/template`: a configuration with a marked text in every field that must not go; and a new field in `Action` or `Step` fails the test until it is decided |
+| **90** | Everything imported that can run, open or send is switched off, whatever the file says | `TestRule90`, `internal/template`: every kind of key and step; a new kind fails the test until it is decided |
+| **91** | What is switched off does nothing: no press, macro, script, prompt or follow-up | `TestRule91`, `internal/httpd` and `internal/script` |
+| **92** | A file that isn't right changes nothing and is refused with a reason. An unknown key is left out, never half understood | `TestRule92`, `internal/template`: at least 40 files, and a fuzz test |
+| **93** | Reading or making a template runs, opens, loads and writes nothing | `TestRule93`, `internal/httpd`, with the fake platform and the data folder before and after |
+
+### 72.8 Sizes
+
+| | Line |
+|---|---|
+| Binary | + 5 steps, as in 45.4 |
+| First load, download | + 60 (63.1 said 0; its reserve covers it) |
+| `widgets.js` | + 50 |
+
+### 72.9 Tasks
+
+| Task | Owns | Needs | May run beside |
+|---|---|---|---|
+| **O0** Contracts | `internal/model/*`, `internal/store/*`, `test/e2e/sizes_test.go` | Item 7 accepted | |
+| **O1** Templates | `internal/template/*` | O0 | O2 |
+| **O2** Switched off | `internal/actions/*`, `internal/script/*`, `internal/httpd/*`, `cmd/deck/*`, `cmd/mockdeck/*` | O0; O1 for the two routes, which come last | O1 |
+| **O3** Phone | `web/phone/deck.js`, `web/extra/{widgets,sheets,session}.js`, `web/web_test.go` | O2 | O4, O5 |
+| **O4** Editor | `web/admin/*`, new `templates.js` | O2 | O3, O5 |
+| **O5** End-to-end | `test/e2e/*` | O2 | O3, O4 |
+
+**Checks**
+- **O0:** version 8 becomes 9 without a change; `off` is left out when false.
+- **O1:** rules 89, 90, 92; export and import again gives the same pages but for IDs, projects and `off`; each sentence of what is left out; a page of sessions; sizes and sliders; the notes, each with a hit and a near miss.
+- **O2:** rules 91, 93; a macro turned off while it runs goes on to its end; a script that is turned on runs at once if it has an interval; the layout's `off`. Mock: `full.json` gets a page "From a template" with one switched-off key of each kind.
+- **O3,** Chrome at 360×740: every kind switched off, all sizes, four styles; turned on while the page is open; prompts missing in the session's list.
+- **O4,** Chrome at 960 and 1400: every text of 72.5; a template with everything; a damaged one, a newer one, one with hidden characters; dropping a file; no room; choosing and making a project; undo after adding and after turning on; "Save file" makes a file with the shown text; a command of 10,000 characters is shown whole.
+- **O5:** `TestTemplate`: export from one started program, import into a second with an empty data folder: the pages are there, the command doesn't run by a press, is turned on, then runs. No path of the first folder and no project name is in the file.
+
+As in 61.5: misses go into the report. Stop only if the given code can't work, a check needs another file, or a call is blocked.
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, sizes, rules 89 to 93; one exported file read from top to bottom; screenshots of the export, the preview, the list of what is switched off, the grid with pale keys, and the phone's page in Matte and Paper.
+
+### 72.10 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Layout, "Templates", choose two pages, "Show the file". **Read it** | Nothing in it that you wouldn't give away. **Note anything that surprises you** |
+| 2 | "Save file", then "Use a template" with the same file, "A new profile" | The same pages again, some keys pale |
+| 3 | Tap a pale key on the phone | Nothing happens |
+| 4 | "Look at them", turn on an app and a command | Both work on the phone |
+| 5 | Undo until the profile is gone | Everything as before |
+| 6 | Optional: use the file on a second Mac | The same; missing apps are named |
+
+### 72.11 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| A gallery, links, loading from an address | 45.2. It needs review and someone who answers for it |
+| Built-in templates | The starters are that already |
+| Icons as pictures | The deck has none of its own |
+| Look in the file | It is a matter of taste, not of a page |
+| A backup of everything | Another purpose with other contents. The configuration is one file that can be copied |
+| Signatures | They show who made it, not that it is harmless |
+| "Turn on all" for commands | The one place where a click should cost something |
+| Templates of other decks | Other people's formats, and most need their plugins |
+| Updating an imported template | See 72.6 |
+
+### 72.12 What was checked
+
+- **Read:** the research notes on formats, dangers and privacy; the configuration's types, validation, limits and saving; how the editor saves and undoes; the starters' form for projects; the editor's page policy; the script package.
+- **Decided against the notes:** no approval by checksum and no second file for it, for the reason in 72.1; no backup format.
+- **Not checked:** whether a browser saves a file made in the page under our page policy. If not, "Copy" remains, and O4 reports it.
+- **Not known:** how complete the notes on export are. They are a help, not a guarantee, and the text says so.
+- **Not run:** nothing of this exists yet.
