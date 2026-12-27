@@ -12029,3 +12029,32 @@ As in 61.5: misses go into the report. Stop only if the given code can't work, a
 - **Not checked:** the battery example on a Mac without one or without a charger; whether macOS asks for a permission for a script in Documents or Desktop; how often a phone's battery notices an update every 30 s.
 - **Not run:** the code above.
 - **Changed against 45.3:** an event of its own in place of `state.widgets`, `lines` in place of `text`, no `warn`.
+
+---
+
+## 69. Acceptance of item 4: alerts in the open page; switching on agent state
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `a491f8e`, 27 December 2026, as 54.8 and 63.5 ask. That commit also holds what has landed of item 5 (X0 to X4, X6, X7), of item 6 (Y1, Y1b) and the closing of the denial's free text (Y2a); the binary is measured against the common line of 66.1.
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 28 packages ok |
+| `make e2e`, three times | ok each time (41 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | 9,881,378 bytes of 10,485,760 (line for items 4 and 5 together: 9,912,658) |
+| First load | 25,925 bytes to download (line 26,200, limit 32,768); 69,475 of source of 83,968 |
+| On-demand files | `alerts.js` 2,545 (line 2,800), `approval.js` 3,782 (3,900), `approval.css` 1,631 (1,700), `widgets.js` 4,869 (5,000); 22,818 together of 40,960 |
+
+Rules 68, 69 and 70 each have their numbered test in package `web`; rule 79 has its test in `internal/httpd`; rule 51 and rule 52's new pair pass.
+
+**What I looked at**, made by W2b with the final code, in `/private/tmp/claude-502/s/858612263311/scratchpad/W2/shots-final/`:
+- **The approval screen after its move** (63.5's own demand), in Matte with Graphite and with Paper, upright and sideways: a tool request with a long command, a diff, a question with several choices, a plan. Nothing differs from before that an eye can see. The coder's 114 pairs of screenshots before and after: 112 identical, two differ by one level of 255 in 2 and in 12 pixels.
+- **The alerts' line** with "Done", "Error" and "At computer" in the four styles with Graphite and Paper: "Done" in the text colour, "Error" red, "At computer" orange; the strip is calm otherwise, and no text lies on another.
+
+**Checks in Chrome that the coder ran and I did not repeat:** all of "Alerts" and "Switching" of 54.8 with 59.8 against the mock's story, 174 checks in both orientations; the corrections of 63.2 (B1, E1, E2, E4, E5, E6); a request that waits when the page opens, also at 200 ms a request; the approval file blocked and unblocked.
+
+**No copy for the user from this commit.** The editor of this commit can already add a usage widget (X6), which the phone of this commit can't draw and which stops its page (67.1, B1). The copy with item 5 holds item 4 and Y2a too.
+
+**Nothing here was tried on a real phone.** Open for one, as 54.9 and 54.11 say: whether the tones are loud enough and what silent mode and playing music do to them; whether switching pages helps; and on an iPhone, where there is no vibration, whether sound still works after a pause, and what a failed load of the approval file needs (67.1, B4).
