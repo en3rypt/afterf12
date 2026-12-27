@@ -10658,3 +10658,213 @@ Free height inside a widget against what it shows. In Contrast there are 2 px le
 - **Calculated:** the heights of 59.6.
 - **Not run:** the new code and styles. I can only read here, so no screenshot of the new look exists yet. The widths are estimates from the pictures.
 - **Not settled:** whether the slider's filled area is clear enough in the middle. Its edge there has only 1.4 to 1.5:1; the marks at the sides carry the contrast.
+
+---
+
+## 60. Follow-ups 33
+
+The new screenshots are right in their layout. What is left is wording. **On narrow keys our words get shorter; type below 11 px and wrapping aren't used.** A text that can wrap would push the last line out.
+
+### 60.1 The measure for "fits" (A)
+
+| Views | A text of ours must need at most |
+|---|---|
+| **Real phones:** 360×640, 360×740, 390×844, 412×915, and each sideways | **90 %** of its room. That leaves 10 % for another phone's font |
+| **Smaller than any current phone:** 360×480 and 480×360, 320×568 | 100 % |
+
+**Why this margin:** the fonts of Android and iPhone aren't on this Mac as they are on the phone. All checks also run a second time with `--font` set to Arial, whose letters are wider than those of this Mac at some places and narrower at others. So we see whether a text depends on one font.
+
+**What the coder does if a text misses its measure**
+
+| Case | Then |
+|---|---|
+| Needs 90 to 100 % on a real phone | Go on, list it in the report |
+| Cut on a real phone | Stop and report |
+| Cut only in the small views | Go on, list it in the report |
+
+### 60.2 `widgets.js`: shorter words on narrow keys
+
+| Now | Two wide | One wide |
+|---|---|---|
+| "Checks failed" (note) | "Checks: 1 failed" | "Checks fail" |
+| "Tests failed" (note) | as now | "Tests fail" |
+| "10 of 123 checks running" | "Checks: 10 running", as in the session's sheet | "Checking" |
+| "15 checks passed" | "Checks: 15 passed" | "Checks OK" |
+| "12 untracked" | as now | "12 new" |
+| "No upstream" | as now | left out; the session's sheet has it |
+| "#1234 merged" | "PR 1234, merged" | "PR merged", "PR closed", "PR draft"; open: "PR 1234" |
+| "No Git status" | as now | "No Git" |
+| Counts over 99 in Git status | "99+" | "99+" |
+
+```js
+const upTo99 = (n) => (n > 99 ? '99+' : n);
+const some = (n, word) => n > 0 && `${upTo99(n)} ${word}`;
+
+const SHORT = { 'Checks failed': 'Checks fail', 'Tests failed': 'Tests fail' };
+
+// The state of the checks. On a narrow key the note tells of failed ones.
+function checks({ passed, failed, running }, wide) {
+  if (failed) return wide && line('p', `Checks: ${some(failed, 'failed')}`, 'bad');
+  if (running) return line('p', wide ? `Checks: ${some(running, 'running')}` : 'Checking', 'busy');
+  return passed > 0 && line('p', wide ? `Checks: ${some(passed, 'passed')}` : 'Checks OK', 'ok');
+}
+```
+In `git`:
+- No session: `line('p', key.w === 2 ? 'No Git status' : 'No Git')`.
+- `files`: `some(untracked, wide ? 'untracked' : 'new')`.
+- `remote` without upstream: `[wide && branch && 'No upstream']`.
+- Conflicts: `` line('p', some(conflicts, conflicts > 1 ? 'conflicts' : 'conflict'), 'bad') ``.
+- The note: `` line('p', wide ? note : SHORT[note] ?? note, 'bad') ``.
+- Pull request, one wide: `` `PR ${pr.state === 'open' ? pr.number : pr.state}` ``.
+
+**Clock:** only the hour and the minute are taken, joined with ":". Some languages add a word or a dot, which would be too wide:
+```js
+const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).formatToParts(date)
+  .filter(({ type }) => type === 'hour' || type === 'minute').map(({ value }) => value).join(':');
+```
+
+### 60.3 `widgets.css`: changes to 59.3
+
+**Sessions:** the word in the small regular type, the number bold. That is narrower and easier to read, because the number leads. Replaced:
+```css
+.key[data-live="sessions"] .facts > p {
+  font: var(--t-small);
+}
+
+.key[data-live="sessions"] .facts > p b {
+  font: var(--t-key);
+}
+
+.key[data-live="sessions"]:is([data-w="2"], [data-h="2"]) .facts > p {
+  display: flex;
+  flex: 1 1 0;
+  gap: 4px;
+  align-items: baseline;
+  max-height: 40px;
+}
+
+/* On very narrow keys the number gives way, not the word. */
+.key[data-live="sessions"]:is([data-w="2"], [data-h="2"]) .facts > p b {
+  font: 650 clamp(16px, 25cqw, 20px)/24px var(--font);
+}
+```
+The rule for 2×2 from 170 px of height stays: 16 px words and 28 px numbers.
+
+**Clock:** the date may wrap, since other languages write it longer. The large time gets more room:
+```css
+.key[data-live="clock"] .facts > p {
+  text-align: center;
+  white-space: normal;
+}
+```
+In 2×2 from 170 px: `font-size: 52px; line-height: 56px` instead of 56 and 60.
+
+**Slider:** "Muted" is wider than any number and could touch the marks:
+```css
+.key[data-muted] .num {
+  font-size: 16px;
+}
+```
+It stands before the rule for two wide keys, which keeps its 28 px.
+
+**Expected needs, estimated from your measurements**
+
+| Text | Needs | Room at 360×740 | Share |
+|---|---|---|---|
+| "Checks fail" | 59 | 73 | 81 % |
+| "12 changed", "PR merged" | 57, 52 | 73 | 78 %, 71 % |
+| "12 conflicts" | 61 | 73 | 84 % |
+| "12 working", 1×2 | 66 | 73 | 90 % |
+| "12 working", 2×1 | 66 | 78 | 85 % |
+| "No sessions" | 60 | 73 | 82 % |
+| "Checks: 10 running", 2×2 | 118 | 158 | 75 % |
+| "10:22", 2×2 | 137 | 159 | 86 % |
+
+**Large keys with little to say** stay partly empty. Accepted: each count and line keeps its place, so a glance is enough, and nothing jumps when a second line comes.
+
+**The clock's and slider's digits** measuring 2 to 3 px more than their line: accepted, nothing is cut.
+
+### 60.4 Notes of R3, R4 and the Makefile
+
+| # | Ruling |
+|---|---|
+| **B, Makefile** | **R2c changes it.** In the loop over `web/extra`: `case $$f in *.mp4) s=$$(($$(wc -c < $$f)));; *) s=$$(($$(gzip -9 -c $$f \| wc -c)));; esac;` |
+| B, status 206 | Right. My "200" was wrong: a browser asks for videos in parts |
+| C1 | "Volume" is right |
+| C2 to C10, C12 | Accepted |
+| **C11, corner mark** | **Change:** it moves out of the key, onto its corner. It then covers no text |
+| **C11, red frame** | **Change:** a thin dark line inside the frame, so that it stands out on any icon |
+| **C11, two "Git status"** | **Change:** the starter is called "Show git status" |
+| **C11, "Wid"** | **Change:** narrower tabs, so that five pages fit at 960 px. With more pages the row still scrolls, and a cut tab shows that there is more. Accepted |
+| D1 | Accepted. The `rev` of the `layout` event only says "something changed" and may never be compared with the configuration's. `TestLook` stays as it is, since it never restarts |
+| D2 | Accepted, good |
+
+**`web/admin/layout.css`**
+```css
+.layout .l-size::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg);
+  border-radius: 3px;
+  background: var(--text);
+}
+.layout .l-drop { border: 3px solid var(--bg); }
+.layout .l-tab { padding: 0 var(--s2); }
+```
+- The frame's coloured outline covers the outer 2 px of that border; 1 px stays visible inside.
+- The area to grab stays 24 × 24 px.
+
+### 60.5 Task R2c: finish the phone
+
+**Owns:** `web/extra/widgets.js`, `web/extra/widgets.css`, `Makefile` (one line). **Beside:** R3b.
+
+**Lines:** `widgets.js` 4,900, `widgets.css` 1,800, first load 30,500, binary 9,748,402. All unchanged.
+
+**1. Widths,** by the measure of 60.1, with the normal font and with Arial. For each text of ours: need, room, share. Values: all `-git` states and the made-up ones of R2b, with 1 and 12 of each count, 123 files changed and untracked, pull request 12345 in each state, 100 checks running, "Muted", "Unavailable", "100%".
+
+**2. Heights,** as in R2b, all again, because the type of Sessions changed.
+
+**3. What R2b didn't run**
+
+| Part | Checks |
+|---|---|
+| Marks of the slider | At 0, 1, 5, 38, 50, 72, 95 and 100, in 1×2 and 2×2, all four styles, normal and muted: they touch neither number, symbol nor "Volume", and no round corner cuts them |
+| Slider | Lower end and back; second finger; `-lag 400` (no jumping back); `-audio muted` and `none`; a phone without `keys`; connection lost during a drag |
+| Widgets | Old Git status; a failed first try with a later good session; no sessions; only idle ones; detached head; German and Finnish as the browser's language for the clock |
+
+**4. Screenshots for the coordinator:** "Sizes" and "Widgets" in the 16 looks at 360×740; both sideways in Matte and Glass; both at 360×480; the slider at 0, 38, 100, muted, unavailable and without the right, in four styles with Graphite and Paper; the special states in Matte, Glass and Paper.
+
+**Stop and report** if a word of ours is cut on a real phone's size, if marks touch a text, or if a line of size is passed. Everything else goes into the report without stopping.
+
+### 60.6 Task R3b: the editor's four points
+
+**Owns:** `web/admin/layout.css`, `web/admin/starters.js`. **Beside:** R2c.
+
+**Checks in Chrome** at 960×560, 960×700 and 1400×900: the mark on 1×1, 2×1 and 2×2 with a long label, also in the last column and the last row (not cut); dragging it still works; the frame in both colours over the Calendar icon and on an empty cell; five pages without a cut tab at 960; ten pages scroll; the current tab's lamp still sits right.
+
+### 60.7 After these two
+
+1. Coordinator: acceptance of item 3 as in 51.11 and 59.7.
+2. Then X0, and W2 with the brief of 59.8. They can run side by side.
+
+### 60.8 What stays open for a real phone
+
+Added to the hand check of 51.12:
+
+| # | Do this | You should see |
+|---|---|---|
+| 14 | Look at all widgets, upright and sideways | No word cut with "…" but for branch and project names. **Note any other, with your phone's model** |
+| 15 | If you use larger text in Android's or Chrome's settings, look again | The same. The page asks the browser not to enlarge text by itself; whether every setting respects that is unknown |
+| 16 | Slider at about 95 %, then mute | The marks at the edges don't touch the number or "Muted" |
+
+### 60.9 What was checked
+
+- **Looked at:** four of R2b's and two of R3's screenshots.
+- **Read:** `widgets.js` as it is now, the Makefile's loops, the editor's styles and the starters.
+- **Calculated from the coder's measurements,** not measured: the needs in 60.3.
+- **Not run:** none of the new code and styles.
+- **Not known:** the exact widths on Android and iPhone. The measure of 60.1 covers a font up to 11 % wider than the one measured.
