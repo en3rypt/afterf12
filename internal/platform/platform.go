@@ -90,6 +90,12 @@ type Platform interface {
 	// AskInput asks the system to ask the user for that permission. Only the
 	// button in the editor leads here.
 	AskInput()
+	// InputInfo is what the editor tells about that permission. It asks nobody.
+	InputInfo() InputInfo
+	// The three Send functions send keys. Without the switch given to the
+	// platform, or without the permission, they send nothing and return
+	// ErrInputNotAllowed.
+	//
 	// SendKeys presses the shortcut keys, such as "cmd+shift+p". app is the only
 	// app that may be in front; "*" and "" are any.
 	SendKeys(ctx context.Context, keys, app string) error

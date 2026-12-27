@@ -4,18 +4,21 @@ package fake
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"hash/fnv"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"deck/internal/model"
 	"deck/internal/platform"
 )
 
@@ -42,6 +45,9 @@ type Fake struct {
 	onMenu      func(id string)
 	loginItem   bool
 	canInput    bool
+	inputOn     func() bool // nil: on
+	inputInfo   platform.InputInfo
+	inputLog    io.Writer // nil: what would be sent is only recorded
 }
 
 type owner struct {
@@ -123,8 +129,9 @@ func New() *Fake {
 		},
 		front: "com.apple.Notes",
 		// Allowed, so that the program with -fake notes what it would send.
-		canInput: true,
-		audio:    platform.Audio{Volume: 38, HasMic: true, HasVolume: true},
+		canInput:  true,
+		inputInfo: platform.InputInfo{Pane: "Accessibility", Stable: true, App: true},
+		audio:     platform.Audio{Volume: 38, HasMic: true, HasVolume: true},
 	}
 }
 
@@ -218,6 +225,30 @@ func (f *Fake) SetCanInput(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.canInput = on
+}
+
+// SetInputOn gives the fake the switch that the three Send functions look at.
+// Without it, it counts as on.
+func (f *Fake) SetInputOn(on func() bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inputOn = on
+}
+
+// SetInputInfo sets what InputInfo returns.
+func (f *Fake) SetInputInfo(info platform.InputInfo) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inputInfo = info
+}
+
+// NoteInput makes the fake write one JSON object and a line break to w for each
+// call of AskInput and of the three Send functions that is not refused, from now
+// on.
+func (f *Fake) NoteInput(w io.Writer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inputLog = w
 }
 
 // Emit delivers an event to every subscriber before returning.
@@ -595,26 +626,79 @@ func (f *Fake) AskInput() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("AskInput")
+	f.note(struct {
+		Ask bool `json:"ask"`
+	}{true})
+}
+
+// InputInfo reports what SetInputInfo last set.
+func (f *Fake) InputInfo() platform.InputInfo {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.inputInfo
+}
+
+// note writes one line for NoteInput's writer. The lock is held, so that lines
+// stay whole and in the order of the calls.
+func (f *Fake) note(line any) {
+	if f.inputLog != nil {
+		// A writer that fails leaves a line out, which its reader sees.
+		_ = json.NewEncoder(f.inputLog).Encode(line)
+	}
+}
+
+// send notes what would be sent. It refuses as the real platform does: without
+// the switch or the permission, and, when app names one, while another app is in
+// front. Then comes the failure set for method. What is refused or fails is
+// neither recorded nor written. Nothing is ever sent.
+func (f *Fake) send(method, app string, line any, args ...any) error {
+	f.mu.Lock()
+	inputOn := f.inputOn
+	f.mu.Unlock()
+	// Asked without the lock, so that it may call the fake.
+	on := inputOn == nil || inputOn()
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case !on || !f.canInput:
+		return platform.ErrInputNotAllowed
+	case app != "" && app != model.AnyApp && app != f.front:
+		name := app
+		if a, ok := lookup(app); ok {
+			name = a.Name
+		}
+		return platform.OnlyIn(name)
+	}
+	if err := f.failures[method]; err != nil {
+		return err
+	}
+	f.calls = append(f.calls, Call{Method: method, Args: args})
+	f.note(line)
+	return nil
 }
 
 // SendKeys records the shortcut and the app. Nothing is sent.
 func (f *Fake) SendKeys(_ context.Context, keys, app string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.record("SendKeys", keys, app)
+	return f.send("SendKeys", app, struct {
+		Keys string `json:"keys"`
+		App  string `json:"app"`
+	}{keys, app}, keys, app)
 }
 
 // SendText records the text, whether Return would follow, and the app. Nothing
 // is typed.
 func (f *Fake) SendText(_ context.Context, text string, enter bool, app string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.record("SendText", text, enter, app)
+	return f.send("SendText", app, struct {
+		Text  string `json:"text"`
+		Enter bool   `json:"enter"`
+		App   string `json:"app"`
+	}{text, enter, app}, text, enter, app)
 }
 
-// SendMedia records the media key. Nothing is sent.
+// SendMedia records the media key, which names no app. Nothing is sent.
 func (f *Fake) SendMedia(op string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.record("SendMedia", op)
+	return f.send("SendMedia", "", struct {
+		Media string `json:"media"`
+	}{op}, op)
 }

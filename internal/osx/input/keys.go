@@ -5,6 +5,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"deck/internal/model"
+	"deck/internal/platform"
 )
 
 // Layout is the character each key of one keyboard layout gives, by key code.
@@ -96,13 +99,13 @@ func parseKeys(keys string) (shortcut, error) {
 	r, n := utf8.DecodeRuneInString(rest)
 	switch {
 	case n == 0 || n != len(rest) || r == utf8.RuneError && n == 1:
-	case !unicode.IsGraphic(r) || unicode.IsSpace(r) || hidden(r) || unicode.ToLower(r) != r:
+	case !unicode.IsGraphic(r) || unicode.IsSpace(r) || model.HasHidden(rest) || unicode.ToLower(r) != r:
 	case s.mods&(Command|Alternate|Control) == 0:
 	default:
 		s.char = r
 		return s, nil
 	}
-	return shortcut{}, ErrBadKeys
+	return shortcut{}, platform.ErrInputKeys
 }
 
 // find returns the key that gives r: as it is, or else with Shift.

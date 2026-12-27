@@ -616,8 +616,9 @@ func (r *reading) key(it item, place string) (model.Key, bool, error) {
 	return model.Key{
 		ID: model.NewID("k"), Slot: k.Slot, W: k.W, H: k.H, Label: k.Label,
 		Icon: r.icon(k.Icon, it.fields["icon"]), Action: out,
-		// A command is held, whatever the file says (72.4).
-		Hold: k.Hold || a.Type == model.ActMacro && r.commands[out.Macro],
+		// A command is held, whatever the file says (72.4), and so is a text
+		// that presses Return.
+		Hold: k.Hold || a.Type == model.ActMacro && r.commands[out.Macro] || a.Type == model.ActInputText && a.Enter,
 		Off:  !noOwnSwitch[a.Type],
 	}, true, nil
 }

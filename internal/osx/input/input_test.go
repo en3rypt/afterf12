@@ -10,6 +10,9 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"deck/internal/model"
+	"deck/internal/platform"
 )
 
 const iTerm, textEdit = "com.googlecode.iterm2", "com.apple.TextEdit"
@@ -63,7 +66,7 @@ func (w *world) sender() *Sender {
 			w.at = append(w.at, w.now)
 			var err error
 			if len(w.events) == w.fail {
-				err = ErrSend
+				err = platform.ErrInputFailed
 			}
 			if w.after != nil {
 				w.after(len(w.events))
@@ -224,7 +227,7 @@ func TestRule103(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld()
-			if err := w.sender().Text(t.Context(), tt.text, tt.enter, AnyApp); err != nil {
+			if err := w.sender().Text(t.Context(), tt.text, tt.enter, model.AnyApp); err != nil {
 				t.Fatal(err)
 			}
 			got := typed(t, w.events)
@@ -256,7 +259,7 @@ func TestRule103(t *testing.T) {
 		text := strings.Repeat("e\u0301"+family+"x👍🏽🇩🇪", 40)
 		for start := range 20 {
 			w := newWorld()
-			if err := w.sender().Text(t.Context(), a(start)+text, false, AnyApp); start > 0 && err != nil {
+			if err := w.sender().Text(t.Context(), a(start)+text, false, model.AnyApp); start > 0 && err != nil {
 				t.Fatal(err)
 			}
 			got := typed(t, w.events)
@@ -311,7 +314,7 @@ func TestRule103(t *testing.T) {
 			w.layout = layouts[tt.layout]
 			err := w.sender().Keys(t.Context(), tt.keys, "")
 			if tt.want == nil {
-				if err != ErrNoKey || len(w.events) != 0 {
+				if err != platform.ErrInputNoKey || len(w.events) != 0 {
 					t.Errorf("err %v, %d events", err, len(w.events))
 				}
 				return
@@ -340,7 +343,7 @@ func TestRule103(t *testing.T) {
 		for name, k := range want {
 			w := newWorld()
 			w.layoutErr = errors.New("no layout is needed")
-			if err := w.sender().Keys(t.Context(), name, AnyApp); err != nil {
+			if err := w.sender().Keys(t.Context(), name, model.AnyApp); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
 			if !reflect.DeepEqual(w.events, press(k.code, k.flags)) || w.layoutReads != 0 {
@@ -355,7 +358,7 @@ func TestRule103(t *testing.T) {
 	})
 
 	t.Run("media keys", func(t *testing.T) {
-		for op, code := range map[string]uint16{"media.play": 16, "media.next": 17, "media.back": 18} {
+		for op, code := range map[string]uint16{model.OpMediaPlay: 16, model.OpMediaNext: 17, model.OpMediaBack: 18} {
 			w := newWorld()
 			if err := w.sender().Media(op); err != nil {
 				t.Fatal(err)
@@ -387,7 +390,7 @@ func TestRule103(t *testing.T) {
 		for fail := 1; fail <= len(all); fail++ {
 			w := newWorld()
 			w.fail = fail
-			if err := w.sender().Keys(t.Context(), "cmd+shift+p", ""); err != ErrSend {
+			if err := w.sender().Keys(t.Context(), "cmd+shift+p", ""); err != platform.ErrInputFailed {
 				t.Fatalf("event %d: err %v", fail, err)
 			}
 			down := map[uint16]bool{}
@@ -405,7 +408,7 @@ func TestRule103(t *testing.T) {
 		}
 		w := newWorld()
 		w.fail = 1
-		if err := w.sender().Text(t.Context(), strings.Repeat("a", 30), true, AnyApp); err != ErrSend || len(w.events) != 2 {
+		if err := w.sender().Text(t.Context(), strings.Repeat("a", 30), true, model.AnyApp); err != platform.ErrInputFailed || len(w.events) != 2 {
 			t.Errorf("text: err %v, %d events", err, len(w.events))
 		}
 	})
@@ -415,7 +418,7 @@ func TestRule103(t *testing.T) {
 var sends = map[string]func(context.Context, *Sender, string) error{
 	"shortcut": func(ctx context.Context, s *Sender, app string) error { return s.Keys(ctx, "cmd+p", app) },
 	"text":     func(ctx context.Context, s *Sender, app string) error { return s.Text(ctx, "hello", true, app) },
-	"media":    func(_ context.Context, s *Sender, _ string) error { return s.Media(MediaPlay) },
+	"media":    func(_ context.Context, s *Sender, _ string) error { return s.Media(model.OpMediaPlay) },
 }
 
 func TestRule102(t *testing.T) {
@@ -439,10 +442,10 @@ func TestRule102(t *testing.T) {
 				w := newWorld()
 				state.set(w)
 				err := send(t.Context(), w.sender(), iTerm)
-				if name == "media" && state.name == "another app" {
-					// A media key names no app.
-					if err != nil || len(w.events) != 2 {
-						t.Errorf("media in another app: %v, %d events", err, len(w.events))
+				if name == "media" && state.name != "switch off" && state.name != "no permission" {
+					// A media key is checked for the switch and the permission only.
+					if err != nil || len(w.events) != 2 || w.now != 0 {
+						t.Errorf("media, %s: %v, %d events at %v", state.name, err, len(w.events), w.now)
 					}
 					continue
 				}
@@ -477,12 +480,43 @@ func TestRule102(t *testing.T) {
 		}
 	})
 
+	t.Run("a media key looks at the switch and the permission only", func(t *testing.T) {
+		for op := range mediaKeys {
+			// A locked Mac, a password field and held keys at once.
+			w := newWorld()
+			w.front, w.password = lockScreen, true
+			w.held(-1)
+			if err := w.sender().Media(op); err != nil || len(w.events) != 2 || w.now != 0 {
+				t.Errorf("%s: %v, %d events at %v", op, err, len(w.events), w.now)
+			}
+			for _, off := range []func(*world){func(w *world) { w.on = false }, func(w *world) { w.allowed = false }} {
+				w := newWorld()
+				off(w)
+				if err := w.sender().Media(op); err != platform.ErrInputNotAllowed || len(w.events) != 0 {
+					t.Errorf("%s: %v, %d events", op, err, len(w.events))
+				}
+			}
+			w = newWorld()
+			s := w.sender()
+			s.o.Front = nil
+			if err := s.Media(op); err != nil || len(w.events) != 2 {
+				t.Errorf("%s without Front: %v, %d events", op, err, len(w.events))
+			}
+		}
+		w := newWorld()
+		s := w.sender()
+		s.o.On = nil
+		if err := s.Media(model.OpMediaPlay); err != platform.ErrInputNotAllowed || len(w.events) != 0 {
+			t.Errorf("without On: %v, %d events", err, len(w.events))
+		}
+	})
+
 	t.Run("nothing without On and Front", func(t *testing.T) {
 		for _, drop := range []func(*Options){func(o *Options) { o.On = nil }, func(o *Options) { o.Front = nil }} {
 			w := newWorld()
 			s := w.sender()
 			drop(&s.o)
-			if err := s.Keys(t.Context(), "escape", ""); err != ErrNotAllowed || len(w.events) != 0 {
+			if err := s.Keys(t.Context(), "escape", ""); err != platform.ErrInputNotAllowed || len(w.events) != 0 {
 				t.Errorf("err %v, %d events", err, len(w.events))
 			}
 		}
@@ -496,17 +530,17 @@ func TestRule102(t *testing.T) {
 		do   func(*world, context.CancelFunc)
 		want error
 	}{
-		{"another app", func(w *world, _ context.CancelFunc) { w.front = textEdit }, ErrStopped},
-		{"no front app", func(w *world, _ context.CancelFunc) { w.front = "" }, ErrStopped},
-		{"locked", func(w *world, _ context.CancelFunc) { w.front = lockScreen }, ErrLocked},
-		{"password field", func(w *world, _ context.CancelFunc) { w.password = true }, ErrPassword},
+		{"another app", func(w *world, _ context.CancelFunc) { w.front = textEdit }, platform.ErrInputStopped},
+		{"no front app", func(w *world, _ context.CancelFunc) { w.front = "" }, platform.ErrInputStopped},
+		{"locked", func(w *world, _ context.CancelFunc) { w.front = lockScreen }, platform.ErrInputLocked},
+		{"password field", func(w *world, _ context.CancelFunc) { w.password = true }, platform.ErrInputPassword},
 		{"quitting", func(_ *world, quit context.CancelFunc) { quit() }, context.Canceled},
-		{"held keys", func(w *world, _ context.CancelFunc) { w.held(-1) }, ErrHeld},
-		{"switch off", func(w *world, _ context.CancelFunc) { w.on = false }, ErrNotAllowed},
-		{"permission gone", func(w *world, _ context.CancelFunc) { w.allowed = false }, ErrNotAllowed},
+		{"held keys", func(w *world, _ context.CancelFunc) { w.held(-1) }, platform.ErrInputHeld},
+		{"switch off", func(w *world, _ context.CancelFunc) { w.on = false }, platform.ErrInputNotAllowed},
+		{"permission gone", func(w *world, _ context.CancelFunc) { w.allowed = false }, platform.ErrInputNotAllowed},
 	}
 	for _, change := range changes {
-		for _, app := range []string{iTerm, AnyApp} {
+		for _, app := range []string{iTerm, model.AnyApp} {
 			t.Run(change.name+" between pieces, "+app, func(t *testing.T) {
 				for after := 1; after < len(wantPieces); after++ {
 					ctx, cancel := context.WithCancel(t.Context())
@@ -538,7 +572,7 @@ func TestRule102(t *testing.T) {
 				w.password = true
 			}
 		}
-		if err := w.sender().Text(t.Context(), text, true, AnyApp); err != ErrPassword {
+		if err := w.sender().Text(t.Context(), text, true, model.AnyApp); err != platform.ErrInputPassword {
 			t.Errorf("err %v", err)
 		}
 		if got := typed(t, w.events); len(got) != 1 {
@@ -566,6 +600,9 @@ func TestRule102(t *testing.T) {
 
 	t.Run("held keys are waited for up to a second", func(t *testing.T) {
 		for name, send := range sends {
+			if name == "media" {
+				continue // not looked at for a media key
+			}
 			for _, tt := range []struct {
 				held time.Duration
 				sent bool
@@ -581,7 +618,7 @@ func TestRule102(t *testing.T) {
 				if tt.sent && (err != nil || len(w.events) == 0 || w.at[0] != first) {
 					t.Errorf("%s, held %v: err %v, first key at %v", name, tt.held, err, w.at)
 				}
-				if !tt.sent && (err != ErrHeld || len(w.events) != 0 || w.now > 1100*time.Millisecond || w.now <= time.Second) {
+				if !tt.sent && (err != platform.ErrInputHeld || len(w.events) != 0 || w.now > 1100*time.Millisecond || w.now <= time.Second) {
 					t.Errorf("%s, held %v: err %v, %d events at %v", name, tt.held, err, len(w.events), w.now)
 				}
 			}
@@ -605,12 +642,12 @@ func TestRule102(t *testing.T) {
 
 	// What changes while held keys are waited for is judged too.
 	t.Run("judged anew after the wait", func(t *testing.T) {
-		for _, app := range []string{iTerm, AnyApp} {
+		for _, app := range []string{iTerm, model.AnyApp} {
 			w := newWorld()
 			w.held(200 * time.Millisecond)
 			s := w.sender()
 			s.o.Password = func() bool { return w.now >= 100*time.Millisecond }
-			if err := s.Text(t.Context(), "x", false, app); err != ErrPassword || len(w.events) != 0 {
+			if err := s.Text(t.Context(), "x", false, app); err != platform.ErrInputPassword || len(w.events) != 0 {
 				t.Errorf("password during the wait: %v, %d events", err, len(w.events))
 			}
 		}
@@ -625,7 +662,7 @@ func TestRule102(t *testing.T) {
 			}
 			return App{ID: textEdit}, true
 		}
-		if err := s.Text(t.Context(), "x", false, AnyApp); err != nil || len(w.events) != 2 {
+		if err := s.Text(t.Context(), "x", false, model.AnyApp); err != nil || len(w.events) != 2 {
 			t.Errorf("any app: %v, %d events", err, len(w.events))
 		}
 	})
@@ -642,7 +679,7 @@ func TestRule102(t *testing.T) {
 			}
 			return false
 		}
-		if err := s.Text(ctx, "x", false, AnyApp); !errors.Is(err, context.Canceled) || w.now > 200*time.Millisecond {
+		if err := s.Text(ctx, "x", false, model.AnyApp); !errors.Is(err, context.Canceled) || w.now > 200*time.Millisecond {
 			t.Errorf("err %v at %v", err, w.now)
 		}
 	})
@@ -664,11 +701,11 @@ func TestTiming(t *testing.T) {
 	}{
 		{"shortcut", func(s *Sender) error { return s.Keys(context.Background(), "cmd+shift+p", "") },
 			ms(0, 8, 16, 24, 32, 40), 40 * time.Millisecond},
-		{"text", func(s *Sender) error { return s.Text(context.Background(), "a\tb", false, AnyApp) },
+		{"text", func(s *Sender) error { return s.Text(context.Background(), "a\tb", false, model.AnyApp) },
 			ms(0, 0, 8, 8, 16, 16), 24 * time.Millisecond},
-		{"text with Return", func(s *Sender) error { return s.Text(context.Background(), "a\tb", true, AnyApp) },
+		{"text with Return", func(s *Sender) error { return s.Text(context.Background(), "a\tb", true, model.AnyApp) },
 			ms(0, 0, 8, 8, 16, 16, 54, 54), 54 * time.Millisecond},
-		{"media", func(s *Sender) error { return s.Media(MediaNext) }, ms(0, 0), 0},
+		{"media", func(s *Sender) error { return s.Media(model.OpMediaNext) }, ms(0, 0), 0},
 	} {
 		w := newWorld()
 		if err := tt.send(w.sender()); err != nil {
@@ -692,7 +729,7 @@ func TestOneAtATime(t *testing.T) {
 			}
 			for second, send := range sends {
 				for _, sender := range []*Sender{s, other.sender()} {
-					if err := send(t.Context(), sender, iTerm); err != ErrBusy || err.Error() != "Still typing" {
+					if err := send(t.Context(), sender, iTerm); err != platform.ErrInputBusy || err.Error() != "Still typing" {
 						t.Errorf("%s during %s: %v", second, name, err)
 					}
 				}
@@ -705,8 +742,8 @@ func TestOneAtATime(t *testing.T) {
 			t.Errorf("%d events beside %s", len(other.events), name)
 		}
 		// Afterwards the next one is let in, also after a refusal.
-		other.password = true
-		if err := first(t.Context(), other.sender(), iTerm); err != ErrPassword {
+		other.allowed = false
+		if err := first(t.Context(), other.sender(), iTerm); err != platform.ErrInputNotAllowed {
 			t.Errorf("after %s: %v", name, err)
 		}
 		if err := first(t.Context(), newWorld().sender(), iTerm); err != nil {
@@ -716,32 +753,12 @@ func TestOneAtATime(t *testing.T) {
 }
 
 func TestErrorTexts(t *testing.T) {
-	for _, tt := range []struct {
-		err  error
-		text string
-	}{
-		{ErrNotAllowed, "Not allowed on this Mac"},
-		{&OnlyInError{ID: iTerm, Name: "iTerm"}, "Only in iTerm"},
-		{ErrPassword, "A password field is active"},
-		{ErrLocked, "The Mac is locked"},
-		{ErrHeld, "A key is held on the Mac"},
-		{ErrStopped, "Stopped. Another app came forward"},
-		{ErrNoKey, "Not on this keyboard"},
-		{ErrBusy, "Still typing"},
-		{ErrLineBreak, "A line break presses Return. Turn on 'Press Return at the end' to allow it."},
-	} {
-		if tt.err.Error() != tt.text {
-			t.Errorf("%q, want %q", tt.err, tt.text)
-		}
-	}
-
 	// The app without a name is named by its identifier, and an unknown front
 	// app is not the named one.
 	w := newWorld()
 	w.front = ""
-	var only *OnlyInError
 	err := w.sender().Keys(t.Context(), "escape", "com.example.unnamed")
-	if !errors.As(err, &only) || only.ID != "com.example.unnamed" || err.Error() != "Only in com.example.unnamed" {
+	if err != platform.OnlyIn("com.example.unnamed") || err.Error() != "Only in com.example.unnamed" {
 		t.Errorf("err %v", err)
 	}
 	s := w.sender()
@@ -753,12 +770,12 @@ func TestErrorTexts(t *testing.T) {
 	// A layout that cannot be read has no key.
 	w = newWorld()
 	w.layoutErr = errors.New("unreadable")
-	if err := w.sender().Keys(t.Context(), "cmd+p", ""); err != ErrNoKey || len(w.events) != 0 {
+	if err := w.sender().Keys(t.Context(), "cmd+p", ""); err != platform.ErrInputNoKey || len(w.events) != 0 {
 		t.Errorf("err %v", err)
 	}
 	// But the checks come first.
 	w.on = false
-	if err := w.sender().Keys(t.Context(), "cmd+p", ""); err != ErrNotAllowed {
+	if err := w.sender().Keys(t.Context(), "cmd+p", ""); err != platform.ErrInputNotAllowed {
 		t.Errorf("err %v", err)
 	}
 }
@@ -777,11 +794,11 @@ func TestForms(t *testing.T) {
 		"command+p", "Cmd+p", "cmd+P", "cmd+É", "cmd+pp", "cmd+f21", "cmd+F1", "cmd+enter", "cmd+ ", "cmd+\n",
 		"cmd+\t", "cmd+\u200b", "cmd+\u202e", "cmd+\xff", "cmd-p", "cmd + p", "fn+p",
 	} {
-		if err := CheckKeys(keys); err != ErrBadKeys {
+		if err := CheckKeys(keys); err != platform.ErrInputKeys {
 			t.Errorf("%q: %v", keys, err)
 		}
 		w := newWorld()
-		if err := w.sender().Keys(t.Context(), keys, ""); err != ErrBadKeys || len(w.events) != 0 {
+		if err := w.sender().Keys(t.Context(), keys, ""); err != platform.ErrInputKeys || len(w.events) != 0 {
 			t.Errorf("sending %q: %v", keys, err)
 		}
 	}
@@ -796,42 +813,42 @@ func TestForms(t *testing.T) {
 		{"a\nb", true, nil},
 		{strings.Repeat("é", 2000), false, nil},
 		{"👨\u200d👩\u200d👧 ❤\ufe0f 1\ufe0f\u20e3 🏳\ufe0f\u200d🌈", false, nil},
-		{"", false, ErrBadText},
-		{"", true, ErrBadText},
-		{strings.Repeat("a", 2001), false, ErrBadText},
-		{"a\nb", false, ErrLineBreak},
-		{"ls\n", false, ErrLineBreak},
-		{"a\r\nb", true, ErrBadText},
-		{"a\x00b", true, ErrBadText},
-		{"a\x1bb", true, ErrBadText},
-		{"a\u007fb", true, ErrBadText},
-		{"a\u202eb", true, ErrBadText},      // reversing
-		{"a\u2066b", true, ErrBadText},      // reversing
-		{"a\u200fb", true, ErrBadText},      // reversing
-		{"a\u200bb", true, ErrBadText},      // zero width
-		{"a\u200db", true, ErrBadText},      // a joiner that joins no emoji
-		{"a\ufeffb", true, ErrBadText},      // zero width
-		{"a\u2028b", true, ErrBadText},      // another line break
-		{"a\ufe0fb", true, ErrBadText},      // a selector after a letter
-		{"a\U000E0041b", true, ErrBadText},  // a tag
-		{"a\xffb", true, ErrBadText},        // not UTF-8
-		{"a\xed\xa0\x80", true, ErrBadText}, // half a surrogate pair
+		{"", false, platform.ErrInputText},
+		{"", true, platform.ErrInputText},
+		{strings.Repeat("a", 2001), false, platform.ErrInputText},
+		{"a\nb", false, platform.ErrInputText},
+		{"ls\n", false, platform.ErrInputText},
+		{"a\r\nb", true, platform.ErrInputText},
+		{"a\x00b", true, platform.ErrInputText},
+		{"a\x1bb", true, platform.ErrInputText},
+		{"a\u007fb", true, platform.ErrInputText},
+		{"a\u202eb", true, platform.ErrInputText},      // reversing
+		{"a\u2066b", true, platform.ErrInputText},      // reversing
+		{"a\u200fb", true, platform.ErrInputText},      // reversing
+		{"a\u200bb", true, platform.ErrInputText},      // zero width
+		{"a\u200db", true, platform.ErrInputText},      // a joiner that joins no emoji
+		{"a\ufeffb", true, platform.ErrInputText},      // zero width
+		{"a\u2028b", true, platform.ErrInputText},      // another line break
+		{"a\ufe0fb", true, platform.ErrInputText},      // a selector after a letter
+		{"a\U000E0041b", true, platform.ErrInputText},  // a tag
+		{"a\xffb", true, platform.ErrInputText},        // not UTF-8
+		{"a\xed\xa0\x80", true, platform.ErrInputText}, // half a surrogate pair
 	} {
 		if err := CheckText(tt.text, tt.enter); err != tt.want {
 			t.Errorf("%.20q, %v: %v, want %v", tt.text, tt.enter, err, tt.want)
 		}
 		w := newWorld()
-		if err := w.sender().Text(t.Context(), tt.text, tt.enter, AnyApp); err != tt.want || tt.want != nil && len(w.events) != 0 {
+		if err := w.sender().Text(t.Context(), tt.text, tt.enter, model.AnyApp); err != tt.want || tt.want != nil && len(w.events) != 0 {
 			t.Errorf("sending %.20q: %v, %d events", tt.text, err, len(w.events))
 		}
 	}
 
 	w := newWorld()
-	if err := w.sender().Text(t.Context(), "x", false, ""); err != ErrNoApp || len(w.events) != 0 {
+	if err := w.sender().Text(t.Context(), "x", false, ""); err != platform.ErrInputApp || len(w.events) != 0 {
 		t.Errorf("a text without an app: %v", err)
 	}
 	for _, op := range []string{"", "media.stop", "volume.mute", "play"} {
-		if err := w.sender().Media(op); err != ErrBadMedia || len(w.events) != 0 {
+		if err := w.sender().Media(op); err != platform.ErrInputMedia || len(w.events) != 0 {
 			t.Errorf("%q: %v", op, err)
 		}
 	}

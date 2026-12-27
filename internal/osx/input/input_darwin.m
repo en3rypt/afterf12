@@ -1,13 +1,14 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
+#import <Security/Security.h>
 #include <pthread.h>
 #include <string.h>
 
 #include "input_darwin.h"
 
-// The most a press waits for the main thread. It only guards against hanging,
-// when no main loop runs.
-static const int64_t mainWait = 60 * NSEC_PER_SEC;
+// The most a press waits for the main thread, when no main loop runs or it is
+// busy. A press has 8 seconds in all.
+static const int64_t mainWait = 3 * NSEC_PER_SEC;
 
 // Runs block on the main thread and waits for it. Returns 0 when the main thread
 // did not run it in time; it may then still run later, so it must write only
@@ -146,6 +147,36 @@ int deckInputLayout(uint32_t *table) {
 		}
 		memcpy(table, own.bytes, own.length);
 		return 1;
+	}
+}
+
+// These four calls only read the program's own signature. They open no keychain.
+int deckInputStableSignature(void) {
+	@autoreleasepool {
+		SecCodeRef running = NULL;
+		SecStaticCodeRef code = NULL;
+		SecRequirementRef requirement = NULL;
+		CFStringRef text = NULL;
+		int stable = 0;
+		if (SecCodeCopySelf(kSecCSDefaultFlags, &running) == errSecSuccess &&
+		    SecCodeCopyStaticCode(running, kSecCSDefaultFlags, &code) == errSecSuccess &&
+		    SecCodeCopyDesignatedRequirement(code, kSecCSDefaultFlags, &requirement) == errSecSuccess &&
+		    SecRequirementCopyString(requirement, kSecCSDefaultFlags, &text) == errSecSuccess && text != NULL) {
+			stable = [(__bridge NSString *)text rangeOfString:@"cdhash"].location == NSNotFound;
+		}
+		if (text != NULL) {
+			CFRelease(text);
+		}
+		if (requirement != NULL) {
+			CFRelease(requirement);
+		}
+		if (code != NULL) {
+			CFRelease(code);
+		}
+		if (running != NULL) {
+			CFRelease(running);
+		}
+		return stable;
 	}
 }
 

@@ -75,6 +75,7 @@ type InputStatus struct {
 	Asked   bool   `json:"asked"`   // the permission was asked for since the program started
 	Pane    string `json:"pane"`    // the name in System Settings of this macOS
 	Stable  bool   `json:"stable"`  // signed with a certificate, not ad hoc
+	App     bool   `json:"app"`     // started as an app, not from a terminal
 }
 
 // PairOfferRequest asks for a pairing code and says what its phone may do.

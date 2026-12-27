@@ -2,13 +2,11 @@
 
 package input
 
-import "errors"
-
-var errUnsupported = errors.New("unsupported on this system")
+import "deck/internal/platform"
 
 // Elsewhere nothing can be sent, and every check says so.
 
-func post(Event) error { return errUnsupported }
+func post(Event) error { return platform.ErrUnsupported }
 
 // Ask does nothing on this system.
 func Ask() {}
@@ -20,4 +18,7 @@ func held() bool { return false }
 
 func passwordField() bool { return true }
 
-func readLayout() (Layout, error) { return Layout{}, errUnsupported }
+func readLayout() (Layout, error) { return Layout{}, platform.ErrUnsupported }
+
+// Info returns the empty value on this system.
+func Info() platform.InputInfo { return platform.InputInfo{} }

@@ -4,6 +4,7 @@ import "context"
 
 // Unsupported implements Platform. OS "", bools false, slices nil, everything else ErrUnsupported.
 // Run calls ready(noopUI{}) then waits for ctx. Subscribe, KeepResponsive, AskInput do nothing.
+// InputInfo is empty.
 type Unsupported struct{}
 
 var _ Platform = Unsupported{}
@@ -98,6 +99,9 @@ func (Unsupported) CanInput() bool { return false }
 
 // AskInput does nothing.
 func (Unsupported) AskInput() {}
+
+// InputInfo returns the empty value.
+func (Unsupported) InputInfo() InputInfo { return InputInfo{} }
 
 // SendKeys returns ErrUnsupported.
 func (Unsupported) SendKeys(context.Context, string, string) error { return ErrUnsupported }

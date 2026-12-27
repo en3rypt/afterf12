@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	"deck/internal/platform"
 )
 
 var errLayout = errors.New("cannot read the keyboard layout")
@@ -33,7 +35,7 @@ func post(e Event) error {
 		down = 1
 	}
 	if C.deckInputSend(C.int(e.Kind), C.uint16_t(e.Code), down, C.uint64_t(e.Flags), text, C.int(len(units))) == 0 {
-		return ErrSend
+		return platform.ErrInputFailed
 	}
 	return nil
 }

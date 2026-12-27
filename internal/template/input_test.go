@@ -84,3 +84,25 @@ func TestInputMediaStep(t *testing.T) {
 		}
 	}
 }
+
+// A text key that presses Return is held, whatever the file says; one without
+// Return is as the file says.
+func TestInputReturnIsHeld(t *testing.T) {
+	for _, c := range []struct {
+		action string
+		hold   bool
+	}{
+		{`{"type":"input.text","text":"make test","enter":true,"app":"*"}`, true},
+		{`{"type":"input.text","text":"make test","app":"*"}`, false},
+		{`{"type":"input.text","text":"make test","enter":false,"app":"*"}`, false},
+		{`{"type":"input.keys","keys":"cmd+return"}`, false},
+	} {
+		parts := mustRead(t, file1(key1(0, c.action), "", ""))
+		if len(parts.Pages[0].Keys) != 1 {
+			t.Fatalf("%s: %+v", c.action, parts)
+		}
+		if k := parts.Pages[0].Keys[0]; k.Hold != c.hold {
+			t.Errorf("%s: hold %v, want %v", c.action, k.Hold, c.hold)
+		}
+	}
+}

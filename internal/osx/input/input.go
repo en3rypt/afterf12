@@ -4,20 +4,13 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"deck/internal/model"
+	"deck/internal/platform"
 )
 
-// AnyApp as the app of a key lets it send whatever app is in front.
-const AnyApp = "*"
-
-// The media keys, by the names of their operations.
-const (
-	MediaPlay = "media.play"
-	MediaNext = "media.next"
-	MediaBack = "media.back"
-)
-
-// mediaKeys are their numbers in ev_keymap.h.
-var mediaKeys = map[string]uint16{MediaPlay: 16, MediaNext: 17, MediaBack: 18}
+// mediaKeys are the numbers of the media keys in ev_keymap.h.
+var mediaKeys = map[string]uint16{model.OpMediaPlay: 16, model.OpMediaNext: 17, model.OpMediaBack: 18}
 
 // lockScreen is in front while the Mac is locked.
 const lockScreen = "com.apple.loginwindow"
@@ -29,8 +22,8 @@ const (
 	heldPoll = 20 * time.Millisecond
 )
 
-// App is an application.
-type App struct{ ID, Name string }
+// App is an application, so that apps.Front serves as Options.Front.
+type App = platform.App
 
 // Clock is the time that sending takes.
 type Clock interface {
@@ -43,9 +36,9 @@ type realClock struct{}
 func (realClock) Now() time.Time        { return time.Now() }
 func (realClock) Sleep(d time.Duration) { time.Sleep(d) }
 
-// Options is what a Sender asks and uses. On and Front must be set: without them
-// nothing is sent. Each other field that is nil is macOS's own. The functions
-// are called from the goroutine that sends.
+// Options is what a Sender asks and uses. Without On nothing is sent, and without
+// Front no shortcut and no text. Each field but these two and Name that is nil is
+// macOS's own. The functions are called from the goroutine that sends.
 type Options struct {
 	On       func() bool            // whether the user's switch is on
 	Front    func() (App, bool)     // the app in front
@@ -60,7 +53,8 @@ type Options struct {
 
 // Sender sends keys. It may be used from any goroutine. Only one thing is sent
 // at a time in the whole program, by all Senders: a second is refused with
-// ErrBusy.
+// platform.ErrInputBusy. Its errors are platform.InputError, except those of a
+// context that has ended and of a Post that was given.
 type Sender struct{ o Options }
 
 var sending sync.Mutex
@@ -89,15 +83,15 @@ func New(o Options) *Sender {
 }
 
 // Keys presses the shortcut keys, such as "cmd+shift+p", while app is in front.
-// An app of "" or AnyApp is any. A character is looked up in the keyboard layout
-// of this moment.
+// An app of "" or model.AnyApp is any. A character is looked up in the keyboard
+// layout of this moment.
 func (s *Sender) Keys(ctx context.Context, keys, app string) error {
 	what, err := parseKeys(keys)
 	if err != nil {
 		return err
 	}
 	if !sending.TryLock() {
-		return ErrBusy
+		return platform.ErrInputBusy
 	}
 	defer sending.Unlock()
 
@@ -121,23 +115,23 @@ func (s *Sender) Keys(ctx context.Context, keys, app string) error {
 		return err
 	}
 	if !found {
-		return ErrNoKey
+		return platform.ErrInputNoKey
 	}
 	return s.press(mods, pressed)
 }
 
-// Text types text while app is in front, or whatever is with AnyApp, and with
-// enter presses Return at the end. It stops when another app comes forward, a
-// check fails or ctx ends, and then returns why: what was sent stays sent.
+// Text types text while app is in front, or whatever is with model.AnyApp, and
+// with enter presses Return at the end. It stops when another app comes forward,
+// a check fails or ctx ends, and then returns why: what was sent stays sent.
 func (s *Sender) Text(ctx context.Context, text string, enter bool, app string) error {
 	if err := CheckText(text, enter); err != nil {
 		return err
 	}
 	if app == "" {
-		return ErrNoApp
+		return platform.ErrInputApp
 	}
 	if !sending.TryLock() {
-		return ErrBusy
+		return platform.ErrInputBusy
 	}
 	defer sending.Unlock()
 
@@ -167,27 +161,29 @@ func (s *Sender) Text(ctx context.Context, text string, enter bool, app string) 
 	return send(part{key: returnKey})
 }
 
-// Media presses the media key of op, one of MediaPlay, MediaNext and MediaBack.
+// Media presses the media key of op, one of model.OpMediaPlay, OpMediaNext and
+// OpMediaBack. Only the switch and the permission are looked at: a media key
+// does no harm on a locked Mac, in a password field or beside held keys.
 func (s *Sender) Media(op string) error {
 	code, ok := mediaKeys[op]
 	if !ok {
-		return ErrBadMedia
+		return platform.ErrInputMedia
 	}
 	if !sending.TryLock() {
-		return ErrBusy
+		return platform.ErrInputBusy
 	}
 	defer sending.Unlock()
-	if _, err := s.check(context.Background(), AnyApp, nil); err != nil {
-		return err
+	if s.o.On == nil || !s.o.On() || !s.o.Allowed() {
+		return platform.ErrInputNotAllowed
 	}
 	return s.tap(Event{Kind: MediaEvent, Code: code})
 }
 
-// check is what comes before every key, in this order: the switch, the
-// permission, a locked Mac, the app, a password field and held keys. Held keys
-// are waited for up to a second, and then everything is judged anew. typingIn is
-// the app a text is being typed into, nil before its first key. It returns the
-// app in front.
+// check is what comes before every key of a shortcut or a text, in this order:
+// the switch, the permission, a locked Mac, the app, a password field and held
+// keys. Held keys are waited for up to a second, and then everything is judged
+// anew. typingIn is the app a text is being typed into, nil before its first key.
+// It returns the app in front.
 func (s *Sender) check(ctx context.Context, app string, typingIn *string) (string, error) {
 	var heldSince time.Time
 	for {
@@ -195,7 +191,7 @@ func (s *Sender) check(ctx context.Context, app string, typingIn *string) (strin
 			return "", err
 		}
 		if s.o.On == nil || !s.o.On() || !s.o.Allowed() || s.o.Front == nil {
-			return "", ErrNotAllowed
+			return "", platform.ErrInputNotAllowed
 		}
 		front := ""
 		if a, ok := s.o.Front(); ok {
@@ -203,13 +199,13 @@ func (s *Sender) check(ctx context.Context, app string, typingIn *string) (strin
 		}
 		switch {
 		case front == lockScreen:
-			return "", ErrLocked
+			return "", platform.ErrInputLocked
 		case typingIn != nil && front != *typingIn:
-			return "", ErrStopped
-		case app != "" && app != AnyApp && front != app:
+			return "", platform.ErrInputStopped
+		case app != "" && app != model.AnyApp && front != app:
 			return "", s.onlyIn(app)
 		case s.o.Password():
-			return "", ErrPassword
+			return "", platform.ErrInputPassword
 		case !s.o.Held():
 			// The answers above took time, and ctx may have ended in it.
 			return front, ctx.Err()
@@ -218,7 +214,7 @@ func (s *Sender) check(ctx context.Context, app string, typingIn *string) (strin
 		if heldSince.IsZero() {
 			heldSince = now
 		} else if now.Sub(heldSince) > heldFor {
-			return "", ErrHeld
+			return "", platform.ErrInputHeld
 		}
 		s.o.Clock.Sleep(heldPoll)
 	}
@@ -232,7 +228,7 @@ func (s *Sender) onlyIn(id string) error {
 	if name == "" {
 		name = id
 	}
-	return &OnlyInError{ID: id, Name: name}
+	return platform.OnlyIn(name)
 }
 
 // tap sends e down and up. Up is sent whatever down gave, so that nothing stays

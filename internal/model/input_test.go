@@ -15,7 +15,7 @@ func TestInputJSONNames(t *testing.T) {
 		want  []string
 	}{
 		{"InputSettings", InputSettings{}, []string{"on"}},
-		{"InputStatus", InputStatus{}, []string{"allowed", "asked", "on", "pane", "stable"}},
+		{"InputStatus", InputStatus{}, []string{"allowed", "app", "asked", "on", "pane", "stable"}},
 		{"a shortcut", Action{Type: ActInputKeys, Keys: "cmd+p", App: AnyApp}, []string{"app", "keys", "type"}},
 		{"a text", Action{Type: ActInputText, Text: "x", Enter: true, App: "a"}, []string{"app", "enter", "text", "type"}},
 	} {

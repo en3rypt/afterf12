@@ -26,6 +26,11 @@ int deckInputAllowed(void);
 // Whether Command, Shift, Option or Control is held.
 int deckInputHeld(void);
 
+// Whether this program is signed so that a new build keeps what macOS has
+// permitted: its designated requirement is there and is no checksum. 0 on any
+// failure. Asks nobody.
+int deckInputStableSignature(void);
+
 // The next two run on the main thread and wait for it.
 
 // Whether a password field is active, in any app. 1 too when the main thread
