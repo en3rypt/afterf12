@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
 
+	"deck/internal/actions"
 	"deck/internal/model"
+	"deck/internal/platform/fake"
 )
 
 const (
@@ -22,10 +25,12 @@ const (
 	pairedPhone = "d_0123456789abcdef"
 )
 
+// The values of -audio.
+var audioStates = []string{"ok", "muted", "none"}
+
 // fixtures is everything replayed from the data folder.
 type fixtures struct {
 	hello     model.Hello
-	layout    model.Layout
 	state     model.State
 	approvals model.Approvals
 	config    model.Config
@@ -43,7 +48,6 @@ func loadFixtures(dir string) (*fixtures, error) {
 	var defaults model.Config // loaded only to check it
 	files := map[string]any{
 		"events/hello":     &fx.hello,
-		"events/layout":    &fx.layout,
 		"events/state":     &fx.state,
 		"events/approvals": &fx.approvals,
 		"config/full":      &fx.config,
@@ -72,21 +76,23 @@ func loadFixtures(dir string) (*fixtures, error) {
 type mock struct {
 	fx           *fixtures
 	web          string
-	keys         map[string]model.KeyView // every key of the layout, by ID
-	policy       string                   // the -policy flag; a reset keeps it
-	privateStart string                   // the -private flag; a reset returns to it
-	switchTime   time.Duration            // of the private connection; tests shorten it
-	ownStart     string                   // the -own flag; a reset returns to it
-	mayStart     model.List[string]       // the -may flag; a reset returns to it
-	codexStart   string                   // the -codex flag; a reset returns to it
-	gitStart     string                   // the -git flag; a reset returns to it
-	githubStart  string                   // the -github flag
-	seenAfter    time.Duration            // a setup is seen this long after it opens; tests shorten it
+	policy       string             // the -policy flag; a reset keeps it
+	privateStart string             // the -private flag; a reset returns to it
+	switchTime   time.Duration      // of the private connection; tests shorten it
+	ownStart     string             // the -own flag; a reset returns to it
+	mayStart     model.List[string] // the -may flag; a reset returns to it
+	codexStart   string             // the -codex flag; a reset returns to it
+	gitStart     string             // the -git flag; a reset returns to it
+	githubStart  string             // the -github flag
+	audioStart   string             // the -audio flag; a reset returns to it
+	lag          time.Duration      // the -lag flag
+	seenAfter    time.Duration      // a setup is seen this long after it opens; tests shorten it
 
 	mu          sync.Mutex
-	gen         int         // changes on reset, so that older timers do nothing
-	layoutRev   int         // changes with the look, the one part of the layout that does
-	state       model.State // session statuses here leave approvals out
+	gen         int                      // changes on reset, so that older timers do nothing
+	shown       model.Layout             // what the phones show of config
+	keys        map[string]model.KeyView // every key of shown, by ID
+	state       model.State              // session statuses here leave approvals out
 	approvals   model.Approvals
 	toolNext    int
 	askNext     int
@@ -124,15 +130,8 @@ type subscriber struct {
 func newMock(fx *fixtures, web string) *mock {
 	m := &mock{fx: fx, web: web, policy: "ok", privateStart: "missing", switchTime: switchTime,
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
-		gitStart: "busy", githubStart: "ok",
-		keys: map[string]model.KeyView{}, subscribers: map[*subscriber]struct{}{}, layoutRev: fx.layout.Rev}
-	for _, profile := range fx.layout.Profiles {
-		for _, page := range profile.Pages {
-			for _, key := range page.Keys {
-				m.keys[key.ID] = key
-			}
-		}
-	}
+		gitStart: "busy", githubStart: "ok", audioStart: "ok",
+		subscribers: map[*subscriber]struct{}{}}
 	m.reset()
 	return m
 }
@@ -166,15 +165,18 @@ func (m *mock) reset() {
 		}
 	}
 	m.toolNext, m.askNext = 0, 0
-	look := m.config.Config.Settings.Look
+	switch audio := &m.state.Audio; m.audioStart {
+	case "muted":
+		audio.Muted = true
+	case "none": // as a Mac without an output tells it
+		audio.Volume, audio.Muted, audio.HasVolume = 100, false, false
+	}
 	m.config = model.ConfigEnvelope{Rev: 1, Config: clone(m.fx.config)}
 	// Pull requests are shown only with GitHub asked, so -git turns that on.
 	if m.gitStart != "none" {
 		m.config.Config.Settings.Git.GitHub = true
 	}
-	if m.gen > 1 {
-		m.lookChanged(look)
-	}
+	m.relayout()
 	now := time.Now()
 	m.devices = []model.DeviceView{
 		{ID: pairedPhone, Name: "iPhone", CreatedAt: model.Ms(now.Add(-24 * time.Hour)), LastSeen: model.Ms(now), Online: true, May: m.mayStart},
@@ -190,21 +192,35 @@ func (m *mock) reset() {
 	m.downUntil = time.Time{}
 }
 
-// layout is the fixture's layout with the look of the configuration. The caller
-// holds the lock.
-func (m *mock) layout() model.Layout {
-	layout := m.fx.layout
-	layout.Rev, layout.Look = m.layoutRev, m.config.Config.Settings.Look
-	return layout
+// relayout builds the layout of the configuration as the program does, and
+// sends it if it is another one. The caller holds the lock.
+func (m *mock) relayout() {
+	next := actions.BuildLayout(m.config.Config, m.shown.Rev, iconURL)
+	if reflect.DeepEqual(next, m.shown) {
+		return
+	}
+	next.Rev++
+	m.shown = next
+	m.keys = map[string]model.KeyView{}
+	for _, profile := range next.Profiles {
+		for _, page := range profile.Pages {
+			for _, key := range page.Keys {
+				m.keys[key.ID] = key
+			}
+		}
+	}
+	m.publish(false, false)
 }
 
-// lookChanged sends the layout again if the look is no longer was. The caller
-// holds the lock.
-func (m *mock) lookChanged(was model.LookSettings) {
-	if m.config.Config.Settings.Look != was {
-		m.layoutRev++
-		m.publish(false, false)
+// iconURL is the address of the icon of one of the mock's apps, or "".
+func iconURL(appID string) string {
+	apps, _ := fake.New().InstalledApps() // a new fake never fails
+	for _, a := range apps {
+		if a.ID == appID {
+			return "/icon/" + fake.Slug(a.Name) + ".png"
+		}
 	}
+	return ""
 }
 
 // publish bumps the revision of each changed section and wakes the streams.

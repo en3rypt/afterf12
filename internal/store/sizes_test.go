@@ -186,7 +186,8 @@ func TestRule63(t *testing.T) {
 // changes.
 func TestConfigOlderGetsSizes(t *testing.T) {
 	for from := 1; from <= 4; from++ {
-		old := full(t) // its settings are the ones the steps add
+		old := full(t)                                    // its settings are the ones the steps add
+		old.Profiles[0].Pages = old.Profiles[0].Pages[:3] // the later pages are newer than these versions
 		content := withVersion(t, old, from)
 
 		var doc map[string]any

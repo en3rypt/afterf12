@@ -239,6 +239,8 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 		p.repo(w, r, by, secret)
 	case post && r.URL.Path == "/api/press":
 		p.act(w, r, by, body, strict(p.press))
+	case post && r.URL.Path == "/api/slide":
+		p.act(w, r, by, body, strict(p.slide))
 	case post && r.URL.Path == "/api/approval":
 		p.act(w, r, by, body, strict(p.approval))
 	case post && r.URL.Path == "/api/session":
@@ -322,6 +324,10 @@ func (p *phone) act(w http.ResponseWriter, r *http.Request, by caller, body []by
 
 func (p *phone) press(ctx context.Context, by caller, req model.PressRequest) (any, error) {
 	return p.d.Actions.Press(ctx, req.KeyID, req.Held, by.may)
+}
+
+func (p *phone) slide(ctx context.Context, by caller, req model.SlideRequest) (any, error) {
+	return p.d.Actions.Slide(ctx, req.KeyID, req.Value, by.may)
 }
 
 func (p *phone) approval(_ context.Context, by caller, req model.ApprovalRequest) (any, error) {

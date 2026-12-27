@@ -350,36 +350,30 @@ func TestRepoWake(t *testing.T) {
 	})
 }
 
-// A made-up system without -git and -gh has no watcher: no program is looked
-// for and none is started.
+// A made-up system without -git and -gh has a watcher that finds neither
+// program: none is looked for and none is started, and test runs and their notes
+// are kept (spec 57.4).
 func TestRepoFake(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-ins are shell scripts")
 	}
 	standIns := standInPath(t)
-	a := &app{opts: options{fake: true}, path: os.Getenv("PATH")}
-	if _, ok := a.repoOptions(); ok {
-		t.Error("a watcher without a flag")
-	}
-	// One flag gives a watcher, and nothing is looked for in place of the other.
+	// Nothing is looked for in place of a flag that is not given.
 	flagged := filepath.Join(resolved(t), "program")
 	writeFile(t, flagged, marked, 0o700)
 	for name, c := range map[string]struct {
 		opts    options
 		git, gh string
 	}{
-		"-git": {options{fake: true, git: flagged}, flagged, ""},
-		"-gh":  {options{fake: true, gh: flagged}, "", flagged},
+		"-fake": {options{fake: true}, "", ""},
+		"-git":  {options{fake: true, git: flagged}, flagged, ""},
+		"-gh":   {options{fake: true, gh: flagged}, "", flagged},
 		// Without -fake both are looked for, and a flag wins.
 		"none":           {options{}, filepath.Join(standIns, "git"), filepath.Join(standIns, "gh")},
 		"-git, not fake": {options{git: flagged}, flagged, filepath.Join(standIns, "gh")},
 	} {
 		a := &app{ctx: t.Context(), opts: c.opts, path: os.Getenv("PATH")}
-		o, ok := a.repoOptions()
-		if !ok {
-			t.Errorf("%s: no watcher", name)
-			continue
-		}
+		o := a.repoOptions()
 		if git, gh := o.Git(), o.GH(); git != c.git || gh != c.gh {
 			t.Errorf("%s: git %q, gh %q, want %q and %q", name, git, gh, c.git, c.gh)
 		}
@@ -395,20 +389,29 @@ func TestRepoFake(t *testing.T) {
 	}
 	g := startAgent(t)
 	token := signIn(t, g.editor, editorLine.FindStringSubmatch(g.stdout.String())[3])
+	status := func(want model.GitStatus) {
+		t.Helper()
+		if got := get[model.GitStatus](t, g.editor, token, "/admin/git"); got != want {
+			t.Errorf("status: %+v, want %+v", got, want)
+		}
+	}
+	status(model.GitStatus{GitHub: "off"}) // as the settings start
 	gitSwitches(t, g.editor, token, model.GitSettings{Show: true, GitHub: true})
 	s := pairPhone(t, g.editor, token).stream(t)
 	claudeEvent(t, g, "UserPromptSubmit", "sess-work", dir, nil)
-	ranTests(t, g, "sess-work", dir)
+	claudeEvent(t, g, "PostToolUseFailure", "sess-work", dir, map[string]any{
+		"tool_name":  "Bash",
+		"tool_input": map[string]any{"command": "go test ./..."},
+		"error":      "Exit code 1",
+	})
 	event(t, s, model.EvState, func(st model.State) bool {
 		x := sessionIn(st, "sess-work")
-		if x.Repo != nil || x.Test != nil {
-			t.Errorf("without a watcher: %+v", x)
+		if x.Repo != nil {
+			t.Errorf("without Git: %+v", x.Repo)
 		}
-		return x.ID != ""
+		return x.Test != nil && !x.Test.OK && x.Test.Name == "go test" && x.Note == "Tests failed"
 	})
-	if status := get[model.GitStatus](t, g.editor, token, "/admin/git"); status != (model.GitStatus{GitHub: "off"}) {
-		t.Errorf("status: %+v", status)
-	}
+	status(model.GitStatus{GitHub: "missing"})
 	wantNotRun(t, standIns)
 }
 

@@ -660,6 +660,292 @@
               }
             }
           ]
+        },
+        {
+          "id": "sizes",
+          "name": "Sizes",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_big",
+              "slot": 0,
+              "w": 2,
+              "h": 2,
+              "label": "Calendar",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.iCal"
+              }
+            },
+            {
+              "id": "k_slider_big",
+              "slot": 2,
+              "w": 2,
+              "h": 2,
+              "label": "Volume",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "slider.volume"
+              }
+            },
+            {
+              "id": "k_wide",
+              "slot": 8,
+              "w": 2,
+              "h": 1,
+              "label": "Deploy notes and changelog",
+              "icon": {
+                "type": "text",
+                "value": "GO"
+              },
+              "hold": false,
+              "action": {
+                "type": "url",
+                "url": "https://example.com/changelog"
+              }
+            },
+            {
+              "id": "k_high",
+              "slot": 10,
+              "w": 1,
+              "h": 2,
+              "label": "Activity Monitor",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.ActivityMonitor"
+              }
+            },
+            {
+              "id": "k_slider",
+              "slot": 11,
+              "w": 1,
+              "h": 2,
+              "label": "Volume",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "slider.volume"
+              }
+            },
+            {
+              "id": "k_small",
+              "slot": 12,
+              "w": 1,
+              "h": 1,
+              "label": "Notes",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Notes"
+              }
+            },
+            {
+              "id": "k_clock",
+              "slot": 13,
+              "w": 1,
+              "h": 1,
+              "label": "Clock",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.clock"
+              }
+            },
+            {
+              "id": "k_sessions_big",
+              "slot": 16,
+              "w": 2,
+              "h": 2,
+              "label": "Sessions",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.sessions"
+              }
+            },
+            {
+              "id": "k_git_big",
+              "slot": 18,
+              "w": 2,
+              "h": 2,
+              "label": "Git status",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.git"
+              }
+            }
+          ]
+        },
+        {
+          "id": "widgets",
+          "name": "Widgets",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_clock_big",
+              "slot": 0,
+              "w": 2,
+              "h": 2,
+              "label": "Clock",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.clock"
+              }
+            },
+            {
+              "id": "k_sessions_high",
+              "slot": 2,
+              "w": 1,
+              "h": 2,
+              "label": "Sessions",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.sessions"
+              }
+            },
+            {
+              "id": "k_git_high",
+              "slot": 3,
+              "w": 1,
+              "h": 2,
+              "label": "Git status",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.git"
+              }
+            },
+            {
+              "id": "k_sessions_wide",
+              "slot": 8,
+              "w": 2,
+              "h": 1,
+              "label": "Sessions",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.sessions"
+              }
+            },
+            {
+              "id": "k_git_wide",
+              "slot": 10,
+              "w": 2,
+              "h": 1,
+              "label": "Git status",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.git"
+              }
+            },
+            {
+              "id": "k_clock_wide",
+              "slot": 12,
+              "w": 2,
+              "h": 1,
+              "label": "Clock",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.clock"
+              }
+            },
+            {
+              "id": "k_clock_high",
+              "slot": 14,
+              "w": 1,
+              "h": 2,
+              "label": "Clock",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.clock"
+              }
+            },
+            {
+              "id": "k_sessions",
+              "slot": 15,
+              "w": 1,
+              "h": 1,
+              "label": "Sessions",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.sessions"
+              }
+            },
+            {
+              "id": "k_git",
+              "slot": 16,
+              "w": 1,
+              "h": 1,
+              "label": "Git status",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.git"
+              }
+            },
+            {
+              "id": "k_git_web",
+              "slot": 17,
+              "w": 1,
+              "h": 1,
+              "label": "Git status",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.git",
+                "project": "web"
+              }
+            }
+          ]
         }
       ]
     },

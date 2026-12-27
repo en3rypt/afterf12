@@ -115,6 +115,7 @@ func stream(t *testing.T, url string) (model.Hello, model.Approvals, *bufio.Scan
 func TestMayOnThePhonePort(t *testing.T) {
 	requests := []struct{ need, method, path, body string }{
 		{"keys", "POST", "/api/press", `{"rid":"r","keyId":"k_lock","held":true}`},
+		{"keys", "POST", "/api/slide", `{"rid":"r","keyId":"k_slider","value":40}`},
 		{"keys", "POST", "/api/session", `{"rid":"r","sessionId":"s_0","op":"jump"}`},
 		{"sessions", "POST", "/api/session", `{"rid":"r","sessionId":"s_0","op":"stop","held":true}`},
 		{"sessions", "POST", "/api/session", `{"rid":"r","sessionId":"s_0","op":"prompt","promptId":"p"}`},

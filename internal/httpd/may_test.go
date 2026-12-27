@@ -66,6 +66,7 @@ func TestRule38(t *testing.T) {
 	for name, may := range rightSets() {
 		t.Run(name, func(t *testing.T) {
 			t.Run("press", func(t *testing.T) { rule38Press(t, may) })
+			t.Run("slide", func(t *testing.T) { rule38Slide(t, may) })
 			t.Run("session", func(t *testing.T) { rule38Session(t, may) })
 			t.Run("approval", func(t *testing.T) { rule38Approval(t, may) })
 			t.Run("run", func(t *testing.T) { rule38Run(t, may) })
@@ -115,8 +116,13 @@ func rule38Press(t *testing.T, may model.List[string]) {
 		model.ActClaudeApprovals: model.MayApprove,
 		model.ActPage:            "",
 		model.ActProfile:         "",
+		model.ActSliderVolume:    model.MayKeys,
+		model.ActWidgetSessions:  "",
+		model.ActWidgetGit:       "",
+		model.ActWidgetClock:     "",
 	}
-	onPhone := []string{model.ActClaudePrompt, model.ActClaudeApprovals, model.ActPage, model.ActProfile}
+	onPhone := []string{model.ActClaudePrompt, model.ActClaudeApprovals, model.ActPage, model.ActProfile,
+		model.ActSliderVolume, model.ActWidgetSessions, model.ActWidgetGit, model.ActWidgetClock}
 
 	r := newRig(t)
 	d := r.addPhone("iPhone", may...)
@@ -190,6 +196,25 @@ func rule38Press(t *testing.T, may model.List[string]) {
 	// An unknown key is not found, whatever the phone may do.
 	wantError(t, r.post(d, "/api/press", `{"rid":"none","keyId":"nope","held":false}`),
 		http.StatusNotFound, "notfound", "This key no longer exists")
+}
+
+// POST /api/slide needs keys.
+func rule38Slide(t *testing.T, may model.List[string]) {
+	r := newRig(t)
+	d := r.addPhone("iPhone", may...)
+	w := r.post(d, "/api/slide", `{"rid":"1","keyId":"k_slider","value":60}`)
+	calls := r.fake.CallsTo("SetVolume")
+	if !slices.Contains(may, model.MayKeys) {
+		wantForbidden(t, w)
+		if len(calls) != 0 {
+			t.Errorf("refused, but calls = %v", calls)
+		}
+		return
+	}
+	wantOK(t, w)
+	if len(calls) != 1 || calls[0].Args[0] != 60 {
+		t.Errorf("calls = %v", calls)
+	}
 }
 
 func rule38Session(t *testing.T, may model.List[string]) {

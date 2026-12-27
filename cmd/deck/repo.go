@@ -25,15 +25,11 @@ const (
 	gitLookGap  = time.Minute // between two looks that find no Git
 )
 
-// repoOptions returns what the watcher is made of. ok is false if there is to be
-// none: a made-up system has one only if a flag names Git or gh, and then it
-// looks for neither.
-func (a *app) repoOptions() (o repo.Options, ok bool) {
+// repoOptions returns what the watcher is made of. A made-up system looks for
+// neither Git nor gh: it has only what -git and -gh name.
+func (a *app) repoOptions() repo.Options {
 	search := a.path
 	if a.opts.fake {
-		if a.opts.git == "" && a.opts.gh == "" {
-			return repo.Options{}, false
-		}
 		search = ""
 	}
 	git := &gitFinder{ctx: a.ctx, path: search, named: a.opts.git, system: systemGit, xcode: xcodeSelect}
@@ -47,7 +43,7 @@ func (a *app) repoOptions() (o repo.Options, ok bool) {
 		Settings: a.gitSettings,
 		OnChange: a.publishSessions,
 		Log:      a.log,
-	}, true
+	}
 }
 
 // repoSessions returns the listed sessions with their folders.

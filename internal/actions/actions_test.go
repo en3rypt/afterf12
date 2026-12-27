@@ -888,6 +888,10 @@ func TestAutomaticIcons(t *testing.T) {
 		{auto, "x", system(model.OpVolumeMute), symbol("vol-mute"), model.OpVolumeMute},
 		{auto, "x", system(model.OpMicMute), symbol("mic"), model.OpMicMute},
 		{auto, "x", system(model.OpLock), symbol("lock"), model.OpLock},
+		{auto, "x", model.Action{Type: model.ActSliderVolume}, symbol("vol-up"), ""},
+		{auto, "x", model.Action{Type: model.ActWidgetSessions}, symbol("terminal"), ""},
+		{auto, "x", model.Action{Type: model.ActWidgetGit}, symbol("branch"), ""},
+		{auto, "x", model.Action{Type: model.ActWidgetClock}, symbol("clock"), ""},
 		{model.Icon{Type: model.IconSymbol, Value: "day"}, "x", model.Action{Type: model.ActURL}, symbol("day"), ""},
 		{model.Icon{Type: model.IconText, Value: "AB"}, "x", model.Action{Type: model.ActURL}, text("AB"), ""},
 		{model.Icon{Type: model.IconApp, Value: notesID}, "x", model.Action{Type: model.ActURL}, model.IconView{App: "/icon/notes.png"}, ""},
@@ -916,7 +920,8 @@ func TestPermit(t *testing.T) {
 		wantError(t, permit(kind, model.FullControl()), model.ErrForbidden, "Not allowed on this phone")
 	}
 	// The phone handles these itself, so they need no right.
-	for _, kind := range []string{model.ActPage, model.ActProfile} {
+	for _, kind := range []string{model.ActPage, model.ActProfile,
+		model.ActWidgetSessions, model.ActWidgetGit, model.ActWidgetClock} {
 		if err := permit(kind, nil); err != nil {
 			t.Errorf("%s: %v", kind, err)
 		}

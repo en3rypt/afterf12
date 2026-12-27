@@ -207,9 +207,7 @@ func (a *app) publishSessions() {
 	a.hub.Update(func(s *model.State) {
 		// Read under the hub's lock, so that the latest call wins.
 		s.Sessions = a.table.View()
-		if a.repos != nil {
-			a.repos.Fill(s.Sessions) // the hub's lock first, then the watcher's
-		}
+		a.repos.Fill(s.Sessions) // the hub's lock first, then the watcher's
 		s.Claude.Roster = a.table.RosterState()
 		s.Claude.Installed = a.installed.Load() || a.hooked.Load()
 	})

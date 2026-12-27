@@ -65,7 +65,7 @@ type app struct {
 	macros   *macro.Engine
 	admin    *auth.Admin
 	icons    *httpd.Icons
-	repos    *repo.Watcher // of the sessions' repositories; nil if there is none
+	repos    *repo.Watcher // of the sessions' repositories
 	git      atomic.Pointer[model.GitSettings]
 
 	menu    *menu
@@ -261,9 +261,7 @@ func (a *app) assemble(cacheDir string) {
 	})
 	a.admin = auth.NewAdmin(nil)
 	a.icons = httpd.NewIcons(a.platform, filepath.Join(cacheDir, "icons"))
-	if o, ok := a.repoOptions(); ok {
-		a.repos = repo.New(o)
-	}
+	a.repos = repo.New(a.repoOptions())
 }
 
 // start connects the events, fills the hub and serves both ports.
@@ -358,11 +356,8 @@ func (a *app) start(adminListener net.Listener) {
 		Quit:       a.quit,
 		Private:    a.private,
 		Own:        a.own,
+		Repos:      a.repos,
 		Log:        a.log,
-	}
-	// A nil watcher in the interface would not count as none.
-	if a.repos != nil {
-		deps.Repos = a.repos
 	}
 	// One handler for both phone ports, so that nonces, the limit of failures and
 	// the check for repeated requests are shared.
@@ -380,9 +375,7 @@ func (a *app) start(adminListener net.Listener) {
 	a.publishSessions()
 
 	a.workers.Go(func() { a.poller.run(a.ctx) })
-	if a.repos != nil {
-		a.workers.Go(func() { a.repos.Run(a.ctx) })
-	}
+	a.workers.Go(func() { a.repos.Run(a.ctx) })
 	a.workers.Go(func() {
 		for {
 			select {
@@ -458,9 +451,7 @@ func (a *app) phonesChanged(n int) {
 	if first {
 		a.installed.Store(a.hooksInstalled())
 		a.publishSessions()
-		if a.repos != nil {
-			a.repos.Wake()
-		}
+		a.repos.Wake()
 	}
 	// The first phone starts the polls, and the last one to leave stops them.
 	if first || n == 0 {
@@ -491,7 +482,7 @@ func (a *app) setLayout(c model.Config, rev int) {
 	a.layoutRev = rev
 	set := c.Settings.Git
 	// The watcher reads the new settings once it is woken.
-	if old := a.git.Swap(&set); old != nil && *old != set && a.repos != nil {
+	if old := a.git.Swap(&set); old != nil && *old != set {
 		a.repos.Wake()
 	}
 	a.hub.SetLayout(actions.BuildLayout(c, rev, a.icons.URL))
@@ -518,10 +509,11 @@ func (a *app) readPlatform() {
 		// What could not be read stays as it was.
 		if err == nil {
 			s.Audio = model.AudioState{
-				Volume:   audio.Volume,
-				Muted:    audio.Muted,
-				MicMuted: audio.MicMuted,
-				HasMic:   audio.HasMic,
+				Volume:    audio.Volume,
+				Muted:     audio.Muted,
+				MicMuted:  audio.MicMuted,
+				HasMic:    audio.HasMic,
+				HasVolume: audio.HasVolume,
 			}
 		}
 	})

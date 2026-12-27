@@ -38,13 +38,15 @@ func main() {
 	git := flag.String("git", "busy", "Git status of the mock's sessions: none, clean, busy or failed")
 	github := flag.String("github", "ok",
 		"GitHub as the editor shows it while asked: ok, waiting, missing, signedout, failed or nogit (no git)")
+	audio := flag.String("audio", "ok", "sound of the mock's Mac: ok, muted or none (no volume control)")
+	lag := flag.Int("lag", 0, "milliseconds until /api/slide is answered")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex,
-		withGit(*git, *github))
+		withGit(*git, *github), withAudio(*audio, *lag))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)
@@ -61,6 +63,20 @@ func withGit(git, github string) func(*mock) error {
 			return fmt.Errorf("-github must be ok, waiting, missing, signedout, failed or nogit, not %q", github)
 		}
 		m.gitStart, m.githubStart = git, github
+		return nil
+	}
+}
+
+// withAudio sets -audio and -lag.
+func withAudio(audio string, lag int) func(*mock) error {
+	return func(m *mock) error {
+		if !slices.Contains(audioStates, audio) {
+			return fmt.Errorf("-audio must be ok, muted or none, not %q", audio)
+		}
+		if lag < 0 {
+			return fmt.Errorf("-lag must not be negative, not %d", lag)
+		}
+		m.audioStart, m.lag = audio, time.Duration(lag)*time.Millisecond
 		return nil
 	}
 }

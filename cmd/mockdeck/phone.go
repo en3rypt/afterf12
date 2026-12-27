@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"deck/internal/brand"
+	"deck/internal/macro"
 	"deck/internal/model"
+	"deck/internal/platform"
 	"deck/internal/platform/fake"
 )
 
@@ -45,6 +47,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("GET /api/repo", m.repoDetail)
 	mux.HandleFunc("POST /api/pair", action(maxPhoneBody, m.pair))
 	mux.HandleFunc("POST /api/press", phoneAction(m, m.press))
+	mux.HandleFunc("POST /api/slide", m.slide)
 	mux.HandleFunc("POST /api/approval", phoneAction(m, m.approval))
 	mux.HandleFunc("POST /api/session", phoneAction(m, m.sessionOp))
 	mux.HandleFunc("POST /api/run/cancel", phoneAction(m, m.cancel))
@@ -120,7 +123,7 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 	layoutRev, stateRev, approvalsRev := 0, 0, 0
 	for {
 		m.mu.Lock()
-		layout := m.layout()
+		layout := m.shown // replaced as a whole, never changed in place
 		state, approvals := m.snapshot()
 		// The rights are read for each event. Without the right, no request is named.
 		if !model.Allows(m.mayOf(sub.device), model.MayApprove) {
@@ -183,7 +186,9 @@ func (m *mock) pair(_ *http.Request, req model.PairRequest) reply {
 }
 
 func (m *mock) press(r *http.Request, req model.PressRequest) reply {
+	m.mu.Lock()
 	key, found := m.keys[req.KeyID]
+	m.mu.Unlock()
 	if !found {
 		return fail(model.ErrNotFound, "No such key")
 	}
@@ -205,6 +210,51 @@ func (m *mock) press(r *http.Request, req model.PressRequest) reply {
 	default:
 		return fail(model.ErrInvalid, "This key is handled on the phone")
 	}
+	return done
+}
+
+// slide is POST /api/slide. It answers as the program does, after the time of
+// -lag and without the delay of the other actions.
+func (m *mock) slide(w http.ResponseWriter, r *http.Request) {
+	answer := fail(model.ErrInvalid, "The request isn't valid")
+	var req model.SlideRequest
+	if readBody(w, r, maxPhoneBody, &req) == nil {
+		answer = m.setVolume(deviceOf(r), req)
+	}
+	select {
+	case <-time.After(m.lag):
+		write(w, answer)
+	case <-r.Context().Done():
+	}
+}
+
+func (m *mock) setVolume(device string, req model.SlideRequest) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failNext {
+		m.failNext = false
+		return fail(model.ErrFailed, "Something went wrong")
+	}
+	key, found := m.keys[req.KeyID]
+	if !found {
+		return fail(model.ErrNotFound, "This key no longer exists")
+	}
+	if need, known := model.NeedOf(key.Kind); !known || need != "" && !model.Allows(m.mayOf(device), need) {
+		return notAllowed
+	}
+	switch {
+	case key.Kind != model.ActSliderVolume:
+		return fail(model.ErrInvalid, "This key isn't a slider")
+	case req.Value == nil || *req.Value < 0 || *req.Value > 100:
+		return fail(model.ErrInvalid, "The request isn't valid")
+	case !m.state.Audio.HasVolume:
+		return fail(model.ErrFailed, macro.ErrorText(platform.ErrNoVolume))
+	}
+	m.state.Audio.Volume = *req.Value
+	if *req.Value > 0 {
+		m.state.Audio.Muted = false // as on the Mac
+	}
+	m.publish(true, false)
 	return done
 }
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -299,8 +300,11 @@ func TestRule20(t *testing.T) {
 	}
 
 	d := r.addDevice("iPhone")
-	for _, route := range phoneAPI {
-		w := ask(proxyRequest(route.method, route.path, route.body))
+	for i, route := range phoneAPI {
+		req := proxyRequest(route.method, route.path, route.body)
+		// An address for each: ten failed sign-ins would block a single one.
+		req.Header.Set("X-Forwarded-For", "100.64.1."+strconv.Itoa(i))
+		w := ask(req)
 		wantError(t, w, http.StatusUnauthorized, "auth", "This phone isn't paired")
 	}
 	if len(r.fake.Calls()) != 0 {

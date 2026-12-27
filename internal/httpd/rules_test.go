@@ -34,6 +34,7 @@ var phoneAPI = []struct{ method, path, body string }{
 	{"GET", "/api/repo?id=x", ""},
 	{"POST", "/api/pair", `{"pairId":"p_1","name":"x"}`},
 	{"POST", "/api/press", `{"rid":"a","keyId":"k_app1","held":false}`},
+	{"POST", "/api/slide", `{"rid":"f","keyId":"k_slider","value":40}`},
 	{"POST", "/api/approval", `{"rid":"b","id":"x","decision":"allow","held":true}`},
 	{"POST", "/api/session", `{"rid":"c","sessionId":"x","op":"jump","held":false}`},
 	{"POST", "/api/run/cancel", `{"rid":"d","runId":"x"}`},
@@ -643,6 +644,7 @@ func TestRule10(t *testing.T) {
 	}{
 		{model.PairRequest{}, "name pairId"},
 		{model.PressRequest{}, "held keyId rid"},
+		{model.SlideRequest{}, "keyId rid value"},
 		{model.ApprovalRequest{}, "answers decision held id interrupt message rid suggestion"},
 		{model.SessionRequest{}, "held op promptId rid sessionId"},
 		{model.CancelRequest{}, "rid runId"},

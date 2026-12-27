@@ -7,29 +7,40 @@ import (
 	"deck/internal/model"
 )
 
-// BuildLayout returns what the phone shows of a configuration. icon returns the
-// address of an app's icon, or "" if there is none. Nothing that a key would
-// run, open or copy goes into the result.
+// BuildLayout returns what the phone shows of a configuration, the keys of each
+// page in the order of their slots and with their places upright and sideways.
+// icon returns the address of an app's icon, or "" if there is none. Nothing
+// that a key would run, open or copy goes into the result.
 func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.Layout {
 	macros := map[string]model.Macro{}
 	for _, m := range c.Macros {
 		macros[m.ID] = m
+	}
+	projects := map[string]string{}
+	for _, p := range c.Projects {
+		projects[p.ID] = p.Name
 	}
 	layout := model.Layout{Rev: rev, FollowApp: c.Settings.FollowApp, Look: c.Settings.Look}
 	for _, profile := range c.Profiles {
 		view := model.ProfileView{ID: profile.ID, Name: profile.Name, Apps: slices.Clone(profile.Apps)}
 		for _, page := range profile.Pages {
 			pageView := model.PageView{ID: page.ID, Name: page.Name, Kind: page.Kind}
-			for _, key := range page.Keys {
+			keys := slices.Clone(page.Keys)
+			slices.SortStableFunc(keys, func(a, b model.Key) int { return a.Slot - b.Slot })
+			side := sideways(keys)
+			for i, key := range keys {
 				// An unknown type gets none; a press of it is refused all the same.
 				need, _ := model.NeedOf(key.Action.Type)
 				pageView.Keys = append(pageView.Keys, model.KeyView{
 					ID:    key.ID,
 					Slot:  key.Slot,
+					Side:  side[i],
+					W:     key.W,
+					H:     key.H,
 					Label: key.Label,
 					Icon:  iconView(key, macros, icon),
 					Kind:  key.Action.Type,
-					Ref:   ref(key.Action),
+					Ref:   ref(key.Action, projects),
 					Hold:  key.Hold,
 					Need:  need,
 				})
@@ -44,8 +55,79 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 	return layout
 }
 
-// ref is the one thing about an action that the phone may know.
-func ref(a model.Action) string {
+// The grid of a page with the phone held sideways. Upright it is 4 wide and 6
+// high.
+const (
+	sideColumns = 6
+	sideRows    = model.SlotsPerPage / sideColumns
+)
+
+// sideways returns the top left cell of each key in the sideways grid of 6 by 4.
+// keys are in the order of their slots.
+func sideways(keys []model.Key) []int {
+	order := make([]int, len(keys))
+	for i := range order {
+		order[i] = i
+	}
+	if side, ok := firstFit(keys, order); ok {
+		return side
+	}
+	// Large keys first: 2×2, then 1×2, then 2×1, then 1×1 (width × height), each
+	// in the order of their slots. That places the keys of every valid page.
+	slices.SortStableFunc(order, func(a, b int) int { return sizeRank(keys[a]) - sizeRank(keys[b]) })
+	if side, ok := firstFit(keys, order); ok {
+		return side
+	}
+	side := make([]int, len(keys)) // not reached with a valid page
+	for i, key := range keys {
+		side[i] = key.Slot
+	}
+	return side
+}
+
+func sizeRank(key model.Key) int { return 2*(model.MaxSpan-key.H) + (model.MaxSpan - key.W) }
+
+// firstFit gives the keys, taken in order, the first cell each, row by row,
+// where all their cells are inside the sideways grid and free. ok is false if a
+// key finds none.
+func firstFit(keys []model.Key, order []int) (side []int, ok bool) {
+	var taken [sideColumns * sideRows]bool
+	// free reports whether key can have its top left corner in cell.
+	free := func(key model.Key, cell int) bool {
+		if cell%sideColumns+key.W > sideColumns || cell/sideColumns+key.H > sideRows {
+			return false
+		}
+		for y := range key.H {
+			for x := range key.W {
+				if taken[cell+y*sideColumns+x] {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	side = make([]int, len(keys))
+	for _, i := range order {
+		key, cell := keys[i], 0
+		for cell < len(taken) && !free(key, cell) {
+			cell++
+		}
+		if cell == len(taken) {
+			return nil, false
+		}
+		for y := range key.H {
+			for x := range key.W {
+				taken[cell+y*sideColumns+x] = true
+			}
+		}
+		side[i] = cell
+	}
+	return side, true
+}
+
+// ref is the one thing about an action that the phone may know. projects are the
+// names of the projects by their IDs.
+func ref(a model.Action, projects map[string]string) string {
 	switch a.Type {
 	case model.ActApp:
 		return a.App
@@ -59,6 +141,8 @@ func ref(a model.Action) string {
 		return a.Profile
 	case model.ActClaudePrompt:
 		return a.Prompt
+	case model.ActWidgetGit:
+		return projects[a.Project] // the name only, never the ID or the folder
 	}
 	return ""
 }
@@ -108,6 +192,14 @@ func symbolOf(a model.Action) string {
 		return "plus"
 	case model.ActClaudePrompt:
 		return "terminal"
+	case model.ActSliderVolume:
+		return "vol-up"
+	case model.ActWidgetSessions:
+		return "terminal"
+	case model.ActWidgetGit:
+		return "branch"
+	case model.ActWidgetClock:
+		return "clock"
 	case model.ActSystem:
 		switch a.Op {
 		case model.OpVolumeUp:

@@ -231,9 +231,9 @@ func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
 			}
 		}
 	}
-	look, git := m.config.Config.Settings.Look, m.config.Config.Settings.Git
+	git := m.config.Config.Settings.Git
 	m.config = model.ConfigEnvelope{Rev: req.Rev + 1, Config: req.Config}
-	m.lookChanged(look)
+	m.relayout()
 	if m.config.Config.Settings.Git != git {
 		m.publish(true, false) // the sessions change with it
 	}

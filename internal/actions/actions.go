@@ -51,6 +51,8 @@ var ErrForbidden = &Error{model.ErrForbidden, "Not allowed on this phone"}
 // session that has none.
 var ErrNoPull = &Error{model.ErrNotFound, "No pull request"}
 
+var errNoKey = &Error{model.ErrNotFound, "This key no longer exists"}
+
 // permit refuses an action of a type that needs a right may lacks, and one of an
 // unknown type.
 func permit(action string, may model.List[string]) error {
@@ -138,7 +140,7 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.
 	config, _ := a.d.Store.Config()
 	key, ok := findKey(config, keyID)
 	if !ok {
-		return none, &Error{model.ErrNotFound, "This key no longer exists"}
+		return none, errNoKey
 	}
 	// The key that is checked is the one that is run.
 	if err := permit(key.Action.Type, may); err != nil {
@@ -172,6 +174,33 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.
 		return none, &Error{model.ErrInvalid, "This key is handled on the phone"}
 	}
 	if err != nil {
+		return none, failure(err)
+	}
+	return model.ActionResponse{Status: statusOK}, nil
+}
+
+// Slide sets the volume to value, from 0 to 100, where the slider with the ID
+// was moved to, if a phone that has the rights may move it. A missing value is
+// refused. It can do nothing but set the volume. A failure is an *Error, found
+// with errors.As.
+func (a *Actions) Slide(_ context.Context, keyID string, value *int, may model.List[string]) (model.ActionResponse, error) {
+	var none model.ActionResponse
+	config, _ := a.d.Store.Config()
+	key, ok := findKey(config, keyID)
+	if !ok {
+		return none, errNoKey
+	}
+	// As in Press, the right comes first.
+	if err := permit(key.Action.Type, may); err != nil {
+		return none, err
+	}
+	if key.Action.Type != model.ActSliderVolume {
+		return none, &Error{model.ErrInvalid, "This key isn't a slider"}
+	}
+	if value == nil || *value < 0 || *value > 100 {
+		return none, &Error{model.ErrInvalid, "The request isn't valid"}
+	}
+	if err := a.d.Platform.SetVolume(*value); err != nil {
 		return none, failure(err)
 	}
 	return model.ActionResponse{Status: statusOK}, nil
