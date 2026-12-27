@@ -128,6 +128,10 @@ func (p *pending) decide(d model.Decision) ([]byte, error) {
 	var reply []byte
 
 	switch {
+	// A reason goes with a denial alone, and not with one that stops (spec
+	// 65.3). The Mac looks up its text and puts it in d.Message.
+	case d.ReasonID != "" && (d.Choice != "deny" || d.Interrupt):
+		return nil, ErrInvalid
 	case d.Choice == "allow" && approvable && (kind == model.KindTool || kind == model.KindPlan):
 		reply = p.request.Allow()
 	case d.Choice == "always" && approvable && kind == model.KindTool && d.Suggestion != nil && p.request.Always != nil:
