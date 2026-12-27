@@ -81,6 +81,25 @@ func TestVolumeIsClamped(t *testing.T) {
 	}
 }
 
+// A volume above 0 also unmutes, as on the real system (spec 58.3).
+func TestVolumeUnmutes(t *testing.T) {
+	for _, tt := range []struct {
+		pct   int
+		muted bool
+	}{{40, false}, {0, true}, {-5, true}, {140, false}} {
+		f := New()
+		if err := f.SetMuted(true); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.SetVolume(tt.pct); err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := f.Audio(); a.Muted != tt.muted {
+			t.Errorf("muted, then %d: muted = %v, want %v", tt.pct, a.Muted, tt.muted)
+		}
+	}
+}
+
 func TestHasVolume(t *testing.T) {
 	f := New()
 	if a, err := f.Audio(); err != nil || !a.HasVolume {

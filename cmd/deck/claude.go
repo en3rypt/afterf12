@@ -208,6 +208,14 @@ func (a *app) publishSessions() {
 		// Read under the hub's lock, so that the latest call wins.
 		s.Sessions = a.table.View()
 		a.repos.Fill(s.Sessions) // the hub's lock first, then the watcher's
+		if dirs := a.projects.Load(); dirs != nil {
+			for i := range s.Sessions {
+				// The hub's lock first, then the table's.
+				if info, ok := a.table.Get(s.Sessions[i].ID); ok {
+					s.Sessions[i].In = projectOf(info.Cwd, *dirs)
+				}
+			}
+		}
 		s.Claude.Roster = a.table.RosterState()
 		s.Claude.Installed = a.installed.Load() || a.hooked.Load()
 	})

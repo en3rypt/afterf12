@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -67,6 +68,7 @@ type app struct {
 	icons    *httpd.Icons
 	repos    *repo.Watcher // of the sessions' repositories
 	git      atomic.Pointer[model.GitSettings]
+	projects atomic.Pointer[[]projectDir] // the folders of the user's projects
 
 	menu    *menu
 	poller  *poller
@@ -485,7 +487,17 @@ func (a *app) setLayout(c model.Config, rev int) {
 	if old := a.git.Swap(&set); old != nil && *old != set {
 		a.repos.Wake()
 	}
+	// Links are resolved here, once for each configuration.
+	dirs := projectDirs(c.Projects, a.home)
+	var before []projectDir
+	if old := a.projects.Swap(&dirs); old != nil {
+		before = *old
+	}
 	a.hub.SetLayout(actions.BuildLayout(c, rev, a.icons.URL))
+	// The sessions name their projects, and nothing else may happen for a while.
+	if !slices.Equal(before, dirs) {
+		a.publishSessions()
+	}
 }
 
 // platformEvent must not block.

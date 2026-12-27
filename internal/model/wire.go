@@ -162,8 +162,9 @@ type Session struct {
 	Slot      int    `json:"slot"`   // global, from 0; page index = slot / 24
 	Name      string `json:"name"`
 	Project   string `json:"project"`
-	Kind      string `json:"kind"`   // interactive | background
-	Status    string `json:"status"` // St* below
+	In        string `json:"in,omitempty"` // name of the user's project the session works in
+	Kind      string `json:"kind"`         // interactive | background
+	Status    string `json:"status"`       // St* below
 	StartedAt int64  `json:"startedAt"`
 	Stopping  bool   `json:"stopping"`
 	CanStop   bool   `json:"canStop"`

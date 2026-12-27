@@ -462,9 +462,15 @@ func (f *Fake) changeAudio(method string, arg any, change func(*platform.Audio))
 	return nil
 }
 
-// SetVolume sets the volume, clamped to 0–100.
+// SetVolume sets the volume, clamped to 0–100. Above 0 it also unmutes, like the
+// real one.
 func (f *Fake) SetVolume(pct int) error {
-	return f.changeAudio("SetVolume", pct, func(a *platform.Audio) { a.Volume = clampVolume(pct) })
+	return f.changeAudio("SetVolume", pct, func(a *platform.Audio) {
+		a.Volume = clampVolume(pct)
+		if a.Volume > 0 {
+			a.Muted = false
+		}
+	})
 }
 
 // SetMuted mutes or unmutes the output.
