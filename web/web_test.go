@@ -106,10 +106,12 @@ func files(t *testing.T, folders ...string) []string {
 }
 
 // The first load is web/phone and web/shared. It may name a file of web/extra
-// only in a dynamic import and in the link to the looks.
+// only in a dynamic import, in the link to the looks and as the source of the
+// video that keeps the screen on.
 func TestRule51(t *testing.T) {
 	allowed := regexp.MustCompile("\\bimport\\(\\s*[`'\"]/s/extra/[^`'\"]*[`'\"]\\s*\\)" +
-		`|\bhref: '/s/extra/look\.css'`)
+		`|\bhref: '/s/extra/look\.css'` +
+		`|\bvideo\.src = '/s/extra/awake\.mp4'`)
 	extra := files(t, "extra")
 	for _, name := range files(t, "phone", "shared") {
 		if path.Ext(name) == ".mp4" {
@@ -117,11 +119,11 @@ func TestRule51(t *testing.T) {
 		}
 		rest := allowed.ReplaceAllString(readFile(t, name), "")
 		if strings.Contains(rest, "extra/") {
-			t.Errorf("%s names the extra folder outside import() and the look's link", name)
+			t.Errorf("%s names the extra folder outside import(), the look's link and the video", name)
 		}
 		for _, other := range extra {
 			if strings.Contains(rest, path.Base(other)) {
-				t.Errorf("%s names %s outside import() and the look's link", name, other)
+				t.Errorf("%s names %s outside import(), the look's link and the video", name, other)
 			}
 		}
 	}

@@ -888,7 +888,7 @@ func TestAutomaticIcons(t *testing.T) {
 		{auto, "x", system(model.OpVolumeMute), symbol("vol-mute"), model.OpVolumeMute},
 		{auto, "x", system(model.OpMicMute), symbol("mic"), model.OpMicMute},
 		{auto, "x", system(model.OpLock), symbol("lock"), model.OpLock},
-		{auto, "x", model.Action{Type: model.ActSliderVolume}, symbol("vol-up"), ""},
+		{auto, "x", model.Action{Type: model.ActSliderVolume}, symbol("volume"), ""},
 		{auto, "x", model.Action{Type: model.ActWidgetSessions}, symbol("terminal"), ""},
 		{auto, "x", model.Action{Type: model.ActWidgetGit}, symbol("branch"), ""},
 		{auto, "x", model.Action{Type: model.ActWidgetClock}, symbol("clock"), ""},

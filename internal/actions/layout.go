@@ -193,7 +193,7 @@ func symbolOf(a model.Action) string {
 	case model.ActClaudePrompt:
 		return "terminal"
 	case model.ActSliderVolume:
-		return "vol-up"
+		return "volume"
 	case model.ActWidgetSessions:
 		return "terminal"
 	case model.ActWidgetGit:

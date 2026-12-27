@@ -28,6 +28,7 @@ export const SYMBOLS = {
   phone: 'M7 2h10v20H7z M11 18h2',
   adjust: 'M4 7h10 M18 7h2 M16 4v6 M4 17h2 M10 17h10 M8 14v6',
   clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2',
+  volume: 'M4 9h4l5-4v14l-5-4H4z M16 9a4.5 4.5 0 0 1 0 6 M18.5 6.5a8 8 0 0 1 0 11',
 };
 
 export function symbol(name, size = 28) {

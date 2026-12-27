@@ -6,7 +6,7 @@ export async function startAwake(video) {
     request = () => navigator.wakeLock.request('screen');
   } else {
     video.muted = true;
-    video.src = '/s/phone/awake.mp4';
+    video.src = '/s/extra/awake.mp4';
     request = () => video.play();
   }
   const run = () => request().then(() => true, () => false);
