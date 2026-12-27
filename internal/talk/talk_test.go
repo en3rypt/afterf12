@@ -218,6 +218,37 @@ func TestTexts(t *testing.T) {
 	}
 }
 
+func TestWithoutText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := model.Ms(time.Now())
+		l := New(on)
+		var none []agent.Said
+		for _, kind := range []string{"prompt", "answer", "error"} {
+			for _, text := range []string{"", " ", " \t\r\n ", strings.Repeat(" ", maxText+1)} {
+				none = append(none, agent.Said{Kind: kind, Word: "word", Text: text, OK: true})
+			}
+		}
+		for _, said := range none {
+			l.Event(ev("s", said))
+		}
+		l.Event(ev("s", none...))
+		if len(l.sessions) != 0 || l.bytes != 0 {
+			t.Fatal(len(l.sessions), l.bytes)
+		}
+		// A tool and a stop need no text, and no number was used up.
+		l.Event(ev("s", append(none, tool(""), agent.Said{Kind: "stop"}, prompt(" p "))...))
+		at := model.Ms(time.Now())
+		want := []model.TalkEntry{
+			{N: start, Kind: "tool", Word: "Ran", OK: true, At: at},
+			{N: start + 1, Kind: "stop", At: at},
+			{N: start + 2, Kind: "prompt", Text: " p ", OK: true, At: at},
+		}
+		if got := entries(l, "s"); !slices.Equal(got, want) {
+			t.Fatalf("got %+v\nwant %+v", got, want)
+		}
+	})
+}
+
 // numbered makes what is said from a letter per entry: t is a tool, p a prompt.
 func numbered(kinds string) []agent.Said {
 	var said []agent.Said

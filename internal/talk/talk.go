@@ -206,12 +206,16 @@ func (l *Log) drop(s *session) {
 
 func size(e model.TalkEntry) int { return len(e.Word) + len(e.Text) }
 
-// entryOf makes an entry, without its number and time.
+// entryOf makes an entry, without its number and time. It makes none of a prompt,
+// an answer or an error without text.
 func entryOf(said agent.Said) (model.TalkEntry, bool) {
 	e := model.TalkEntry{Kind: said.Kind, OK: said.OK}
 	limit := maxText
 	switch said.Kind {
 	case kindPrompt, kindAnswer, kindError:
+		if strings.TrimSpace(said.Text) == "" {
+			return e, false
+		}
 	case kindTool:
 		limit = maxLine
 		e.Word, _ = short(said.Word, maxLine)

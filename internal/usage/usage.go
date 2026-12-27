@@ -37,6 +37,7 @@ const (
 	stopDelay    = time.Second          // from Codex's Stop to reading its file
 	toolGap      = 30 * time.Second     // between two reads after a tool of one session
 	lookAgain    = time.Minute          // timers stand still while the computer sleeps
+	sameReset    = time.Minute          // two resets this close are the same one
 	maxSessions  = 512
 	maxSessionID = 128 // bytes of Claude's that are told apart
 )
@@ -158,8 +159,28 @@ func (t *Table) Claude(body []byte) {
 		return
 	}
 	s.duration, s.numbers = duration, numbers
+	// A session heard for the first time may be idle: then it is only remembered.
+	if !known && !t.newer(list, at) {
+		return
+	}
 	t.replace(model.SourceClaude, list, at)
 	t.signal()
+}
+
+// newer reports whether list, the first reading of a Claude session, can be newer
+// than what is known at now: use only rises until a reset. The caller holds t.mu.
+func (t *Table) newer(list []window, now int64) bool {
+	held := map[string]model.UsageWindow{} // by kind
+	for _, w := range t.windows[model.SourceClaude] {
+		if w.ResetsAt > now {
+			held[w.Kind] = w.UsageWindow
+		}
+	}
+	return len(held) == 0 || slices.ContainsFunc(list, func(w window) bool {
+		h, ok := held[w.Kind]
+		later, same := w.ResetsAt-h.ResetsAt, sameReset.Milliseconds()
+		return !ok || later > same || later >= -same && w.Used > h.Used
+	})
 }
 
 // dropOldest forgets the Claude session silent for longest. The caller holds

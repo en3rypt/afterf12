@@ -473,6 +473,84 @@ func TestClaudeReadings(t *testing.T) {
 	})
 }
 
+// The first reading of a session may be an idle one's old numbers.
+func TestFirstReading(t *testing.T) {
+	run(t, "after a restart", func(t *testing.T, h *harness) {
+		reset := in(time.Hour)
+		h.claude(input("busy", 100, limit("five_hour", 42, reset)))
+		at, changes := h.tab.Windows()[0].At, h.changes.Load()
+		h.wait(10 * time.Minute)
+		idle := input("idle", 500, limit("five_hour", 10, reset))
+		h.claude(idle)
+		h.claude(idle)
+		h.want("claude 5h 42")
+		if h.tab.Windows()[0].At != at || h.changes.Load() != changes {
+			t.Fatal("an old reading counted")
+		}
+		// The second reading of a session counts as before.
+		h.claude(input("idle", 501, limit("five_hour", 10, reset)))
+		h.want("claude 5h 10")
+	})
+
+	run(t, "after a reset", func(t *testing.T, h *harness) {
+		h.claude(input("busy", 100, limit("five_hour", 42, in(time.Hour))))
+		h.wait(time.Hour)
+		h.want()
+		h.claude(input("new", 1, limit("five_hour", 1, in(5*time.Hour))))
+		h.want("claude 5h 1")
+	})
+
+	// Without Run a window stays in the table after its reset. It is not known.
+	t.Run("a reset window is not known", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			tab := New(Options{})
+			tab.Claude([]byte(input("a", 1, limit("five_hour", 42, in(10*time.Second)))))
+			time.Sleep(20 * time.Second)
+			tab.Claude([]byte(input("b", 1, limit("five_hour", 1, in(30*time.Second)))))
+			if got := tab.Windows(); len(got) != 1 || got[0].Used != 1 {
+				t.Fatalf("%+v", got)
+			}
+		})
+	})
+
+	// What is known: 42 % of 5 hours and 20 % of the week.
+	synctest.Test(t, func(t *testing.T) {
+		reset, week := in(time.Hour), in(48*time.Hour)
+		five := func(used float64, later time.Duration) string {
+			return limit("five_hour", used, reset.Add(later))
+		}
+		seven := func(used float64) string { return limit("seven_day", used, week) }
+		for _, c := range []struct {
+			name   string
+			limits []string
+			taken  bool
+		}{
+			{"lower", []string{five(10, 0), seven(20)}, false},
+			{"equal", []string{five(42, 0), seven(20)}, false},
+			{"the same as shown", []string{five(42.4, 0), seven(20)}, false},
+			{"higher", []string{five(43, 0), seven(20)}, true},
+			{"one of two higher", []string{five(10, 0), seven(21)}, true},
+			{"later reset", []string{five(1, 61*time.Second)}, true},
+			{"60 s later, lower", []string{five(10, time.Minute)}, false},
+			{"60 s later, higher", []string{five(43, time.Minute)}, true},
+			{"60 s earlier, higher", []string{five(43, -time.Minute)}, true},
+			{"earlier reset", []string{five(99, -61*time.Second)}, false},
+			{"a window not known yet", []string{five(10, 0), limit("spend_limit", 1, week)}, true},
+			{"no window", nil, false},
+			{"only a window that was reset", []string{limit("five_hour", 99, in(-time.Second))}, false},
+		} {
+			tab := New(Options{})
+			tab.Claude([]byte(input("a", 1, five(42, 0), seven(20))))
+			before := tab.Windows()
+			time.Sleep(time.Millisecond)
+			tab.Claude([]byte(input("b", 1, c.limits...)))
+			if got := !slices.Equal(tab.Windows(), before); got != c.taken {
+				t.Errorf("%s: taken %v: %+v", c.name, got, tab.Windows())
+			}
+		}
+	})
+}
+
 func TestIgnoredWindows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ok := in(time.Hour).Unix()
