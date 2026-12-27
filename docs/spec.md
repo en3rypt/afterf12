@@ -12058,3 +12058,170 @@ Rules 68, 69 and 70 each have their numbered test in package `web`; rule 79 has 
 **No copy for the user from this commit.** The editor of this commit can already add a usage widget (X6), which the phone of this commit can't draw and which stops its page (67.1, B1). The copy with item 5 holds item 4 and Y2a too.
 
 **Nothing here was tried on a real phone.** Open for one, as 54.9 and 54.11 say: whether the tones are loud enough and what silent mode and playing music do to them; whether switching pages helps; and on an iPhone, where there is no vibration, whether sound still works after a pause, and what a failed load of the approval file needs (67.1, B4).
+
+---
+
+## 70. Follow-ups 39
+
+### 70.1 Rulings
+
+| # | Ruling |
+|---|---|
+| **A. "until Thu 09:00"** | **Change.** On a key one cell wide a later day shows only its name: "until Thu". From six days on it is a date on every size: "until 2 Jan". That also settles which Wednesday is meant (C5) |
+| A, "until 4:30 PM" at 96 % | Accepted, it isn't cut |
+| **B1. The last line stays** | **Confirmed,** the five rules and the check in `TestRule78` |
+| **B2. The third window in 2×2** | **Change:** with three windows the 2×2 key uses rows like the 2×1. All three then fit on every size |
+| B2, 2×2 with two windows | **Change:** name and "until" share one line. The second "until" is no longer lost sideways |
+| B2, 1×1 and old 2×1 sideways | **Change:** less space under the bar on keys one high. The bars are back |
+| B2, a number without its name at 360×480 | **Change:** on low keys the "until" goes, not the name |
+| **B3** | Confirmed, both rules |
+| **C1. A higher third window isn't shown** | **Change:** a key with room for fewer windows shows the ones **most used**, in the usual order |
+| C2, C3, C4 | Accepted |
+| C5, up to 60 s after a reset | Accepted |
+| C6, old in Contrast | Accepted, the age tells |
+| **C6, code block like a button** | **Change:** no box any more, only a line at its left |
+| C6, orange button over the last lines | Accepted. It takes its place at the end, so scrolling shows everything |
+| C7 | Accepted. No trust setting was touched |
+| C8 | In X8, as planned |
+| C9, C10 | Noted |
+
+### 70.2 Code for the usage widget
+
+**`widgets.js`**
+```js
+// A reset today is a time, one within six days a weekday, a later one a date. A
+// narrow key has no room for weekday and time.
+function until(ms, time, wide) {
+  const date = new Date(ms);
+  const clock = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (date.toDateString() === new Date(time).toDateString()) return `until ${clock}`;
+  if (ms - time > 6 * 86400000) return `until ${date.toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+  const day = date.toLocaleDateString([], { weekday: 'short' });
+  return `until ${wide ? `${day} ${clock}` : day}`;
+}
+```
+In `usage`, from `const row` to the end of `lines`:
+```js
+  const wide = key.w === 2;
+  const large = wide && key.h === 2;
+  const flat = wide && key.h === 1;
+  const row = flat || windows.length > 2 && large; // name and number side by side
+  // Where not all have room, those most used show, in their usual order.
+  const room = large ? 3 : key.w * key.h;
+  const top = [...windows].sort((a, b) => b.used - a.used).slice(0, room);
+  const shown = windows.filter((w) => top.includes(w));
+  const tone = (w) => (w.used >= 90 ? 'bad' : undefined);
+  const bar = (w) => ({
+    tag: 'span', cls: 'bar', tone: tone(w), value: w.used, kids: [line('i')],
+  });
+  const lines = shown.flatMap((w) => {
+    const end = until(w.resetsAt, time, wide);
+    const name = large ? `${kind(w)}, ${end}` : kind(w);
+    return row
+      ? [{ tag: 'p', cls: 'pair', kids: [line('span', name), line('span', `${w.used}%`, tone(w))] }, bar(w)]
+      : [line('b', `${w.used}%`, tone(w)), line('p', name), bar(w),
+        !wide && key.h === 2 && { ...line('p', end), cls: 'until' }];
+  });
+```
+- `said` calls `until(w.resetsAt, time, true)`.
+- The last line: `old ? line('small', age(since)) : !flat && line('small', agent)`.
+
+**`widgets.css`,** before the comment "In a pair only the number takes the tone":
+```css
+.key[data-live="usage"][data-h="1"] .facts > b { line-height: 24px; }
+.key[data-live="usage"][data-h="1"] .facts > .bar { margin-bottom: 1px; }
+.key[data-live="usage"][data-h="2"] .facts > .pair + .bar { margin-bottom: 12px; }
+@container (max-height: 149.9px) {
+  .key[data-live="usage"] .facts > .until { display: none; }
+}
+```
+
+**Calculated,** height free against needed, with the last line:
+
+| Key | Lowest height | Free | Needed |
+|---|---|---|---|
+| 1×1 | 62 | 59 | 58 |
+| 2×1, old | 62 | 59 | 54 |
+| 1×2 without "until" | 130 | 115 | 112 |
+| 1×2 with "until" | 155 | 140 | 140 |
+| 2×2, two windows | 155 | 140 | 120 |
+| 2×2, three windows | 130 | 115 | 107 |
+
+At 360×480 a 2×2 key with two windows loses only its second bar. In Contrast there are 2 px less and the bar is 2 px higher, so there a 1×1 key may lose its bar at 62 px. Both accepted.
+
+**`talk.css`,** in place of the rule for `.talk pre`:
+```css
+.talk pre {
+  margin: var(--s2) 0;
+  padding: 0 var(--s3);
+  border-left: 2px solid var(--line);
+  font: var(--t-code);
+}
+```
+
+### 70.3 Task X8, complete
+
+It replaces 67.2 and is all that is left of item 5's code. **Nothing here waits for another ruling.**
+
+**Owns:** `web/extra/{widgets.js,widgets.css,talk.css}`, `web/phone/{app.js,app.css}`, `web/admin/{claude,codex,layout}.js`, `web/web_test.go`, `internal/httpd/admin.go`, `internal/hub/hub.go`, and the tests that name the changed text.
+**Beside:** Z1.
+
+| # | Content | Where |
+|---|---|---|
+| 1 | The usage widget as in 70.2 | `widgets.js`, `widgets.css` |
+| 2 | Code blocks as in 70.2 | `talk.css` |
+| 3 | An unknown widget shows "Reload this page", a tap reloads. Code in 67.2 | `widgets.js` |
+| 4 | "Loading" and "Close" after 0.4 s. Code in 67.2 | `app.js` |
+| 5 | The strip and the space in the profile sheet. The three rules of 67.2 | `app.css` |
+| 6 | The server's text for a plan that is out of date: "This is out of date. Show it again." After any refusal of "Turn on" the editor drops the plan, so that the button to show it is back. In the hooks' part, the usage part and on the Codex page | `admin.go`, `claude.js`, `codex.js` |
+| 7 | The label of a usage key: "Claude limits" or "Codex limits", set when it is made and when its agent changes, in one undo step with it. Keys that exist keep their label until then | `layout.js` |
+| 8 | The comment of `State()`: "a copy; the sessions' Repo and Test are shared and never changed" | `hub.go` |
+
+**Lines**
+
+| | Now | Line |
+|---|---|---|
+| First load, download | 26,163 | 26,325 |
+| `widgets.js` | 5,658 | **6,050** |
+| `widgets.css` | 2,183 | **2,400** |
+| `talk.css` | 446 | 700 |
+| Binary | 9,881,378 without others' work | 9,912,658 |
+
+For item 7 (68.8) the lines rise with it: `widgets.js` 6,550, `widgets.css` 2,600.
+
+**Checks**
+
+*Usage widget,* Chrome, with the sizes and measure of 60.1, both fonts, Matte and Contrast; one, two and three windows; normal, high, old, unknown:
+1. No text of ours cut in the middle of a word on a real phone's size, also with a 12-hour clock.
+2. The last line whole on every size. Every number shown has its name.
+3. 2×2 with three windows shows all three, upright and sideways.
+4. 5 h 20 %, week 95 %, spend 40 %: 1×2 and 2×1 show week and spend, 1×1 the week. The lamp is red.
+5. A reset today, tomorrow, in 5 days, in 6 days and 1 hour, in 20 days.
+6. Read aloud: all windows, with weekday and time.
+
+*The rest*
+
+7. A made-up kind `widget.x`: the other keys work, a tap reloads.
+8. A sheet and a request that take 1.7 s to load: "Loading" with "Close", then the content. Closing while it loads leaves nothing behind. At normal speed "Loading" never shows.
+9. The strip at 360 px with a name of 40 characters and "1 waiting, 1 failed, 3 done": the name gives way, the counts are whole. The arrow keeps its size. The same in alert mode and sideways.
+10. The profile sheet: space between the dim line and "Full screen".
+11. The conversation with `-talk hostile`: the block "Approve" doesn't look like a button.
+12. In the editor: a plan refused as out of date, and one because the file changed, in all three places: the message, and the button to show it again.
+13. A new usage widget for each agent, changing the agent, undo.
+14. `make check`; the end-to-end tests stay green, changed only where one names the old text.
+
+**As in 61.5:** what misses a measure is listed with its numbers. Stop only if the given code can't work, a check needs another file, or a call is blocked.
+
+**Screenshots for the coordinator:** the usage page in the four styles with Graphite and Paper, normal and with three high windows, upright and sideways; "Loading"; the strip with the long name; the conversation `long` and `hostile` in Matte and Paper.
+
+### 70.4 Then
+
+The coordinator accepts item 5 as in 55.10, with the common line of 66.1, and gives the user the next build. **It is the first one without the gap of 66.2 besides that of item 4.** Then Y0.
+
+### 70.5 What was checked
+
+- **Looked at:** the usage widget in Matte in all four states, and sideways, old and high.
+- **Read:** `usage` and its styles, the conversation's code and styles, `TestRule78`, all as committed.
+- **Calculated:** the heights of 70.2 from the values in the style files.
+- **Estimated, not measured:** the widths of the new texts. "until Thu" and "until 2 Jan" are shorter than "until 16:30", which fits. "Week, until Wed 15:18" with "104%" needs about 150 of 158 px. If it is cut, it is listed; the weekday and the number matter most, and both would still be seen.
+- **Not run:** none of the new code.
