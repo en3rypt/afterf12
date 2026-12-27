@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -28,6 +28,9 @@
       "codex": false
     },
     "push": {
+      "on": false
+    },
+    "input": {
       "on": false
     }
   },

@@ -187,6 +187,7 @@ func (b *builder) key(k model.Key) (fileKey, bool) {
 		Action: fileAction{
 			Type: a.Type, App: a.App, URL: a.URL, Op: a.Op, Text: lf(a.Text), Name: a.Name,
 			Mode: a.Mode, Agent: a.Agent, Script: lf(a.Script), Every: a.Every,
+			Keys: a.Keys, Enter: a.Enter,
 		},
 	}
 	switch a.Type {
@@ -230,7 +231,7 @@ func (b *builder) icon(i model.Icon) fileIcon {
 }
 
 func (b *builder) app(id string) {
-	if id == "" {
+	if id == "" || id == model.AnyApp {
 		return
 	}
 	name := b.appNames[id]

@@ -86,6 +86,15 @@ var migrations = map[int]func(map[string]any) error{
 		settings["push"] = map[string]any{"on": false}
 		return nil
 	},
+	// Version 11 added keys that type and press shortcuts. They are off.
+	10: func(doc map[string]any) error {
+		settings, ok := doc["settings"].(map[string]any)
+		if !ok {
+			return errors.New("no settings")
+		}
+		settings["input"] = map[string]any{"on": false}
+		return nil
+	},
 }
 
 // objects returns the objects in the list v. Anything else is left for the

@@ -321,7 +321,7 @@ func (d *document) firstHidden() (where, bool) {
 		for j, k := range p.keys {
 			var action object
 			if json.Unmarshal(k.fields["action"], &action) == nil &&
-				in(action, "app", "url", "text", "name", "script", "prompt") ||
+				in(action, "app", "url", "text", "name", "script", "prompt", "keys") ||
 				appIcon(k.fields["icon"]) {
 				return where{list: "keys", i: i, j: j}, true
 			}
@@ -578,7 +578,7 @@ func (r *reading) key(it item, place string) (model.Key, bool, error) {
 	out := model.Action{
 		Type: a.Type, App: a.App, URL: a.URL, Macro: a.Macro, Op: a.Op, Text: a.Text,
 		Name: a.Name, Page: a.Page, Project: a.Project, Prompt: a.Prompt, Mode: a.Mode,
-		Agent: a.Agent, Script: a.Script, Every: a.Every,
+		Agent: a.Agent, Script: a.Script, Every: a.Every, Keys: a.Keys, Enter: a.Enter,
 	}
 	// there replaces an ID of the file by its new one, and reports false for one
 	// that the file has not. An empty one is for Validate.
@@ -594,6 +594,9 @@ func (r *reading) key(it item, place string) (model.Key, bool, error) {
 	case model.ActApp:
 		_, found = r.d.apps[a.App]
 		found = found || a.App == ""
+	case model.ActInputKeys, model.ActInputText:
+		_, found = r.d.apps[a.App]
+		found = found || a.App == "" || a.App == model.AnyApp
 	case model.ActMacro:
 		found = there(&out.Macro, r.macros)
 	case model.ActClaudePrompt:
@@ -646,7 +649,7 @@ func (r *reading) icon(i fileIcon, raw json.RawMessage) model.Icon {
 
 // app notes an app that is used, by its name in the file or else by its ID.
 func (r *reading) app(id string) {
-	if id == "" {
+	if id == "" || id == model.AnyApp {
 		return
 	}
 	name := r.d.apps[id]

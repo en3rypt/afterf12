@@ -11,10 +11,12 @@ const (
 	// MayRead shows titles and names, and only over an encrypted connection. It
 	// is not part of full control.
 	MayRead = "read"
+	// MayType presses shortcuts and types stored text, only over an encrypted
+	// connection. It is not part of full control.
+	MayType = "type"
 )
 
-// actionNeeds is the right each action type needs. The reserved input types are
-// not listed, so they are unknown and refused.
+// actionNeeds is the right each action type needs.
 var actionNeeds = map[string]string{
 	ActApp:             MayKeys,
 	ActURL:             MayKeys,
@@ -33,6 +35,8 @@ var actionNeeds = map[string]string{
 	ActWidgetClock:     "",
 	ActWidgetUsage:     "",
 	ActWidgetScript:    MayMacros, // a command of the user's, like a macro's
+	ActInputKeys:       MayType,
+	ActInputText:       MayType,
 }
 
 // FullControl returns the rights of full control, in this order.
@@ -41,9 +45,9 @@ func FullControl() List[string] {
 }
 
 // Rights returns every right a phone can have, in this order: those of
-// FullControl and MayRead.
+// FullControl, MayRead and MayType.
 func Rights() List[string] {
-	return append(FullControl(), MayRead)
+	return append(FullControl(), MayRead, MayType)
 }
 
 // Allows reports whether may contains need. An empty or unknown need is never allowed.

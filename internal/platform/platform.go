@@ -85,4 +85,18 @@ type Platform interface {
 	KeepResponsive(on bool)
 	LoginItem() bool
 	SetLoginItem(on bool) error
+	// CanInput reports whether this program may send keys. It asks nobody.
+	CanInput() bool
+	// AskInput asks the system to ask the user for that permission. Only the
+	// button in the editor leads here.
+	AskInput()
+	// SendKeys presses the shortcut keys, such as "cmd+shift+p". app is the only
+	// app that may be in front; "*" and "" are any.
+	SendKeys(ctx context.Context, keys, app string) error
+	// SendText types text, and then Return if enter is true. app is the only app
+	// that may be in front, "*" for any.
+	SendText(ctx context.Context, text string, enter bool, app string) error
+	// SendMedia presses a media key. op is "media.play", "media.next" or
+	// "media.back".
+	SendMedia(op string) error
 }

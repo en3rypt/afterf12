@@ -68,5 +68,5 @@ var Symbols = []string{
 	"mic", "mic-off", "vol-down", "vol-up", "vol-mute", "lock", "run", "stop",
 	"terminal", "check", "cross", "next", "back", "link", "clip", "folder",
 	"branch", "test", "day", "meet", "plus", "grid", "ask", "warn", "phone",
-	"adjust", "clock", "volume",
+	"adjust", "clock", "volume", "keyboard", "play", "track-next", "track-back",
 }

@@ -85,9 +85,8 @@ func TestEveryActionTypeHasARight(t *testing.T) {
 		ActWidgetClock:     {"", true},
 		ActWidgetUsage:     {"", true},
 		ActWidgetScript:    {MayMacros, true},
-		// Reserved names, refused by validation and by NeedOf.
-		ActInputKeys: {"", false},
-		ActInputText: {"", false},
+		ActInputKeys:       {MayType, true},
+		ActInputText:       {MayType, true},
 	}
 
 	types := actionTypes(t)
@@ -140,10 +139,11 @@ func TestAllows(t *testing.T) {
 		{"full, approve", all, MayApprove, true},
 		{"full, sessions", all, MaySessions, true},
 		{"empty need", all, "", false},
-		{"unknown need", all, "type", false},
+		{"unknown need", all, "write", false},
+		{"full, type", all, MayType, false},
 		{"empty need in the list", List[string]{""}, "", false},
-		{"unknown need in the list", List[string]{"type"}, "type", false},
-		{"known right beside an unknown one", List[string]{"type", MayKeys}, MayKeys, true},
+		{"unknown need in the list", List[string]{"write"}, "write", false},
+		{"known right beside an unknown one", List[string]{"write", MayKeys}, MayKeys, true},
 	} {
 		if got := Allows(c.may, c.need); got != c.want {
 			t.Errorf("%s: Allows(%v, %q) = %v, want %v", c.name, c.may, c.need, got, c.want)
@@ -162,7 +162,7 @@ func TestValidMay(t *testing.T) {
 		{"one", List[string]{MayApprove}, true},
 		{"all", FullControl(), true},
 		{"all, other order", List[string]{MaySessions, MayApprove, MayMacros, MayKeys}, true},
-		{"unknown", List[string]{"type"}, false},
+		{"unknown", List[string]{"write"}, false},
 		{"unknown after a known one", List[string]{MayKeys, "write"}, false},
 		{"empty name", List[string]{""}, false},
 		{"other case", List[string]{"Keys"}, false},
@@ -199,6 +199,20 @@ func TestAccessJSONNames(t *testing.T) {
 		if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: fields %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// Typing is a right of its own: it is given on purpose, never with full control.
+func TestMayType(t *testing.T) {
+	want := []string{"keys", "macros", "approve", "sessions", "read", "type"}
+	if got := Rights(); !slices.Equal(got, want) {
+		t.Errorf("Rights() = %v, want %v", got, want)
+	}
+	if slices.Contains(FullControl(), MayType) {
+		t.Error("full control holds type")
+	}
+	if !ValidMay(Rights()) || !Allows(List[string]{MayType}, MayType) || Allows(FullControl(), MayType) {
+		t.Error("type is not a right of its own")
 	}
 }
 

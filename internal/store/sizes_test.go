@@ -224,7 +224,7 @@ func TestConfigOlderGetsSizes(t *testing.T) {
 				}
 			}
 		}
-		if c.Version != 10 || keys != before || keys == 0 {
+		if c.Version != 11 || keys != before || keys == 0 {
 			t.Fatalf("version %d: became %d with %d of %d keys", from, c.Version, keys, before)
 		}
 		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -232,7 +232,7 @@ func TestConfigOlderGetsSizes(t *testing.T) {
 		}
 		save(t, s, c)
 		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 10 || read(t, dir, configName+bakSuffix) != content {
+		if err != nil || version != 11 || read(t, dir, configName+bakSuffix) != content {
 			t.Fatalf("version %d: saved as %v, %v", from, version, err)
 		}
 	}
@@ -257,7 +257,7 @@ func TestConfigOlderWithoutKeys(t *testing.T) {
 		dir := t.TempDir()
 		write(t, dir, configName, string(data))
 		s := open(t, dir)
-		if c, _ := s.Config(); s.Fresh() || c.Version != 10 || len(c.Profiles[0].Pages[0].Keys) != 0 {
+		if c, _ := s.Config(); s.Fresh() || c.Version != 11 || len(c.Profiles[0].Pages[0].Keys) != 0 {
 			t.Errorf("%q: fresh %v, %+v", keys, s.Fresh(), c.Profiles)
 		}
 	}

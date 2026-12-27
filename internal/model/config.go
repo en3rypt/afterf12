@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 10
+	ConfigVersion = 11
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
@@ -79,7 +79,14 @@ const (
 	OpVolumeMute = "volume.mute"
 	OpMicMute    = "mic.mute"
 	OpLock       = "lock"
+	OpMediaPlay  = "media.play"
+	OpMediaNext  = "media.next"
+	OpMediaBack  = "media.back"
 )
+
+// AnyApp is the App of an input.keys or input.text action that may type whatever
+// app is in front.
+const AnyApp = "*"
 
 // Types of macro step.
 const (
@@ -141,6 +148,7 @@ type Settings struct {
 	Talk       TalkSettings   `json:"talk"`
 	Usage      UsageSettings  `json:"usage"`
 	Push       PushSettings   `json:"push"`
+	Input      InputSettings  `json:"input"`
 }
 
 // LookSettings says how the deck looks on every phone.
@@ -168,6 +176,11 @@ type UsageSettings struct {
 // PushSettings says whether phones may be notified while they are locked.
 type PushSettings struct {
 	On bool `json:"on"` // only then is anything sent outside
+}
+
+// InputSettings says whether keys may type and press shortcuts.
+type InputSettings struct {
+	On bool `json:"on"` // macOS needs its own permission as well
 }
 
 // ClaudeSettings holds the Claude options.
@@ -240,7 +253,9 @@ type Icon struct {
 
 // Action says what a key does. Type selects which other fields apply.
 type Action struct {
-	Type    string `json:"type"`
+	Type string `json:"type"`
+	// App is the app to open. For input.keys and input.text it is the only app
+	// that may be in front, AnyApp for any.
 	App     string `json:"app,omitempty"`
 	URL     string `json:"url,omitempty"`
 	Macro   string `json:"macro,omitempty"`
@@ -257,6 +272,9 @@ type Action struct {
 	// Every is how often a widget.script runs by itself, in seconds: 30, 60,
 	// 300, 900 or 3600, or 0 for only on a tap.
 	Every int `json:"every,omitempty"`
+	// Keys is the shortcut of input.keys, such as "cmd+shift+p".
+	Keys  string `json:"keys,omitempty"`
+	Enter bool   `json:"enter,omitempty"` // input.text: press Return at the end
 }
 
 // Macro is a named list of steps.

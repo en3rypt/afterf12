@@ -19,7 +19,8 @@ var decided = []struct {
 	in, out []string
 }{
 	{model.Action{},
-		[]string{"Type", "App", "URL", "Macro", "Op", "Text", "Name", "Page", "Project", "Prompt", "Mode", "Agent", "Script", "Every"},
+		[]string{"Type", "App", "URL", "Macro", "Op", "Text", "Name", "Page", "Project", "Prompt", "Mode", "Agent", "Script", "Every",
+			"Keys", "Enter"},
 		[]string{"Profile"}},
 	{model.Step{},
 		[]string{"Type", "Label", "TimeoutMs", "OnError", "App", "Wait", "Path", "URL", "Script", "Cwd", "Detach",

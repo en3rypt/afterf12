@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"deck/internal/model"
@@ -50,6 +51,10 @@ const (
 	msgSliderHeight       = "A slider is two keys high"
 	msgOneLine            = "Use one line"
 	msgTooManyScripts     = "Too many script keys"
+	msgBadShortcut        = "Not a valid shortcut"
+	msgNeedsModifier      = "A character needs cmd, alt or ctrl"
+	msgHidden             = "Holds hidden characters"
+	msgLineBreak          = "A line break presses Return. Turn on 'Press Return at the end' to allow it."
 )
 
 const (
@@ -60,6 +65,7 @@ const (
 	maxReason    = 200
 	maxScript    = 10000
 	maxClipboard = 100000
+	maxTyped     = 2000
 	maxHosts     = 10
 	maxIconText  = 3
 	maxDelayMs   = 60000
@@ -76,6 +82,14 @@ var (
 	hostLabel   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 	allDigits   = regexp.MustCompile(`^[0-9]+$`)
 )
+
+// namedKeys are the keys of a shortcut that have a name, not a character.
+var namedKeys = []string{
+	"return", "tab", "space", "delete", "forwarddelete", "escape", "left", "right", "up", "down",
+	"home", "end", "pageup", "pagedown",
+	"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10",
+	"f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20",
+}
 
 type ids map[string]bool
 
@@ -298,6 +312,44 @@ func clipboardProblem(text string) string {
 	return ""
 }
 
+// keysProblem checks a shortcut: any of cmd, shift, alt and ctrl in this order,
+// then one key, all joined by "+". The key is a named one, or a visible
+// character in lower case, which shift alone does not make a shortcut of.
+func keysProblem(keys string) string {
+	key, command := keys, false
+	for _, modifier := range []string{"cmd", "shift", "alt", "ctrl"} {
+		if rest, held := strings.CutPrefix(key, modifier+"+"); held {
+			key, command = rest, command || modifier != "shift"
+		}
+	}
+	if slices.Contains(namedKeys, key) {
+		return ""
+	}
+	r, size := utf8.DecodeRuneInString(key)
+	switch {
+	case size == 0 || size != len(key) || !utf8.ValidString(key),
+		!unicode.IsGraphic(r) || unicode.IsSpace(r) || model.HasHidden(key) || r != unicode.ToLower(r):
+		return msgBadShortcut
+	case !command:
+		return msgNeedsModifier
+	}
+	return ""
+}
+
+// typedProblem checks the text that a key types. A line break presses Return, so
+// it needs enter, which says that the key may do so. An empty text passes.
+func typedProblem(text string, enter bool) string {
+	switch {
+	case utf8.RuneCountInString(text) > maxTyped:
+		return msgTooLong
+	case model.HasHidden(text):
+		return msgHidden
+	case !enter && strings.Contains(text, "\n"):
+		return msgLineBreak
+	}
+	return ""
+}
+
 func oneOf(value string, known ...string) string {
 	if slices.Contains(known, value) {
 		return ""
@@ -313,7 +365,8 @@ func refProblem(id string, known ids) string {
 }
 
 func opProblem(op string) string {
-	return oneOf(op, model.OpVolumeUp, model.OpVolumeDown, model.OpVolumeMute, model.OpMicMute, model.OpLock)
+	return oneOf(op, model.OpVolumeUp, model.OpVolumeDown, model.OpVolumeMute, model.OpMicMute, model.OpLock,
+		model.OpMediaPlay, model.OpMediaNext, model.OpMediaBack)
 }
 
 func modeProblem(mode string) string {
@@ -568,14 +621,15 @@ func actionFields(typ string) (map[string]presence, bool) {
 		return map[string]presence{"agent": required}, true
 	case model.ActWidgetScript:
 		return map[string]presence{"project": optional, "script": required, "every": optional}, true
+	case model.ActInputKeys:
+		return map[string]presence{"keys": required, "app": optional}, true
+	case model.ActInputText:
+		return map[string]presence{"text": required, "enter": optional, "app": required}, true
 	}
 	return nil, false
 }
 
 func (v *validator) action(path string, a model.Action, pages ids) *ValidationError {
-	if a.Type == model.ActInputKeys || a.Type == model.ActInputText {
-		return invalid(path+".type", msgLater)
-	}
 	takes, known := actionFields(a.Type)
 	if !known {
 		return invalid(path+".type", msgBadAction)
@@ -595,7 +649,12 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 		{"url", a.URL != "", msgNoAddress, func() string { return urlProblem(a.URL, false) }},
 		{"macro", a.Macro != "", msgMissing, func() string { return refProblem(a.Macro, v.macros) }},
 		{"op", a.Op != "", msgMissing, func() string { return opProblem(a.Op) }},
-		{"text", a.Text != "", msgNoText, func() string { return clipboardProblem(a.Text) }},
+		{"text", a.Text != "", msgNoText, func() string {
+			if a.Type == model.ActInputText {
+				return typedProblem(a.Text, a.Enter)
+			}
+			return clipboardProblem(a.Text)
+		}},
 		{"name", a.Name != "", msgNoName, func() string { return shortcutProblem(a.Name) }},
 		{"page", a.Page != "", msgMissing, func() string { return refProblem(a.Page, pages) }},
 		{"profile", a.Profile != "", msgMissing, func() string { return refProblem(a.Profile, v.profiles) }},
@@ -615,6 +674,8 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 		}},
 		{"script", a.Script != "", msgNoScript, func() string { return scriptProblem(a.Script) }},
 		{"every", a.Every != 0, msgMissing, func() string { return everyProblem(a.Every) }},
+		{"keys", a.Keys != "", msgMissing, func() string { return keysProblem(a.Keys) }},
+		{"enter", a.Enter, msgMissing, nil},
 	}, takes)
 }
 
@@ -685,6 +746,7 @@ func stepFields(s model.Step) (map[string]presence, bool) {
 }
 
 func (v *validator) step(path string, s model.Step, hasProject bool) *ValidationError {
+	// Typing is not a step of a macro: it would need only the right for macros.
 	if s.Type == model.ActInputKeys || s.Type == model.ActInputText {
 		return invalid(path+".type", msgLater)
 	}

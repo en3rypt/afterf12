@@ -12,8 +12,8 @@ import (
 // withVersion returns c as a file of the version would hold it. Version 1 had no
 // Codex settings, versions 1 and 2 had no look, versions 1 to 3 had no Git
 // settings, the keys of versions 1 to 4 had no sizes, versions 1 to 5 had no
-// settings for conversations and usage limits, and versions 1 to 9 had no switch
-// for notifications.
+// settings for conversations and usage limits, versions 1 to 9 had no switch for
+// notifications, and versions 1 to 10 had none for typing.
 func withVersion(t *testing.T, c model.Config, version int) string {
 	t.Helper()
 	data, err := json.Marshal(c)
@@ -54,6 +54,9 @@ func withVersion(t *testing.T, c model.Config, version int) string {
 	if version < 10 {
 		delete(doc["settings"].(map[string]any), "push")
 	}
+	if version < 11 {
+		delete(doc["settings"].(map[string]any), "input")
+	}
 	data, err = json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +76,7 @@ func TestConfigVersion1(t *testing.T) {
 	write(t, dir, configName, content)
 	s := open(t, dir)
 	c, _ := s.Config()
-	if c.Version != 10 || !c.Settings.Codex.Ask {
+	if c.Version != 11 || !c.Settings.Codex.Ask {
 		t.Fatalf("version %d, ask %v", c.Version, c.Settings.Codex.Ask)
 	}
 	if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -85,7 +88,7 @@ func TestConfigVersion1(t *testing.T) {
 	}
 	save(t, s, c)
 	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 10 {
+	if err != nil || version != 11 {
 		t.Fatalf("saved version %v, %v", version, err)
 	}
 	if read(t, dir, configName+bakSuffix) != content {

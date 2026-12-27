@@ -129,8 +129,8 @@ func TestSizes(t *testing.T) {
 			Profiles sizedProfiles `json:"profiles"`
 		} `json:"config"`
 	}](t, d.admin(t, "GET", "/admin/config", nil))
-	if stored.Config.Version != 10 {
-		t.Fatalf("version %d, want 10", stored.Config.Version)
+	if stored.Config.Version != 11 {
+		t.Fatalf("version %d, want 11", stored.Config.Version)
 	}
 	want := []sizedKey{
 		{ID: "k_one", Slot: 0, W: 1, H: 1},

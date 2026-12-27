@@ -56,7 +56,7 @@ func TestGitJSONNames(t *testing.T) {
 }
 
 func TestRights(t *testing.T) {
-	want := []string{"keys", "macros", "approve", "sessions", "read"}
+	want := []string{"keys", "macros", "approve", "sessions", "read", "type"}
 	got := Rights()
 	if !slices.Equal(got, want) {
 		t.Errorf("Rights() = %v, want %v", got, want)

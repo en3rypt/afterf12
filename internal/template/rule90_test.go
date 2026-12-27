@@ -14,11 +14,10 @@ import (
 
 // What becomes of a key of each kind on import.
 const (
-	comesOn      = "on"       // it runs nothing and opens nothing
-	comesOff     = "off"      // the key has the switch
-	contentOff   = "content"  // the macro or prompt has the switch
-	comesNot     = "left out" // a template can't hold it
-	notSupported = "unknown"  // this program doesn't know it
+	comesOn    = "on"       // it runs nothing and opens nothing
+	comesOff   = "off"      // the key has the switch
+	contentOff = "content"  // the macro or prompt has the switch
+	comesNot   = "left out" // a template can't hold it
 )
 
 // keyKinds is one key of every kind. A new kind fails TestRule90 until it is
@@ -41,8 +40,8 @@ var keyKinds = map[string]struct{ becomes, action string }{
 	model.ActWidgetClock:     {comesOn, `{"type":"widget.clock"}`},
 	model.ActWidgetUsage:     {comesOn, `{"type":"widget.usage","agent":"claude"}`},
 	model.ActProfile:         {comesNot, `{"type":"profile","profile":"main"}`},
-	model.ActInputKeys:       {notSupported, `{"type":"input.keys"}`},
-	model.ActInputText:       {notSupported, `{"type":"input.text","text":"hello"}`},
+	model.ActInputKeys:       {comesOff, `{"type":"input.keys","keys":"cmd+shift+p"}`},
+	model.ActInputText:       {comesOff, `{"type":"input.text","text":"hello","app":"com.example.app"}`},
 }
 
 // stepKinds is one step of every kind. All of them are in a macro, which comes
@@ -128,7 +127,7 @@ func TestRule90(t *testing.T) {
 			text := file1(k, prompt1, macro1(`{"type":"shell","script":"make"}`))
 			parts := mustRead(t, text)
 			keys := parts.Pages[0].Keys
-			if c.becomes == comesNot || c.becomes == notSupported {
+			if c.becomes == comesNot {
 				if len(keys) != 0 || len(parts.LeftOut) != 1 {
 					t.Fatalf("keys %+v, left out %q", keys, parts.LeftOut)
 				}

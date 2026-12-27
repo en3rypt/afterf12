@@ -68,6 +68,15 @@ type PushPhone struct {
 	Error  string `json:"error"` // why the last one was not, "" for no problem
 }
 
+// InputStatus says whether keys can type and press shortcuts.
+type InputStatus struct {
+	On      bool   `json:"on"`      // the switch
+	Allowed bool   `json:"allowed"` // macOS permits it
+	Asked   bool   `json:"asked"`   // the permission was asked for since the program started
+	Pane    string `json:"pane"`    // the name in System Settings of this macOS
+	Stable  bool   `json:"stable"`  // signed with a certificate, not ad hoc
+}
+
 // PairOfferRequest asks for a pairing code and says what its phone may do.
 type PairOfferRequest struct {
 	May List[string] `json:"may"`

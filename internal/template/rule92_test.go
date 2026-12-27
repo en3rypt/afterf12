@@ -121,6 +121,14 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"a kind that is no text", oneKey(`{"type":2}`), at + "pages[0].keys[0].action.type"},
 		{"a script address", oneKey(`{"type":"url","url":"javascript:alert(1)"}`), at + "pages[0].keys[0].action.url"},
 		{"an empty text", oneKey(`{"type":"clipboard","text":""}`), at + "pages[0].keys[0].action.text"},
+		{"a shortcut without keys", oneKey(`{"type":"input.keys"}`), at + "pages[0].keys[0].action.keys"},
+		{"a shortcut that is a plain letter", oneKey(`{"type":"input.keys","keys":"p"}`), at + "pages[0].keys[0].action.keys"},
+		{"keys that are no text", oneKey(`{"type":"input.keys","keys":["cmd","p"]}`), at + "pages[0].keys[0].action.keys"},
+		{"a text that may type anywhere unsaid", oneKey(`{"type":"input.text","text":"x"}`), at + "pages[0].keys[0].action.app"},
+		{"a line break without Return", oneKey(`{"type":"input.text","text":"a\nb","app":"*"}`), at + "pages[0].keys[0].action.text"},
+		{"enter that is no truth value", oneKey(`{"type":"input.text","text":"x","app":"*","enter":1}`), at + "pages[0].keys[0].action.enter"},
+		{"a reversing character in a typed text", oneKey(`{"type":"input.text","text":"a\u202eb","app":"*"}`), hiddenIn},
+		{"a zero-width space in a shortcut", oneKey(`{"type":"input.keys","keys":"cmd+\u200b"}`), hiddenIn},
 		{"a field of another kind", oneKey(`{"type":"url","url":"https://a.b","script":"rm x"}`), at + "pages[0].keys[0].action.script"},
 		{"an interval that is none", oneKey(`{"type":"widget.script","script":"date","every":1}`), at + "pages[0].keys[0].action.every"},
 		{"an interval that is text", oneKey(`{"type":"widget.script","script":"date","every":"30"}`), at + "pages[0].keys[0].action.every"},
@@ -182,7 +190,7 @@ func TestRule92LeftOut(t *testing.T) {
 	for _, c := range []struct{ name, text string }{
 		{"a new kind of key", file1(key1(0, `{"type":"teleport","to":"mars"}`), "", "")},
 		{"a new kind with a field of another form", file1(key1(0, `{"type":"teleport","script":["a"]}`), "", "")},
-		{"a key for keystrokes", file1(key1(0, `{"type":"input.keys"}`), "", "")},
+		{"a key for the mouse", file1(key1(0, `{"type":"input.mouse"}`), "", "")},
 		{"a new field of a key", file1(keyWith(`"hold":false`, `"hold":false,"colour":"red"`), "", "")},
 		{"off on a key", file1(keyWith(`"hold":false`, `"hold":false,"off":true`), "", "")},
 		{"an ID on a key", file1(keyWith(`"hold":false`, `"hold":false,"id":"k1"`), "", "")},
@@ -306,11 +314,12 @@ func FuzzRead(f *testing.F) {
 		for _, p := range parts.Pages {
 			for _, k := range p.Keys {
 				switch k.Action.Type {
-				case model.ActApp, model.ActURL, model.ActClipboard, model.ActShortcut, model.ActClaudeNew, model.ActWidgetScript:
+				case model.ActApp, model.ActURL, model.ActClipboard, model.ActShortcut, model.ActClaudeNew, model.ActWidgetScript,
+					model.ActInputKeys, model.ActInputText:
 					if !k.Off {
 						t.Fatalf("a key that is on: %+v", k)
 					}
-				case model.ActProfile, model.ActInputKeys, model.ActInputText:
+				case model.ActProfile:
 					t.Fatalf("a key that can't be: %+v", k)
 				}
 			}

@@ -41,6 +41,7 @@ type Fake struct {
 	attention   bool
 	onMenu      func(id string)
 	loginItem   bool
+	canInput    bool
 }
 
 type owner struct {
@@ -121,7 +122,9 @@ func New() *Fake {
 			"com.googlecode.iterm2",
 		},
 		front: "com.apple.Notes",
-		audio: platform.Audio{Volume: 38, HasMic: true, HasVolume: true},
+		// Allowed, so that the program with -fake notes what it would send.
+		canInput: true,
+		audio:    platform.Audio{Volume: 38, HasMic: true, HasVolume: true},
 	}
 }
 
@@ -208,6 +211,13 @@ func (f *Fake) SetEnv(pid int, name, value string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.env[envKey{pid, name}] = value
+}
+
+// SetCanInput sets what CanInput reports.
+func (f *Fake) SetCanInput(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.canInput = on
 }
 
 // Emit delivers an event to every subscriber before returning.
@@ -571,4 +581,40 @@ func (f *Fake) SetLoginItem(on bool) error {
 		f.loginItem = on
 	}
 	return err
+}
+
+// CanInput reports what SetCanInput last set, true at first.
+func (f *Fake) CanInput() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.canInput
+}
+
+// AskInput records the request. It changes nothing.
+func (f *Fake) AskInput() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("AskInput")
+}
+
+// SendKeys records the shortcut and the app. Nothing is sent.
+func (f *Fake) SendKeys(_ context.Context, keys, app string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.record("SendKeys", keys, app)
+}
+
+// SendText records the text, whether Return would follow, and the app. Nothing
+// is typed.
+func (f *Fake) SendText(_ context.Context, text string, enter bool, app string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.record("SendText", text, enter, app)
+}
+
+// SendMedia records the media key. Nothing is sent.
+func (f *Fake) SendMedia(op string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.record("SendMedia", op)
 }

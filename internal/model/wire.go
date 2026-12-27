@@ -112,7 +112,8 @@ type PromptView struct {
 }
 
 // KeyView is the phone's view of a key. It never carries scripts, paths,
-// clipboard text or URLs.
+// clipboard text or URLs, nor the text or the app of a key that types. The Ref
+// of a key that types or presses a shortcut is empty.
 type KeyView struct {
 	ID    string   `json:"id"`
 	Slot  int      `json:"slot"`

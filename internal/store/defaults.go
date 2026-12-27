@@ -60,6 +60,7 @@ func DefaultConfig(pinned []platform.App, hasAgent bool) model.Config {
 			Talk:       model.TalkSettings{Keep: false},
 			Usage:      model.UsageSettings{Codex: false},
 			Push:       model.PushSettings{On: false},
+			Input:      model.InputSettings{On: false},
 		},
 		Projects: model.List[model.Project]{},
 		Prompts:  model.List[model.Prompt]{},

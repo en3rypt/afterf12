@@ -157,8 +157,9 @@ func TestValidateTable(t *testing.T) {
 		{"version 7", func(c *model.Config) { c.Version = 7 }, "version", unknown},
 		{"version 8", func(c *model.Config) { c.Version = 8 }, "version", unknown},
 		{"version 9", func(c *model.Config) { c.Version = 9 }, "version", unknown},
-		{"version 11", func(c *model.Config) { c.Version = 11 }, "version", unknown},
-		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 11, 1 }, "version", unknown},
+		{"version 10", func(c *model.Config) { c.Version = 10 }, "version", unknown},
+		{"version 12", func(c *model.Config) { c.Version = 12 }, "version", unknown},
+		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 12, 1 }, "version", unknown},
 
 		// any id
 		{"bad id", func(c *model.Config) { c.Projects[0].ID = "Web" }, "projects[0].id", "Not a valid ID"},
@@ -286,10 +287,9 @@ func TestValidateTable(t *testing.T) {
 
 		// types
 		{"action type", action(kStart, model.Action{Type: "open"}), actPath(kStart, "type"), "Unknown action"},
-		{"input.keys", action(kStart, model.Action{Type: model.ActInputKeys}), actPath(kStart, "type"), "Not available in this version"},
-		{"input.text", action(kStart, model.Action{Type: model.ActInputText, Text: "x"}), actPath(kStart, "type"), "Not available in this version"},
 		{"step type", only(0, model.Step{Type: "sleep"}), stepPath(0, "type"), "Unknown action"},
 		{"input step", only(0, model.Step{Type: model.ActInputKeys}), stepPath(0, "type"), "Not available in this version"},
+		{"input text step", only(0, model.Step{Type: model.ActInputText, Text: "x"}), stepPath(0, "type"), "Not available in this version"},
 
 		// fields of actions
 		{"no app", action(kStart, model.Action{Type: model.ActApp}), actPath(kStart, "app"), missing},

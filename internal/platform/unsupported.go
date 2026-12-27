@@ -3,7 +3,7 @@ package platform
 import "context"
 
 // Unsupported implements Platform. OS "", bools false, slices nil, everything else ErrUnsupported.
-// Run calls ready(noopUI{}) then waits for ctx. Subscribe, KeepResponsive do nothing.
+// Run calls ready(noopUI{}) then waits for ctx. Subscribe, KeepResponsive, AskInput do nothing.
 type Unsupported struct{}
 
 var _ Platform = Unsupported{}
@@ -92,3 +92,18 @@ func (Unsupported) LoginItem() bool { return false }
 
 // SetLoginItem returns ErrUnsupported.
 func (Unsupported) SetLoginItem(bool) error { return ErrUnsupported }
+
+// CanInput returns false.
+func (Unsupported) CanInput() bool { return false }
+
+// AskInput does nothing.
+func (Unsupported) AskInput() {}
+
+// SendKeys returns ErrUnsupported.
+func (Unsupported) SendKeys(context.Context, string, string) error { return ErrUnsupported }
+
+// SendText returns ErrUnsupported.
+func (Unsupported) SendText(context.Context, string, bool, string) error { return ErrUnsupported }
+
+// SendMedia returns ErrUnsupported.
+func (Unsupported) SendMedia(string) error { return ErrUnsupported }

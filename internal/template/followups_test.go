@@ -363,7 +363,8 @@ func TestUnknownOperations(t *testing.T) {
 		t.Errorf("%+v", parts)
 	}
 	// Every operation of the model is known.
-	for _, op := range []string{model.OpVolumeUp, model.OpVolumeDown, model.OpVolumeMute, model.OpMicMute, model.OpLock} {
+	for _, op := range []string{model.OpVolumeUp, model.OpVolumeDown, model.OpVolumeMute, model.OpMicMute, model.OpLock,
+		model.OpMediaPlay, model.OpMediaNext, model.OpMediaBack} {
 		parts := mustRead(t, file1(key1(0, `{"type":"system","op":"`+op+`"}`), "", ""))
 		if len(parts.Pages[0].Keys) != 1 {
 			t.Errorf("%s: %+v", op, parts)

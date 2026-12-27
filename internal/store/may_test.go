@@ -56,7 +56,7 @@ func wantMay(t *testing.T, s *Store, want map[string][]string) {
 		if got := s.May(d.ID); !slices.Equal(got, rights) {
 			t.Errorf("%s: May = %v, want %v", d.ID, got, rights)
 		}
-		for _, right := range append(model.Rights(), "type", "") {
+		for _, right := range append(model.Rights(), "write", "") {
 			if got, want := model.Allows(d.May, right), slices.Contains(rights, right); got != want {
 				t.Errorf("%s: allows %q = %v, want %v", d.ID, right, got, want)
 			}
@@ -73,7 +73,7 @@ func TestRule43(t *testing.T) {
 			``,
 			`,"may":null`,
 			`,"may":[]`,
-			`,"may":["type",""," keys","Keys"]`,
+			`,"may":["write",""," keys","Keys"]`,
 			`,"may":["read","keys"]`,
 		)
 		write(t, dir, devicesName, content)
@@ -92,7 +92,7 @@ func TestRule43(t *testing.T) {
 			t.Fatalf("RenameDevice: %v, %v", found, err)
 		}
 		version, may := onDisk(t, dir)
-		written := [][]string{{}, {}, {}, {"type", "", " keys", "Keys"}, {"read", "keys"}}
+		written := [][]string{{}, {}, {}, {"write", "", " keys", "Keys"}, {"read", "keys"}}
 		if version != 2 || !reflect.DeepEqual(may, written) {
 			t.Errorf("written: version %d, may %q", version, may)
 		}

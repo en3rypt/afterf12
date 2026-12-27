@@ -25,7 +25,7 @@ import (
 )
 
 // Version 9 had no notifications. It gets the switch, off, and nothing else
-// changes.
+// changes but what later versions added.
 func TestConfigVersion9(t *testing.T) {
 	old := full(t)
 	old.Settings.KeepAwake = false
@@ -41,10 +41,12 @@ func TestConfigVersion9(t *testing.T) {
 	}
 	want := generic(t, []byte(content)).(map[string]any)
 	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != "10" {
+	if fmt.Sprint(got["version"]) != "11" {
 		t.Fatalf("became version %v", got["version"])
 	}
 	want["settings"].(map[string]any)["push"] = map[string]any{"on": false}
+	// What a later step adds.
+	want["settings"].(map[string]any)["input"] = map[string]any{"on": false}
 	delete(want, "version")
 	delete(got, "version")
 	if !reflect.DeepEqual(got, want) {
@@ -63,7 +65,7 @@ func TestConfigVersion9(t *testing.T) {
 	}
 	save(t, s, c)
 	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 10 || read(t, dir, configName+bakSuffix) != content {
+	if err != nil || version != 11 || read(t, dir, configName+bakSuffix) != content {
 		t.Fatalf("saved as %v, %v", version, err)
 	}
 }
