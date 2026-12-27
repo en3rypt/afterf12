@@ -91,6 +91,12 @@
   resize: vertical;
 }
 
+/* The box of a reason grows with its text, where the browser can do that. */
+.macros .m-items textarea[rows="2"] {
+  min-height: 60px;
+  field-sizing: content;
+}
+
 .macros .m-form {
   display: flex;
   flex-direction: column;

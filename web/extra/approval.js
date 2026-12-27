@@ -167,11 +167,14 @@ export function mountApproval(root, {
     const because = item.kind === 'plan' ? 'Keep planning, with a reason' : 'Deny with a reason';
     const ask = button({ class: 'ap-why' }, { onTap: () => turn(true) }, because);
     const desk = button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer');
-    // Says that the list goes on, while it does.
-    const rest = press(el('div', { class: 'ap-more', hidden: true }), {
+    // Says that the list goes on, while it does, and covers what isn't whole.
+    let hop = 0; // from the top of the list to the first choice that isn't whole
+    const label = el('div', { class: 'ap-more' });
+    const rest = press(el('div', { class: 'ap-rest', hidden: true }, label), {
       onTap: () => {
         hush();
-        extra.scrollBy(0, extra.clientHeight - rest.offsetHeight);
+        // A choice higher than the list is read page by page.
+        extra.scrollBy(0, hop > 1 ? hop : extra.clientHeight - rest.offsetHeight);
       },
     });
     const extra = el('div', { class: 'ap-extra' });
@@ -238,16 +241,20 @@ export function mountApproval(root, {
       hush();
       fill();
     }
-    // Shows the bar while a choice lies below it. Without reasons there is none.
+    // Shows the bar while a choice lies below. It reaches up to the last whole one,
+    // but is at least 44 px high, with 8 px above. Without reasons there is none.
     function reach() {
       const bar = rest.hidden ? 0 : rest.offsetHeight + 8; // with the gap above it
       const below = extra.scrollHeight - extra.clientHeight - extra.scrollTop - bar;
       rest.hidden = !ap.hasAttribute('data-reasons') || below <= 4;
       if (rest.hidden) return;
-      const end = extra.getBoundingClientRect().bottom - rest.offsetHeight + 1;
-      const n = [...extra.querySelectorAll('button')]
-        .filter((node) => node.getBoundingClientRect().bottom > end).length;
-      rest.textContent = `${n} more ${why ? 'reason' : 'choice'}${n === 1 ? '' : 's'}`;
+      const { top, bottom } = extra.getBoundingClientRect();
+      const boxes = [...extra.querySelectorAll('button')].map((node) => node.getBoundingClientRect());
+      const ends = boxes.filter((b) => b.top >= top - 1 && b.bottom <= bottom - 51).map((b) => b.bottom);
+      rest.style.height = `${ends.length ? bottom - Math.max(...ends) : 52}px`;
+      const covered = boxes.filter((b) => b.bottom > bottom - rest.offsetHeight + 1);
+      hop = covered[0].top - top;
+      label.textContent = `${covered.length} more ${why ? 'reason' : 'choice'}${covered.length === 1 ? '' : 's'}`;
     }
     extra.addEventListener('scroll', reach, { passive: true });
 
