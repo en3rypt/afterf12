@@ -13167,3 +13167,398 @@ As in 61.5: misses go into the report. Stop only if the given code can't work, a
 - **From the research notes, not read again:** the names of the page in newer macOS versions, about 20 characters per event, the kept answer of the permission, reports on self-made certificates.
 - **Not tried, on purpose:** sending any key, asking for the permission, System Settings, any certificate.
 - **Not known:** whether this company allows it; whether media keys need the permission; whether a certificate of one's own keeps it; whether a sent shortcut reaches every app; how a loose binary started from a terminal is treated; whether sending works while the phone's page is what woke the program.
+
+---
+
+## 76. Follow-ups 41
+
+### 76.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **The reasons get the screen to themselves.** After "Deny with a reason", the body, "Deny" and "Approve" go away until the user goes back. The arrow at the top left goes back. The button "Back" is dropped. This settles A1, A3 and A6 |
+| 2 | **Sideways, before the tap:** "Deny with a reason" and "Answer at computer" stand side by side, with the "Always" rules below them. This applies only when reasons are stored |
+| 3 | **A list that goes on says so:** a bar "2 more choices" or "9 more reasons" at its lower edge. A tap scrolls |
+| 4 | An open screen takes changed reasons at once |
+| 5 | The key's list has two groups, each with its own line of text: hold to send, tap to copy |
+| 6 | The editor's reason field is a box of two rows. A line break in it becomes a blank |
+| 7 | **`internal/`, `cmd/` and `test/` don't change** |
+| 8 | Two tasks side by side: **Y4b** (phone) and **Y5b** (editor). Then item 6 is accepted |
+
+**Addition to 60.1:** the measure is for texts that must stay on one line, and for single words. A text that may wrap can take a second line. It is a miss only if a word is split or a line is clipped.
+
+### 76.2 A: the phone
+
+| Note | Ruling |
+|---|---|
+| 1 | Fixed. The arrow is deaf for 400 ms after each change, and so is every answer. A double tap on it ends on the choices |
+| 2 | Fixed by decisions 2 and 3 |
+| 3 | Fixed by decisions 1 and 3 |
+| 4 | Fixed: `update` takes `{ items, reasons }`. After "This reason no longer exists" the list renews itself through the stream. If no reason is left, the usual choices come back |
+| 5 | Fixed by decision 5 |
+| 6 | Gone, there is no such button any more |
+| 7 | Fixed: `complain` becomes `say`, which remembers the real label |
+| 8 | Wrapping is fine, see the addition to 60.1. Both hold notes get a shorter text. A reason of 200 characters takes about 3 lines sideways in the new view |
+| 9 | Accepted, and it must stay so |
+| 10 | (a), (b) and (d) accepted. (c) changes: an early release now says "Hold to send" there too |
+
+**The phone's own back gesture** still closes the whole screen, also from the reasons. The request goes on waiting. Accepted.
+
+**One more, found while reading:** a second quick tap on the bar "n more lines" can land on an option of a question, because the bar vanishes at the end. The same 400 ms guard now covers it. Nothing changes to the eye.
+
+### 76.3 `web/extra/approval.js`
+
+**1.** In `mountApproval`, after `let list = items;`:
+```js
+  let texts = reasons; // the stored reasons, as last heard
+```
+
+**2.** In `show`, beside `let guard;`:
+```js
+    let why = false; // the reasons have the screen
+```
+
+**3.** After `button`:
+```js
+    // What lies under the finger has changed: every answer is deaf for 400 ms.
+    const hush = () => {
+      clearTimeout(guard);
+      ap.dataset.guard = 'moved';
+      guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
+    };
+```
+
+**4.** `whole` leaves out what the bar covers. Its last line becomes:
+```js
+      return a.top >= b.top - 1 && a.bottom <= b.bottom - rest.offsetHeight + 1;
+```
+
+**5.** The arrow and the body's bar:
+```js
+    const back = press(el('button', { class: 'ap-back', type: 'button', 'aria-label': 'Back' }, symbol('back', 24)), {
+      enabled: () => ap.dataset.guard !== 'moved',
+      onTap: () => (why ? turn(false) : close()),
+    });
+```
+```js
+    const more = press(el('div', { class: 'ap-more', hidden: true }), {
+      onTap: () => {
+        hush();
+        body.scrollBy(0, body.clientHeight);
+      },
+    });
+```
+
+**6.** `offer`, `usual` and the old `extra` go. In their place:
+```js
+    const rules = item.truncated ? [] : item.always.map(always);
+    const because = item.kind === 'plan' ? 'Keep planning, with a reason' : 'Deny with a reason';
+    const ask = button({ class: 'ap-why' }, { onTap: () => turn(true) }, because);
+    const desk = button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer');
+    // Says that the list goes on, while it does.
+    const rest = press(el('div', { class: 'ap-more', hidden: true }), {
+      onTap: () => {
+        hush();
+        extra.scrollBy(0, extra.clientHeight - rest.offsetHeight);
+      },
+    });
+    const extra = el('div', { class: 'ap-extra' });
+    const title = el('h1', {}, item.title);
+```
+In `ap`, `el('h1', {}, item.title)` becomes `title`.
+
+**7.** Directly after `ap`:
+```js
+    // Fills the list: the usual choices, or the reasons, which get the screen.
+    const fixed = detach.length; // what comes after belongs to the shown reasons
+    function fill() {
+      const has = texts.length > 0 && !question;
+      why &&= has;
+      detach.splice(fixed).forEach((off) => off());
+      ap.toggleAttribute('data-reasons', has);
+      ap.toggleAttribute('data-why', why);
+      title.textContent = why ? because : item.title;
+      const usual = has ? [ask, desk, ...rules] : [...rules, desk];
+      extra.replaceChildren(...(why ? texts.map(({ id, text }) => button({}, {
+        onTap: () => send('Denied with your reason', 'deny', { reasonId: id }),
+      }, text)) : usual), rest);
+      extra.scrollTop = 0;
+      sync();
+      reach();
+    }
+    function turn(on) {
+      why = on;
+      hush();
+      fill();
+    }
+    // Shows the bar while a choice lies below it. Without reasons there is none.
+    function reach() {
+      const bar = rest.hidden ? 0 : rest.offsetHeight + 8; // with the gap above it
+      const below = extra.scrollHeight - extra.clientHeight - extra.scrollTop - bar;
+      rest.hidden = !ap.hasAttribute('data-reasons') || below <= 4;
+      if (rest.hidden) return;
+      const end = extra.getBoundingClientRect().bottom - rest.offsetHeight + 1;
+      const n = [...extra.querySelectorAll('button')]
+        .filter((node) => node.getBoundingClientRect().bottom > end).length;
+      rest.textContent = `${n} more ${why ? 'reason' : 'choice'}${n === 1 ? '' : 's'}`;
+    }
+    extra.addEventListener('scroll', reach, { passive: true });
+```
+
+**8.** The rest of `show`:
+```js
+    const sizes = new ResizeObserver(() => {
+      measure();
+      reach();
+    });
+```
+- Beside `me.count`: `me.refill = () => turn(why);`
+- After `root.replaceChildren(ap)`, the call `sync()` becomes `fill()`. The line that sets `guard` stays as it is.
+- After `sizes.observe(body)`: `sizes.observe(extra);`
+
+**9.** `update`:
+```js
+    update(value) {
+      const same = JSON.stringify(texts) === JSON.stringify(value.reasons);
+      list = value.items;
+      texts = value.reasons;
+      if (!view) return;
+      if (!same) view.refill();
+      // While an answer is on its way, its reply says what happened.
+      if (place() >= 0) view.count();
+      else if (!view.sending) elsewhere();
+    },
+```
+
+**Why the shown reasons are detached on each fill:** a reason changed in the editor while a finger is on it must not be sent on release. The user would be sending a text they had not read.
+
+### 76.4 `web/extra/approval.css`
+
+At the end of the file, after the landscape block, in this order:
+```css
+/* With stored reasons. The list says when it goes on. */
+.ap[data-reasons] > .ap-extra { scroll-padding-bottom: 44px; }
+.ap-extra .ap-more { position: sticky; bottom: 0; border-radius: 0; background: var(--bg); }
+@media (orientation: portrait) {
+  .ap[data-reasons] > .ap-extra { max-height: 36dvh; }
+}
+@media (orientation: landscape) {
+  .ap[data-reasons] > .ap-extra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; }
+  .ap[data-reasons] .ap-extra button { padding: var(--s2); font-size: 14px; line-height: 18px; }
+  .ap-extra :is(.ap-always, .ap-more) { grid-column: 1 / -1; }
+}
+/* The reasons have the screen until one is tapped, or the arrow. */
+.ap[data-why] { display: flex; }
+.ap[data-why] > :is(.ap-where, .ap-reason, .ap-body, .ap-more, footer) { display: none; }
+.ap[data-why] > .ap-extra { display: flex; flex: 1; margin: 0; max-height: none; }
+.ap[data-why] .ap-extra button { padding: var(--s2) var(--s3); font: var(--t-body); text-align: left; }
+```
+- `max-content` for the rows is needed. Otherwise the height limit may press rows down to 48 px and clip a text of two lines.
+- `look.css` stays as it is.
+
+**What should come out** (calculated from text widths, for the coder to measure):
+
+| View | Before the tap | Reasons |
+|---|---|---|
+| 640×360, one rule | 112 px of 144: all three whole, no bar | 3 of 3 whole; of 12, about 4 whole and the bar |
+| 480×360, one rule | 130 px of 144: all whole. "computer" needs 95 % of its room | the same |
+| 360×740, one rule | 160 px: all whole | 3 of 3; of 12, about 10 whole and the bar |
+| Two rules or more | "Deny with a reason" and "Answer at computer" whole, the bar for the rest | – |
+
+### 76.5 `panels.js`, `sheets.js`, `session.js`, `app.js`
+
+**`web/phone/panels.js`:**
+```js
+// A button that acts only after a hold.
+export function holdButton(kind, label, onHold, onEarly) {
+  return button(`${kind} hold`, label, { onHold, onEarly }, el('span', { class: 'fill' }));
+}
+```
+In `panel`:
+```js
+    later(fn, ms) {
+      const timer = setTimeout(fn, ms);
+      timers.push(timer);
+      return timer;
+    },
+```
+In place of `complain`:
+```js
+const said = new WeakMap(); // for a node with a message: its label and the timer
+
+// Shows a message in place of the label, for 3 s unless told otherwise.
+export function say(own, node, message, ms = 3000) {
+  const label = node.firstChild;
+  const { word, timer } = said.get(node) ?? { word: label.textContent };
+  clearTimeout(timer);
+  label.textContent = message;
+  said.set(node, {
+    word,
+    timer: own.later(() => {
+      label.textContent = word;
+      said.delete(node);
+    }, ms),
+  });
+}
+```
+
+**`web/extra/sheets.js`:** import `say` in place of `complain`; "Disconnect this phone" calls `say`. The chooser:
+```js
+export function mountChooser(root, {
+  sessions, send, follow, close, buzz,
+}) {
+  let busy = false;
+  const row = (session) => {
+    const run = async () => {
+      busy = true;
+      try {
+        const reply = await (session.canFollow ? follow : send)(session);
+        say(own, node, reply.message || (session.canFollow ? 'Sent' : 'Copied'));
+        own.later(close, 1200);
+      } catch (error) {
+        busy = false;
+        say(own, node, error.message);
+      }
+    };
+    const node = session.canFollow
+      ? holdButton('row', session.name, () => {
+        if (busy) return;
+        buzz('hold');
+        run();
+      }, () => {
+        if (!busy) say(own, node, 'Hold to send', 1200);
+      })
+      : button('row', session.name, { enabled: () => !busy, onTap: run });
+    node.append(el('span', { class: 'dim' }, session.project));
+    return node;
+  };
+  const note = (text) => el('p', { class: 'note' }, text);
+  const waits = sessions.filter((s) => s.canFollow);
+  const others = sessions.filter((s) => !s.canFollow);
+  const own = panel(root,
+    waits.length > 0 && [note('Hold to send. Claude starts at once.'), waits.map(row)],
+    waits.length > 0 && others.length > 0 && note('Tap to copy. Paste it in the session.'),
+    others.map(row),
+    !sessions.length && note('No sessions'));
+  return own;
+}
+```
+If no session waits, the list is as it was before item 6, without a note.
+
+**`web/extra/session.js`:** the note 'Hold a prompt to send it. Claude starts at once.' becomes 'Hold to send. Claude starts at once.' Nothing else.
+
+**`web/phone/app.js`:** after `ordered`:
+```js
+  const asked = (first) => ({ items: ordered(first), reasons: data.approvals.reasons ?? [] });
+```
+`openApproval` passes `...asked(id), act: net.act, close, now: net.now, buzz`. `arrived` calls `approval.layer.handle.update(asked(approval.first))`.
+
+### 76.6 B: the editor
+
+| Note | Ruling |
+|---|---|
+| 1 | Fixed: a box of two rows, code below |
+| 2, 3, 4 | Accepted. An emoji counting as two only makes the editor a little stricter |
+| 5 | **Changed for safety.** If the waiting hook is there and the version is too old or unknown, "On." isn't shown and the sentence says to turn it off. An older Claude may not know that this hook runs beside it, and may then wait for it |
+| 6 | **Can't happen.** The server counts every hook of ours, the waiting one too, as "installed" (`isOurs` in `internal/hookfile/hookfile.go` looks for `/hook/v1/`, which its address also holds). If only the waiting hook is left, the page says "Claude is connected" and offers "Turn off" twice. The upper one takes everything out, after which "Show what will be added" is back. No change |
+| 7, 9 | Accepted |
+| 8 | Accepted, also the sentence that shows twice after a 409 |
+| 10 | Accepted. Hooks off with the waiting hook there can't occur, see 6. The other states are covered by the server's tests |
+
+**`web/admin/macros.js`,** in `reasonItem`:
+```js
+    const box = area({ rows: 2, maxlength: 200 });
+    // A reason is one line: a break that is typed or pasted becomes a blank.
+    box.addEventListener('input', () => {
+      if (!/[\n\u2028\u2029]/.test(box.value)) return;
+      const at = box.selectionEnd;
+      box.value = box.value.replace(/[\n\u2028\u2029]/g, ' ');
+      box.setSelectionRange(at, at);
+    });
+```
+`typed(reason, 'text', 'Reason', box, …)` takes `box` in place of `line({ maxlength: 200 })`. The listener must be added before `typed` is called, so that `typed` reads the cleaned text.
+
+**`web/admin/follow.js`:**
+```js
+const TOO_OLD_ON = `${TOO_OLD} Turn it off, or Claude may wait after every answer.`;
+```
+In `render`:
+```js
+    tooOld.textContent = waits ? TOO_OLD_ON : TOO_OLD;
+    on.hidden = !waits || !known;
+```
+
+### 76.7 C and D: servers, contracts, tests
+
+**All accepted, no change.** Remarks:
+
+| Note | Remark |
+|---|---|
+| C1 | Right: the stream adds what each phone may see |
+| C2 | Right: the user sees what they sent |
+| C4 | Right. The phone offers it only with `canFollow`; whoever waits can take a prompt at any time |
+| C5 | Fine. On 404 the phone looks whether the request is still listed, and otherwise says "Answered at the computer" |
+| C7 | Prompt names are labels of keys, so they belong to the layout. **Rule 83 means the texts of prompts.** Those never leave the Mac |
+| C8 | Right, see D2 |
+| D1 | A `Message` never comes from a phone, so the broker need not refuse it with `interrupt`. The rarer line breaks U+2028 and U+2029 do no harm in a reason; the editor now turns them into blanks |
+| D2 | Right. A reason says more than "The user skipped this question". The phone doesn't offer it for questions |
+| D3, D4 | Fine |
+
+### 76.8 Tasks
+
+Both side by side, on top of `cec9e09`. The coder decides nothing. As in 61.5, whatever misses a measure goes into the report with numbers and a screenshot. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply; no real Claude or Codex session.
+
+**Y4b, phone. Owns:** `web/extra/{approval,session,sheets}.js`, `web/extra/approval.css`, `web/phone/{app,panels}.js`. Does 76.3 to 76.5.
+
+| Line | Value |
+|---|---|
+| `approval.js` | 4,500 (was 4,300) |
+| `approval.css` | 1,950 |
+| `sheets.js`, `session.js` | 1,950 and 2,234 |
+| First load, download | 26,500 (was 26,358) |
+| `web/extra` together | 28,600 |
+
+Checks in Chrome with the mock. States it can't make are mounted directly with made-up requests, as `pixonly.mjs` does:
+
+| # | Check |
+|---|---|
+| 1 | **Without reasons nothing changes:** the 12 states of A9, pixel for pixel against `6fcf092` |
+| 2 | Before the tap: 0 to 3 "Always" rules × tool, plan, Codex, truncated, in 360×640, 360×740, 390×844, 412×915, each sideways, 360×480, 480×360, 320×568. With one rule on a real phone all choices are whole and there is no bar. In every other case each choice is whole, or the bar is there with the right number |
+| 3 | The reasons with 1, 3 and 12, one of 200 characters, in the same views: the arrow in view; the bar until the end, gone at the end; every reason can be brought fully into view; no word split |
+| 4 | Two taps 100, 150 and 300 ms apart on "Deny with a reason", the arrow, a reason, both bars: at most one answer is sent, and never "Answer at computer" or "Approve". On the arrow: the choices show and the screen stays open |
+| 5 | Reasons changed, one deleted, all deleted, first one added, while the screen is open, in both views; also while a finger is on a reason: nothing is sent on release |
+| 6 | A reason that is gone on the Mac: the message shows, the buttons work again |
+| 7 | "Always" with two and three rules: a tap on one partly under the bar brings it into view; a hold on it does nothing until it is whole |
+| 8 | Body half read, reasons opened, back: "Approve" stays locked until the end was seen. Body read, then the same: it is unlocked |
+| 9 | Phone turned sideways and back in both views. Two requests one after another: the second starts with the usual choices |
+| 10 | A question has neither reasons nor the bar in the list |
+| 11 | The key's list: only waiting sessions, only others, both, none; early release, hold, error, two errors within 3 s, an error right after an early release: the name always comes back |
+| 12 | "Disconnect this phone" with an error twice within 3 s |
+| 13 | All again with `--font` set to Arial for 2 and 3. `make check` |
+
+Screenshots for the coordinator, in Matte Graphite and Matte Paper: before the tap with one and with three rules, upright (360×740) and sideways (640×360); reasons with 3 and 12, both ways; the key's list with both groups.
+
+**Y5b, editor. Owns:** `web/admin/{macros,follow}.js`. Does 76.6. `web/admin` has no line of its own; the binary stays within item 6's line of 9,963,426.
+
+| # | Check, Chrome at 960 and 1400 |
+|---|---|
+| 1 | All three examples can be read in full, without scrolling |
+| 2 | Enter, and a pasted text of three lines: blanks instead, the caret stays where it was, the saved text is the shown one. Undo and redo |
+| 3 | A text of 200 characters; an emptied stored reason; a new one: messages as before |
+| 4 | "Follow-ups" on with a version that is too old, unknown, and new enough. If the mock can't make a version, answer `GET /admin/claude` in the page's test |
+| 5 | Projects and prompts look as before. `make check` |
+
+Screenshots: the tab with the three examples, and "Follow-ups" on with a version that is too old.
+
+**Then the coordinator accepts item 6** as in 65.10, with the screenshots above in place of the older ones of the approval screen. **Next: Z0,** as in 75.13.
+
+**The hand check of 65.11, row 7, gets one sentence:** "The arrow at the top left goes back to the choices."
+
+### 76.9 What was checked
+
+- **Read in the code as built (`cec9e09`):** `approval.js` and `.css`, `session.js`, `sheets.js`, `panels.js`, `press.js`, `dom.js`, the parts of `app.js` that open and update the screen, `macros.js`, `follow.js`, `claude.js`, the hook routes in `internal/httpd/admin.go`, `internal/hookfile/hookfile.go`, `internal/claudecli/install.go`.
+- **B6:** `inspect` and `isOurs` count any command with `127.0.0.1:<port>/hook/v1/`; the waiting hook's address begins with it.
+- **Who uses `complain`:** only `sheets.js`, twice. The changed notes appear in no test.
+- **Text widths** calculated on this Mac in the system font and Arial: at 14 px "Deny with a" 75, "computer" 62, "Keep planning," 96; at 16 px both new notes under 260 of 328.
+- **Not checked:** the code of this section hasn't run, not even for its syntax. The heights in 76.4 are calculated; no browser was used. The new lines are estimates from today's sizes. That an older Claude would wait for the hook is a precaution, not something I saw.
+- I changed no file, started no agent and contacted no service.
