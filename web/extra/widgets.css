@@ -1,0 +1,192 @@
+/* Large keys, the slider and the widgets. Colours and type come from tokens.css,
+   surfaces from the look. */
+
+.key[data-h="2"] .art {
+  top: 8px;
+  bottom: 36px;
+  align-items: center;
+}
+
+.key[data-h="2"] .label {
+  -webkit-line-clamp: 3;
+}
+
+.key[data-w="2"][data-h="2"] .art img {
+  width: min(44cqmin, 100cqh - 84px);
+  height: min(44cqmin, 100cqh - 84px);
+}
+
+.key[data-w="2"][data-h="2"] .art svg {
+  width: 44px;
+  height: 44px;
+}
+
+.key[data-w="2"][data-h="2"] .art b {
+  font-size: 32px;
+  line-height: 44px;
+}
+
+.key[data-w="2"][data-h="2"] .art .count {
+  font-size: 44px;
+}
+
+.key[data-w="2"][data-h="2"]:not([data-holdable][data-press="hold"]) .label {
+  font: var(--t-button);
+  -webkit-line-clamp: 2;
+}
+
+/* The slider: the level rises from the lower edge, a lamp marks its height. */
+.key[data-live="slider"] {
+  touch-action: pan-x;
+}
+
+.key .level {
+  position: absolute;
+  right: var(--inset, 0px);
+  bottom: var(--inset, 0px);
+  left: var(--inset, 0px);
+  height: max(var(--lamp), (100% - 2 * var(--inset, 0px)) * var(--level, 0) / 100);
+  border-top: var(--lamp) solid var(--text);
+  background: var(--down);
+  transition: height var(--d-release) ease-out;
+}
+
+.key[data-drag] .level {
+  transition: none;
+}
+
+.key[data-muted] .level {
+  border-color: var(--dim);
+}
+
+.key[data-fill="well"] .level {
+  border-color: var(--faint);
+  background: none;
+}
+
+.key .num {
+  position: absolute;
+  top: 11px;
+  right: 0;
+  left: 0;
+  font: var(--t-title);
+  text-align: center;
+}
+
+.key .num[data-word] {
+  font: var(--t-small);
+}
+
+.key[data-live="slider"] .art {
+  top: 39px;
+}
+
+.key[data-w="2"][data-live="slider"] .num:not([data-word]) {
+  font-size: 28px;
+  line-height: 28px;
+}
+
+/* Widgets: a few lines of text, placed like the text of a session tile. */
+.key .facts {
+  position: absolute;
+  inset: calc(clamp(3px, 100cqh - 66px, 8px) + var(--name-y, 0px)) 3px clamp(0px, 100cqh - 66px, 7px) 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--dim);
+  font: var(--t-small);
+  text-align: left;
+}
+
+.key .facts > * {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.key .facts > b {
+  color: var(--text);
+  font: var(--t-key);
+}
+
+.key:not([data-compact], [data-w="2"]) .facts > b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.key[data-w="2"][data-h="2"] .facts > b {
+  font: var(--t-button);
+}
+
+.key .facts > small {
+  margin-top: auto;
+  font: inherit;
+}
+
+.key .facts > [data-tone="call"] { color: var(--accent); }
+.key .facts > [data-tone="busy"] { color: var(--busy); }
+.key .facts > [data-tone="ok"] { color: var(--ok); }
+.key .facts > [data-tone="bad"] { color: var(--bad); }
+
+.key[data-old] .facts > * {
+  color: var(--dim);
+}
+
+/* Sessions */
+.key[data-live="sessions"] .facts > p {
+  font: var(--t-key);
+}
+
+.key[data-live="sessions"][data-h="2"] .facts > p {
+  line-height: 24px;
+}
+
+.key[data-live="sessions"][data-h="2"] .facts > p b {
+  font: var(--t-title);
+  line-height: 24px;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="2"] .facts > p {
+  font: var(--t-body);
+  line-height: 24px;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="1"] .facts {
+  flex-direction: row;
+  align-items: center;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="1"] .facts > p {
+  flex: 1;
+  text-align: center;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="1"] .facts > p b {
+  display: block;
+  font: var(--t-title);
+}
+
+/* Clock */
+.key[data-live="clock"] .facts {
+  align-items: center;
+  justify-content: center;
+}
+
+.key[data-live="clock"] .facts > b {
+  display: block;
+  font: var(--t-title);
+  white-space: nowrap;
+}
+
+.key[data-live="clock"][data-w="2"] .facts > b {
+  font-size: 40px;
+  line-height: 44px;
+}
+
+.key[data-live="clock"][data-w="2"] .facts > p {
+  font: var(--t-key);
+}

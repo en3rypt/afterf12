@@ -293,6 +293,7 @@ function start(device) {
   });
   deck = createDeck(app, {
     press: (keyId, held) => net.act('/api/press', { keyId, held }),
+    slide: (keyId, value) => net.act('/api/slide', { keyId, value }),
     cancel: (runId) => net.act('/api/run/cancel', { runId }),
     openApproval,
     openSession,
@@ -300,6 +301,7 @@ function start(device) {
     setProfile,
     buzz,
     can,
+    now: net.now,
   });
 
   const video = document.querySelector('.awake');

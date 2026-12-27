@@ -336,6 +336,9 @@ func TestRule52(t *testing.T) {
 			on("well", "faint")                                     // --glass-well
 			on("down", "text")                                      // --glass-down
 			on(behind, "dim", "bad")                                // the bare wall
+			// The slider's level is --glass-down over the --glass of its key.
+			check("glass", "text", "down over key over "+behind,
+				get(key, "text"), get(key, "down").over(get(key, "key").over(wall)))
 		}
 
 		solidPairs("contrast", env(`[data-style="contrast"]`, `[data-style="contrast"] .key`))
@@ -390,5 +393,31 @@ func TestRule54(t *testing.T) {
 				t.Errorf("%s sets %s", rule.selector, decl[0])
 			}
 		}
+	}
+}
+
+// The slider takes up and down only, so a sideways swipe that starts on it still
+// turns the page. What a tap and a swipe do is checked in a browser.
+func TestRule67(t *testing.T) {
+	found := 0
+	for _, rule := range cssFile(t, "extra/widgets.css") {
+		for _, decl := range rule.decls {
+			if decl[0] != "touch-action" {
+				continue
+			}
+			if decl[1] == "none" {
+				t.Errorf("%s sets touch-action: none", rule.selector)
+			}
+			if !strings.Contains(rule.selector, "slider") {
+				continue
+			}
+			found++
+			if decl[1] != "pan-x" {
+				t.Errorf("%s sets touch-action: %s, want pan-x", rule.selector, decl[1])
+			}
+		}
+	}
+	if found == 0 {
+		t.Error("the slider sets no touch-action")
 	}
 }

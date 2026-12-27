@@ -29,6 +29,18 @@ function text(node, value) {
   if (node.textContent !== value) node.textContent = value;
 }
 
+const area = (slot, columns, { w = 1, h = 1 } = {}) => `${Math.floor(slot / columns) + 1} / ${(slot % columns) + 1} / span ${h} / span ${w}`;
+
+// The cells that no key covers.
+function free(keys, at, columns) {
+  const taken = new Set(keys.flatMap((k) => [0, 1, columns, columns + 1]
+    .filter((_, i) => i % 2 < k.w && i >> 1 < k.h).map((d) => k[at] + d)));
+  return Array.from({ length: 24 }, (_, i) => i).filter((i) => !taken.has(i));
+}
+
+const isLive = (key) => /^(slider|widget)\./.test(key?.kind);
+const needsWidgets = (key) => key.w > 1 || key.h > 1 || isLive(key);
+
 function draw(art) {
   if (art.app) return el('img', { src: art.app, alt: '', draggable: 'false' });
   if (art.symbol) return symbol(art.symbol);
@@ -36,7 +48,7 @@ function draw(art) {
 }
 
 export function createDeck(root, {
-  press, cancel, openApproval, openSession, openPanel, setProfile, buzz, can,
+  press, slide, cancel, openApproval, openSession, openPanel, setProfile, buzz, can, now,
 }) {
   const $ = (selector) => root.querySelector(selector);
   const strip = $('.strip');
@@ -55,6 +67,12 @@ export function createDeck(root, {
   let width = 0;
   let held = false; // a finger or the mouse button is down
   let primed = false;
+  let widgets = null; // the module, once it is there
+  let asked = false;
+  const tools = {
+    slide, openApproval, openSession, showPage, buzz, now,
+    sessionsPage: () => pages.find((p) => p.sessions)?.id,
+  };
 
   const items = () => data.approvals?.items ?? [];
   const sessionAt = (slot) => data.state.sessions.find((s) => s.slot === slot);
@@ -112,6 +130,16 @@ export function createDeck(root, {
     return true;
   }
 
+  function bringWidgets() {
+    if (widgets || asked) return;
+    asked = true;
+    import('/s/extra/widgets.js').then(async (module) => {
+      await module.ready;
+      widgets = module;
+      update(data);
+    }, () => {}); // asked for again after the next loss of the connection
+  }
+
   function handlers({ key, slot }) {
     if (!key) {
       return {
@@ -124,6 +152,7 @@ export function createDeck(root, {
         },
       };
     }
+    if (isLive(key)) return {};
     switch (key.kind) {
       case 'page': return { onTap: () => showPage(key.ref) };
       case 'profile': return { onTap: () => setProfile(key.ref) };
@@ -154,8 +183,9 @@ export function createDeck(root, {
   function makeKey(record) {
     const session = record.slot !== undefined;
     const parts = session ? ['lamp', 'fill', 'name', 'word', 'project'] : ['lamp', 'fill', 'art', 'label'];
-    const node = el('button', { class: 'key', type: 'button', 'data-id': record.key?.id },
-      parts.map((part) => el('span', { class: part })));
+    const node = el('button', {
+      class: 'key', type: 'button', 'data-id': record.key?.id, 'data-w': record.key?.w, 'data-h': record.key?.h,
+    }, parts.map((part) => el('span', { class: part })));
     sizes.observe(node);
     if (!session && !record.key) {
       // An empty slot
@@ -167,6 +197,10 @@ export function createDeck(root, {
     }
     record.node = node;
     keys.push(record);
+    if (widgets && isLive(record.key)) {
+      record.live = widgets.mountLive(node, record.key, tools);
+      return node;
+    }
     const enabled = () => data.link === 'on' && node.dataset.fill !== 'well';
     node.addEventListener('pointerdown', (e) => {
       if (e.button === 0 && enabled()) buzz('down');
@@ -216,6 +250,10 @@ export function createDeck(root, {
 
   function patch(record) {
     const { node, key, slot } = record;
+    if (record.live) {
+      record.live.update(data, can(key.need));
+      return;
+    }
     const [lampNode, , art, label] = node.children;
     if (!key) {
       const session = sessionAt(slot);
@@ -276,12 +314,13 @@ export function createDeck(root, {
     if (current && (held || document.getElementById('layers').childElementCount)) want = current;
     const count = state.sessions.length
       ? Math.max(1, Math.ceil((Math.max(...state.sessions.map((s) => s.slot)) + 1) / 24)) : 0;
-    const mark = `${want.id} ${layout.rev} ${count}`;
+    const mark = `${want.id} ${layout.rev} ${count} ${!!widgets}`;
     if (mark === built || (held && built)) return;
     const before = profile?.id === want.id ? pages[index] : null;
     built = mark;
     profile = want;
     sizes.disconnect();
+    for (const { live } of keys) live?.destroy();
     keys = [];
     pages = want.pages.flatMap((page) => (page.kind === 'sessions'
       ? Array.from({ length: count || 1 }, (_, n) => ({ id: page.id, n, sessions: true }))
@@ -292,10 +331,21 @@ export function createDeck(root, {
         section.append(el('p', { class: 'empty' }));
         return section;
       }
-      for (let i = 0; i < 24; i++) {
-        section.append(makeKey(page.sessions
-          ? { slot: page.n * 24 + i } : { key: page.keys.find((k) => k.slot === i) }));
+      if (page.sessions) {
+        for (let i = 0; i < 24; i++) section.append(makeKey({ slot: page.n * 24 + i }));
+        return section;
       }
+      // Upright and sideways are both set here, so that turning needs no script.
+      const place = (node, up, turned, key) => {
+        node.style.setProperty('--up', area(up, 4, key));
+        node.style.setProperty('--side', area(turned, 6, key));
+        return node;
+      };
+      const turned = free(page.keys, 'side', 6);
+      section.append(
+        ...page.keys.map((key) => place(makeKey({ key }), key.slot, key.side, key)),
+        ...free(page.keys, 'slot', 4).map((slot, i) => place(makeKey({}), slot, turned[i])),
+      );
       return section;
     }));
     for (const row of dots) row.replaceChildren(...pages.map(() => el('i')));
@@ -363,9 +413,11 @@ export function createDeck(root, {
   function update(next) {
     data = next;
     root.dataset.link = data.link;
+    if (data.link !== 'on') asked = false;
     if (data.layout && data.state) {
       watchRuns();
       rebuild();
+      if (data.link === 'on' && profile.pages.some((p) => p.keys.some(needsWidgets))) bringWidgets();
       keys.forEach(patch);
       const { claude } = data.state;
       const empty = !claude.installed && claude.roster !== 'ok'

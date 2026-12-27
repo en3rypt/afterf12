@@ -131,6 +131,10 @@ body {
   scroll-snap-align: start;
 }
 
+.page > .key {
+  grid-area: var(--up, auto);
+}
+
 .page .empty {
   grid-area: 1 / 1 / -1 / -1;
   place-self: center;
@@ -368,5 +372,9 @@ body {
   .page {
     grid-template: repeat(4, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
     padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  }
+
+  .page > .key {
+    grid-area: var(--side, auto);
   }
 }

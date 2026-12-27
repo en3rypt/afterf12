@@ -181,6 +181,7 @@
   --lamp-x: 2px;
   --lamp-y: clamp(0px, 100cqh - 69px, 2px);
   --name-y: 2px;
+  --inset: 2px;
   --dim: var(--text);
 }
 
