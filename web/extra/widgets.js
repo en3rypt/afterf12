@@ -52,7 +52,7 @@ function mountSlider(node, key, { slide, buzz }) {
     node.style.setProperty('--level', word ? 0 : value);
     num.toggleAttribute('data-word', !!word);
     num.textContent = word || (muted ? 'Muted' : `${value}%`);
-    const name = muted ? 'vol-mute' : 'vol-up';
+    const name = muted ? 'vol-mute' : 'volume';
     if (art.dataset.art !== name) {
       art.dataset.art = name;
       art.replaceChildren(symbol(name));
@@ -195,8 +195,7 @@ function sessions(key, data, { openApproval, openSession, showPage, sessionsPage
     ['ok', 'done', count('done')],
   ].filter(([, , n]) => n);
   if (!counts.length && count('idle')) counts.push([undefined, 'idle', count('idle')]);
-  const lines = counts.slice(0, key.w * key.h === 1 ? 3 : 4)
-    .map(([tone, word, n]) => line('p', ` ${word}`, tone, n));
+  const lines = counts.map(([tone, word, n]) => line('p', ` ${word}`, tone, n));
   return {
     lines: [...(lines.length ? lines : [line('p', 'No sessions')]), key.h === 2 && line('small', key.label)],
     lamp: counts[0]?.[0],
@@ -213,46 +212,62 @@ function sessions(key, data, { openApproval, openSession, showPage, sessionsPage
 }
 
 function age(ms) {
-  const min = Math.floor(Math.max(ms, 0) / 60000);
+  const min = Math.floor(ms / 60000);
+  if (min < 1) return 'just now';
   return min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`;
 }
 
+const OPS = {
+  merge: 'Merging', rebase: 'Rebasing', 'cherry-pick': 'Cherry-pick', revert: 'Reverting', bisect: 'Bisecting',
+};
+
+// The state of the checks. On a narrow key the note tells of failed ones.
+function checks({ passed, failed, running }, wide) {
+  const all = passed + failed + running;
+  const noun = all === 1 ? 'check' : 'checks';
+  if (!all) return null;
+  if (failed) return wide && line('p', `${failed} of ${all} ${noun} failed`, 'bad');
+  if (running) return line('p', wide ? `${running} of ${all} ${noun} running` : 'Checking', 'busy');
+  return line('p', wide ? `${all} ${noun} passed` : 'Checks OK', 'ok');
+}
+
 function git(key, data, { openSession, now }) {
-  const session = first(data.state.sessions).find((s) => s.repo && (!key.ref || s.in === key.ref));
-  const repo = session?.repo;
   // A first try that failed has left no values.
-  if (!repo || (repo.failed && !repo.at)) {
+  const session = first(data.state.sessions).find((s) => s.repo && (s.repo.at || !s.repo.failed)
+    && (!key.ref || s.in === key.ref));
+  if (!session) {
     return { lines: [line('p', 'No Git status'), key.ref && line('small', key.ref)] };
   }
+  const { repo, note } = session;
   const {
-    op, conflicts, changed, untracked, ahead, behind, pr,
+    branch, op, conflicts, changed, untracked, ahead, behind, upstream, pr,
   } = repo;
-  const { note } = session;
-  let files = some(changed, 'changed') || some(untracked, 'untracked') || 'No changes';
-  if (conflicts) {
-    // The note already says so on the smallest key.
-    files = !(key.w * key.h === 1 && note === 'Conflicts') && `${conflicts} conflict${conflicts > 1 ? 's' : ''}`;
-  }
-  // How many lines fit between the branch and the project.
-  let room = key.w;
-  if (key.h === 2) room = key.w === 2 ? 6 : 4;
+  const wide = key.w === 2;
+  const ran = ['open', 'draft'].includes(pr?.state) && checks(pr, wide);
+  // The number says more than the note, where there is room for it.
+  const instead = note === 'Checks failed' && wide && ran;
+  const files = some(changed, 'changed') || some(untracked, 'untracked') || (!conflicts && 'No changes');
+  const apart = [some(ahead, 'ahead'), some(behind, 'behind')];
+  let remote = wide ? [list(...apart)] : apart;
+  if (!upstream) remote = [branch && 'No upstream'];
   const lines = [
-    note && line('p', note, 'bad'),
-    op && line('p', `${op[0].toUpperCase()}${op.slice(1)} in progress`),
+    conflicts ? line('p', `${conflicts} conflict${conflicts > 1 ? 's' : ''}`, 'bad')
+      : instead || (note && line('p', note, 'bad')),
+    op && line('p', OPS[op]),
     files && line('p', files),
-    line('p', repo.upstream ? list(some(ahead, 'ahead'), some(behind, 'behind')) : 'No upstream'),
-    pr && line('p', `PR ${pr.number}, ${pr.state}`),
-    pr && line('p', list(some(pr.passed, 'passed'), some(pr.failed, 'failed'), some(pr.running, 'running'))),
-  ].filter((l) => l && l.text).slice(0, room);
+    ...remote.map((text) => text && line('p', text)),
+    pr && line('p', wide ? `PR ${pr.number}, ${pr.state}` : `#${pr.number} ${pr.state}`),
+    (conflicts || !instead) && ran,
+  ];
   const since = now() - repo.at;
   const old = repo.failed || since > 600000;
   return {
     lines: [
-      line('b', repo.branch || `At ${repo.commit}`),
+      line('b', branch || `At ${repo.commit}`),
       ...lines,
       line('small', old ? age(since) : key.ref || session.project),
     ],
-    lamp: note && 'bad',
+    lamp: (note || conflicts > 0) && 'bad',
     old,
     tap: () => openSession(session.id),
   };
@@ -319,7 +334,9 @@ function mountWidget(node, key, name, tools) {
     facts.replaceChildren(...lines.map(({
       tag, text, tone, n,
     }) => el(tag, { 'data-tone': tone }, n && el('b', {}, n), text)));
-    node.setAttribute('aria-label', `${key.label}: ${[...facts.children].map((c) => c.textContent).join(', ')}`);
+    // Read aloud are all lines, also those that the size hides, and the label only once.
+    const said = lines.map((l) => `${l.n ?? ''}${l.text}`).filter((t, i) => lines[i].tag !== 'small' || t !== key.label);
+    node.setAttribute('aria-label', `${key.label}: ${said.join(', ')}`);
   }
 
   const enabled = () => data?.link === 'on';
