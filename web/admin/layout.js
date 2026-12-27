@@ -1718,15 +1718,22 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const asked = takeWanted();
   if (asked) showOff(asked);
 
+  // The names of the apps make the rows higher, so the one asked for is shown
+  // again, unless the user has gone on meanwhile.
+  function ready() {
+    render();
+    if (asked && selection?.type === 'off' && document.activeElement?.dataset.focus === `off:${asked}`) showOff(asked);
+  }
+
   api.get('/admin/apps').then((list) => {
     if (!alive) return;
     apps = list;
-    render();
+    ready();
   }, (err) => {
     if (!alive) return;
     apps = [];
     appsError = err.message;
-    render();
+    ready();
   });
 
   return {
