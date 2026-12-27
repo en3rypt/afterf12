@@ -15791,3 +15791,279 @@ The coders decide nothing. As in 61.5, misses go into the report. **Stop only if
 - **That no callback comes back into the broker** I followed by reading, through the table, the hub, the watchers and the menu. Check 4 of AA2d is there to show it.
 - **Not checked:** none of this code has run.
 - I changed no file, started no agent and contacted no service.
+
+
+---
+
+## 91. Follow-ups 51
+
+### 91.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **The errors move to `internal/platform`,** where those of the other calls are. All of them have one type whose text is the one for the key |
+| 2 | **The platform itself checks switch and permission,** the real one before every piece, the fake one before it notes. So there is one place for keys and for macro steps |
+| 3 | The end-to-end test reads a **file that only `-fake` writes** |
+| 4 | A new platform call, `InputInfo`, says the name in System Settings, whether the signature lasts, and whether the program was started as an app |
+| 5 | **Media keys are checked for switch and permission only.** Pausing music on a locked Mac is harmless and useful |
+| 6 | A sheet that is opened anew can no longer overtake "Turn off" (D2) |
+
+**AB0b** (contracts, small) comes first; **AB2 starts when it is in.** AA3d (phone) at any time.
+
+### 91.2 Task AB0b: contracts
+
+**Owns:** `internal/platform/*`, `internal/osx/input/*`, `internal/model/admin.go`, `internal/template/read.go` and their tests.
+
+**1. New `internal/platform/input.go`:**
+```go
+package platform
+
+// InputError says why a key was not sent, or not all of it. Its text is the one
+// for the key and holds nothing of what was to be sent.
+type InputError string
+
+func (e InputError) Error() string { return string(e) }
+
+const (
+	ErrInputNotAllowed InputError = "Not allowed on this Mac" // the switch or the permission
+	ErrInputPassword   InputError = "A password field is active"
+	ErrInputLocked     InputError = "The Mac is locked"
+	ErrInputHeld       InputError = "A key is held on the Mac"
+	ErrInputStopped    InputError = "Stopped. Another app came forward"
+	ErrInputNoKey      InputError = "Not on this keyboard"
+	ErrInputBusy       InputError = "Still typing"
+	ErrInputFailed     InputError = "Couldn't send it"
+	// The configuration refuses these before.
+	ErrInputKeys  InputError = "Not a shortcut"
+	ErrInputText  InputError = "Not a text that can be typed"
+	ErrInputApp   InputError = "Choose where it may type"
+	ErrInputMedia InputError = "Not a media key"
+)
+
+// OnlyIn means that another app is in front than the one the key names.
+func OnlyIn(name string) InputError { return InputError("Only in " + name) }
+
+// InputInfo is what the editor tells about the permission to send keys.
+type InputInfo struct {
+	Pane   string // the name in System Settings of this macOS, "" if there is none
+	Stable bool   // signed with a certificate, so that a new build keeps the permission
+	App    bool   // started as an app, not from a terminal
+}
+```
+A stored text with a line break and without `enter` gives `ErrInputText`; the store has said the long sentence before.
+
+**2. `platform.go`:** `InputInfo() InputInfo`, "It asks nobody." The comment of the three `Send…` gets: "Without the switch given to the platform, or without the permission, they send nothing and return ErrInputNotAllowed." `Unsupported` returns the empty value.
+
+**3. The fake:**
+
+| Function | Does |
+|---|---|
+| `SetInputOn(on func() bool)` | The switch. Without it, it counts as on |
+| `SetInputInfo(InputInfo)` | At first `{"Accessibility", true, true}` |
+| `NoteInput(w io.Writer)` | From then on writes one JSON object and a line break for each call |
+
+`SendKeys`, `SendText` and `SendMedia` check in this order, then `Fail`, then record and write: switch and `canInput` → `ErrInputNotAllowed`; for keys and text, `app` neither `""` nor `"*"` nor the front app → `OnlyIn` with the name of the app among those the fake has, else its ID. What is refused is neither recorded nor written.
+```
+{"keys":"cmd+shift+p","app":"*"}
+{"text":"a\nb","enter":true,"app":"com.apple.TextEdit"}
+{"media":"media.play"}
+{"ask":true}
+```
+
+**4. `internal/osx/input`:**
+- `errors.go` goes. The package returns the errors of `platform`; `onlyIn` returns `platform.OnlyIn(name)`.
+- Its own copy of the check for hidden characters goes: `CheckText` calls `model.HasHidden`. `AnyApp` and the three media names are those of `model`.
+- `Media` no longer calls `check`. It looks at `On` and `Allowed` only:
+```go
+	if s.o.On == nil || !s.o.On() || !s.o.Allowed() {
+		return platform.ErrInputNotAllowed
+	}
+```
+- `mainWait` in `input_darwin.m`: 3 seconds. A press has 8 in all.
+- New `info_darwin.go`, with C in the present files:
+```go
+// Info is what the editor tells about the permission. It asks nobody.
+func Info() platform.InputInfo
+```
+
+| Field | How |
+|---|---|
+| `Pane` | `syscall.Sysctl("kern.osproductversion")`: below 27 "Accessibility"; 27.0 to 27.2 "Device Control and Data Access"; from 27.3 "System & App Protection Override"; not readable: "Accessibility" |
+| `Stable` | `SecCodeCopySelf`, `SecCodeCopyStaticCode`, `SecCodeCopyDesignatedRequirement`, `SecRequirementCopyString`: the text is there and doesn't hold `cdhash`. Any failure: false. Read once and kept |
+| `App` | `os.Executable()` lies in `….app/Contents/MacOS/`, and `os.Getppid()` is 1. Read once at the first call |
+
+On other systems it returns the empty value. The four calls only read the program's own signature; they need no keychain. They are added to the list of 75.2, with `TISGetInputSourceProperty` and `LMGetKbdType` (B1).
+
+**5. `model.InputStatus`** gets `App bool` with the name `json:"app"`: "started as an app, not from a terminal".
+
+**6. `internal/template/read.go`:** a text key that presses Return is held, as a command is:
+```go
+		Hold: k.Hold || a.Type == model.ActMacro && r.commands[out.Macro] || a.Type == model.ActInputText && a.Enter,
+```
+
+| Check | |
+|---|---|
+| 1 | Rules 102, 103 and 105 as before, but media: sent with a locked Mac, a password field and held keys; not without switch or permission |
+| 2 | The fake: each refusal, the file line for line, nothing written for a refusal |
+| 3 | `Info` on this Mac: "Accessibility"; `Stable` false for the test program; `App` false. The mapping of versions as a table: 26.7.3, 27.0, 27.2.1, 27.3, 28.0, empty |
+| 4 | `nm`: no function beyond 75.2 with the additions |
+| 5 | A template with a text key with and without Return: held, not held. `go vet` and the tests of the four packages; the whole program still doesn't build |
+
+### 91.3 Additions to 75.10 for AB2
+
+It also owns `internal/macro/steps.go` (`ErrorText`).
+
+**1. The switch.** `native.New(dataDir string, inputOn func() bool)`, also for Windows. In `run.go`:
+- `a.inputOn atomic.Bool`; `followSwitches` stores `set.Input.On`; it is set once from the stored configuration before the platform is made.
+- `native.New(dataDir, a.inputOn.Load)`; for the fake `SetInputOn(a.inputOn.Load)`.
+- `native_darwin.go` makes one `input.New(input.Options{On: inputOn, Front: …, Name: …})`. `Front` is `apps.Front`. `Name` looks among the running apps, then the installed ones. `AskInput` is `input.Ask`, `CanInput` is `input.Allowed`, `InputInfo` is `input.Info`.
+
+**2. A press.** In `actions.Press`:
+```go
+	case model.ActInputKeys:
+		err = private(a.d.Platform.SendKeys(ctx, act.Keys, act.App))
+	case model.ActInputText:
+		err = private(a.d.Platform.SendText(ctx, act.Text, act.Enter, act.App))
+```
+- `actions` doesn't look at the switch itself.
+- **Quitting:** the request's context doesn't end with the program. `Deps` gets `Ctx context.Context` (nil: never ends), and `Press` begins with
+```go
+	if a.d.Ctx != nil {
+		defer context.AfterFunc(a.d.Ctx, cancel)()
+	}
+```
+  directly after its own `cancel`. The program passes `a.ctx`.
+- `macro.ErrorText` begins with:
+```go
+	var input platform.InputError
+	if errors.As(err, &input) {
+		return input.Error()
+	}
+```
+  Keys and macro steps then say the same.
+
+**3. Media.** `macro.System`: `case model.OpMediaPlay, model.OpMediaNext, model.OpMediaBack: return p.SendMedia(op)` before the sound is read. Their automatic symbols: `play`, `track-next`, `track-back`.
+
+**4. The right `type` over a plain connection.** `api` in `phone.go`:
+```go
+	by := caller{device: device, may: p.d.Store.May(device)}
+	// Typing needs an encrypted connection, so elsewhere the phone lacks the right.
+	if !secret && model.Allows(by.may, model.MayType) {
+		by.may, by.plain = without(by.may, model.MayType), true
+	}
+```
+`caller` gets `plain bool`: "it has the right to type, but the connection is not encrypted". `without` returns a copy. The hello is told the same rights. In `press`: if the error is `actions.ErrForbidden`, `by.plain` is true and the key needs `type`, the answer is 403 "Needs an encrypted connection". For this `Actions` gets `Need(keyID string) string`, the right a stored key needs, "" for none.
+
+**5. The picture of a shortcut** (`iconView`, automatic): its signs as `Text`, if they are at most 4 characters, else the symbol `keyboard`. A text key: `keyboard`.
+
+| Key | Sign | Key | Sign |
+|---|---|---|---|
+| cmd shift alt ctrl | ⌘ ⇧ ⌥ ⌃ | left right up down | ← → ↑ ↓ |
+| return | ↩ | home end | ↖ ↘ |
+| tab | ⇥ | pageup pagedown | ⇞ ⇟ |
+| space | ␣ | f1 to f20 | F1 to F20 |
+| delete, forwarddelete | ⌫ ⌦ | a character | in upper case |
+| escape | ⎋ | | |
+
+**Rule 104 is made exact:** the phone gets these signs as a picture, never the stored form, the text or the app's ID. An app's name reaches it only in "Only in …".
+
+**6. The editor's port**
+
+| Request | Answer |
+|---|---|
+| `GET /admin/input` | `InputStatus`: `On` from the configuration, `Allowed` from `CanInput`, `Asked` since the start, the rest from `InputInfo` |
+| `POST /admin/input/ask` | With the switch off 409 `conflict`: "Turn this on first". Else `AskInput`, `Asked` becomes true, and the answer is the new `InputStatus`. **The only place that calls it** |
+
+**7. The file for the tests.** Flag `-input-file <path>`, only with `-fake`: "write what would be sent to this file, one JSON object per line". It is opened for appending, 0600, and given to `NoteInput`. Without `-fake`: "-input-file needs -fake".
+
+**8. `run.go`:** `a.poller.refresh()` with its comment moves before the line that starts `a.poller.run` (90.3).
+
+**9. The mock:** `-input off|no|asked|ok|adhoc|terminal`. `terminal` gives `app` false. A press answers as the real program would; `no`, `asked` and `terminal` say "Not allowed on this Mac".
+
+**Further checks for AB2**
+
+| # | Check |
+|---|---|
+| 1 | Rule 101: switch × permission × right × encrypted, for a shortcut, a text, a media key, and a media step of a macro. Only the full row sends; each other says its text |
+| 2 | Rule 100: `CGRequestPostEventAccess` stands in one C function, `input.Ask` is named only in `internal/native`, `AskInput` only in the route |
+| 3 | The switch is turned off while a text is typed (a stand-in `Sender`): it stops before the next piece |
+| 4 | The program quits while a text is typed: the same |
+| 5 | Rule 104: a marked text, shortcut and app ID are in no event to a phone, no answer and no log line, also after an error |
+| 6 | With `-fake` and without `-input-file` nothing is written anywhere |
+| 7 | At the start with a phone signed up for notifications the roster is read once |
+| 8 | The tests that name the old state, as listed by AB0 |
+
+### 91.4 Additions for AB3 and AB4
+
+**AB3**
+
+| # | Addition |
+|---|---|
+| 1 | **Order of the texts in "Keyboard"** while the box is ticked: `app` false → only "Open %NAME% as an app for this, not from a terminal."; else as in 75.5. The name in the sentence is `pane` |
+| 2 | While the box is ticked, `allowed` is false and the page is visible, the state is read every 5 s, and at once when the page becomes visible |
+| 3 | "Ask macOS" sends `/admin/input/ask` and shows its answer. The button stays, but nothing asks by itself |
+| 4 | Media keys show the dim line "Not usable yet. See Settings, 'Keyboard'." too |
+| 5 | In `read()` of `phones.js`, `clearTimeout(timer); timer = 0;` stands once more directly after `taken = mine;` (90.3) |
+| 6 | **Pictures on the phone:** the widest of four signs, "⌘⇧⌥⌃" and "⌘F12", at 360×740, 360×480 and sideways, in the four styles. If they don't fit, list it |
+
+**AB4,** `TestInput`: started with `-fake -input-file <file in the test's folder>`. After each press the file is compared as a whole.
+
+| Case | Line in the file |
+|---|---|
+| Over TLS with `type`: a text of 60 characters with an accent, an emoji and a line break, `enter` | Exactly this text |
+| A shortcut; a media key over plain Wi-Fi with `keys` only | One line each |
+| A macro with a media step | One line |
+| Over plain Wi-Fi; without the right; switch off; key switched off; only in another app | None. The answers: "Needs an encrypted connection", "Not allowed on this phone", "Not allowed on this Mac", "Turn this on in the editor first", "Only in …" |
+| At the end | The file has no `ask`; neither text nor shortcut is in the log or in any event |
+
+### 91.5 B, C and D
+
+| Note | Ruling |
+|---|---|
+| B1 | Confirmed, both calls belong to reading the layout |
+| B2 | Yes, it calls `model` (91.2) |
+| B3, B4 | Confirmed. For media keys see decision 5 |
+| B5 | Confirmed |
+| B6 | Confirmed. The wait becomes 3 s |
+| B7 | Confirmed, but for "Couldn't send it" |
+| B8 | Accepted. 16 KB are a fair price for a guard that can't be forgotten |
+| C1, C2 | Confirmed |
+| C3 | See 91.3 |
+| C4 | The first is confirmed. **Hold on import is set** (91.2). The store doesn't force it: the user may untick it in the editor |
+| C5 | Confirmed |
+| C6 | Changed in 91.2 |
+| C7, C8 | Good |
+| D1 | Accepted. New line for `push.js`: 2,400 |
+| **D2** | **Changed,** below |
+| **D3** | **Changed:** the Mac is told in any case. Its registration is then gone, so nothing comes any more, whatever the browser says |
+
+**Task AA3d, `web/extra/push.js`:**
+- `let working = false;` moves out of `mountPush` to the top of the file: "// one step at a time, also after the sheet was closed and opened again". The rest of its uses stay.
+- In `off`: `await forget().catch(() => {});`
+
+| # | Check |
+|---|---|
+| 1 | "off" held back, the sheet closed and opened, "Turn on" tapped: nothing happens; after the answer it works, and one registration is there |
+| 2 | Ending the browser's registration fails: the Mac is told, the sheet says "Off" without an error |
+| 3 | The checks of AA3c again |
+
+### 91.6 Order
+
+| Step | Task | |
+|---|---|---|
+| 1 | AB0b | Alone on its files. AA2d and AA3d beside it |
+| 2 | AB2 | Needs AB0b and AA2d |
+| 3 | AB3, AB4 | Side by side |
+| 4 | Acceptance of item 10 as in 75.10 | |
+
+The coders decide nothing. As in 61.5, misses go into the report. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. **The standing rule stays: nobody sends a key, asks for the permission or opens System Settings.** No line changes but that of `push.js`.
+
+**For the hand check of 75.11:** row 3 gets "Lock the Mac and tap it again: it still works, or note what happens." One more row: "Look at the shortcut key on the phone: are its signs shown, or empty boxes?" Whether Android's fonts hold all of them isn't known. If not, the user can choose the symbol `keyboard` or a text.
+
+### 91.7 What was checked
+
+- **Read at `817a2bd`:** all of `internal/osx/input` but its tests, the changes of AB0 in `internal/platform` and `internal/model`, `internal/native`, `macro/system.go` and `ErrorText`, `Press`, `iconView` and `permit` in `internal/actions`, how a phone's request gets its rights, `followSwitches`, the build script, `push.js`.
+- **In this Mac's SDK:** the four calls for the program's own signature, in `SecCode.h` and `SecRequirement.h`. **On this Mac:** the version is readable without a program (26.7.3); the present app's requirement is a checksum.
+- **A gap closed:** a press runs with a context that doesn't end with the program, so "stops when quitting" of 75.4 would not have held.
+- **Not checked:** none of this code has run. That a program opened from the Finder has parent 1 is how macOS usually does it; I didn't start one to see. The names of the page in macOS 27 come from the research notes.
+- I sent no key, asked for no permission, changed no file, started no agent and contacted no service.
