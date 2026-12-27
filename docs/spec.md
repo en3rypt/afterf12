@@ -13603,3 +13603,238 @@ Rules 79 to 83 each have their numbered test (`internal/httpd`, `internal/follow
 The copy for the user's hand check (65.11, with the sentence of 76.8) is `bin/deck-follow`.
 
 **Nothing here was tried with a real Claude or Codex, or on a real phone.** Whether a hook on `Stop` that waits really wakes an idle Claude session, what the terminal shows meanwhile, what Esc does, and whether Claude acts on the text or only shows it, is step 1 of the hand check (65.2, 65.13). If it fails, the waiting hook is turned off; reasons and copying are not affected.
+
+---
+
+## 78. Follow-ups 42
+
+### 78.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | Y4c's `align-self: stretch` is **right and stays** |
+| 2 | **The bar covers what isn't whole.** It grows from the last whole choice to the lower edge, and looks like the body's "n more lines". No half choice and no strip shows while the list rests at its start or after a tap on the bar |
+| 3 | A tap on the bar brings the first choice that wasn't whole to the top |
+| 4 | On low upright screens the two main choices stand side by side, as they do sideways |
+| 5 | The editor's reason box grows with its text, in browsers that can do it |
+| 6 | **Found while reading, important for item 9:** without a connected phone, Claude's list of sessions isn't read at all. Notifications would then rest on hooks alone. AA2 changes that (78.5) |
+| 7 | The watcher's look once a second goes. The program tells it when a deck opens or closes |
+
+**Two small tasks, now:** **Y4d** (phone, one line in the editor) and **AA1b** (`internal/push`). They may run side by side and beside Z0 and Z2.
+
+### 78.2 A and B: the approval screen
+
+| Note | Ruling |
+|---|---|
+| A1 | Confirmed. The line moves into the rule above it, see 78.3 |
+| A2 | Accepted. New line for `approval.js`: 4,800 |
+| B1 | Fixed by decision 2 |
+| B2 | Fixed: a rule is either whole or under the bar, except in the middle of scrolling by finger. There, the present behaviour stays |
+| B3 | Fixed by decision 3 |
+| B4 | Fixed by decision 2 |
+| B5, 360×480 | Fixed by decision 4: the pair needs 52 px in place of 104 |
+| B5, 480×360 | Fine: 148 of 152 px fit. With more rules the pair stays whole and the bar takes the rest |
+| B6 | Accepted, thank you |
+
+**What it costs:** when only a small part of a choice would fit, the bar is up to about 100 px high. While a finger scrolls, a choice appears at the lower edge only once it is whole. Both are better than half a rule.
+
+### 78.3 Code
+
+**`web/extra/approval.js`**
+
+**1.** `rest` becomes:
+```js
+    // Says that the list goes on, while it does, and covers what isn't whole.
+    let hop = 0; // from the top of the list to the first choice that isn't whole
+    const label = el('div', { class: 'ap-more' });
+    const rest = press(el('div', { class: 'ap-rest', hidden: true }, label), {
+      onTap: () => {
+        hush();
+        // A choice higher than the list is read page by page.
+        extra.scrollBy(0, hop > 1 ? hop : extra.clientHeight - rest.offsetHeight);
+      },
+    });
+```
+Further down, inside `if (!item.truncated && …)`, there is another `const label`. It lies in its own block and stays as it is.
+
+**2.** `reach` becomes:
+```js
+    // Shows the bar while a choice lies below. It reaches up to the last whole one,
+    // but is at least 44 px high, with 8 px above. Without reasons there is none.
+    function reach() {
+      const bar = rest.hidden ? 0 : rest.offsetHeight + 8; // with the gap above it
+      const below = extra.scrollHeight - extra.clientHeight - extra.scrollTop - bar;
+      rest.hidden = !ap.hasAttribute('data-reasons') || below <= 4;
+      if (rest.hidden) return;
+      const { top, bottom } = extra.getBoundingClientRect();
+      const boxes = [...extra.querySelectorAll('button')].map((node) => node.getBoundingClientRect());
+      const ends = boxes.filter((b) => b.top >= top - 1 && b.bottom <= bottom - 51).map((b) => b.bottom);
+      rest.style.height = `${ends.length ? bottom - Math.max(...ends) : 52}px`;
+      const covered = boxes.filter((b) => b.bottom > bottom - rest.offsetHeight + 1);
+      hop = covered[0].top - top;
+      label.textContent = `${covered.length} more ${why ? 'reason' : 'choice'}${covered.length === 1 ? '' : 's'}`;
+    }
+```
+`covered` is never empty: more than 4 px lie below, so the last button ends under the edge. `whole`, `fill`, `turn` and the rest stay as they are.
+
+**`web/extra/approval.css`:** everything from `/* With stored reasons.` to the end of the file becomes:
+```css
+/* With stored reasons. The list says when it goes on. */
+.ap[data-reasons] > .ap-extra { scroll-padding-bottom: 52px; }
+.ap-rest { position: sticky; bottom: 0; flex: none; padding-top: var(--s2); background: var(--bg); }
+.ap-rest .ap-more { display: grid; place-content: center; height: 100%; }
+@media (orientation: portrait) {
+  .ap[data-reasons] > .ap-extra { max-height: 36dvh; }
+}
+/* Where height is short, the two main choices stand side by side. */
+@media (orientation: landscape), (max-height: 560px) {
+  .ap[data-reasons] > .ap-extra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; }
+  .ap[data-reasons] .ap-extra button { padding: var(--s2); font-size: 14px; line-height: 18px; }
+  .ap-extra :is(.ap-always, .ap-rest) { grid-column: 1 / -1; }
+}
+/* The reasons have the screen until one is tapped, or the arrow. */
+.ap[data-why] { display: flex; }
+.ap[data-why] > :is(.ap-where, .ap-reason, .ap-body, .ap-more, footer) { display: none; }
+.ap[data-why] > .ap-extra { display: flex; flex: 1; align-self: stretch; margin: 0; max-height: none; }
+.ap[data-why] .ap-extra button { padding: var(--s2) var(--s3); font: var(--t-body); text-align: left; }
+```
+
+**`web/admin/macros.css`,** after the rule for `textarea`:
+```css
+/* The box of a reason grows with its text, where the browser can do that. */
+.macros .m-items textarea[rows="2"] {
+  min-height: 60px;
+  field-sizing: content;
+}
+```
+
+**What should come out** (calculated):
+
+| View | At the start |
+|---|---|
+| 640×360, one rule | As now: all whole, no bar |
+| 640×360, three rules | The pair whole, below it the bar "3 more choices", about 100 px high |
+| 844×390, three rules | The pair and the first rule whole, "2 more choices" |
+| 360×640, three rules | The pair and the first rule whole, "2 more choices" |
+| 360×480, one rule | All whole, no bar, also for a plan |
+| 640×360, 12 reasons | Four whole, "8 more reasons". One tap: the fifth is at the top |
+
+### 78.4 C: the editor
+
+| Note | Ruling |
+|---|---|
+| 1 | Changed: the box grows, see above. Where a browser can't do that, it scrolls inside as now |
+| 2 | Accepted. Blanks at the end do no harm |
+| 3 | Accepted. Two places are no matter; the text is right in every case |
+| 4 | Accepted. A column that scrolls at 700 px of height is normal |
+
+### 78.5 D: rulings for AA2
+
+| Note | Ruling |
+|---|---|
+| 1 | Right. All messages have the same length, which is what rule 95 asks |
+| 2 | **Confirmed, both.** Otherwise the second request of the day would stay silent |
+| 3 | **Decided:** `State` is first called once the roster has been read, see step 2 below |
+| 4 | Confirmed. "Needs you" is about now, not about news. What starts a message is still only a new moment |
+| 5 | Confirmed |
+| 6 | **Changed:** `Look` in place of the look once a second, see 78.6 |
+| 7 | The texts are fine. The editor shows them behind the name: "Pixel: No answer" |
+| 8 | Confirmed. For the limit of tests see step 5 |
+| 9 | Confirmed. An app started from the Finder doesn't normally have `HTTPS_PROXY`. If it is set, the user wants the proxy, and that sees only the name of the push service |
+| 10 | Confirmed. **`SenderOptions.Key` is a function:** it returns nil while notifications are off |
+
+**Why the reading of the roster must change.** `poller.run` in `cmd/deck/claude.go` reads only while a phone is connected. A phone to be notified is locked, so it isn't connected. Without hooks nothing would ever be noticed. With hooks, "waiting at the computer" would often stand after the user has answered there, because the roster is what clears it. The 20 s would then not keep needless messages away.
+
+**What AA2 does, in addition to 74:**
+
+**1. Reading the roster for a locked phone.** "Someone is signed up" means: the switch is on and `push.json` holds at least one registration.
+
+| Situation | Roster is read |
+|---|---|
+| A phone is connected | As today |
+| None connected, nobody signed up | Never, as today |
+| None connected, someone signed up | At the program's start, 1 s after hook events, and when the last phone leaves |
+| The same, and hooks are off, or a session is neither `idle`, `done` nor `failed` | Also every 30 s (`pollAway`) |
+
+In code: `poller` gets `away func() bool` beside `phones`. In all three places `p.phones() > 0` becomes `p.phones() > 0 || p.away()`. `pollRoster` returns 0 for "no timer", and `run` then sets none. The program calls `poller.refresh()` once at the start and after each registration or change of the switch.
+
+**2. `State`** is called in `publishSessions`, inside `hub.Update`, after the sessions are complete, and **only if `a.table.RosterState()` isn't `off`**. The first call is then the start with everything known. A roster that can't be read counts as read; otherwise nothing would be sent for someone who uses only Codex.
+
+**3. `Look`** is called at the end of `phonesChanged`, after each registration and its removal, and after the switch.
+
+**4. Not slowed down by macOS:** `keepAwake` also counts "someone is signed up and a session isn't `idle`". Otherwise macOS may delay the 20 s by minutes while nobody is connected. The Mac may still go to sleep. The reason text in `shell_darwin.m` stays.
+
+**5. Tests:** one a minute for each phone, counted together for `/api/push/test` and `/admin/push/test`. Else 409 `conflict`: "Wait a minute before the next test". Delay 5 s from the phone, 0 from the editor.
+
+**6. Locks:** `Phones`, `Online` and `Gone` are called without the watcher's lock and may take the hub's and the store's. `State` takes only the watcher's.
+
+**7. "Last sent" isn't stored.** After a restart it is empty.
+
+**Further checks for AA2:** the table of step 1 with a changed clock; no read while nobody is signed up; a session that is already waiting at the start gives no message, also when the first read takes 5 s; answered at the computer within 20 s, with and without hooks: no message; two tests from two places within a minute.
+
+**Changes for AA4** (74.7):
+
+| Text | Becomes |
+|---|---|
+| "Pixel: nothing sent yet" | "Pixel: nothing sent since %NAME% was started" |
+| New, dim, below the text about the company | "While your Mac sleeps, nothing is sent." |
+
+### 78.6 `internal/push/watcher.go`
+
+```go
+// Look makes Run look at the phones again. Call it when a deck is opened or
+// closed, and when a registration or the switch changes. It never blocks.
+func (w *Watcher) Look() { w.signal() }
+```
+- The constant `look` goes, and in `step` the variable `holds` with its loop and the `sooner(now.Add(look))`.
+- The comment of `Options.Online` gets: "Call Look when it changes."
+
+Without this, a locked phone would cost one wake-up a second for as long as a finished session is listed.
+
+### 78.7 Tasks
+
+The coders decide nothing. As in 61.5, whatever misses a measure goes into the report with numbers and a screenshot. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply.
+
+**Y4d, phone. Owns:** `web/extra/approval.js`, `web/extra/approval.css`, `web/admin/macros.css`. Beside Z0, Z2 and AA1b. It must be done before Z4, which owns `web/admin/*`. It needs nothing of Z3's files.
+
+| Line | Value |
+|---|---|
+| `approval.js`, `approval.css` | 4,800 and 2,050 |
+| `web/extra` together | 28,600, as before |
+| First load, binary | Unchanged: 26,500 and 9,963,426 |
+
+| # | Check, Chrome with the mock, the views of 76.8 |
+|---|---|
+| 1 | Without reasons, pixel for pixel as in `63ac1dd` |
+| 2 | 0 to 3 rules × tool, plan, Codex, truncated: at the start each choice is whole or not to be seen at all. The number on the bar is the number of those not seen. "Answer at computer" is whole in every view |
+| 3 | 3 and 12 reasons, one of 200 characters: **only by tapping the bar** each reason is whole at least once, and the end is reached |
+| 4 | A reason higher than the list (200 characters, 480×360, with `--font` set to Arial): the taps don't get stuck |
+| 5 | Every visible rule takes the first hold, at the start and after each tap on the bar |
+| 6 | Scrolling slowly by finger up and down: no flicker at the end of the list, the bar neither jumps back nor stays |
+| 7 | The double taps of 76.8 #4, on the bar at three heights. Turning the phone. Reasons changed while open |
+| 8 | Keyboard: Tab goes through all choices, the focused one is visible |
+| 9 | Editor at 960 and 1400: a reason of 200 characters is readable without scrolling in its box; the box shrinks again; prompts look as before |
+| 10 | 2 and 3 again in Arial. `make check` |
+
+Screenshots in Matte Graphite and Paper: one and three rules at 640×360, 360×640 and 360×480; 12 reasons at 640×360 at the start, after one tap and at the end.
+
+**AA1b, notifications. Owns:** `internal/push/*`. Beside everything. Does 78.6.
+
+| # | Check |
+|---|---|
+| 1 | The tests of rule 98 with `Look` in place of the waiting second |
+| 2 | A deck open for 100 ms, with `Look` at both changes: what was there counts as seen |
+| 3 | With a finished session and a locked phone, `step` names no time to look again |
+| 4 | `-race`, `make check` |
+
+**The coordinator** accepts both with their reports and the screenshots; no `make e2e` is needed for them alone, the next acceptance runs it. **The order of 75.13 stays.** The build `bin/deck-follow` remains good for the hand check.
+
+### 78.8 What was checked
+
+- **Read as built:** `approval.js` and `approval.css` at `e666176`, `macros.js` and `macros.css`, all four files of `internal/push`, the roster poller, `publishSessions`, `phonesChanged` and `keepAwake` in `cmd/deck`, `internal/sessions/table.go`, the stream functions of `internal/hub`, the use of the macOS activity.
+- **Looked at:** Y4b's and Y4c's pictures of the choices upright and sideways, of the reasons sideways, and of the bar's edges.
+- **Decision 6:** the poller asks `phones() > 0` in all three places where it could read, and the start of the program asks for no read. The table clears "waiting at the computer" by the roster or by a later event of the session.
+- **`bar` and the end of the list:** the test for the end takes the bar's height off, so a bar that grows can't keep itself alive. Thought through, not run.
+- **`style.height` from a script:** other pages set styles the same way (`widgets.js`, `layout.js`), so the page's policy allows it.
+- **Not checked:** the code of this section hasn't run. Heights are calculated from Y4b's numbers and pictures. How often macOS would delay the 20 s without step 4 wasn't measured, nor what a read every 30 s costs in battery. `field-sizing` wasn't tried in a browser here.
+- I changed no file, started no agent and contacted no service.
