@@ -119,7 +119,7 @@ func prepare(tmp string) error {
 
 // build compiles one command as the Makefile builds the program.
 func build(out, pkg string) error {
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", "-s -w", "-o", out, pkg)
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w", "-o", out, pkg)
 	cmd.Dir = repo
 	cmd.Env = os.Environ()
 	for _, name := range []string{"CGO_CFLAGS", "CGO_LDFLAGS"} {
