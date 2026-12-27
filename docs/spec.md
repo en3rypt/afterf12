@@ -11051,3 +11051,204 @@ The copy for the user's hand check (51.12 with the rows of 60.8) is `bin/deck-si
 6. (R2d) The growing bar on a key that is held is orange; that is older than item 3.
 7. (R3c) With a scrollbar that takes room, five tabs are about 9 px short at 960×560 (calculated). Accepted by 61.4.
 8. (R2c) `--font` of 60.1 was read as the CSS variable of `tokens.css`, set to Arial on the root element.
+
+---
+
+## 63. Follow-ups 35
+
+### 63.1 Room on the first load, for the whole backlog (A)
+
+**The approval screen leaves the first load.** It is 5,359 bytes of 31,179 and 14,661 of 83,923 of source, and it isn't needed to show the deck. It is asked for **first of all** once the deck is up, without the 3 s the other files wait. So it is there long before anyone can answer.
+
+**Why this and not smaller cuts:** pairing would free 526 bytes, all comments 2,191. Both would have to be repeated soon.
+
+**The move**
+
+| From | To |
+|---|---|
+| `web/phone/approval.js` | `web/extra/approval.js` |
+| `web/phone/sheets.css` (it holds only this screen) | `web/extra/approval.css` |
+
+- `index.html` loses the link to `sheets.css`, `app.js` the import of `./approval.js`.
+- `approval.js` gets, after its imports:
+```js
+export const ready = new Promise((settle) => {
+  document.head.append(el('link', {
+    rel: 'stylesheet', href: '/s/extra/approval.css', onLoad: settle, onError: settle,
+  }));
+});
+```
+**`app.js`**
+```js
+  // Fills a layer from a file that is loaded when it is first needed.
+  const lazy = (file, mount) => (box, close) => {
+    let handle;
+    let last;
+    let gone = false;
+    import(`/s/extra/${file}.js`).then(async (module) => {
+      await module.ready; // its own styles, if it has some
+      if (gone) return;
+      handle = mount(module, box, close);
+      if (last) handle.update?.(last);
+    }, () => {
+      if (gone) return;
+      box.append(el('div', { class: 'panel' }, el('p', { class: 'note' }, "Didn't load. Try again."),
+        el('div', { class: 'actions' }, button('btn', 'Close', { onTap: close }))));
+    });
+```
+The rest of `lazy` stays. `button` comes from `./panels.js`. The button is new: a full screen has no edge to tap beside.
+```js
+    approval.layer = openLayer('screen', lazy('approval', (module, box, close) => module.mountApproval(box, {
+      items: ordered(id), act: net.act, close, now: net.now, buzz,
+    })));
+```
+```js
+  // Fetches those files ahead, so that no tap waits for them.
+  function warm() {
+    if (warmed) return;
+    warmed = true;
+    const ahead = (file) => import(`/s/extra/${file}.js`).catch(() => {});
+    ahead('approval');
+    setTimeout(() => ['sheets', 'session'].forEach(ahead), 3000);
+  }
+```
+**What this costs:** if the file can't be loaded, a request can't be answered on the phone until it can. But then the Mac isn't reachable, and the answer couldn't be sent either. Once loaded, it stays for as long as the page is open.
+
+**Limits**
+
+| Limit | Ruling |
+|---|---|
+| First load, download: 32,768 | Stays. It is what a phone feels |
+| First load, source: 83,968 | Stays, but only as a guard against a large table that packs well. After the move about 69,500, so it is no longer in the way |
+| `web/extra`, each file: 8,192 and 24,576 | Stays. It is what a tap feels |
+| `web/extra`, all together: 32,768 | **Raised to 40,960** (`MAX_EXTRA`). Nobody ever loads all of it at once |
+
+**Lines for the rest of the backlog.** My estimates were too low by a factor of about 2.4, so these are larger:
+
+| After | First load, at most | On demand, new files and growth |
+|---|---|---|
+| Item 4 (W2b) | **26,200** | `alerts.js` 2,800; `approval.js` 3,900; `approval.css` 1,700; `widgets.js` 5,000 as before |
+| 5 | + 400 | `talk.js` 2,200, `talk.css` 700, `widgets.js` 5,900, `widgets.css` 2,300, `session.js` 2,000 |
+| 6 | + 400 | 700 |
+| 7 | + 200 | 300 |
+| 8 | 0 | 0 |
+| 9 | + 600 | 1,800 |
+| 10 | + 400 | 300 |
+| **Sum** | **28,200 of 32,768** | **about 29,000 of 40,960** |
+
+These replace the lines of 45.4, 55.10 and 59.1. Those for the binary stay.
+
+### 63.2 The alerts' code (B, E)
+
+| # | Ruling |
+|---|---|
+| **B1** | **Fixed** below. While a session's own sheet is open, `waiting` and, without `approve`, any request give no alert and no line: the sheet shows it |
+| **B2** | **Stays as built, and 54.2 changes:** a new request that this phone can answer always gives its signal. The sheet covers the orange strip, and only the signal says that something waits for an answer |
+| **E1** Slider after a change of page | **Fixed.** It is deaf for the same 0.4 s |
+| **E2** Began and ended while hidden | **Fixed:** "Done" shows in the line. How long it worked isn't known, so the 30 s don't apply. A request that began while hidden doesn't start a trip: accepted. One that this phone can answer opens by itself on return, the others are in the line |
+| **E3** More than 24 sessions | Accepted |
+| **E4** Tone on a hidden page | **Fixed:** the line yes, the signal no |
+| **E5** Sideways | **Fixed:** the line may use its whole column |
+| **E6** "Sound" also vibrates | **Fixed:** it only plays |
+
+**`alerts.js`**
+```js
+    // in settle, in place of the call of signal
+    if (!document.hidden) signal(ended.some((id) => statusOf(id) === 'failed') ? 'fail' : 'done');
+```
+```js
+    // in update, in place of the part from "if (NEEDS.includes(status))" to its end
+      if (NEEDS.includes(status)) {
+        const fresh = !NEEDS.includes(prior);
+        // What this phone can answer has the orange strip and its own signal. An
+        // open sheet of the session shows the rest.
+        if ((status === 'waiting' || !can('approve')) && !isOpen(id)) {
+          news.set(id, status);
+          loud ||= fresh;
+        }
+        if (fresh && !quiet) visit(id);
+      } else if (status === 'failed' || (status === 'done' && choices.done.on()
+        && (quiet || (was && was.since !== null && now - was.since >= LONG)))) {
+        if (quiet) news.set(id, status);
+        else ending.add(id);
+      }
+```
+The last line returns `{ update, line, signal, play }`.
+
+**`app.js`:** the switch "Sound" calls `alerts?.play('call')` instead of `signal`.
+
+**`deck.js`:** `tools` gets `deaf: () => performance.now() < deaf`. **`widgets.js`:** `mountSlider` takes it, and `pointerdown` begins `if (drag || e.button !== 0 || !on || deaf()) return;`. The two widgets that open sheets stay as they are (59.8).
+
+**`app.css`,** in the block for sideways: `.strip-side { max-width: 100%; }`.
+
+**54.2 now reads,** last two points: "**No alert** for a session whose own sheet is open, except for a new request that this phone can answer." And under "Situations", hidden page: "… what ended meanwhile is in the line, however long it took …".
+
+**D, all four readings:** accepted.
+
+### 63.3 Notes of X0 (F)
+
+| # | Ruling |
+|---|---|
+| 1 | Confirmed, both lines |
+| 2, 3, 6 | Accepted |
+| 4 | Yes, X4: `ref` returns the agent, `symbolOf` returns `adjust` |
+| 5 | **X4 adds the test data** and owns these two files for it: `internal/model/testdata/events/state.json` gets `usage` (Claude 5 h 42 %, week 18 %; Codex 5 h 7 %, week 63 %), and `config/full.json` a new page "Usage" after "Widgets" with `widget.usage` for Claude in all four sizes and one 1×1 for Codex. The mock's flag `-usage` decides what is shown |
+
+### 63.4 Notes of section 62
+
+| # | Ruling |
+|---|---|
+| 1. Paper at 100 % | Accepted. "Unavailable" is written on the other one, and its text is pale |
+| 2. No filled area on a view-only phone | Accepted. Pale text on the filled area would fall below 4.5:1 |
+| 3. Contrast, muted | Accepted. "Muted" and the crossed speaker say it |
+| 4. Marks at 0 and 100 % | Accepted |
+| 5. Colours close in Glass and Paper | Accepted. Each always stands with its word |
+| 6. Orange bar while holding | Accepted since the first design: it means that the key waits for you to finish |
+| 7, 8 | Accepted |
+| Short swipe that doesn't turn the page | The browser's own paging, also from ordinary keys. Row for the hand check: "Swipe quickly and shortly: does the page turn?" |
+
+### 63.5 Task W2b: finish item 4
+
+**Owns:** `web/phone/{app,deck}.js`, `web/phone/app.css`, `web/phone/index.html`, the two moved files, `web/extra/{alerts,widgets,approval}.js`, `web/extra/approval.css`, `web/web_test.go`, `Makefile` (`MAX_EXTRA`).
+**Beside:** X2, X3. **X5** starts after it.
+
+**Lines:** as in 63.1; binary + 1 step on item 3's 9,732,434 → 9,748,818.
+
+**Order**
+1. The move of the approval screen. Its own commit, with checks 1 to 3.
+2. The fixes of 63.2.
+3. All checks that are left.
+
+**Checks,** Chrome with touch emulation
+
+| # | What |
+|---|---|
+| 1 | Every kind of request looks and works as before: tap, hold, long body, diff, question with one and several choices, plan, "Always", two waiting, answered elsewhere, time over. Upright, sideways; Matte and Glass. Screenshots before and after the move are the same |
+| 2 | A request that already waits when the page opens: the screen comes with its styles from the first moment, never without. Also with the network slowed to 200 ms per request |
+| 3 | `approval.js` blocked: "Didn't load. Try again." with "Close"; after unblocking, the next tap shows the request. The file is asked for before `sheets.js` |
+| 4 | All of "Alerts" and "Switching" in 54.8 with the brief of 59.8, which W2 didn't reach |
+| 5 | B1, with the sheet of "Deploy script" open at second 40: no signal, no line. A request for a session whose sheet is open: signal, and the strip is orange after closing |
+| 6 | E1: after a trip, a drag begun within 0.4 s on a slider changes nothing; one begun later does. The slider's page is intact after going and coming back |
+| 7 | E2: hidden from second 26 to 34: "Done: Namespace …" is in the line, without a signal |
+| 8 | E4: hidden 0.5 s after an end: no tone, no vibration; the line is there on return |
+| 9 | E5: at 740×360 a long line uses its column and doesn't touch the page marks |
+| 10 | E6: switching on "Sound": tones, no vibration |
+| 11 | Rules 51, 52, 68 to 70; `make lint-web size-web`; `go test -race ./web/...`; the end-to-end tests unchanged |
+
+**As in 61.5:** what misses a measure goes into the report. Stop only if the given code can't work, a check needs another file, or a call is blocked.
+
+**Acceptance by the coordinator,** beyond 54.8: the approval screen in Matte and Paper, upright and sideways, after the move. It is the most important screen and the only one that this item touches without meaning to.
+
+### 63.6 What changes for later items
+
+- **X5:** needs W2b. The first load line is what W2b ends with + 400.
+- **X4:** has the two files of 63.3 in addition.
+- **The usage page** in the mock is the sixth tab in the editor. X6 checks that the row scrolls with it.
+- **Every later section** counts code for wiring in `app.js` and `deck.js` in full, and names a file on demand for everything that isn't needed to draw the first page.
+
+### 63.7 What was checked
+
+- **Measured by me,** without writing files: the size of every file of the first load; what the approval screen, pairing and comments take.
+- **Read:** all phone files as committed, `alerts.js`, the approval screen and its styles, who names the two moved files (only `index.html` and `app.js`), how files are cached, the test of rule 51, section 62, and the free places in the test data.
+- **Not run:** the new code. That the approval screen looks the same after the move is what check 1 is for.
+- **Estimates:** the first load after W2b (about 25,950), and all lines for items 5 to 10.
