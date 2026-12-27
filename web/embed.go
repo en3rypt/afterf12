@@ -1,3 +1,5 @@
+//go:build !packed
+
 // Package web holds the pages built into the program.
 package web
 

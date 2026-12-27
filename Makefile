@@ -13,13 +13,26 @@ MAX_EXTRA     := 40960
 MAX_EXTRA_ONE := 8192
 MAX_EXTRA_SRC := 24576
 SRC       := cmd internal web test
+WEB_DIRS  := shared phone extra admin setup
 
-.PHONY: build test check fmt vet windows lint-web size-web mock app e2e clean
+.PHONY: build pack test-packed test check fmt vet windows lint-web size-web mock app e2e clean
 
-build:
+build: pack
 	mkdir -p bin
-	go build -trimpath -ldflags "-s -w" -o $(BIN) ./cmd/deck
+	go build -tags packed -trimpath -ldflags "-s -w" -o $(BIN) ./cmd/deck
 	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; test $$n -le $(MAX_BIN)
+
+# The page files as they are, only packed, so that the program is smaller.
+pack:
+	@rm -rf web/packed
+	@for d in $(WEB_DIRS); do \
+	  mkdir -p web/packed/$$d || exit 1; \
+	  for f in web/$$d/*; do gzip -9 -n -c $$f > web/packed/$$d/$${f##*/}.gz || exit 1; done; \
+	done
+
+test-packed: pack
+	go vet -tags packed ./web
+	go test -count=1 -tags packed -run '^TestPacked$$' ./web
 
 test:
 	go test -race -p 4 ./...
@@ -61,7 +74,7 @@ size-web:
 	echo "web/extra: $$n bytes to download"; \
 	test $$n -le $(MAX_EXTRA)
 
-check: fmt vet test windows lint-web size-web
+check: fmt vet test windows lint-web size-web test-packed
 
 mock:
 	go run ./cmd/mockdeck
@@ -74,4 +87,4 @@ e2e: build
 	go test -count=1 -p 1 -tags e2e ./test/e2e/...
 
 clean:
-	rm -rf bin build
+	rm -rf bin build web/packed
