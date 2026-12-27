@@ -53,14 +53,27 @@ func (Adapter) Source() string { return Source }
 // Can says that Claude has an answer to everything the phone offers.
 func (Adapter) Can() agent.Can { return agent.Can{Always: true, Stop: true, Race: true} }
 
+// hookInput is a hook's payload. The texts of the conversation are read apart,
+// so that one that is no string leaves its line empty and the hook is not
+// refused.
+type hookInput struct {
+	model.HookInput
+	Prompt      json.RawMessage `json:"prompt"`
+	Error       json.RawMessage `json:"error"`
+	LastMessage json.RawMessage `json:"last_assistant_message"`
+}
+
 // Parse reads the payload of the hook event. It reports false for an event it
 // does not know and for a payload that isn't that event's.
 func (Adapter) Parse(event string, body []byte, h http.Header) (agent.Call, bool) {
-	var in model.HookInput
-	if !knownEvent(event) || json.Unmarshal(body, &in) != nil || in.HookEventName != event {
+	var payload hookInput
+	if !knownEvent(event) || json.Unmarshal(body, &payload) != nil || payload.HookEventName != event {
 		return agent.Call{}, false
 	}
+	in := payload.HookInput
+	in.Prompt, in.Error = text(payload.Prompt), text(payload.Error)
 	c := agent.Call{Event: newEvent(in, h), Tool: in.ToolName}
+	c.Event.Said = said(in, payload.LastMessage)
 	switch event {
 	case evPostToolUse, evPostToolUseFailure:
 		c.Hash = inputHash(in.ToolName, in.ToolInput)

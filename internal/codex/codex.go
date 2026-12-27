@@ -54,6 +54,11 @@ type hookInput struct {
 	AgentID       string          `json:"agent_id"`
 	AgentType     string          `json:"agent_type"`
 	Reason        string          `json:"reason"`
+	// Read apart, so that one that is no string is left empty and the hook is
+	// not refused.
+	Transcript  json.RawMessage `json:"transcript_path"`
+	Prompt      json.RawMessage `json:"prompt"`
+	LastMessage json.RawMessage `json:"last_assistant_message"`
 }
 
 // Parse reads the payload of the hook event. It reports false for an event that
@@ -66,11 +71,13 @@ func (Adapter) Parse(event string, body []byte, h http.Header) (agent.Call, bool
 	}
 	c := agent.Call{
 		Event: agent.Event{
-			SessionID: Source + "/" + in.SessionID,
-			Cwd:       in.Cwd,
-			Name:      in.HookEventName,
-			AgentID:   in.AgentID,
-			Detail:    in.Reason,
+			SessionID:  Source + "/" + in.SessionID,
+			Cwd:        in.Cwd,
+			Name:       in.HookEventName,
+			AgentID:    in.AgentID,
+			Detail:     in.Reason,
+			Said:       said(in),
+			Transcript: text(in.Transcript),
 		},
 		Tool: in.ToolName,
 	}

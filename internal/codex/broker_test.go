@@ -424,6 +424,7 @@ func TestEventsAndStates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		base := agents.Event{Source: "codex", SessionID: session, Cwd: "/Users/me/Work/web"}
+		base.Transcript = "/tmp/t.jsonl" // every hook file names it (spec 55.3)
 		event := func(name, detail string) agents.Event {
 			e := base
 			e.Name, e.Detail = name, detail

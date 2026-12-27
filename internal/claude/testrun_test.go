@@ -148,6 +148,11 @@ func TestEditedAndPushed(t *testing.T) {
 func TestEventHoldsNoCommand(t *testing.T) {
 	success, failure := after(t, map[string]any{"command": "SECRET=PRIVATE-COMMAND go test ./..."})
 	for _, ev := range []agents.Event{success, failure} {
+		// Only the conversation names the command (spec 55.2), and no output.
+		if len(ev.Said) != 1 || ev.Said[0].Text != "SECRET=PRIVATE-COMMAND go test ./..." {
+			t.Errorf("said %+v", ev.Said)
+		}
+		ev.Said = nil
 		data, err := json.Marshal(ev)
 		if err != nil {
 			t.Fatal(err)

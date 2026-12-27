@@ -1301,6 +1301,9 @@ func TestEvents(t *testing.T) {
 		agent := event(evInterrupt, "stop")
 		agent.AgentID = "ag_1"
 		want := []agents.Event{first, event(evStopFailure, "rate_limit"), event(evSessionEnd, "other"), background, agent}
+		// What is said in the conversation (spec 55.2); the subagent says nothing.
+		want[1].Said = []agents.Said{{Kind: "error", Text: "rate_limit"}}
+		want[3].Said = []agents.Said{{Kind: "answer", Text: "Done."}}
 		if !reflect.DeepEqual(h.events, want) {
 			t.Errorf("events\n got %+v\nwant %+v", h.events, want)
 		}
