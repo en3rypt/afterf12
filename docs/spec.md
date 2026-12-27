@@ -13562,3 +13562,44 @@ Screenshots: the tab with the three examples, and "Follow-ups" on with a version
 - **Text widths** calculated on this Mac in the system font and Arial: at 14 px "Deny with a" 75, "computer" 62, "Keep planning," 96; at 16 px both new notes under 260 of 328.
 - **Not checked:** the code of this section hasn't run, not even for its syntax. The heights in 76.4 are calculated; no browser was used. The new lines are estimates from today's sizes. That an older Claude would wait for the hook is a precaution, not something I saw.
 - I changed no file, started no agent and contacted no service.
+
+---
+
+## 77. Acceptance of item 6: follow-ups to an agent
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `63ac1dd`, 27 December 2026, as 65.10 and 76.8 ask. The commit also holds what has landed of items 7 and 9 without being used yet (Z1, AA1).
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 30 packages ok |
+| `make e2e`, three times | ok each time (43 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | 9,930,962 bytes of 10,485,760 (item 5 ended at 9,897,890; the line of this item is 9,963,426) |
+| First load | 26,426 bytes to download (line 26,500, limit 32,768); 71,408 of source of 83,968 |
+| On-demand files | `approval.js` **4,560 (line 4,500: 60 over)**, `approval.css` 1,891 (1,950), `sheets.js` 1,861 (1,950), `session.js` 2,224 (2,234); 28,226 together (line 28,600, limit 40,960) |
+
+Rules 79 to 83 each have their numbered test (`internal/httpd`, `internal/follow`, `internal/claudecli`, `cmd/deck`). The recording of rule 48 gained one block, "deny with a reason", in its eight permission files (96 lines added, none removed; checked with `git diff`).
+
+**What I looked at**, made by Y4b, Y4c and Y5b with the final code:
+- **The approval screen** (`/private/tmp/claude-502/s/858612263311/scratchpad/Y4/shots-final/`): before the tap with one and with three "Always" rules, upright and sideways, in Matte with Graphite and Paper — sideways "Deny with a reason" and "Answer at computer" stand side by side with the rule below, and three rules show the bar "3 more choices"; the reasons with 3 and with 12, both ways, with the arrow at the top left, the whole width, and the bar "2 more reasons" or "8 more reasons" until the end. No choice is cut through its text in these views, and no text lies on another.
+- **The editor** (`/private/tmp/claude-502/s/858612263311/scratchpad/Y5/shots/` and `shots-final/`): the tab "Reasons" and the part "Follow-ups" in its three states.
+
+**Checks that the coders ran and I did not repeat:** without stored reasons the approval screen is pixel for pixel what it was before this item (48 pictures; one differs by one level in 18 pixels on round corners, which the old page shows between two of its own runs); 462 double taps on "Deny with a reason", the arrow, a reason and both bars never sent a second answer and never "Answer at computer" or an approval; reasons changed, deleted or added while the screen is open, also under a finger; the key's list in every mix of sessions; the editor's tab and part in every state at two sizes; `TestReason` and `TestFollow`, which lets a plain shell run the waiting hook's command from a temporary settings file, ten times each.
+
+**A coordinator's choice, for the planner to confirm or correct** (Y4c): `.ap[data-why] > .ap-extra { align-self: stretch; }` in `approval.css`. With the styles of 76.4 alone, a short list of reasons used only a column of 286 px at the right of a sideways screen, because the landscape rule `align-self: end` still applied.
+
+**What misses a measure or is left for polish, accepted for now as 61.6 says:**
+1. `approval.js` is 60 bytes over its line of 4,500.
+2. (Y4b) The bar "n more choices" covers part of a choice in some views: a rule shows 31 % at 360×640 with three rules, 42 to 50 % at 844×390, 21 % at 360×480 and 23 % for a plan at 480×360; elsewhere a thin strip shows above the bar like an empty button (360×480 with two rules; 12 reasons sideways).
+3. (Y4b) A rule that looks whole can ignore the first hold when 4 px of it lie under the bar (640×360 and 480×360 with two or three rules). Letting go scrolls it into view, and the next hold works.
+4. (Y4b) Tapping the bar alone never shows some of 12 reasons whole sideways; scrolling by finger does.
+5. (Y4b) The list's bar looks like plain text, unlike the bar "n more lines" of the body.
+6. (Y4b) At 360×480, for a plan or a Codex request with two or three rules, the bar covers the last 4 px of "Answer at computer"; 76.4 expected both main choices whole. At 480×360 the list has 112 px, not 130, and a plan needs 148 with "Keep planning, with a reason" on four lines.
+7. (Y5b) A reason of 200 characters needs 170 px and the box shows 60, so it scrolls inside the box; Enter twice stores two blanks; a real paste of Windows line endings was not tried, only Chrome's text insertion.
+8. (Y4) The examples and the two notes take a second line on narrow views, which 76.1's addition to 60.1 allows.
+
+The copy for the user's hand check (65.11, with the sentence of 76.8) is `bin/deck-follow`.
+
+**Nothing here was tried with a real Claude or Codex, or on a real phone.** Whether a hook on `Stop` that waits really wakes an idle Claude session, what the terminal shows meanwhile, what Esc does, and whether Claude acts on the text or only shows it, is step 1 of the hand check (65.2, 65.13). If it fails, the waiting hook is turned off; reasons and copying are not affected.
