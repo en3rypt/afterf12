@@ -12886,3 +12886,284 @@ First ask your company, if this is a work computer. A private connection must be
 - **Not checked, only a real phone can show it:** whether a page with our own certificate can sign up at all; whether Google, Apple or Mozilla accept our messages; whether Apple accepts `https://example.com/`; how late messages come on a locked phone.
 - **Not tried:** any contact with a push service.
 - **Uncertain:** the host `jmt17.google.com` comes only from the public list, not from Google. If Chrome uses another one, signing up is refused with "invalid", and the list must grow.
+
+---
+
+## 75. Keyboard shortcuts, stored text and media keys
+
+Item 10 of 45.2, the last design of this list. Nothing here is built yet. It may never be usable on this Mac: that depends on the company and on T1 (75.11).
+
+### 75.1 Decisions in short
+
+| Decision | Why |
+|---|---|
+| **A switch, off at first,** then macOS's own permission. Nothing asks for it by itself | With it the program could type into any app |
+| **A phone names a key.** The shortcut or text stands on the Mac and is never sent to a phone | Rule 10 |
+| **Shortcuts and text need `type` and an encrypted connection.** `type` isn't part of "Full control" | 45.3 |
+| **Media keys need only `keys`,** also over plain Wi-Fi. This changes 40.2 | "Pause" does no more harm than "Mute", which `keys` already covers |
+| Media keys are three more **system operations,** not a new kind | They then work in macros and templates as they are |
+| **A text key must say in which app it may type** | Text in the wrong window is the real danger. "Any app" is possible, but has to be chosen |
+| It checks before and between, and **says "sent", never "arrived"** | macOS doesn't tell whether an app took it |
+| A shortcut is chosen with four buttons and a field, not recorded | A browser can't record ⌘W or ⌘Q; it would close |
+| **"Copy text" stays** and is the way without a permission | One paste by hand, works on every Mac |
+| "Send a prompt" stays as in section 65 | A waiting hook is safer than typing into a terminal |
+
+### 75.2 What macOS requires
+
+**System calls,** all public, through cgo
+
+| Call | For | Permission | Said in |
+|---|---|---|---|
+| `CGPreflightPostEventAccess` | May we send keys? Asks nobody | None | SDK header: "Checks whether the current process already has event synthesizing access" |
+| `CGRequestPostEventAccess` | Asks macOS to ask the user | Shows a dialog | Header: "potentially prompting". **Called only by the button in the editor** |
+| `CGEventCreateKeyboardEvent`, `CGEventSetFlags`, `CGEventKeyboardSetUnicodeString`, `CGEventPost` | Sending | **Yes.** Without it nothing happens, and no error comes | Header; research notes |
+| `+[NSEvent otherEventWithType:…]` (system-defined, subtype 8) and `CGEventPost` | Media keys | Assumed the same. Reports differ | `ev_keymap.h`: play 16, next 17, previous 18 |
+| `TISCopyCurrentKeyboardLayoutInputSource`, `UCKeyTranslate` | Which key gives "p" on this keyboard | None. Main thread only | Header; notes |
+| `IsSecureEventInputEnabled` | Is a password field active, in any app? | None. "Not thread safe": main thread | Header |
+| `CGEventSourceFlagsState` | Are ⌘, ⇧, ⌥ or ⌃ held on the Mac? | None | Header |
+
+**Other facts**
+- The permission is in System Settings, Privacy & Security: "Accessibility" up to macOS 26 (this Mac: 26.7.3), "Device Control and Data Access" in 27.0 to 27.2, "System & App Protection Override" from 27.3. From 27.3 macOS shows a sign while an app controls others.
+- The answer of `CGPreflightPostEventAccess` may stay as it was until the program starts again (reports).
+- A text event carries about 20 characters; more is dropped (reports, not Apple).
+- Whether a password field blocks sent keys isn't settled. We refuse in any case.
+
+**Signing.** macOS ties the permission to the signature.
+- **Today's builds are signed "ad hoc".** I read it from the present app: its requirement is a checksum of exactly this build. So **every new build loses the permission.** The entry in System Settings still looks switched on; it has to be removed and added again.
+- With a signing certificate of the user's own, made once, the requirement names the certificate, and the permission should last over new builds. Several projects report this; it isn't tried here.
+- **Only the app counts, not the loose files in `bin`.** Started from a terminal, macOS may ask about the terminal instead. This item is used with `build/Sidekey.app`.
+
+### 75.3 Contracts
+
+**What exists today:** the names `input.keys` and `input.text` in the model, and the refusal "Not available in this version" for both. Nothing else.
+
+```go
+// model
+const ConfigVersion = 11 // the step from 10 adds "input": {"on": false}
+const MayType = "type"   // in Rights(), not in FullControl()
+Settings.Input InputSettings `json:"input"` // {On bool `json:"on"`}
+
+ActInputKeys, ActInputText // now allowed; need `type`
+Action.Keys  string `json:"keys,omitempty"`  // input.keys: "cmd+shift+p"
+Action.Enter bool   `json:"enter,omitempty"` // input.text: Return at the end
+// Action.Text for input.text; Action.App for both: only while this app is in
+// front, "*" for any. Required for input.text, optional for input.keys.
+
+OpMediaPlay, OpMediaNext, OpMediaBack = "media.play", "media.next", "media.back" // of `system`; need `keys`
+
+type InputStatus struct { // GET /admin/input
+	On      bool   `json:"on"`
+	Allowed bool   `json:"allowed"`
+	Asked   bool   `json:"asked"`  // since the program started
+	Pane    string `json:"pane"`   // the name in System Settings of this macOS
+	Stable  bool   `json:"stable"` // signed with a certificate, not ad hoc
+}
+
+// platform
+CanInput() bool
+AskInput()
+SendKeys(ctx context.Context, keys, app string) error
+SendText(ctx context.Context, text string, enter bool, app string) error
+SendMedia(op string) error
+```
+- **`keys`:** any of `cmd`, `shift`, `alt`, `ctrl` in this order, then one key: a visible character in lower case, or `return tab space delete forwarddelete escape left right up down home end pageup pagedown f1` to `f20`. A character needs `cmd`, `alt` or `ctrl`; plain letters are what text keys are for.
+- **`text`:** 1 to 2,000 characters. Refused: control characters but line break and tab, reversing and zero-width characters. **A line break only with `enter`:** "A line break presses Return. Turn on 'Press Return at the end' to allow it."
+- **`KeyView`:** `ref` stays empty. The automatic picture of a shortcut is its signs, "⌘⇧P"; of a text key the new symbol `keyboard`. No text and no `app` in the layout.
+- **On an unencrypted connection** the Mac leaves `type` out of the rights it tells the phone. Such keys then look unavailable without a line of code on the phone.
+- **Templates** (section 72): `input.keys` and `input.text` come switched off, with everything shown.
+
+**Errors,** each with its text on the key
+
+| Error | Text |
+|---|---|
+| Switch off, or no permission | "Not allowed on this Mac" |
+| Another app in front | "Only in iTerm" (its name) |
+| Password field active | "A password field is active" |
+| Screen locked | "The Mac is locked" |
+| ⌘, ⇧, ⌥ or ⌃ held for more than 1 s | "A key is held on the Mac" |
+| Another app comes to the front while typing | "Stopped. Another app came forward" |
+| The keyboard has no such key | "Not on this keyboard" |
+| Another text is being typed | "Still typing" |
+| Not encrypted | "Needs an encrypted connection" |
+
+### 75.4 Sending (`internal/osx/input`)
+
+**Before every key, in this order:** switch, `CanInput`, front app (`com.apple.loginwindow` means locked), the app the key names, password field, held keys.
+
+| Part | How |
+|---|---|
+| Shortcut | The key code is looked up at each press: characters through the present layout, others fixed. Modifiers down, key down, key up, modifiers up, all with the right flags, 8 ms apart |
+| Text | Pieces of at most 20 UTF-16 units, never through the middle of a character. Down and up for each, then 8 ms. A line break and a tab are sent as their keys |
+| Between two pieces | Same app still in front, no password field, not quitting. Else it stops |
+| At the end, with `enter` | 30 ms, checks again, Return |
+| Media | Down and up of the one key |
+| One at a time | For the whole program |
+
+- 2,000 characters take about 2 s. A press answers when all is sent; it has the usual limit for requests, so longer texts would not fit.
+- All calls for layout and password field run on the main thread.
+- **`CGEventPost` stands behind one small function.** In a test program it stops the test at once (`testing.Testing()`), so no test can ever send a key. Everything before it is tested with a stand-in that notes the events.
+
+### 75.5 The editor
+
+**Settings page,** new part "Keyboard"
+
+| State | Text and buttons |
+|---|---|
+| Always | Tick box "Let keys type and press shortcuts" (off) |
+| Dim | "%NAME% can then press keys in any app of this Mac, and only the shortcuts and texts that you write here. macOS asks for its permission as well. On a work computer, ask your company first." |
+| On, not allowed | "macOS doesn't allow it yet." Button "Ask macOS". Below: "Or add %NAME% in System Settings, Privacy & Security, Accessibility." (the name for this macOS) |
+| Asked, still not allowed | Also: "If you have just allowed it, quit %NAME% and open it again. If it is listed and switched on, remove it there and add it again: a new version counts as another program." |
+| Allowed | "On." |
+| Allowed, signed ad hoc | "On. This lasts until the next version of %NAME%. Then remove it in System Settings and add it again." |
+| Not started as an app | "Open %NAME% as an app for this, not from a terminal." |
+
+**Phones page,** sixth right `type`: "Press shortcuts and type stored text"; short "type"; dim "Only what you have written in the editor. Only over an encrypted connection." "Tick all" leaves it out.
+
+**Layout page,** library under "Actions": "Play or pause", "Next track", "Previous track", "Shortcut", "Type text"
+
+| Kind | Fields |
+|---|---|
+| Shortcut | Four buttons ⌘ ⇧ ⌥ ⌃, a field "Key" (one character) or a list of named keys; "Only in" ("Any app", then the apps) |
+| Type text | "Text" (several lines); "Press Return at the end"; "Only in" ("Choose where it may type", "Any app", the apps). Hold is on by itself when Return is |
+| Dim under "Text" | "Don't store passwords here: the text is in your configuration. In a terminal, Return runs what was typed." |
+| Dim, while not usable | "Not usable yet. See Settings, 'Keyboard'." |
+
+- New symbols: `keyboard`, `play`, `track-next`, `track-back`.
+- "Type text" without a chosen app isn't saved yet, like an address without a value.
+
+**On the phone** nothing is new: the keys look and work like all others. A key without the right, the switch or the permission shows as unavailable or says why.
+
+### 75.6 Safety
+
+| Risk | Answer |
+|---|---|
+| Text goes into the wrong window | "Only in", checked before, between and before Return. **What can't be checked:** which window or field of that app has the focus |
+| Return runs something in a terminal | Only with the tick, with hold, and the sentence above |
+| A password field is active | Refused |
+| A phone types what it wants | It can't. Rule 79 |
+| Two phones at once | One after the other; the second is told "Still typing" |
+| A lost phone | It can press what is stored, if it has `type`. Removing it ends that at once |
+| Someone listens on the Wi-Fi | `type` works only encrypted |
+| Stored text is read | It is in `config.json`, which only this user can read, not in the layout, stream or log. The log names the key's ID and the result |
+| A program on the Mac uses us to type | It would need the editor's token or a paired phone's key |
+| Company rules or its security program object | Then the permission isn't given, or the program is reported. **That is why it is asked first** |
+
+### 75.7 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **100** | Nothing asks for the permission but the button in the editor | `TestRule100`, `internal/httpd` with the fake platform: every other route and every press; and only one place in the code names the request |
+| **101** | Nothing is sent without the switch, the permission, the right and, for shortcuts and text, an encrypted connection | `TestRule101`, `internal/actions` and `internal/httpd`: all combinations |
+| **102** | The checks of 75.4 come before the first key and between all pieces | `TestRule102`, `internal/osx/input`, with a stand-in that changes the state after each piece |
+| **103** | Exactly the stored text or shortcut is sent, whole characters, nothing more | `TestRule103`, same place: emoji, accents, 20, 21 and 2,000 characters; four keyboard layouts as prepared data |
+| **104** | Stored texts and shortcuts reach no phone and no log | `TestRule104`, `cmd/deck` |
+| **105** | No test sends a key | `TestRule105`, `internal/osx/input`: the last function refuses in a test program |
+
+Rules 38 and 79 get the new kinds. Rule 90's test asks for the decision above.
+
+### 75.8 Sizes
+
+| | Line |
+|---|---|
+| Binary | + 8 steps, as in 45.4 |
+| First load, download | + 250, for four symbols (63.1 allows 400) |
+| On demand | 0 |
+
+### 75.9 Building with a certificate of one's own
+
+**`packaging/build.sh`:** `codesign --sign "${SIGN:--}"` in place of `--sign -`. Without `SIGN` nothing changes. With it, the script then reads the requirement and stops if it still is a checksum: "Signed, but not with a lasting identity".
+- Use: `make app SIGN="Sidekey Local"`.
+- **Only the user does this,** and macOS will ask for the keychain. No agent sets `SIGN`, and none runs `security` or opens a keychain. The coder tests only the way without it and reads the other.
+
+**Making the certificate,** by the user, once: Keychain Access, menu Keychain Access, Certificate Assistant, "Create a Certificate…"; name "Sidekey Local", "Self-Signed Root", type "Code Signing". Nothing else is changed; it needs no trust setting. **On a work computer, ask first.**
+
+### 75.10 Tasks
+
+| Task | Owns | Needs | May run beside |
+|---|---|---|---|
+| **AB1** Sending, and the build script | `internal/osx/input/*` (own errors and types), `packaging/build.sh` | nothing | Everything, from now on |
+| **AB0** Contracts | `internal/model/*`, `internal/store/*`, `internal/platform/*`, `internal/template/*`, `web/shared/symbols.js`, `test/e2e/sizes_test.go` | Item 9 accepted | AB1 |
+| **AB2** Servers, program, mock | `internal/native/*`, `internal/macro/system.go`, `internal/actions/*`, `internal/httpd/*`, `cmd/deck/*`, `cmd/mockdeck/*` | AB0, AB1 | |
+| **AB3** Editor, and the look on the phone | `web/admin/*`, `web/web_test.go` | AB2 | AB4 |
+| **AB4** End-to-end | `test/e2e/*` | AB2 | AB3 |
+
+**For all:** never call the sending functions or `CGRequestPostEventAccess`, never open System Settings, never change a privacy setting or the volume. `CGPreflightPostEventAccess` may be called: it only reads. The program is started only with `-fake`.
+
+**Checks**
+- **AB1:** rules 102, 103, 105; the layout of this Mac is read once and gives a key for "p"; `go vet`; the built binary names no function beyond 75.2 (`nm`).
+- **AB0:** version 10 becomes 11; each refusal of 75.3; a template with both kinds.
+- **AB2:** rules 100, 101, 104; each error's text; quitting while a text is typed; the fake platform notes what would be sent. Mock: `-input off|no|asked|ok|adhoc|terminal` (default `off`).
+- **AB3,** Chrome at 960 and 1400: every text and field; signs of all four modifiers; a character that is Shift plus another. On the phone at 360×740: the new keys in four styles, unavailable without the right and over plain Wi-Fi.
+- **AB4:** `TestInput`: with `-fake`, over TLS with `type`: a text is noted exactly; over plain Wi-Fi, without the right and with the switch off it is not.
+
+As in 61.5: misses go into the report. Stop only if the given code can't work, a check needs another file, or a call is blocked.
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, sizes, rules 100 to 105, screenshots of the part "Keyboard" in all states and of both panels. The report says that no key was ever sent.
+
+### 75.11 Hand check by the user
+
+**T1 first. If it fails, stop here;** everything else of the program is unaffected.
+
+| # | Do this | You should see |
+|---|---|---|
+| **T1** | On a work computer ask IT first. Then System Settings, Privacy & Security, Accessibility: +, choose `build/Sidekey.app`, switch it on | **Note: refused, asks for an administrator, or just works** |
+| 2 | Start the app. Editor, Settings, "Keyboard": tick | "On. This lasts until the next version …" If not: quit and open again |
+| 3 | A key "Play or pause", with music playing | It pauses. **Note which app reacts** |
+| 4 | Phones page: give `type` to a phone with an encrypted connection. A key "Shortcut" ⌘⇧P only in your editor | The palette opens there; with another app in front "Only in …" |
+| 5 | "Type text" with an accent and an emoji, only in TextEdit | Exactly this text. **Note missing or doubled letters** |
+| 6 | The same in your terminal, without Return | It stands there and isn't run |
+| 7 | Click a password field, tap the key | "A password field is active" |
+| 8 | Lock the Mac, tap the key | "The Mac is locked" |
+| 9 | A new build: `make app`, start | "macOS doesn't allow it yet." Remove the entry and add it again |
+| 10 | Optional: make the certificate (75.9), `make app SIGN=…`, allow once more, build again | **Does the permission stay?** |
+
+### 75.12 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| Free typing from the phone | Not decided (40.4 #2) |
+| Typing as a step of a macro | It would come under `macros` and go past `type` |
+| Pasting instead of typing | It has to read and restore the clipboard, which macOS now guards |
+| Mouse, scrolling, holding a key | Another tool |
+| Recording a shortcut | 75.1 |
+| What is playing now | No public way for all apps |
+| Typing through AppleScript | The same permission and one more |
+| Choosing the window or field | Would need reading other apps' contents |
+| Limiting text by window title | Same |
+
+### 75.13 The order of what is left
+
+**Now running:** Y0, AA1. **Built:** Y1, Y1b, Y2a, Z1.
+
+| Step | Tasks | Side by side | Then |
+|---|---|---|---|
+| **At any time** | AB1 | Beside everything | |
+| 1 | Y2 | alone | |
+| 2 | Y3 | alone | |
+| 3 | Y4, Y5, Y6 | all three | **Accept item 6** |
+| 4 | Z0 | alone | |
+| 5 | Z2 | alone | |
+| 6 | Z3, Z4, Z5 | all three | **Accept item 7** |
+| 7 | O0 | alone | |
+| 8 | O1, O2 | both; O2's two routes last, once O1 is in | |
+| 9 | O3, O4, O5 | all three | **Accept item 8** |
+| 10 | AA0 | alone | |
+| 11 | AA2 | alone; needs AA1 | |
+| 12 | AA3, AA4, AA5 | all three | **Accept item 9** |
+| 13 | AB0 | alone | |
+| 14 | AB2 | alone; needs AB1 | |
+| 15 | AB3, AB4 | both | **Accept item 10** |
+
+- **26 tasks, AB1 counted.** A contracts task (Y0, Z0, O0, AA0, AB0) always waits for the acceptance before it: it raises the configuration version, which the end-to-end tests of the finished item hold fast.
+- **In every item** the servers come before pages, because the mock belongs to them.
+- **After each acceptance** the user gets the next build. Items 6, 7 and 8 are useful without any outside condition; 9 waits for a real phone, 10 for T1.
+- **If something must give:** item 10 first, then 9. Both depend on things nobody here can test. Nothing else needs them.
+- Rulings on notes are collected at each acceptance. Only what blocks a task comes earlier.
+
+### 75.14 What was checked
+
+- **Read in this Mac's SDK:** the headers for all calls of 75.2 but the sending ones' pages, the key numbers, the numbers of the media keys, and what the headers say about threads and prompts.
+- **Read here:** how the app is built and signed, and its present requirement (a checksum); what exists of the two reserved kinds; the platform interface; the version of macOS.
+- **From the research notes, not read again:** the names of the page in newer macOS versions, about 20 characters per event, the kept answer of the permission, reports on self-made certificates.
+- **Not tried, on purpose:** sending any key, asking for the permission, System Settings, any certificate.
+- **Not known:** whether this company allows it; whether media keys need the permission; whether a certificate of one's own keeps it; whether a sent shortcut reaches every app; how a loose binary started from a terminal is treated; whether sending works while the phone's page is what woke the program.
