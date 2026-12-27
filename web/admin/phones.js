@@ -62,9 +62,11 @@ const RIGHTS = [
   ['read', 'Read titles, names and conversations', 'read conversations',
     'Titles of pull requests, names of checks, and conversations if you keep them. '
     + 'Only over an encrypted connection.'],
+  ['type', 'Press shortcuts and type stored text', 'type',
+    'Only what you have written in the editor. Only over an encrypted connection.'],
 ];
-// "Full control" is every right but the last, which is only given by itself.
-const FULL = RIGHTS.slice(0, -1).map(([id]) => id);
+// "Full control" is every right but the last two, which are only given by themselves.
+const FULL = RIGHTS.slice(0, -2).map(([id]) => id);
 const EVERY_PHONE = 'Every phone sees the deck, which apps run, and the names and states of sessions.';
 
 // The line under a phone's name.
@@ -225,6 +227,8 @@ function createNotify({ api, product, config: first, save, whenSaved }) {
     }
     if (!alive || mine <= taken) return null;
     taken = mine;
+    clearTimeout(timer);
+    timer = 0;
     say(error, why);
     if (next) {
       phones = next;

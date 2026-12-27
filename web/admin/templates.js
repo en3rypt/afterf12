@@ -3,6 +3,7 @@
 // template holds is only ever shown, as text.
 
 import { el, clear, newId } from '/s/shared/dom.js';
+import { shortcutText } from './typing.js';
 
 const MAX_BYTES = 256 * 1024; // of a template file
 const TOO_LARGE = 'This file is too large for a template.';
@@ -166,8 +167,20 @@ export function offList({ config, apps, keyName, stepTypes, controls, runs, turn
   )));
   const whereUsed = (test) => [...new Set(places.filter(({ key }) => test(key.action)).map((p) => p.where))];
 
+  // Where a key may type or press its shortcut; none and "*" are any app.
+  const onlyIn = (id) => part('Only in', ...(id && id !== '*' ? appLines(id) : [wholeText('Any app')]));
+
   function keyDetails({ action }) {
     switch (action.type) {
+      case 'input.keys':
+        return [part('Key', wholeText(shortcutText(action.keys))), onlyIn(action.app)];
+      case 'input.text':
+        return [
+          part('Text', wholeText(action.text)),
+          // A tick says it all by its name.
+          action.enter && el('div', { class: 'dim' }, 'Press Return at the end'),
+          onlyIn(action.app),
+        ];
       case 'app':
         return [part('App', ...appLines(action.app))];
       case 'url':

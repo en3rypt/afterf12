@@ -220,7 +220,8 @@ input:where([type="checkbox"], [type="radio"]) {
 }
 
 .phones .connection,
-.phones .notify {
+.phones .notify,
+.settings .keys {
   gap: var(--s2);
 }
 

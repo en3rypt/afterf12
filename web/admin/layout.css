@@ -272,6 +272,11 @@
   background: var(--key);
 }
 
+/* A shortcut's key: one character, or a name from the list */
+.layout .l-key { display: flex; gap: var(--s2); }
+.layout .l-key input { flex: none; width: 48px; text-align: center; }
+.layout .l-key select { flex: 1; }
+
 .layout .l-apps {
   max-height: 320px;
   overflow: auto;

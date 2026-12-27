@@ -34,6 +34,9 @@ const SYSTEM = {
   'volume.up': 'Louder',
   'volume.mute': 'Mute sound',
   lock: 'Lock',
+  'media.play': 'Play or pause',
+  'media.next': 'Next track',
+  'media.back': 'Previous track',
 };
 
 export { TYPES as STEP_TYPES, SYSTEM as CONTROLS };

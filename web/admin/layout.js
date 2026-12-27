@@ -6,6 +6,7 @@ import { STARTERS } from './starters.js';
 import { scriptTest } from './script.js';
 import { isOff, offCount, offText, offBlock, offList, templatesView, takeWanted } from './templates.js';
 import { STEP_TYPES, CONTROLS } from './macros.js';
+import { MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutSigns, sendsKeys } from './typing.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -19,6 +20,10 @@ const TOO_MANY = 'Too many script keys';
 const MAX_UNDO = 50;
 const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const SAVED_AFTER = 600; // ms after a change before asking whether it was saved
+const MAX_SIGNS = 4; // of a shortcut, on its key; else it shows a symbol, as on the Mac
+const PASSWORDS = "Don't store passwords here: the text is in your configuration. In a terminal, Return runs "
+  + 'what was typed.';
+const NOT_USABLE = "Not usable yet. See Settings, 'Keyboard'.";
 
 // operation: name, automatic symbol
 const SYSTEM = {
@@ -27,6 +32,9 @@ const SYSTEM = {
   'volume.up': ['Louder', 'vol-up'],
   'volume.mute': ['Mute sound', 'vol-mute'],
   lock: ['Lock', 'lock'],
+  'media.play': ['Play or pause', 'play'],
+  'media.next': ['Next track', 'track-next'],
+  'media.back': ['Previous track', 'track-back'],
 };
 
 // action type: name, automatic symbol (app, macro and system work it out)
@@ -35,6 +43,8 @@ const TYPES = {
   url: ['Open address', 'link'],
   macro: ['Macro'],
   system: ['System'],
+  'input.keys': ['Shortcut', 'keyboard'],
+  'input.text': ['Type text', 'keyboard'],
   clipboard: ['Copy text', 'clip'],
   shortcut: ['Run shortcut', 'run'],
   page: ['Go to page', 'grid'],
@@ -64,7 +74,8 @@ const isWidget = (type) => Object.hasOwn(WIDGETS, type);
 // The actions of the library, in order.
 const ACTIONS = [
   ...Object.entries(SYSTEM).map(([op, [name]]) => ({ kind: 'action', type: 'system', op, name })),
-  ...['url', 'clipboard', 'shortcut', 'page', 'profile', 'claude.approvals', 'claude.new', 'claude.prompt']
+  ...['input.keys', 'input.text', 'url', 'clipboard', 'shortcut', 'page', 'profile',
+    'claude.approvals', 'claude.new', 'claude.prompt']
     .map((type) => ({ kind: 'action', type, name: TYPES[type][0] })),
 ];
 const WIDGET_ITEMS = Object.keys(WIDGETS).map((type) => ({ kind: 'action', type, name: TYPES[type][0] }));
@@ -85,12 +96,14 @@ const WHEN = 'Runs only while a phone is connected that may run macros. Such pho
 // The sizes of a key, as width x height.
 const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
 
-// The field an action cannot be saved without, where the editor may have none to give.
+// The fields an action cannot be saved without, where the editor may have none to
+// give. A shortcut needs a key in its "keys", which lacks() looks at.
 const NEEDS = {
   app: 'app',
   url: 'url',
   macro: 'macro',
   clipboard: 'text',
+  'input.text': ['text', 'app'],
   shortcut: 'name',
   'claude.new': 'project',
   'claude.prompt': 'prompt',
@@ -146,6 +159,8 @@ function beyond(slot, { w, h }, [dx, dy]) {
 
 // The profile and page shown last, so that the next mount opens on them.
 let last = {};
+// Whether macOS let keys be sent when it was last asked about; undefined at first.
+let allowed;
 
 export function mount(root, { api, config: given, save, whenSaved }) {
   let config = given;
@@ -180,6 +195,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let options = ''; // what the profile list was built from
   let inView = ''; // the page whose tab was last scrolled into view
   let tester = null; // the test of the script key in the panel
+  let usableLine = null; // "Not usable yet", in the panel of a key that sends keys
+  let looked = false; // whether the permission was read for the panel on screen
 
   const picker = el('select', { class: 'l-profile', 'aria-label': 'Profile' });
   const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
@@ -286,7 +303,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     ...(projects && { projects: config.projects }),
   });
 
-  const lacks = (key) => NEEDS[key.action.type] && !key.action[NEEDS[key.action.type]];
+  const lacks = ({ action }) => (action.type === 'input.keys' ? !parseKeys(action.keys).key
+    : [NEEDS[action.type]].flat().some((name) => name && !action[name]));
 
   function dropDraft(keepId) {
     if (!draft || draft.key.id === keepId) return;
@@ -456,6 +474,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       case 'macro': return { type, macro: config.macros[0]?.id ?? '' };
       case 'system': return { type, op };
       case 'clipboard': return { type, text: '' };
+      case 'input.keys': return { type, keys: '' };
+      case 'input.text': return { type, text: '' };
       case 'shortcut': return { type, name: '' };
       case 'page': return { type, page: another(profile().pages, page()) };
       case 'profile': return { type, profile: another(config.profiles, profile()) };
@@ -470,10 +490,12 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
   }
 
-  // Hold turns on by itself for a macro that runs a script.
+  // Hold turns on by itself for a macro that runs a script and for a text that
+  // presses Return.
   function autoHold(key) {
-    if (key.action.type !== 'macro') return;
-    if (macroById(key.action.macro)?.steps.some((s) => s.type === 'shell')) key.hold = true;
+    const { type, macro, enter } = key.action;
+    if (type === 'input.text' && enter) key.hold = true;
+    if (type === 'macro' && macroById(macro)?.steps.some((s) => s.type === 'shell')) key.hold = true;
   }
 
   function newKey(item, slot) {
@@ -800,6 +822,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         const run = () => ({ symbol: 'run' });
         return macro ? of(macro.icon, run) : run();
       }
+      if (action.type === 'input.keys') {
+        const signs = shortcutSigns(action.keys);
+        if (signs && Array.from(signs).length <= MAX_SIGNS) return { text: signs };
+      }
       return { symbol: TYPES[action.type]?.[1] };
     });
   }
@@ -1076,6 +1102,109 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return [kind];
   }
 
+  // Says under a key that sends keys that it can't yet: the switch is off, or
+  // macOS doesn't allow it. The second is read once for each panel.
+  function paintUsable() {
+    if (!usableLine) return;
+    const key = selectedKey();
+    const sends = !!key && sendsKeys(key.action);
+    const { on } = config.settings.input;
+    usableLine.hidden = !(sends && (!on || allowed === false));
+    if (sends && on && !looked) {
+      looked = true;
+      lookUp();
+    }
+  }
+
+  async function lookUp() {
+    try {
+      ({ allowed } = await api.get('/admin/input'));
+    } catch {
+      return; // nothing is said of what isn't known
+    }
+    if (alive) paintUsable();
+  }
+
+  function usable() {
+    usableLine = el('p', { class: 'dim', hidden: true }, NOT_USABLE);
+    return usableLine;
+  }
+
+  // A shortcut is chosen with four buttons and a field or a list, not recorded.
+  function shortcutFields(key) {
+    const { action } = key;
+    const now = () => parseKeys(action.keys);
+    const shown = () => {
+      clearInvalid('action.keys');
+      renderBar();
+      renderGrid();
+    };
+    const buttons = MODIFIERS.map(([name, sign, spoken]) => {
+      const held = now().mods.includes(name);
+      const node = el('button', {
+        type: 'button', 'aria-label': spoken, 'aria-pressed': String(held), 'data-on': held, 'data-focus': `mod:${name}`,
+      }, sign);
+      node.addEventListener('click', () => {
+        const { mods, key: one } = now();
+        const on = !mods.includes(name);
+        change(() => { action.keys = joinKeys(on ? [...mods, name] : mods.filter((m) => m !== name), one); });
+        node.toggleAttribute('data-on', on);
+        node.setAttribute('aria-pressed', String(on));
+        shown();
+      });
+      return node;
+    });
+    const start = now().key;
+    const input = el('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    input.value = namedKey(start) ? '' : start;
+    const list = el('select', { 'data-focus': 'action.keys.named' },
+      el('option', { value: '' }), NAMED.map(([v, text]) => el('option', { value: v }, text)));
+    list.value = namedKey(start) ? start : '';
+    const step = `${selection.id} action.keys`;
+    input.addEventListener('input', () => {
+      // One character, in lower case as it is stored.
+      const first = short(input.value, 1);
+      const low = first.toLowerCase();
+      const one = Array.from(low).length === 1 ? low : first;
+      if (input.value !== one) input.value = one;
+      const next = joinKeys(now().mods, one);
+      if (next === action.keys) return;
+      change(() => { action.keys = next; }, step);
+      list.value = '';
+      shown();
+    });
+    input.addEventListener('blur', () => { typing = null; });
+    list.addEventListener('change', () => {
+      change(() => { action.keys = joinKeys(now().mods, list.value); });
+      input.value = '';
+      shown();
+    });
+    const chosen = field('action.keys', 'Key', input);
+    chosen.firstChild.id = 'l-key-label';
+    list.setAttribute('aria-labelledby', 'l-key-label');
+    const both = el('div', { class: 'l-key' });
+    input.replaceWith(both);
+    both.append(input, list);
+    return [el('div', { class: 'l-symbols', role: 'group' }, buttons), chosen];
+  }
+
+  function enterField(key) {
+    const input = el('input', { type: 'checkbox', checked: !!key.action.enter, 'data-focus': 'action.enter' });
+    input.addEventListener('change', () => {
+      change(() => {
+        if (input.checked) key.action.enter = true;
+        else delete key.action.enter;
+        autoHold(key);
+      });
+      clearInvalid('action.enter');
+      clearInvalid('action.text'); // a line break may be allowed now
+      render(); // "Hold to run" may have turned on
+    });
+    const error = el('p', { class: 'error', role: 'alert' });
+    fields.push({ name: 'action.enter', error });
+    return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, 'Press Return at the end')), error);
+  }
+
   function actionFields(key) {
     const { action } = key;
     const set = (name) => (value) => { action[name] = value; };
@@ -1096,7 +1225,28 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         }, { rebuild: true })];
       case 'system':
         return [selectField('action.op', 'Control', action.op,
-          Object.entries(SYSTEM).map(([op, [name]]) => [op, name]), set('op'))];
+          Object.entries(SYSTEM).map(([op, [name]]) => [op, name]), (value) => {
+            action.op = value;
+            paintUsable(); // only a media key needs the permission
+          }), usable()];
+      case 'input.keys':
+        return [
+          ...shortcutFields(key),
+          selectField('action.app', 'Only in', action.app === '*' ? '' : action.app ?? '',
+            [['', 'Any app'], ...appList()], setOptional('app')),
+          usable(),
+        ];
+      case 'input.text': {
+        const text = textField('action.text', 'Text', action.text ?? '', set('text'), { multiline: true });
+        text.append(el('p', { class: 'dim' }, PASSWORDS));
+        return [
+          text,
+          enterField(key),
+          selectField('action.app', 'Only in', action.app ?? '',
+            [['', 'Choose where it may type'], ['*', 'Any app'], ...appList()], setOptional('app')),
+          usable(),
+        ];
+      }
       case 'clipboard':
         return [textField('action.text', 'Text', action.text ?? '', set('text'), { multiline: true })];
       case 'shortcut':
@@ -1419,6 +1569,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     fields = [];
     gates = [];
+    usableLine = null;
+    if (view !== shown) looked = false;
     other = el('p', { class: 'error', role: 'alert' });
     const build = {
       key: () => keyPanel(selectedKey()),
@@ -1434,6 +1586,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     panel.replaceChildren(...(selection ? build[selection.type]() : library()), other);
     shown = view;
     tester?.paint();
+    paintUsable();
     panel.scrollTop = scroll[0];
     const list = panel.querySelector('.l-apps');
     if (list) list.scrollTop = scroll[1];
