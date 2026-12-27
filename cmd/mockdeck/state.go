@@ -95,6 +95,8 @@ type mock struct {
 	talkStart    string             // the -talk flag; a reset returns to it
 	followStart  bool               // the -follow flag
 	scriptStart  string             // the -script flag
+	inputStart   string             // the -input flag; a reset returns to it
+	inputAsked   bool               // the permission to send keys was asked for; guarded by mu
 	tapRun       time.Duration      // a tapped script runs this long; tests shorten it
 	slowRun      time.Duration      // with -script slow; tests shorten it
 	reasonsStart int                // the -reasons flag; a reset returns to it
@@ -158,7 +160,7 @@ func newMock(fx *fixtures, web string) *mock {
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		gitStart: "busy", githubStart: "ok", audioStart: "ok", pushStart: "off",
 		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
-		scriptStart: "ok", tapRun: scriptTap, slowRun: scriptSlow,
+		scriptStart: "ok", inputStart: "off", tapRun: scriptTap, slowRun: scriptSlow,
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.talk = talk.New(m.keep.Load)
@@ -207,6 +209,7 @@ func (m *mock) reset() {
 		m.config.Config.Settings.Git.GitHub = true
 	}
 	m.resetScript()
+	m.resetInput()
 	m.relayout()
 	now := time.Now()
 	m.devices = []model.DeviceView{

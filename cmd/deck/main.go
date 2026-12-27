@@ -45,6 +45,7 @@ type options struct {
 	tailscale                  string
 	git, gh                    string
 	pushHost                   string // the tests' stand-in for the push services
+	inputFile                  string // where the fake platform notes what would be sent
 }
 
 var errUsage = errors.New("wrong usage")
@@ -73,6 +74,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	f.StringVar(&o.git, "git", "", "git program")
 	f.StringVar(&o.gh, "gh", "", "gh program")
 	f.StringVar(&o.pushHost, "push-host", "", "stand-in for the push services, as 127.0.0.1:port (needs -fake; without it, -fake sends to nobody)")
+	f.StringVar(&o.inputFile, "input-file", "", "write what would be sent to this file, one JSON object per line")
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
@@ -97,6 +99,8 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 		return fail("-push-host needs -fake")
 	case o.pushHost != "" && !loopbackPort(o.pushHost):
 		return fail("-push-host is 127.0.0.1:<port>")
+	case o.inputFile != "" && !o.fake:
+		return fail("-input-file needs -fake")
 	}
 	o.lan = lan == "on"
 	// A command runs in another folder, so a path must not depend on this one.

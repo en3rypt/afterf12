@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -126,30 +127,39 @@ func rule91Keys(t *testing.T) {
 		model.ActWidgetGit:       {message: onPhone},
 		model.ActWidgetClock:     {message: onPhone},
 		model.ActWidgetUsage:     {action: model.Action{Agent: "claude"}, message: onPhone},
+		model.ActInputKeys:       {action: model.Action{Keys: "cmd+p"}, want: "SendKeys"},
+		model.ActInputText:       {action: model.Action{Text: "x", App: model.AnyApp}, want: "SendText"},
 	}
-	// Reserved: no configuration can hold them and no phone may press them. Once
-	// one has a right, it has to be decided above.
-	reserved := []string{model.ActInputKeys, model.ActInputText}
 
 	all := actionKinds(t)
-	if len(all) < len(kinds)+len(reserved) {
+	if len(all) < len(kinds) {
 		t.Fatalf("only %d kinds found: %v", len(all), all)
 	}
 	for _, kind := range all {
 		c, decided := kinds[kind]
-		if slices.Contains(reserved, kind) {
-			if _, known := model.NeedOf(kind); known {
-				t.Errorf("%q can be pressed now: decide what off does to it", kind)
-			}
-			continue
-		}
 		if !decided {
 			t.Errorf("%q is a new kind of key: decide what off does to it", kind)
 			continue
 		}
 		t.Run(kind, func(t *testing.T) {
-			r := newRig(t)
+			// A shortcut and a text need the right to type, an encrypted
+			// connection and the switch.
+			need, _ := model.NeedOf(kind)
+			typing := need == model.MayType
+			var options []setup
+			if typing {
+				options = append(options, with(&fakePrivate{host: tailHost}))
+			}
+			r := newRig(t, options...)
 			d := r.addDevice("Phone")
+			post := r.post
+			if typing {
+				d = r.addPhone("Typing phone", model.MayType)
+				post = func(d device, path, body string) *httptest.ResponseRecorder {
+					return serve(r.phone, signedProxy(d, http.MethodPost, path, body))
+				}
+				r.change(func(config *model.Config) { config.Settings.Input.On = true })
+			}
 			c.action.Type = kind
 			high := 1
 			if kind == model.ActSliderVolume {
@@ -170,12 +180,12 @@ func rule91Keys(t *testing.T) {
 			r.fake.Reset()
 			for i, held := range []bool{false, true} {
 				path, body := press("off"+strconv.Itoa(i), held)
-				wantError(t, r.post(d, path, body), http.StatusConflict, model.ErrConflict, offMessage)
+				wantError(t, post(d, path, body), http.StatusConflict, model.ErrConflict, offMessage)
 			}
 			// A key with "Hold to run" says first that it is off.
 			r.change(func(config *model.Config) { config.Profiles[0].Pages[0].Keys[0].Hold = true })
 			path, body := press("off-hold", false)
-			wantError(t, r.post(d, path, body), http.StatusConflict, model.ErrConflict, offMessage)
+			wantError(t, post(d, path, body), http.StatusConflict, model.ErrConflict, offMessage)
 			r.wantRuns("off", 0)
 			if calls, taps := r.fake.Calls(), r.scripts.count(); len(calls) != 0 || taps != 0 {
 				t.Errorf("off: calls %v, %d taps", calls, taps)
@@ -186,7 +196,7 @@ func rule91Keys(t *testing.T) {
 				config.Profiles[0].Pages[0].Keys[0].Hold = false
 			})
 			path, body = press("on", false)
-			w := r.post(d, path, body)
+			w := post(d, path, body)
 			switch c.want {
 			case "":
 				wantError(t, w, http.StatusBadRequest, model.ErrInvalid, c.message)

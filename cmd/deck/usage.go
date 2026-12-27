@@ -28,9 +28,10 @@ func (a *app) publishUsage() {
 	})
 }
 
-// followSwitches takes in the two switches of a saved configuration. What is
-// switched off is forgotten at once.
+// followSwitches takes in the switches of a saved configuration. What is
+// switched off is forgotten at once, and typing stops before its next key.
 func (a *app) followSwitches(set model.Settings) {
+	a.inputOn.Store(set.Input.On)
 	// The switch first, then Clear: nothing read meanwhile is kept.
 	if a.codexLimits.Swap(set.Usage.Codex) && !set.Usage.Codex {
 		a.usage.Clear(model.SourceCodex)

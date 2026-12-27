@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"deck/internal/model"
@@ -39,6 +40,23 @@ func (m *mock) mayOf(device string) model.List[string] {
 		return m.devices[i].May
 	}
 	return m.mayStart
+}
+
+// told is the rights a phone is told: those it has, but typing only over an
+// encrypted connection. The caller holds the lock.
+func (m *mock) told(device string) model.List[string] {
+	may := m.mayOf(device)
+	if m.encrypted() {
+		return may
+	}
+	return slices.DeleteFunc(slices.Clone(may), func(right string) bool { return right == model.MayType })
+}
+
+// isEncrypted is encrypted for a caller that does not hold the lock.
+func (m *mock) isEncrypted() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.encrypted()
 }
 
 // allows reports whether the phone that sent r has the right.

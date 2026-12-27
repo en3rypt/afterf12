@@ -14,6 +14,7 @@ import (
 
 	"deck/internal/osx/apps"
 	"deck/internal/osx/audio"
+	"deck/internal/osx/input"
 	"deck/internal/osx/shell"
 	"deck/internal/platform"
 )
@@ -29,7 +30,8 @@ var errDashName = errors.New("a shortcut name can't start with a dash")
 // darwin is macOS. The errors of the packages under it are passed on as they
 // are, so errors.Is finds those of the platform package.
 type darwin struct {
-	shortcuts string // the program that runs a shortcut
+	shortcuts string        // the program that runs a shortcut
+	sender    *input.Sender // of keys
 
 	mu          sync.Mutex
 	subscribers []func(platform.EventKind)
@@ -37,9 +39,13 @@ type darwin struct {
 
 var _ platform.Platform = (*darwin)(nil)
 
-// New returns the macOS platform. It is called once.
-func New(dataDir string) (platform.Platform, error) {
-	d := &darwin{shortcuts: shortcutsPath}
+// New returns the macOS platform. It is called once. inputOn is the user's
+// switch for keys that type and press shortcuts.
+func New(dataDir string, inputOn func() bool) (platform.Platform, error) {
+	d := &darwin{
+		shortcuts: shortcutsPath,
+		sender:    input.New(input.Options{On: inputOn, Front: apps.Front, Name: appName}),
+	}
 	apps.Observe(d.emit)
 	audio.Observe(func() { d.emit(platform.AudioChanged) })
 	if err := shell.RepairLoginItem(); err != nil {
@@ -129,3 +135,39 @@ func (d *darwin) KeepResponsive(on bool) { shell.KeepResponsive(on) }
 func (d *darwin) LoginItem() bool { return shell.LoginItem() }
 
 func (d *darwin) SetLoginItem(on bool) error { return shell.SetLoginItem(on) }
+
+func (d *darwin) CanInput() bool { return input.Allowed() }
+
+func (d *darwin) AskInput() { input.Ask() }
+
+func (d *darwin) InputInfo() platform.InputInfo { return input.Info() }
+
+func (d *darwin) SendKeys(ctx context.Context, keys, app string) error {
+	return d.sender.Keys(ctx, keys, app)
+}
+
+func (d *darwin) SendText(ctx context.Context, text string, enter bool, app string) error {
+	return d.sender.Text(ctx, text, enter, app)
+}
+
+func (d *darwin) SendMedia(op string) error { return d.sender.Media(op) }
+
+// appName is the name of the app with the ID, for "Only in …": of a running app,
+// else of an installed one, else "".
+func appName(id string) string {
+	if name := nameIn(apps.Running(), id); name != "" {
+		return name
+	}
+	// A list that cannot be read is empty, and the ID is told instead.
+	installed, _ := apps.Installed()
+	return nameIn(installed, id)
+}
+
+func nameIn(list []platform.App, id string) string {
+	for _, a := range list {
+		if a.ID == id {
+			return a.Name
+		}
+	}
+	return ""
+}

@@ -326,6 +326,9 @@ func TestRule79(t *testing.T) {
 		t.Error("no stored prompt reached a waiting hook")
 	}
 
+	// Nor is it typed: the keys that type send what is stored, and no more.
+	t.Run("typing", rule79Typing)
+
 	// The mark would be seen: a text of the Mac's own does reach the hook.
 	c, id := hold(tool)
 	if err := p.broker.Decide(id, model.Decision{Choice: "deny", Message: rule79Mark}); err != nil {
@@ -333,5 +336,51 @@ func TestRule79(t *testing.T) {
 	}
 	if _, reply := p.reply(c); !strings.Contains(reply, rule79Mark) {
 		t.Errorf("the mark isn't seen in %s", reply)
+	}
+}
+
+// rule79Typing presses the shortcut and the text key with every text field of the
+// request marked, and with fields that the request doesn't have.
+func rule79Typing(t *testing.T) {
+	r := newInputRig(t, true)
+	stored := map[string][]any{"k_in_keys": {"cmd+p", ""}, "k_in_text": {"x", false, model.AnyApp}}
+	fields := rule79Read(t, model.PressRequest{})
+	send := func(body map[string]any) int {
+		t.Helper()
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := r.addPhone("Sender", model.MayType)
+		return serve(r.phone, r.request(d, http.MethodPost, "/api/press", string(data))).Code
+	}
+	for key, args := range stored {
+		valid := func() map[string]any { return map[string]any{"rid": "r", "keyId": key, "held": true} }
+		for _, name := range fields.texts {
+			body := valid()
+			body[name] = rule79Mark
+			r.fake.Reset()
+			status := send(body)
+			// The request ID changes nothing, and another key is none.
+			want := []any(nil)
+			if name == "rid" {
+				want = args
+			}
+			calls := r.fake.Calls()
+			if want == nil && (len(calls) != 0 || status == http.StatusOK) {
+				t.Errorf("%s, %s marked: %d, calls %v", key, name, status, calls)
+			}
+			if want != nil && (len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want)) {
+				t.Errorf("%s, %s marked: %d, calls %v, want %v", key, name, status, calls, want)
+			}
+		}
+		for _, name := range []string{"text", "keys", "app", "enter", "op"} {
+			body := valid()
+			body[name] = rule79Mark
+			r.fake.Reset()
+			if status := send(body); status != http.StatusBadRequest || len(r.fake.Calls()) != 0 {
+				t.Errorf("%s with the field %s: %d, calls %v", key, name, status, r.fake.Calls())
+			}
+		}
 	}
 }

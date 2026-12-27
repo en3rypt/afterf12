@@ -61,6 +61,9 @@ type admin struct {
 	codexSeen atomic.Bool
 	// testing says that the editor's test of a script is running.
 	testing atomic.Bool
+	// inputAsked says that the permission to send keys was asked for since the
+	// start.
+	inputAsked atomic.Bool
 
 	mu        sync.Mutex // guards what follows
 	plans     []plan     // oldest first
@@ -116,6 +119,8 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/usage/uninstall":  a.usageUninstall,
 		"GET /admin/push":              a.listPush,
 		"POST /admin/push/test":        a.testPush,
+		"GET /admin/input":             a.getInput,
+		"POST /admin/input/ask":        a.askInput,
 	}
 	return a
 }

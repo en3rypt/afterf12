@@ -131,6 +131,8 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/usage/uninstall", delayed(m.usageUninstall))
 	mux.HandleFunc("GET /admin/push", m.listPush)
 	mux.HandleFunc("POST /admin/push/test", action(maxAdminBody, m.editorTest))
+	mux.HandleFunc("GET /admin/input", m.getInput)
+	mux.HandleFunc("POST /admin/input/ask", delayed(m.askInput))
 	mux.HandleFunc("GET /admin/system", m.getSystem)
 	mux.HandleFunc("PUT /admin/system", action(maxAdminBody, m.putSystem))
 	mux.HandleFunc("GET /admin/private", m.getPrivate)

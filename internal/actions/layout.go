@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"deck/internal/model"
 )
@@ -174,6 +175,11 @@ func iconView(key model.Key, macros map[string]model.Macro, icon func(string) st
 	switch key.Action.Type {
 	case model.ActApp:
 		return appIcon(key.Action.App, key.Label, icon)
+	case model.ActInputKeys:
+		// A shortcut shows its signs, unless they are too many for a key.
+		if signs := shortcutSigns(key.Action.Keys); signs != "" && utf8.RuneCountInString(signs) <= maxSigns {
+			return model.IconView{Text: signs}
+		}
 	case model.ActMacro:
 		switch m := macros[key.Action.Macro]; m.Icon.Type {
 		case model.IconSymbol:
@@ -187,10 +193,43 @@ func iconView(key model.Key, macros map[string]model.Macro, icon func(string) st
 	return model.IconView{Symbol: symbolOf(key.Action)}
 }
 
+// maxSigns is how many signs of a shortcut fit on a key.
+const maxSigns = 4
+
+// The signs of the modifiers, in the order in which a shortcut writes them, and
+// those of the keys with a name. A function key and a character stand for
+// themselves, in upper case.
+var (
+	modifierSigns = []struct{ name, sign string }{{"cmd", "⌘"}, {"shift", "⇧"}, {"alt", "⌥"}, {"ctrl", "⌃"}}
+	keySigns      = map[string]string{
+		"return": "↩", "tab": "⇥", "space": "␣", "delete": "⌫", "forwarddelete": "⌦", "escape": "⎋",
+		"left": "←", "right": "→", "up": "↑", "down": "↓", "home": "↖", "end": "↘", "pageup": "⇞", "pagedown": "⇟",
+	}
+)
+
+// shortcutSigns is a shortcut such as "cmd+shift+p" as its signs, "⌘⇧P".
+func shortcutSigns(keys string) string {
+	var signs strings.Builder
+	for _, m := range modifierSigns {
+		if rest, ok := strings.CutPrefix(keys, m.name+"+"); ok {
+			signs.WriteString(m.sign)
+			keys = rest
+		}
+	}
+	sign, named := keySigns[keys]
+	if !named {
+		sign = strings.ToUpper(keys)
+	}
+	signs.WriteString(sign)
+	return signs.String()
+}
+
 // symbolOf is the automatic symbol of an action that is not an app. A macro
 // without an icon of its own gets "run".
 func symbolOf(a model.Action) string {
 	switch a.Type {
+	case model.ActInputKeys, model.ActInputText:
+		return "keyboard"
 	case model.ActURL:
 		return "link"
 	case model.ActClipboard:
@@ -225,6 +264,12 @@ func symbolOf(a model.Action) string {
 			return "mic"
 		case model.OpLock:
 			return "lock"
+		case model.OpMediaPlay:
+			return "play"
+		case model.OpMediaNext:
+			return "track-next"
+		case model.OpMediaBack:
+			return "track-back"
 		}
 	}
 	return "run" // macros and shortcuts

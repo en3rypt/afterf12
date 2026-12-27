@@ -121,7 +121,7 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 		hello := m.fx.hello
 		hello.Now = model.Ms(time.Now())
 		m.mu.Lock()
-		hello.Device.May = m.mayOf(sub.device)
+		hello.Device.May = m.told(sub.device)
 		hello.Push, hello.Pushed = m.helloPush(sub.device)
 		key, switches = hello.Push, m.push.switches
 		m.mu.Unlock()
@@ -226,8 +226,12 @@ func (m *mock) press(r *http.Request, req model.PressRequest) reply {
 		return fail(model.ErrNotFound, "No such key")
 	}
 	// Page and profile keys need no right: the phone handles them itself.
-	if need, known := model.NeedOf(key.Kind); !known || need != "" && !m.allows(r, need) {
+	need, known := model.NeedOf(key.Kind)
+	if !known || need != "" && !m.allows(r, need) {
 		return notAllowed
+	}
+	if need == model.MayType && !m.isEncrypted() {
+		return fail(model.ErrForbidden, "Needs an encrypted connection")
 	}
 	if key.Off {
 		return switchedOff
@@ -238,7 +242,17 @@ func (m *mock) press(r *http.Request, req model.PressRequest) reply {
 	switch key.Kind {
 	case model.ActApp:
 		m.openApp(key.Ref)
+	case model.ActInputKeys, model.ActInputText:
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.sends(m.actionOf(req.KeyID).App)
 	case model.ActSystem:
+		switch key.Ref {
+		case model.OpMediaPlay, model.OpMediaNext, model.OpMediaBack:
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return m.sends("") // a media key names no app
+		}
 		m.system(key.Ref)
 	case model.ActMacro:
 		return m.startRun(key.Ref)

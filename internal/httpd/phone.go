@@ -238,7 +238,11 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 		return
 	}
 	// Read once, so that every check of this request agrees.
-	by := caller{device, p.d.Store.May(device)}
+	by := caller{device: device, may: p.d.Store.May(device)}
+	// Typing needs an encrypted connection, so elsewhere the phone lacks the right.
+	if !secret && model.Allows(by.may, model.MayType) {
+		by.may, by.plain = without(by.may, model.MayType), true
+	}
 	switch {
 	case get && r.URL.Path == "/api/run":
 		p.run(w, r, by)
@@ -288,6 +292,14 @@ func (p *phone) refuse(w http.ResponseWriter, ip string, err error) {
 type caller struct {
 	device string
 	may    model.List[string]
+	// plain says that it has the right to type, but the connection is not
+	// encrypted.
+	plain bool
+}
+
+// without returns a copy of may that lacks right.
+func without(may model.List[string], right string) model.List[string] {
+	return slices.DeleteFunc(slices.Clone(may), func(r string) bool { return r == right })
 }
 
 // action carries out a signed request with a body and returns the answer.
@@ -338,7 +350,11 @@ func (p *phone) act(w http.ResponseWriter, r *http.Request, by caller, body []by
 }
 
 func (p *phone) press(ctx context.Context, by caller, req model.PressRequest) (any, error) {
-	return p.d.Actions.Press(ctx, req.KeyID, req.Held, by.may)
+	answer, err := p.d.Actions.Press(ctx, req.KeyID, req.Held, by.may)
+	if errors.Is(err, actions.ErrForbidden) && by.plain && p.d.Actions.Need(req.KeyID) == model.MayType {
+		return nil, &apiError{model.ErrForbidden, msgNotEncrypted}
+	}
+	return answer, err
 }
 
 func (p *phone) slide(ctx context.Context, by caller, req model.SlideRequest) (any, error) {

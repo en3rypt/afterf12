@@ -234,6 +234,11 @@ func (p *phone) hello(device model.Device, secret bool) model.Hello {
 	}
 	config, _ := p.d.Store.Config()
 	key := p.pushKey(secret)
+	// Typing needs an encrypted connection, so elsewhere the phone lacks the right.
+	may := p.d.Store.May(device.ID)
+	if !secret {
+		may = without(may, model.MayType)
+	}
 	return model.Hello{
 		Inst:      p.d.Store.Inst(),
 		Name:      brand.Name,
@@ -241,7 +246,7 @@ func (p *phone) hello(device model.Device, secret bool) model.Hello {
 		OS:        p.d.Platform.OS(),
 		Version:   brand.Version,
 		Now:       model.Ms(time.Now()),
-		Device:    model.HelloDevice{ID: device.ID, Name: device.Name, May: p.d.Store.May(device.ID)},
+		Device:    model.HelloDevice{ID: device.ID, Name: device.Name, May: may},
 		KeepAwake: config.Settings.KeepAwake,
 		Push:      key,
 		Pushed:    key != "" && p.d.signedUp(device.ID),

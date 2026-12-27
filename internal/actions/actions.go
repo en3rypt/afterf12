@@ -144,6 +144,8 @@ type Deps struct {
 	RunDir   string
 	Refresh  func()       // Refresh asks for a roster poll
 	Log      *slog.Logger // nil discards
+	// Ctx ends when the program is to stop, and a press with it. nil: never.
+	Ctx context.Context
 }
 
 // Actions carries out what the phone asks for. It is safe for concurrent use.
@@ -163,6 +165,9 @@ func New(d Deps) *Actions {
 func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.List[string]) (model.ActionResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	if a.d.Ctx != nil {
+		defer context.AfterFunc(a.d.Ctx, cancel)()
+	}
 
 	var none model.ActionResponse
 	config, _ := a.d.Store.Config()
@@ -201,6 +206,10 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.
 		}
 	case model.ActClaudeNew:
 		err = a.newSession(ctx, config, act)
+	case model.ActInputKeys:
+		err = private(a.d.Platform.SendKeys(ctx, act.Keys, act.App))
+	case model.ActInputText:
+		err = private(a.d.Platform.SendText(ctx, act.Text, act.Enter, act.App))
 	case model.ActWidgetScript:
 		return a.runScript(key.ID)
 	default:
@@ -210,6 +219,17 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.
 		return none, failure(err)
 	}
 	return model.ActionResponse{Status: statusOK}, nil
+}
+
+// Need is the right that the stored key with the ID needs, "" for none.
+func (a *Actions) Need(keyID string) string {
+	config, _ := a.d.Store.Config()
+	key, ok := findKey(config, keyID)
+	if !ok {
+		return ""
+	}
+	need, _ := model.NeedOf(key.Action.Type)
+	return need
 }
 
 // Slide sets the volume to value, from 0 to 100, where the slider with the ID

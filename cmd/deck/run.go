@@ -85,6 +85,13 @@ type app struct {
 	// The two switches of the latest configuration that usage and talk follow.
 	codexLimits, keepTalk atomic.Bool
 
+	// inputOn is the switch for keys that type and press shortcuts. The platform
+	// reads it before every key.
+	inputOn atomic.Bool
+	// inputNotes is where the fake platform notes what would be sent, the file of
+	// -input-file, or nil.
+	inputNotes io.Writer
+
 	menu    *menu
 	poller  *poller
 	phone   *phonePort
@@ -193,6 +200,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		adminPort: portOf(adminListener),
 		changed:   make(chan struct{}, 1),
 	}
+	if opts.inputFile != "" {
+		file, err := os.OpenFile(opts.inputFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+		if err != nil {
+			log.Error("not started", "err", err)
+			return fail(err)
+		}
+		defer file.Close()
+		a.inputNotes = file
+	}
 	fresh, err := a.open(dataDir)
 	if err != nil {
 		log.Error("not started", "err", err)
@@ -233,9 +249,17 @@ func (a *app) open(dataDir string) (fresh bool, err error) {
 	if a.store, err = store.Open(dataDir); err != nil {
 		return false, err
 	}
+	// The platform asks for the switch, so it is set before there is one.
+	config, _ := a.store.Config()
+	a.inputOn.Store(config.Settings.Input.On)
 	if a.opts.fake {
-		a.platform = fake.New()
-	} else if a.platform, err = native.New(dataDir); err != nil {
+		system := fake.New()
+		system.SetInputOn(a.inputOn.Load)
+		if a.inputNotes != nil {
+			system.NoteInput(a.inputNotes)
+		}
+		a.platform = system
+	} else if a.platform, err = native.New(dataDir, a.inputOn.Load); err != nil {
 		return false, err
 	}
 	// A made-up system does not run the user's shell.
@@ -379,9 +403,9 @@ func (a *app) start(adminListener net.Listener) {
 	a.installed.Store(a.hooksInstalled())
 	a.publishSessions()
 
-	a.workers.Go(func() { a.poller.run(a.ctx) })
 	// For a phone that is signed up, the roster is read at the start.
 	a.poller.refresh()
+	a.workers.Go(func() { a.poller.run(a.ctx) })
 	// It returns once no message is on its way any more.
 	a.workers.Go(func() { a.notify.watcher.Run(a.ctx) })
 	a.workers.Go(func() { a.repos.Run(a.ctx) })
@@ -425,6 +449,7 @@ func (a *app) deps() httpd.Deps {
 			RunDir:   filepath.Join(filepath.Dir(a.store.LogDir()), "run"),
 			Refresh:  a.poller.refresh,
 			Log:      a.log,
+			Ctx:      a.ctx,
 		}),
 		Macros:       a.macros,
 		Broker:       a.broker,

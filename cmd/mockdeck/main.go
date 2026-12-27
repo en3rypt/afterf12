@@ -33,7 +33,7 @@ func main() {
 		"own-certificate connection shown by the editor: "+
 			"off, setup, seen, closed, android, iphone, on, moved, ended or broken")
 	may := flag.String("may", "full",
-		"what the mock's paired phone may do: full, view or some of keys,macros,approve,sessions,read")
+		"what the mock's paired phone may do: full, view or some of keys,macros,approve,sessions,read,type")
 	codex := flag.String("codex", "off", "Codex as the mock has it: missing, blocked, managed, off, waiting or on")
 	git := flag.String("git", "busy", "Git status of the mock's sessions: none, clean, busy or failed")
 	github := flag.String("github", "ok",
@@ -50,6 +50,8 @@ func main() {
 	reasons := flag.Int("reasons", 0, "stored reasons for a denial: 0, 3 or 12")
 	scripts := flag.String("script", "ok", "what the mock's script keys show: ok, bad, old, failed, long, empty or slow")
 	notify := flag.String("push", "off", "notifications on a locked phone: off, on or refused (by the push service)")
+	input := flag.String("input", "off",
+		"keys that type and press shortcuts, as the editor shows them: off, no, asked, ok, adhoc or terminal")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -58,7 +60,7 @@ func main() {
 	err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex,
 		withGit(*git, *github), withAudio(*audio, *lag), withStory(*story),
 		withUsage(*usage, *wrap), withTalk(*talk), withFollow(*follow, *reasons), withScript(*scripts),
-		withPush(*notify))
+		withPush(*notify), withInput(*input))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

@@ -71,6 +71,10 @@ func other(err error) *failure { return &failure{short: msgOther, detail: err} }
 
 // ErrorText is the short text for a failed platform call.
 func ErrorText(err error) string {
+	var input platform.InputError
+	if errors.As(err, &input) {
+		return input.Error()
+	}
 	switch {
 	case errors.Is(err, platform.ErrAppNotFound):
 		return msgAppNotFound

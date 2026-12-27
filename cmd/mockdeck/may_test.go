@@ -187,7 +187,7 @@ func TestMayChanges(t *testing.T) {
 		}
 	}
 
-	for _, body := range []string{``, `{}`, `{"name":"a","may":[]}`, `{"may":null}`, `{"may":["type"]}`,
+	for _, body := range []string{``, `{}`, `{"name":"a","may":[]}`, `{"may":null}`, `{"may":["write"]}`,
 		`{"may":["keys","keys"]}`, `{"name":""}`, `{"may":[],"other":1}`} {
 		if status := adminRequest(t, "PATCH", device, body, nil); status != http.StatusBadRequest {
 			t.Errorf("PATCH %s: %d", body, status)
@@ -237,7 +237,7 @@ func TestMayChanges(t *testing.T) {
 
 func TestMayOfAnOffer(t *testing.T) {
 	m, _, admin := mayServers(t, model.FullControl())
-	for _, body := range []string{`{}`, `{"may":null}`, `{"may":["type"]}`, `{"may":`, `{"may":[],"x":1}`, `[]`} {
+	for _, body := range []string{`{}`, `{"may":null}`, `{"may":["write"]}`, `{"may":`, `{"may":[],"x":1}`, `[]`} {
 		if status := adminRequest(t, "POST", admin.URL+"/admin/pair", body, nil); status != http.StatusBadRequest {
 			t.Errorf("POST %s: %d", body, status)
 		}

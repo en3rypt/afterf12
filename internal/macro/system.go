@@ -21,6 +21,8 @@ func System(p platform.Platform, op string, value *bool) error {
 		return p.SetMicMuted(*value)
 	}
 	switch op {
+	case model.OpMediaPlay, model.OpMediaNext, model.OpMediaBack:
+		return p.SendMedia(op)
 	case model.OpVolumeUp, model.OpVolumeDown, model.OpVolumeMute, model.OpMicMute:
 	default:
 		return errUnknownOp

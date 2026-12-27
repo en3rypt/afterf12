@@ -33,6 +33,7 @@ func rightSets() map[string]model.List[string] {
 		sets[right] = model.List[string]{right}
 	}
 	sets["read"] = model.List[string]{model.MayRead}
+	sets["type"] = model.List[string]{model.MayType}
 	sets["all and read"] = model.Rights()
 	return sets
 }
@@ -73,6 +74,7 @@ func TestRule38(t *testing.T) {
 			t.Run("repo", func(t *testing.T) { rule38Repo(t, may) })
 			t.Run("talk", func(t *testing.T) { rule38Talk(t, may) })
 			t.Run("no right needed", func(t *testing.T) { rule38Free(t, may) })
+			t.Run("input", func(t *testing.T) { rule38Input(t, may) })
 		})
 	}
 
@@ -80,7 +82,7 @@ func TestRule38(t *testing.T) {
 	// TestPermit of the actions covers the refusal itself.
 	t.Run("unknown kind", func(t *testing.T) {
 		r := newRig(t)
-		for _, kind := range []string{model.ActInputKeys, model.ActInputText, "nonsense", ""} {
+		for _, kind := range []string{"input.mouse", "nonsense", ""} {
 			if _, ok := model.NeedOf(kind); ok {
 				t.Errorf("%q is a known kind", kind)
 			}
@@ -393,6 +395,34 @@ func rule38Talk(t *testing.T, may model.List[string]) {
 		return
 	}
 	wantOK(t, w)
+}
+
+// Shortcuts and text need type, and an encrypted connection; the media keys
+// need keys.
+func rule38Input(t *testing.T, may model.List[string]) {
+	for _, encrypted := range []bool{false, true} {
+		r := newInputRig(t, encrypted)
+		d := r.addPhone("iPhone", may...)
+		for _, key := range []struct{ id, need string }{
+			{"k_in_keys", model.MayType}, {"k_in_text", model.MayType}, {"k_in_play", model.MayKeys},
+		} {
+			r.fake.Reset()
+			w := r.press(d, key.id)
+			sent := 0
+			switch {
+			case !slices.Contains(may, key.need):
+				wantForbidden(t, w)
+			case key.need == model.MayType && !encrypted:
+				wantError(t, w, http.StatusForbidden, "forbidden", "Needs an encrypted connection")
+			default:
+				wantOK(t, w)
+				sent = 1
+			}
+			if calls := r.fake.Calls(); len(calls) != sent {
+				t.Errorf("%s, encrypted %v: calls %v, want %d", key.id, encrypted, calls, sent)
+			}
+		}
+	}
 }
 
 // Every phone may watch and remove itself. No other request exists.
@@ -730,7 +760,7 @@ func TestRule41(t *testing.T) {
 	// A body with missing or invalid rights makes no code.
 	id, _ := code(``)
 	for _, body := range []string{
-		`{}`, `null`, `{"may":null}`, `{"may":["root"]}`, `{"may":["type"]}`, `{"may":["keys","keys"]}`,
+		`{}`, `null`, `{"may":null}`, `{"may":["root"]}`, `{"may":["write"]}`, `{"may":["keys","keys"]}`,
 		`{"may":"keys"}`, `{"may":[],"name":"x"}`, `{"may":[]}{}`, `nonsense`, ` `,
 	} {
 		wantError(t, r.editor("POST", "/admin/pair", body), http.StatusBadRequest, "invalid", "The request isn't valid")
@@ -740,12 +770,12 @@ func TestRule41(t *testing.T) {
 	}
 
 	// A right of a later version is kept, and neither page is told of it.
-	later := r.addPhone("Later", "type", model.MayKeys)
+	later := r.addPhone("Later", "write", model.MayKeys)
 	w := r.editor("GET", "/admin/devices", "")
 	wantOK(t, w)
 	st := openStream(t, s, later)
 	hello := st.next(t).data
-	if strings.Contains(w.Body.String(), `"type"`) || !strings.Contains(hello, `"may":["keys"]`) {
+	if strings.Contains(w.Body.String(), `"write"`) || !strings.Contains(hello, `"may":["keys"]`) {
 		t.Errorf("list = %s, hello = %s", w.Body, hello)
 	}
 }

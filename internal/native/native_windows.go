@@ -12,8 +12,8 @@ import (
 
 type windows struct{ platform.Unsupported }
 
-// New returns the Windows platform.
-func New(dataDir string) (platform.Platform, error) {
+// New returns the Windows platform, which sends no keys.
+func New(dataDir string, inputOn func() bool) (platform.Platform, error) {
 	return windows{}, nil
 }
 
