@@ -14255,3 +14255,256 @@ A program of more than 10,240,000 bytes at an acceptance goes back to the planne
 1. A `.DS_Store` in a page folder makes `TestPacked` fail: the test compares with every name on the disk, while the Makefile's `*` and both embeds leave hidden files out. The folders hold no hidden file today. The coder suggests that the test skips names that start with a dot.
 2. One of the coder's commands was denied by the harness: it wrote the Makefile through the shell, and its text held the `rm -rf` lines, which the check could not read. Nothing of it ran. The files were then written with the edit tools, and every plain `make` call ran. Coders must not write files that hold `rm` lines through a shell here-document.
 3. `make check` and `make build` now write `web/packed` into the folder where they run (ignored by git). Two runs at the same moment in one folder can fail once (80.2).
+
+
+---
+
+## 82. Follow-ups 44
+
+### 82.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | P1's correction is **confirmed.** The packed test skips hidden files |
+| 2 | **Emoji go through a template, hidden characters still don't.** The check also gets stricter: it misses a kind of character today that can carry invisible text (82.4) |
+| 3 | What nobody could open again isn't exported. The message names the key |
+| 4 | `Export` itself says which keys it leaves out: a new list `leftOut` in `TemplateFile` |
+| 5 | An unknown symbol no longer refuses the whole file. The usual one is shown instead |
+| 6 | **"Test" isn't offered while a script key or macro is switched off.** The servers stay as they are |
+| 7 | The failed test of `internal/macro` is a **race in the test**, not a slow Mac. It gets fixed |
+
+**Task O1b** first (small, Go only), then O4 and O5. O3 goes on, with one addition (82.3).
+
+### 82.2 A and C
+
+| Note | Ruling |
+|---|---|
+| A1 | Confirmed. The names are better, and a type of its own does no harm |
+| A2 | Yes, skip them, code in 82.7 |
+| A3 | Good |
+| C1 | Confirmed |
+| C2 | Accepted. The limits belong where they are checked |
+
+### 82.3 B: the script key
+
+| Note | Ruling |
+|---|---|
+| 1 | **Changed:** the full message is spoken. The coder of O3 does it, since `widgets.js` is there |
+| 2 | Accepted. **New line for `widgets.js`: 6,950** |
+
+**Addition to O3,** in `widgets.js`. After `brief`:
+```js
+// A message as last line. Read aloud, it is whole.
+const message = (text, key) => ({ ...line('small', brief(text, key)), full: text });
+```
+- In `script`, the last line: `view.error ? message(view.error, key) : line('small', old ? age(since) : key.label)`
+- In `draw`: `if (note) lines[lines.length - 1] = message(note, key);`
+- In the spoken text, `` `${l.n ?? ''}${l.text}` `` becomes `` `${l.n ?? ''}${l.full ?? l.text}` ``.
+
+Check: on a narrow and a wide key, `aria-label` holds "Not allowed on this phone" and "Printed too much"; what is drawn stays the same.
+
+### 82.4 D: templates
+
+| Note | Ruling |
+|---|---|
+| **1** | See below |
+| 2 | Accepted. The environment isn't a file, and both values are only used to leave something out or to warn. The first sentence of the package gets: "It reads the home folder and the user's short name from the environment." |
+| 3 | Accepted |
+| **4** | Changed: `Export` says it, see below |
+| 5 | Accepted, all five |
+| **6** | Accepted, but for paths: **paths of the system aren't named any more.** `2>/dev/null` stands in many commands, and a warning at every one hides the important ones |
+| 7 | Accepted, also the common sentence. A missing part occurs only in a file edited by hand |
+| **8** | Changed for symbols and operations, see below. The rest is accepted |
+| **9** | Accepted, plus the characters below |
+| 10 | Accepted |
+| 11 | See 82.6 |
+| 12 | Accepted. A home folder inside a command is named by the note on paths |
+
+**1. Characters**
+
+| | |
+|---|---|
+| Joiner U+200D | Allowed only between two emoji |
+| Selector U+FE0F | Allowed only after an emoji, or in a key sign such as "1️⃣" |
+| **All other variation selectors** | **Now refused.** They are invisible, and any text can be written with them. In a prompt, Claude would read what the user can't see. The check lets them through today |
+| `\r\n` | On export it becomes `\n` |
+| A lone `\r` and all else | Hidden, as now |
+
+```go
+// hidden reports whether r does not show where it stands, or turns around what
+// is shown: a control character but line break and tab, a reversing or a
+// zero-width character, or a variation selector.
+func hidden(r rune) bool {
+	return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp,
+		unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+const (
+	joiner   = 0x200D // joins two emoji into one
+	selector = 0xFE0F // asks for the coloured form of the sign before it
+	keycap   = 0x20E3
+)
+
+// emoji reports whether r is a sign that a joiner or the selector can belong to.
+func emoji(r rune) bool {
+	return r >= 0x1F000 && r <= 0x1FAFF || r > 0x7F && unicode.In(r, unicode.So, unicode.Sm) ||
+		slices.Contains([]rune{0x203C, 0x2049, 0x2139, 0x3030}, r)
+}
+
+// hasHidden reports whether s holds a hidden character. The two that belong to
+// emoji are none in their place: what they do is seen.
+func hasHidden(s string) bool {
+	runes := []rune(s)
+	at := func(i int) rune {
+		if i < 0 || i >= len(runes) {
+			return 0
+		}
+		return runes[i]
+	}
+	for i, r := range runes {
+		if !hidden(r) {
+			continue
+		}
+		before, after := at(i-1), at(i+1)
+		sign := before >= '0' && before <= '9' || before == '#' || before == '*'
+		switch {
+		case r == selector && (emoji(before) || sign && after == keycap):
+		case r == joiner && emoji(after) && (emoji(before) || before == selector && emoji(at(i-2))):
+		default:
+			return true
+		}
+	}
+	return false
+}
+```
+**On export,** `\r\n` becomes `\n` in: a prompt's text; `text`, `script` and `prompt` of keys and steps. Then the finished file is searched with `hasHidden` in the same fields as in `Read`. The first hit refuses, as a plain error:
+
+`The key "Deploy" holds hidden characters, so nobody could open this file. Type its text again.`
+
+For a macro or prompt it starts with `The macro "…"` or `The prompt "…"`. A key without a label, or with hidden characters in it, is called `A key on the page "…"`.
+
+**4. Left-out keys.** In `model`, `TemplateFile` gets:
+```go
+	LeftOut List[string] `json:"leftOut"` // sentences
+```
+`Export` counts the keys for which `b.key` says false. The list is never null.
+
+| Count | Sentence |
+|---|---|
+| 1 | "1 key leads to a page or profile that isn't in this template, and is left out." |
+| More | "2 keys lead to a page or profile that isn't in this template, and are left out." |
+
+**6. Paths.** `noteFullPath` asks a function in place of `fullPath.MatchString`:
+```go
+	// A path begins a word and has a folder. Group 1 is its first folder.
+	fullPath = regexp.MustCompile("(?:^|[\\s\"'`=(\\[{>|;&,:])(/[\\p{L}\\p{N}._-]+/)")
+	// Folders that are the same on every Mac say nothing about this one.
+	systemFolders = set("/dev/", "/bin/", "/sbin/", "/usr/", "/tmp/", "/etc/", "/var/", "/Applications/", "/System/")
+```
+A note is made if one of the matches isn't in `systemFolders`. So `/Users/…`, `/Volumes/…` and `/opt/…` are named; `/dev/null` and a `/help` in a prompt aren't. The table of the tests changes to match.
+
+**8. Unknown values**
+
+| In the file | Then |
+|---|---|
+| An icon with an unknown type, symbol or field, on a key or macro | Read as `auto`. It only decorates |
+| An unknown `op` of a key or step | Like an unknown kind: the key, or the macro with its keys, is left out |
+| An empty type, symbol or `op` | As now |
+| Everything else | As now |
+
+One more sentence in `TemplateParts.LeftOut`: "1 symbol isn't known here. The usual one is shown instead." or "2 symbols aren't known here. The usual ones are shown instead." It counts only the keys and macros that are taken.
+
+`knownIcon` no longer leaves anything out; `reading.icon` gets the raw icon too and decides. `knownOps` is a `set` of the five operations beside `knownSteps`.
+
+### 82.5 E: switched off
+
+| Note | Ruling |
+|---|---|
+| **1** | **The editor hides "Test"** (82.6). The request stays: it comes only from the editor, with its token, and with a text the user has before them. An ID would protect nothing, since the text can be edited before it is saved. "Run" of a macro stays refused on the Mac |
+| 2 | Confirmed: 409, and the order right, off, hold |
+| 3 | Confirmed, that is what was meant |
+| 4 | Confirmed |
+| 5 | Accepted. The switch belongs to the key, and the prompt is on. A template switches off prompts themselves |
+| 6 | Accepted |
+| 7 | Confirmed. For a key that has both, see 82.6 |
+| 8 | See below |
+| 9 | Good, 81,792 bytes are left for the rest |
+
+**8. The race.** The command is `yes >&2 & echo $! > a; wait`. The flood can reach the limit before the shell gets to `echo`. The program then ends the whole group, as it should, and the file is never written. No waiting time helps. The number must be written **before** the flood starts, by the process itself. In `internal/macro/script_darwin_test.go`:
+
+| Case | New command |
+|---|---|
+| "floods" | `` `echo $$ > a; sh -c 'echo $$ > b; exec yes' & wait` `` |
+| "floods the errors" | `` `sh -c 'echo $$ > a; exec yes >&2' & wait` `` |
+| "floods and ignores the request" | `` `trap '' TERM; sh -c 'trap "" TERM; echo $$ > a; exec yes' & wait` `` |
+
+`exec` keeps the number. The minute in `pidFrom` only guards against hanging and stays.
+
+### 82.6 Additions to 72.5, for O4
+
+**"Make a template"**
+- Above the notes, the sentences of `leftOut`.
+- If `Export` refuses, its message stands below "Show the file".
+
+**"Use a template"**
+
+| Case | What the editor does |
+|---|---|
+| A project with `needed` | First entry "Choose a project". Until one is chosen, "Add" is off, and below it stands "Choose a project for Project 1" |
+| A project without `needed` | First entry "No project", chosen at the start. If it stays, `project` is removed from the keys that name it |
+| The template has more macros than there is room for | "There is no room for 3 more macros" |
+| The same with script keys | "There is no room for 2 more script keys" |
+
+- Both limits (64 macros, 16 script keys in the whole configuration) hold for both ways to add. The sentence stands under "Add as", and "Add" is off. The number is that of the template. For one: "There is no room for 1 more macro".
+- `leftOut` of `Read` is shown in the preview as it comes.
+- What is refused by the server while saving is said as for any other change.
+
+**While something is switched off**
+
+| Place | Behaviour |
+|---|---|
+| Panel of a script key | "Test", its preview and "Output" aren't there. After "Turn on" they appear. The command, folder and interval can be edited, and it stays off |
+| Macros page, a macro | "Test" isn't there. A run that is still going keeps "Stop" |
+| List "Switched off" | Never a "Test" |
+| A key with its own `off` whose macro or prompt is off too | Both are said, one below the other, each with its own way: "Switched off" with "Turn on", then "Its macro is switched off" with the way to it |
+
+**What counts as one thing** in "9 things are switched off": each key with its own `off`, each macro with `off`, each prompt with `off`. Keys that are off only because of their macro or prompt aren't counted.
+
+**A key of a kind without a heading of its own** (possible only by editing the file by hand) stands under "Other keys", with name and place and "Turn on".
+
+**Further checks for O4:** the table above; an emoji in a command goes out and in again; a template with 64 macros into an empty and into a used configuration; a template without projects; "Turn on" and undo with a script key open in the panel.
+
+### 82.7 Task O1b
+
+**Owns:** `internal/template/*`, `internal/model/template.go`, `internal/macro/script_darwin_test.go`, `web/packed_test.go`. May run beside O2's second part and O3. **It must be in before O4 and O5 start.** Does 82.4, the race of 82.5 and A2. The coder decides nothing; misses are listed as in 61.5, and the standing rules for agents apply.
+
+`web/packed_test.go`, after `os.ReadDir` (with the import `strings`):
+```go
+		// Hidden files, such as the Finder's, are in no program.
+		disk = slices.DeleteFunc(disk, func(e fs.DirEntry) bool { return strings.HasPrefix(e.Name(), ".") })
+```
+
+| # | Check |
+|---|---|
+| 1 | Out and in again: "👩‍💻", "❤️", "👍🏽", "1️⃣", "ℹ️", a flag of two letters, in a command, prompt, address text and shortcut name |
+| 2 | Refused by `Read`: a joiner between letters, at the start, at the end; U+FE0F after a letter, after a digit without the key sign, twice in a row; U+FE00; U+E0100; the tags of the flag of England |
+| 3 | `Export`: `\r\n` becomes `\n`; a lone `\r`, U+200B and U+E0101 refuse with the right name, for a key with and without label, a macro and a prompt |
+| 4 | **Whatever `Export` makes, `Read` accepts:** a fuzz test over the texts of keys, steps and prompts, 60 s |
+| 5 | `leftOut` with 0, 1 and 2 keys, to a page and to a profile |
+| 6 | Notes: hits and near misses for paths, among them `2>/dev/null`, `/usr/bin:/Users/x/bin`, `/help` |
+| 7 | An unknown symbol, icon type and icon field on a key and on a macro; an unknown `op` in a key and a step |
+| 8 | Rules 89, 90 and 92 as before; the fuzz test of `Read` 60 s |
+| 9 | `TestRule86` 50 times with `-race`, while the Mac is busy with a second run of the same test |
+| 10 | `TestPacked` with a hidden file in a page folder of a copy. `make check` |
+
+**If a test of O2's route compares a whole answer,** `"leftOut":[]` is new in it. O2 follows; that is no fault of O1b.
+
+**Order:** O1b and O2's second part, then O4 and O5 side by side, O3 beside all of it. Then the acceptance of item 8, as in 72.9. No line changes but that of `widgets.js`.
+
+### 82.8 What was checked
+
+- **Read as built:** all of `internal/template` but its tests in full, `internal/model/template.go`, the route file `internal/httpd/template.go` as it stands in the working folder, `script.go` and `macroRun` in `internal/httpd`, the icon and operation checks of `internal/store`, the table of `TestRule86` and `pidFrom`, `web/packed.go` and its test, `web/admin/script.js`, the test buttons and limits in `macros.js` and `layout.js`.
+- **Variation selectors:** `hidden` asks for `Cc`, `Cf`, `Zl`, `Zp` and `Other_Default_Ignorable_Code_Point`. By their definition in Unicode, the selectors are in none of these; they are marks with a property of their own. Check 2 confirms it by test.
+- **E8:** concluded from the command and from how `pidFrom` waits. I didn't reproduce it.
+- **Not checked:** none of the code of this section has run or been compiled. That the list in `emoji` covers every emoji in use isn't certain; one that is missing is refused with a message, not let through.
+- I changed no file, started no agent and contacted no service.
