@@ -15621,3 +15621,48 @@ The coders decide nothing. As in 61.5, misses go into the report. **Stop only if
 - **C3:** that a push service answers 404 or 410 after the browser has ended its registration is what the standards foresee (RFC 8030); how soon each service does so isn't known.
 - **Not checked:** none of the code of this section has run.
 - I changed no file, started no agent and contacted no service.
+
+---
+
+## 89. Acceptance of item 9: notifications on a locked phone
+
+Added by the coordinator, not the planner.
+
+**Nothing of this was tried with a real push service or a real phone.** No agent, coder or test contacted a push service: the tests of `internal/push` and `cmd/deck` and the end-to-end test send to receivers of their own on 127.0.0.1, the tests of `internal/httpd` use a stand-in for the sending, the mock sends nothing, and in Chrome the real `pushManager.subscribe` never ran. Whether a browser signs up against a page with the own certificate, whether Apple takes the token's `sub`, and whether a browser makes a new registration without a tap (86.8) are open until the hand check of 74.12.
+
+**Acceptance**, in a `git archive` copy of commit `9404a44`, 28 December 2026, as 74.11 and 88.7 ask. The commit also holds O4b and O4c (sections 85 and 88, which belong to item 8).
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 31 packages and the packed test ok |
+| `make e2e`, three times | ok each time (105 to 106 s; `TestPush` alone takes about 61 s, since the 20 s of the watcher are real there) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | **9,997,474 bytes** of 10,485,760. The line of item 9 (83.2) is 10,028,978: 31,504 under |
+| First load | 26,757 bytes to download (line 26,870, limit 32,768); 72,416 of source of 83,968 |
+| On-demand files | `push.js` 2,294 (line 2,300), `sw.js` 589 (600), `sheets.js` 2,209; 32,905 together of 40,960 |
+| The editor's files | 268,245 bytes of source |
+
+Rules 94 to 99 each have their numbered test (`internal/push` for 94, 95 and 98; `internal/httpd` for 96; `internal/store` and `cmd/deck` for 97; `web` for 99), and rule 94's addition of 87.3 has `TestRule94Fake` in `cmd/deck`. Rule 10's list has the three requests. The recording of rule 48 is unchanged by this item.
+
+**What I looked at:**
+- **The phone** (`/private/tmp/claude-502/s/858612263311/scratchpad/AA3/shots/`): the profile sheet with the row "Notify when locked" as "Off", "On" and "Turn on again", with Graphite and Paper; the sheet in its states: off, on, test sent, permission refused, "Turn on again" (also refused), couldn't sign up, iPhone not from the Home Screen.
+- **The editor** (`/private/tmp/claude-502/s/858612263311/scratchpad/AA4/shots/on-phones-1400x900.png`): the part "Notifications" with the box, the three dim texts, the sentence about "Phone first", and rows with a time, with nothing sent and with a refusal.
+- **`web/extra/sw.js`**, read in full: it is the text of 74.6, with the two listeners and nothing else.
+
+**Checks that the coders ran and I did not repeat:** every text of 74.6, 74.7, 78.5, 86.4 and 87.4 word for word with stand-ins for the browser's functions and with answers the mock can't make; the ten cases of 86.4, twice; one run with Chrome's real worker and notifications on `localhost`, a message delivered by DevTools for each kind (a tap on a notification was not tried, and headless Chrome shows none on the screen); the twelve checks of 87.5 with a changed clock; each way back to the computer 1,000 times with `-race`; `TestPush` five times and broken in four ways.
+
+**In `TestPush`** the program runs with `-fake` and `-push-host`; the receiver's complete list of requests is compared at the end, and no real host is named in the file.
+
+The copy for the user's hand check (74.12) is `bin/deck-notify`. It holds item 8 with O4b and O4c too. Its configuration is version 10.
+
+**Notes not ruled on.**
+
+AA2c (the broker): 1. **Another request at the same instant can still show the shorter list first.** The order is fixed for the call that ends a request, but a request that arrives or is answered in between runs its own `publish`, whose list already lacks the removed one (confirmed with a temporary test). If the two belong to different sessions, the first can look at work for a moment, and a phone that had seen the request would be told again. It needs two events within microseconds. Closing it would mean that no `publish` runs between the removal and the report. 2. In the harness of `cmd/deck/push_test.go`, `a.poller.refresh()` now comes before the poller starts; the other way round there were sometimes two reads at 0 s. The program itself starts in the old order and may read twice at its start.
+
+AA3b (phone): 3. After "Turn off" without a connection the Mac still holds the phone until the push service answers 404 or 410; until then the editor lists it. 4. From reading `net.js`, not reproduced: on a connection that has silently died while the deck still counts it as on, "Turn off" can wait up to the 10 s of a request before it ends the browser's registration; if the page is closed within that time, nothing is turned off.
+
+AA4b (editor): 5. With the switch on and the connection off there is one read on entering the page, sent before the program has said how the connection is. 6. A slow answer of the list causes one extra read: the 5 s timer set meanwhile stays although phones are signed up. Clearing the timer in `read()` just before `draw()` would end it (not applied). 7. The list is still read while "Install on another phone" hides the part.
+
+O4c (editor, item 8): 8. If the user presses Tab before the apps arrive, nothing jumps, but the content still moves down by 22 px for each app line above. 9. A scroll by wheel doesn't count as going on: the focus stays on the row, so the list jumps back to it when the answer comes.
+
+AA5 (end-to-end): 10. The case "answered within the 20 s" also depends on the read 1 s after the next hook being too early to end the wait (which takes 5 s); on a very slow machine that read could end it, and the run would pass without proving the read before sending.
