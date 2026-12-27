@@ -9842,3 +9842,61 @@ On demand with all items: about 17,100 of 32,768.
 - Real files of either agent. I read none, and no agent may.
 
 **Pages read:** `code.claude.com/docs/en/statusline`, `code.claude.com/docs/en/hooks`; on `raw.githubusercontent.com/openai/codex/rust-v0.180.0`: `protocol.rs`, `history/src/lib.rs`, `history/src/rollout_payload.rs`, `rollout/src/{policy,recorder,compression}.rs`, `hooks/src/schema.rs`, `tui/src/status/{rate_limits,helpers}.rs`, `tui/src/chatwidget/rate_limits.rs`.
+
+---
+
+## 56. Acceptance of item 2: Git, pull request, checks and the last test run
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `83fa8a4`, 27 December 2026:
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 25 packages ok |
+| `make e2e`, three times | ok each time (39 to 41 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | **9,682,866 bytes** of 10,485,760. Item 1 ended at 9,567,106; the line of 45.4 for this item is 9,665,410. **17,456 over the line** (7.07 steps of the 6 allowed). Open for the planner, see below |
+| First load | 31,124 bytes to download of 32,768; 80,350 of source of 83,968 |
+| On-demand files | `git.js` 1,764 (line: 1,800), `look.css` 1,555, `session.js` 1,575, `sheets.js` 1,655; 6,549 together of 32,768 |
+| Setup page | 2,935 and 6,952, unchanged |
+
+Rules 56 to 62 each have their numbered test (`internal/repo`, `internal/httpd`, `internal/agent` and `internal/claude`, `cmd/deck`). The recording of rule 48 is unchanged since phase 3.
+
+**Screenshots I reviewed** (360 px wide, from V3's checks against the mock, after which no web file changed): the session sheet with every line of 48.6 on it — branch with ahead, behind and worktree, the operation, the counts with a stash, the pull request with its title, the checks with the names and states of the failed and running ones, the last test command with its age and "before the latest edits", and the row "Open pull request on the Mac" — in Matte with Graphite and in Glass with Paper. All lines are legible in both; a check's name of 55 characters without a space breaks inside the word and stays in the sheet.
+
+The copy for the user's hand check (48.11 with the changes of 52.8) is `bin/deck-git`.
+
+**Nothing here was tried with** a real phone, a real `gh` or GitHub, a real Claude or Codex session, or a repository of the user. The tests use the real Git only on repositories they make in temporary folders, and a script in place of `gh`.
+
+**The binary.** `internal/repo` is linked into the program for the first time with Q4, and with it the item passes its line by one step. The whole plan of 45.4 still fits: items 3 to 10 may use 41 steps (671,744 bytes), which gives 10,354,610 at most. I accepted the item as it is, as with phase 1 (42.1), and started R0. If the planner wants the bytes back, a size task on `internal/repo` can follow.
+
+**Notes of Q4, Q7 and X1, not ruled on.**
+
+Q4 (program):
+1. With `-fake` and neither `-git` nor `-gh`, no watcher is created at all. Such a run also shows no last test run and no note, although those come from hooks.
+2. With `-fake` and only one of the two flags, the other program is not looked for.
+3. `-git` naming `/usr/bin/git` is treated like finding it in the PATH: the developer tools' Git is used in its place. A flag that names no program means none.
+4. "The program's PATH" is the one read from the user's shell, not the process's own. `gh` is found with `exec.LookPath` on each folder of it. Folders of the PATH that are not named in full are passed over for both programs.
+5. The system's Git is also recognised under another spelling or a link to the same file.
+6. `xcode-select -p` gets a limit of 10 s, which the spec doesn't give.
+7. In `hookEvent` the watcher gets the event before the session table, so the table's own publish already includes it.
+
+Q7 (end-to-end):
+8. The project has a `.git` folder, so `go build` runs `git` there to stamp the binary, in `make build` and in the tests' `TestMain`. The coder ran everything with `GOFLAGS=-buildvcs=false` to stay within the rule about Git.
+9. The test session is listed through the stand-in roster, not by hooks alone: a Claude session known only from hooks is dropped after two roster reads that don't name it.
+10. To show that the event caused the second read, `TestGitStatus` requires the two `at` values to be less than the 60 s period apart. It fails wrongly only if the machine stalls for nearly a minute.
+11. `TestGitStatus` has a control: after the program ends, a plain `git status` in the temporary repository must change the index. Without it "untouched" could pass with nothing to write.
+12. The prepared answer of `gh` has no running check, because one would have `gh` asked again after 60 s. So `running` is only checked as 0.
+13. "Never called with the switch off" is checked after two Git reads at least 5 s apart.
+14. `test/e2e/client_test.go` gained a field and one line, so that every event of a stream can be searched.
+
+X1 (wrapping the status line, section 55):
+15. **Rule 71 does not hold for some commands outside the 11 of 55.10.** With the form of 55.4: an empty command, one of only spaces, or only a comment gives a syntax error and exit 2 instead of 0 (not in zsh); a command ending in `\` gives a syntax error and loses the output in `sh` and `bash`, and loses a trailing space in zsh; a here-document without its end line gives a syntax error; `trap 'echo bye' EXIT` does not run its trap in `sh` and `bash`.
+16. Turning off removes the whole member when the old command is `:`, also if the `:` was the user's own, or if they added `padding` to the member we made.
+17. A missing or empty file comes back as `{}` and a line break, as with the hooks. From the code, not tested: `{ }` comes back as `{}`.
+18. `Ours` is the exact prefix line with any port and token file. A looser pattern took a prefix someone had cut into for an older version, and turning off then wrote the file. If our address is removed altogether the state is `off`, and planning wraps around what is left.
+19. The suffix is only a line break and `}`. Text added after our part that also ends that way is not seen as `edited`, and turning off would leave a broken command.
+20. `Wrap` has no field for our address, so `internal/hookfile/wrap.go` holds the pattern `127.0.0.1:<port>/hook/v1/usage` itself, and the two texts of 55.5 as `ErrEdited` and `ErrUnusable`.
+21. After a change of the port, "Now" in the plan shows the old wrapped command, not only the user's own.
+22. `TestRule71` has a twelfth command that compares the whole environment, and runs in `/bin/sh`, `/bin/bash`, Homebrew's `bash` and `/bin/zsh`. Its "not held up" part raises `curl`'s two limits to 50 s and checks that `curl` is still waiting when the command has ended.
