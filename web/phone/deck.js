@@ -247,8 +247,10 @@ export function createDeck(root, {
       else set({ label: 'Approvals', words: 'nothing waiting' });
     }
     // Without the right the list of approvals is empty, so its count says nothing.
-    // Switched off is the same surface; the right comes first, as on the Mac.
-    const why = can(key.need) ? key.off && 'unavailable' : 'not allowed';
+    // Switched off is the same surface; the right comes first, as on the Mac. A
+    // macro that still runs stays as it is, so that it can be stopped.
+    const off = key.off && view.lamp !== 'busy' && 'unavailable';
+    const why = can(key.need) ? off : 'not allowed';
     if (why) set({ fill: 'well', holdable: false, words: view.words && key.kind !== 'claude.approvals' ? `${view.words}, ${why}` : why });
     return view;
   }

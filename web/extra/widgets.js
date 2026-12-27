@@ -347,6 +347,8 @@ const BRIEF = {
   'Not allowed on this phone': 'Not allowed',
   'This key no longer exists': 'Key is gone',
   'Not connected': 'Offline',
+  'Switched off': 'Turned off',
+  'Turn this on in the editor first': 'Turned off',
 };
 const brief = (text, key) => (key.w === 2 ? text : BRIEF[text] ?? text);
 // A message as last line. Read aloud, it is whole.
@@ -354,7 +356,7 @@ const message = (text, key) => ({ ...line('small', brief(text, key)), full: text
 
 function script(key, data, { now }, may) {
   const why = may ? key.off && 'Switched off' : 'Not allowed';
-  if (why) return { lines: [line('p', why), line('small', key.label)], well: true };
+  if (why) return { lines: [{ ...message(why, key), tag: 'p' }, line('small', key.label)], well: true };
   const view = data.widgets?.items[key.id];
   if (!view) return { lines: [line('p', 'Waiting'), line('small', key.label)] };
   const [head, ...rest] = view.lines;

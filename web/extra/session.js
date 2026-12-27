@@ -56,7 +56,7 @@ export function mountSession(root, {
   offs.push(git.destroy);
   // Prompts are copied, or sent to a session that waits for one.
   const list = (note, make) => el('div', { hidden: true },
-    el('p', { class: 'note' }, prompts.length ? note : 'Add prompts in the editor.'),
+    el('p', { class: 'note' }, prompts.length ? note : 'Add or turn on prompts in the editor.'),
     prompts.map(make));
   const copies = list('Copies the prompt. Paste it in the session.', ({ id, name }) => {
     const item = row(name, { onTap: () => item.run({ op: 'prompt', promptId: id }, 'Copied') });
