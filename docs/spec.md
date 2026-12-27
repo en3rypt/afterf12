@@ -14980,3 +14980,198 @@ Screenshots: the list with a long command before and after, a key's panel with b
 - **Scrolling:** the panel scrolls by itself (`overflow: auto` in `admin.css`), so its edges and those of the window are what limits the view.
 - **Not checked:** none of the code of this section has run. That the browser calls `requestAnimationFrame` before it paints the new list is how the standard describes it; check 5 shows whether it holds. How dragging the scrollbar quickly behaves is for check 1: a gap then leads back to the first part not seen.
 - I changed no file, started no agent and contacted no service.
+
+
+---
+
+## 86. Follow-ups 47
+
+### 86.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | The coder is right on both cases. **The hello says two things: the Mac's key (`push`, as planned) and whether the Mac holds a registration of this phone (`pushed`, new)** |
+| 2 | The phone remembers with which key, address and wish it signed up, and compares at every hello |
+| 3 | **If the key differs or the Mac holds nothing, the phone throws its registration away and makes a new one.** Also in case 1: after a 404 or 410 the old address is dead, and sending it again would not help |
+| 4 | This needs no tap, since the permission is already given. If a browser refuses all the same, the row says "Turn on again" |
+| 5 | **A third gap, found while reading:** a deck that is open while the switch is changed learns nothing of it, because the hello comes only at the start of a stream. The stream sends it again |
+| 6 | No task for `internal/store`. The one new field is added by AA2 |
+
+### 86.2 Contract
+
+In `internal/model/wire.go`, `Hello`, after `Push`:
+```go
+	// Pushed says that the Mac holds a registration of this phone. It is there
+	// only together with Push.
+	Pushed bool `json:"pushed,omitempty"`
+```
+AA2 may change `internal/model/wire.go` and its test for this.
+
+### 86.3 Addition to AA2
+
+**1. `hello`** sets `Push` and `Pushed` only while notifications are on and the stream is encrypted: `Push` from `PushKey().Public()`, `Pushed` if `PushPhones()` has this device.
+
+**2. The hello again.** The stream keeps the `Push` that it sent. When a save wakes it (`saved.Err() != nil`, where the reasons are looked at too), it compares with the current value. If it differs, it sends the hello again, made anew. This happens for the switch only, not for every save. The phone takes a second hello as it takes the first.
+
+**3. A registration that was deleted while the deck is open** isn't told. The next opening does it.
+
+**4. Mock:** with `-push on`, the hello has a key, and `pushed` follows what the phone sent. Two editor-side actions for tests, in the way the mock offers its others: "forget the registrations" and "new key". Turning the switch off and on in the mock's editor does both and sends the hello again.
+
+| Check for AA2 | |
+|---|---|
+| 1 | `push` and `pushed`: off; on without a registration; on with one; another phone's registration doesn't count; plain Wi-Fi: neither field |
+| 2 | Switch on, off, and on again while a stream is open: three further hellos, the last with another key. A save of anything else: none |
+| 3 | After a 410 the next stream says `pushed` false |
+
+### 86.4 Addition to 74.6 for AA3
+
+**What the phone keeps:** `deck.push` in its store, JSON: `{key, endpoint, done}`, or with `again: true`. Nothing there means off.
+
+| Seen at a hello, with `deck.push` there | Then |
+|---|---|
+| No `push` | Sign off and forget, as 74.6 says |
+| `again` | Nothing, until the user taps |
+| The browser has no registration, `push` differs from `key`, or `pushed` is missing | Throw away the old one, make a new one, send it |
+| The address or the wish "Alert when done" differs | Send it |
+| Else | Nothing is sent |
+
+**In `push.js`:**
+```js
+const MINE = 'deck.push'; // {key, endpoint, done}, or with again: a tap is needed
+const mine = () => {
+  try { return JSON.parse(store.get(MINE)); } catch { return null; }
+};
+const keep = (value) => store.set(MINE, value && JSON.stringify(value));
+
+// A new registration for this key. One for another key has to go first.
+async function signUp(key) {
+  const worker = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  await (await worker.pushManager.getSubscription())?.unsubscribe();
+  return worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+}
+
+// Tells the Mac, and remembers what it was told.
+async function report(sub, { hello, act, done }) {
+  const { endpoint, keys } = sub.toJSON();
+  await act('/api/push', { endpoint, p256dh: keys.p256dh, auth: keys.auth, done });
+  hello.pushed = true;
+  keep({ key: hello.push, endpoint, done });
+}
+
+// Forgets everything about notifications on this phone.
+export async function forget() {
+  keep(null);
+  const worker = await navigator.serviceWorker.getRegistration('/');
+  await (await worker?.pushManager.getSubscription())?.unsubscribe();
+  await worker?.unregister();
+}
+
+// Brings phone and Mac together again, after each hello and each change of
+// "Alert when done". What fails for want of a connection is tried next time.
+async function settle(all) {
+  const { hello, done } = all;
+  const had = mine();
+  if (!had) return;
+  if (!hello.push) {
+    await forget();
+    return;
+  }
+  const worker = await navigator.serviceWorker.getRegistration('/');
+  (await worker?.getNotifications() ?? []).forEach((shown) => shown.close());
+  if (had.again) return;
+  let sub = await worker?.pushManager.getSubscription();
+  if (!sub || had.key !== hello.push || !hello.pushed) {
+    try {
+      sub = await signUp(hello.push);
+    } catch {
+      keep({ again: true }); // no permission any more, or the browser wants a tap
+      return;
+    }
+  } else if (sub.endpoint === had.endpoint && had.done === done) return;
+  try {
+    await report(sub, all);
+  } catch (error) {
+    if (error.code === 'invalid') keep({ again: true });
+  }
+}
+
+let busy = Promise.resolve();
+export function agree(all) {
+  busy = busy.then(() => settle(all)).catch(() => {});
+  return busy;
+}
+```
+The button "Turn on" uses the same `signUp` and `report`, after the permission. "Turn off" sends `/api/push/off` and calls `forget`.
+
+**In `app.js`:**
+```js
+  const agree = () => SECURE && store.get('deck.push') && import('/s/extra/push.js')
+    .then((push) => push.agree({ hello: data.hello, act: net.act, done: choices.done.on() }), () => {});
+```
+- Called in `onEvent` for `hello`, and after `choices.done.toggle`.
+- After a successful "Disconnect this phone": if `deck.push` is there, `forget()` is called; the page doesn't wait for it.
+- `leave` after "This phone was removed" doesn't touch it. If the phone is paired again in the same browser, `pushed` is missing and it signs up anew. The consent was given on this phone and still stands, the Mac's switch too.
+
+**Row and sheet**
+
+| Place | Text |
+|---|---|
+| Row "Notify when locked", with `again` | "Turn on again" in place of "On" or "Off" |
+| Its sheet | "This phone has to sign up again." Then the text and buttons of "Off". If the permission was refused, the text for that |
+
+The row reads `deck.push` itself, so `push.js` isn't loaded for it.
+
+**Sizes:** `push.js` 2,000 in place of 1,500. The first load keeps its line of 74.10.
+
+**Further checks for AA3,** with stand-ins for the browser's functions:
+
+| # | Case | Expected |
+|---|---|---|
+| 1 | Nothing changed | No request, no new registration, at each of five hellos |
+| 2 | The Mac forgot the registration | The old one is ended, a new one made and sent, without a tap |
+| 3 | New key, deck closed meanwhile | The same, with the new key |
+| 4 | Switch off and on while the deck is open | At "off" the phone signs off and the row goes; at "on" the row comes back and says "Off" |
+| 5 | Off on the Mac, deck closed, then opened | Signed off, `deck.push` is gone |
+| 6 | Signing up fails; the permission was taken away | "Turn on again", no further try by itself, and a tap leads through |
+| 7 | The connection breaks while sending | The next hello finishes it |
+| 8 | Two hellos at once | One new registration at most |
+| 9 | Disconnected on the phone; removed on the Mac and paired again | Forgotten; signed up anew |
+| 10 | "Alert when done" changed right after "Turn on" | One request, no new registration |
+
+**Case 4 follows from 74.7** ("The phones forget it the next time they open the deck"). Turning the switch on again is a new decision, so an open phone asks again. A phone that saw nothing of the "off" goes on by itself, as in case 3.
+
+### 86.5 Addition to AA5
+
+`TestPush` also: the receiver answers 410 once; the registration is gone, the next stream says `pushed` false; the stand-in phone signs up again and gets the next message. Off and on again: the old registration gets nothing any more.
+
+### 86.6 B: readings of AA0
+
+| Note | Ruling |
+|---|---|
+| 1 | **Confirmed.** Tied to the switch, key and registrations can't outlive it. A save that leaves the switch on keeps the key |
+| 2 | Confirmed. A copy of a key that was thrown away would be wrong here |
+| 3 | Confirmed |
+| 4 | Confirmed. Removing a phone must never fail |
+| 5 | Confirmed, all three |
+| 6 | Confirmed. `DeletePushSubscription` is right for `Gone`: a newer registration stays |
+
+### 86.7 Order
+
+| Step | |
+|---|---|
+| 1 | **The coder of AA2 gets 86.2 and 86.3 now** |
+| 2 | AA2 is in, with the mock. **AA3 starts only then** |
+| 3 | O4b is in. **AA4 starts only then** (85.1). It is untouched by this section |
+| 4 | AA3, AA4 and AA5 side by side, then the acceptance of item 9 |
+
+**One more row for the hand check of 74.12,** after row 8: "Editor: untick and tick again while the phone is locked. Open the deck, lock the phone, let Claude ask" → "The notification comes, without a tap on 'Turn on'. If not: what does the row 'Notify when locked' say?"
+
+### 86.8 What was checked
+
+- **Read:** `internal/store/push.go`; the stream and its hello in `internal/httpd/stream.go`, which sends the hello once and looks at saves only for the reasons; how `app.js` and `net.js` take a hello; the contracts of AA0.
+- **Push API of the W3C, read today:** signing up asks for the permission and goes on if it is given; no step there demands a tap; with an existing registration and another key it fails with `InvalidStateError`, so the old one has to go first; the key may be given as text.
+- **MDN, read today:** it advises a tap for signing up and says that Firefox demands one since version 72. It doesn't say whether that also holds once the permission is given. **WebKit's article** demands a tap for the permission and says nothing about signing up later.
+- **So not certain:** whether every browser makes the new registration without a tap. If one doesn't, decision 4 catches it. The hand check shows it for the user's phone.
+- **Not checked:** none of the code of this section has run.
+- I changed no file, started no agent and contacted no push service; only the three public pages were read.
