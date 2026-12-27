@@ -13838,3 +13838,59 @@ Screenshots in Matte Graphite and Paper: one and three rules at 640×360, 360×6
 - **`style.height` from a script:** other pages set styles the same way (`widgets.js`, `layout.js`), so the page's policy allows it.
 - **Not checked:** the code of this section hasn't run. Heights are calculated from Y4b's numbers and pictures. How often macOS would delay the 20 s without step 4 wasn't measured, nor what a read every 30 s costs in battery. `field-sizing` wasn't tried in a browser here.
 - I changed no file, started no agent and contacted no service.
+
+---
+
+## 79. Acceptance of item 7: the script key
+
+Added by the coordinator, not the planner.
+
+**Acceptance**, in a `git archive` copy of commit `8dd982a`, 27 December 2026, as 68.9 asks. The commit also holds the polish of the approval screen (Y4d, section 78) and what has landed of item 9 without being used yet (AA1, AA1b).
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 30 packages ok |
+| `make e2e`, three times | ok each time (43 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle |
+| Binary | **9,997,090 bytes** of 10,485,760. Item 6 ended at 9,930,962; the line of this item is 9,980,114. **16,976 over the line.** 488,670 are left to the limit; items 8 to 10 are planned with 19 steps (311,296). Open for the planner |
+| First load | 26,426 bytes to download (line 26,560, limit 32,768); 71,415 of source of 83,968 |
+| On-demand files | `widgets.js` **6,657 (line 6,550: 107 over)**, `widgets.css` 2,372 (2,600), `approval.js` 4,794 (4,800); 29,323 together of 40,960 |
+
+Rules 84 to 88 each have their numbered test (`cmd/deck`, `internal/script`, `internal/macro`, `internal/httpd`). The recording of rule 48 is unchanged by this item.
+
+**What I looked at**, made by Z3 and Z4 with the final code:
+- **The phone** (`/private/tmp/claude-502/s/858612263311/scratchpad/Z3/shots/`): the page "Scripts" in the four styles with Graphite, and the states `bad`, `old`, `failed`, `long`, `empty` and without the right in Matte. The key follows the usage widget: the first line large, a bar, the other lines, the label or an error or the age at the end; the lamp is red, green or blue and never orange; a failed run keeps the last good content pale with "Exit code 1".
+- **The editor** (`/private/tmp/claude-502/s/858612263311/scratchpad/Z4/shots/ok-1x1-1400x900.png`): the panel of a script key with its two dim texts, "Folder", "Runs", "Test", the preview of the key and "Output".
+
+**Checks that the coders ran and I did not repeat:** the key in all states, sizes and four looks at three window sizes, with six lines of 80 characters and words of 80 characters; hold, early release, the four refusals, the right taken away and given back (52 checks); the editor's fields, the test with every prepared output, the starters word for word, undo, the 17th key, a command of 10,000 characters; the editor's preview against the phone's key in 48 combinations; `TestScript` ten times, and broken in two ways.
+
+**No command of a script key was run on this Mac but by tests,** with short commands the tests wrote themselves in temporary folders. The three starters' commands were run by the planner once, reading only (68.12).
+
+The copy for the user's hand check (68.10) is `bin/deck-script`.
+
+**A coder's addition, for the planner to confirm or correct** (Z3): `.key .facts { pointer-events: none; }` in `widgets.css`. Without it a finger that lands on a widget's text loses its `touchend` when the key redraws under it, the deck believes the finger is still down, and page changes wait for the next touch. For a script key with "Hold to run" this is the normal path, since the lamp turns blue while the finger is down.
+
+**What misses a measure, accepted for now as 61.6 says. Cut on the size of a real phone, so it goes back to the planner as one list:**
+
+| Text | Where | Needs / worst share |
+|---|---|---|
+| "Printed too much" | last line of a script key one cell wide | 90 px, 124 % |
+| "Too many presses" | the same | 94 px, 130 % |
+| "Not allowed on this phone" (a refused tap) | the same | 136 px, 188 % |
+| "This key no longer exists" (a refused tap) | the same | 130 px, 179 % |
+
+Keys two cells wide show all four whole. All other texts of ours on a script key need at most 85 %.
+
+**Notes not ruled on.**
+
+Z0: 1. A command over 10,000 characters gets "Enter a script", the shell step's message for both empty and too long. 2. "Too many script keys" comes at `.action.type` of the 17th key in the file's order.
+
+Z2: 3. `ref` of a script key is its `every` as a text, "" for only on a tap (68.4 and 71.2 B2 need it; 68.3 said empty). 4. A phone without `macros` gets an empty `widgets` event with a new `rev` each time an output changes. 5. The automatic symbol of a script key is `run`; the editor's grid shows `terminal` (Z4). 6. The test route answers `{view, exitCode, out, err}`; "at most 200 lines" keeps the first 200 of each output. 7. Text lines lose spaces and tabs only. 8. The stream now starts with five events; six test files that read the first events follow.
+
+Z3: 9. The two-row main line applies to script keys of every size from 72 px of height. 10. A key that runs only on a tap and isn't in `items` yet shows "Waiting" for a moment. 11. A script key ignores touches just after the page moved by itself; a refused tap vibrates and leaves the lamp alone; `busy` shows nothing. 12. With `@state ok` the lamp of an old value stays green. 13. On low keys the second printed line is left out whole, so "Commits today" shows the number and the label.
+
+Z4: 14. Leaving the panel drops the test's request, which ends the run on the Mac; a command that does something when tapped would be cut off. 15. The result stays after the command is edited, until the next test. 16. A failed test shows only "Exit code 1" in the preview, since a test has no earlier good run. 17. The test request has its own limit of 40 s in `api.js`. 18. `look.js` exports `loadLooks()` for the preview. 19. The mock doesn't enforce the save rules for script keys; the server's refusals were answered from Chrome.
+
+Z5: 20. "Not without a phone" is checked by order and by the command noting whether the test had begun to connect the phone. 21. The key with `sleep` has its 30 s from the tap to the quit; that gap is milliseconds in practice.
+
+Y4d (approval screen, section 78), all ten checks but one pass: 22. After the last tap on the bar the choice at the top is cut through or shows as a strip, because the list is held at its end. 23. At 320×568 with three rules the last rule looks whole but ignores the first hold: `reach` hides the bar when 4 px or less lie below, while `whole` allows only 1 px (7 of 146 holds, all with three rules). 24. After the last tap there is no bar back up. 25. The bar can be 106 px high at rest and 151 px while scrolling at 320×568. 26. Chrome 159 knows `field-sizing`: the reason's box grows from 60 to 170 px and shrinks back.
