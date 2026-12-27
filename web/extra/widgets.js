@@ -338,8 +338,29 @@ function usage(key, data, { now }) {
   };
 }
 
+const OLD_SCRIPT = (key) => (key.ref ? Math.max(2 * key.ref * 1000, 300000) : OLD);
+
+function script(key, data, { now }, may) {
+  if (!may) return { lines: [line('p', 'Not allowed'), line('small', key.label)], well: true };
+  const view = data.widgets?.items[key.id];
+  if (!view) return { lines: [line('p', 'Waiting'), line('small', key.label)] };
+  const [head, ...rest] = view.lines;
+  const since = now() - view.at;
+  const old = !!view.error || (view.at > 0 && since > OLD_SCRIPT(key));
+  const lines = head === undefined
+    ? [!view.error && line('p', key.ref ? 'Waiting' : 'Tap to run')]
+    : [{ tag: 'b', text: head, cls: head.length <= 5 ? 'big' : undefined, tone: view.state },
+      view.value !== undefined && { tag: 'span', cls: 'bar', tone: view.state, value: view.value, kids: [line('i')] },
+      ...rest.map((text) => line('p', text))];
+  return {
+    lines: [...lines, line('small', view.error || (old ? age(since) : key.label))],
+    lamp: (view.error || view.state === 'bad') ? 'bad' : (view.running && 'busy') || (view.state === 'ok' && 'ok'),
+    old,
+  };
+}
+
 const WIDGETS = {
-  sessions, git, clock, usage,
+  sessions, git, clock, usage, script,
 };
 
 // A kind this page doesn't know: the page is older than the program.
@@ -385,44 +406,77 @@ function build({
 }
 
 function mountWidget(node, key, name, tools) {
+  const runs = name === 'script'; // a tap runs a command
   const facts = el('span', { class: 'facts' });
-  node.replaceChildren(el('span', { class: 'lamp' }), facts);
+  node.replaceChildren(el('span', { class: 'lamp' }), runs ? el('span', { class: 'fill' }) : '', facts);
   node.dataset.fill = 'normal';
   node.disabled = name === 'clock' || name === 'usage'; // nothing to tap, but they keep their surface
+  node.toggleAttribute('data-holdable', runs && !!key.hold);
   let data = null;
+  let may = false;
   let drawn = ''; // what the content was made from
   let tap;
+  let note = ''; // takes the last line's place
+  let noteTimer;
 
   function draw() {
     if (!data) return;
-    const view = (WIDGETS[name] ?? newer)(key, data, tools);
+    const view = (WIDGETS[name] ?? newer)(key, data, tools, may);
     tap = view.tap;
     const lines = view.lines.filter(Boolean);
+    if (note) lines[lines.length - 1] = line('small', note);
     const lamp = view.lamp || 'none';
-    const mark = JSON.stringify([lines, lamp, !!view.old, view.said]);
+    const mark = JSON.stringify([lines, lamp, !!view.old, view.said, !!view.well]);
     if (mark === drawn) return;
     drawn = mark;
     node.dataset.lamp = lamp;
+    node.dataset.fill = view.well ? 'well' : 'normal';
+    if (runs) node.disabled = !!view.well;
     node.toggleAttribute('data-old', !!view.old);
     facts.replaceChildren(...lines.map(build));
-    // Read aloud are all lines, also those that the size hides, and the label only once.
-    const said = lines.map((l) => `${l.n ?? ''}${l.text}`).filter((t, i) => lines[i].tag !== 'small' || t !== key.label);
+    // Read aloud: all lines, a bar's value, the last line; the label only once.
+    const rank = (l) => (l.tag === 'small' ? 2 : Number(l.value !== undefined));
+    const said = [...lines].sort((a, b) => rank(a) - rank(b))
+      .filter((l) => l.tag !== 'small' || l.text !== key.label)
+      .map((l) => (l.value === undefined ? `${l.n ?? ''}${l.text}` : `${l.value} percent`));
     node.setAttribute('aria-label', view.said ?? `${key.label}: ${said.join(', ')}`);
   }
 
-  const enabled = () => data?.link === 'on';
+  function say(message, ms) {
+    clearTimeout(noteTimer);
+    note = message;
+    draw();
+    if (ms) noteTimer = setTimeout(say, ms, '');
+  }
+
+  const run = (held) => tools.press(key.id, held).catch((error) => {
+    say(error.message, 3000);
+    tools.buzz('fail');
+  });
+
+  // Like the deck's keys, deaf after the page has moved by itself.
+  const enabled = () => data?.link === 'on' && node.dataset.fill !== 'well' && !(runs && tools.deaf());
   node.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && enabled()) tools.buzz('down');
   });
-  const detach = attachPress(node, { onTap: () => tap?.(), enabled });
+  const press = runs && key.hold ? {
+    onHold: () => {
+      tools.buzz('hold');
+      run(true);
+    },
+    onEarly: () => say('Hold to run', 1200),
+  } : { onTap: () => (runs ? run(false) : tap?.()) };
+  const detach = attachPress(node, { ...press, enabled });
   const stop = every(draw);
 
   return {
-    update(next) {
+    update(next, allowed) {
       data = next;
+      may = allowed;
       draw();
     },
     destroy() {
+      clearTimeout(noteTimer);
       stop();
       detach();
     },

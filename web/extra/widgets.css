@@ -131,8 +131,10 @@
   line-height: 28px;
 }
 
-/* Widgets: a few lines of text, placed like the text of a session tile. */
+/* Widgets: a few lines of text, placed like the text of a session tile. A finger
+   lands on the key, not on a line that may be redrawn under it. */
 .key .facts {
+  pointer-events: none;
   position: absolute;
   inset: calc(clamp(3px, 100cqh - 66px, 8px) + var(--name-y, 0px)) 1px clamp(0px, 100cqh - 66px, 7px) 6px;
   display: flex;
@@ -224,7 +226,8 @@
 }
 
 @container (min-height: 72px) {
-  .key[data-live="git"]:not([data-w="2"]) .facts > b {
+  .key[data-live="git"]:not([data-w="2"]) .facts > b,
+  .key[data-live="script"] .facts > b {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -267,6 +270,9 @@
     line-height: 20px;
   }
 }
+
+/* Script: a short first line is large. */
+.key .facts > b.big { font: var(--t-title); }
 
 /* Clock */
 .key[data-live="clock"] .facts {
@@ -344,10 +350,10 @@
 .key .facts > .pair [data-tone="bad"] { color: var(--bad); }
 .key[data-old] .facts > .pair, .key[data-old] .facts > .pair [data-tone] { color: var(--dim); }
 
-/* The last line, the agent or the age, always shows: the lines above it that have
-   no room go to a further column, out of sight, each one whole. */
-.key[data-live="usage"] .facts { flex-wrap: wrap; align-content: flex-start; }
-.key[data-live="usage"] .facts:has(> small) { padding-bottom: 14px; }
-.key[data-live="usage"] .facts > * { width: 100%; }
-.key[data-live="usage"] .facts > .bar { width: calc(100% - 3px); }
-.key[data-live="usage"] .facts > small { position: absolute; bottom: 0; left: 0; }
+/* The last line of a usage or script key always shows: the lines above it that
+   have no room go to a further column, out of sight, each one whole. */
+.key:is([data-live="usage"], [data-live="script"]) .facts { flex-wrap: wrap; align-content: flex-start; }
+.key:is([data-live="usage"], [data-live="script"]) .facts:has(> small) { padding-bottom: 14px; }
+.key:is([data-live="usage"], [data-live="script"]) .facts > * { width: 100%; }
+.key:is([data-live="usage"], [data-live="script"]) .facts > .bar { width: calc(100% - 3px); }
+.key:is([data-live="usage"], [data-live="script"]) .facts > small { position: absolute; bottom: 0; left: 0; }

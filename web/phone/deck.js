@@ -72,7 +72,7 @@ export function createDeck(root, {
   let widgets = null; // the module, once it is there
   let asked = false;
   const tools = {
-    slide, openApproval, openSession, showPage, buzz, now,
+    press, slide, openApproval, openSession, showPage, buzz, now,
     sessionsPage: () => pages.find((p) => p.sessions)?.id,
     deaf: () => performance.now() < deaf,
   };

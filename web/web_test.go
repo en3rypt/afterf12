@@ -548,7 +548,7 @@ func TestRule78(t *testing.T) {
 	}
 	// On a low key the widget's last line, which holds the age, is not cut off.
 	for _, rule := range cssFile(t, "extra/widgets.css") {
-		if rule.selector == `.key[data-live="usage"] .facts > small` &&
+		if rule.selector == `.key:is([data-live="usage"], [data-live="script"]) .facts > small` &&
 			slices.Contains(rule.decls, [2]string{"position", "absolute"}) {
 			return
 		}
