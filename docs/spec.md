@@ -14508,3 +14508,165 @@ One more sentence in `TemplateParts.LeftOut`: "1 symbol isn't known here. The us
 - **E8:** concluded from the command and from how `pidFrom` waits. I didn't reproduce it.
 - **Not checked:** none of the code of this section has run or been compiled. That the list in `emoji` covers every emoji in use isn't certain; one that is missing is refused with a message, not let through.
 - I changed no file, started no agent and contacted no service.
+
+
+---
+
+## 83. Follow-ups 45
+
+### 83.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **No size task.** The growth is ordinary code, not tables or regular expressions. The lines are set again from where things are |
+| 2 | **A macro that runs can always be stopped from the phone,** also if it was switched off meanwhile |
+| 3 | On narrow keys "Switched off" becomes "Turned off" |
+| 4 | The bar keeps the keyboard's focus when a page is turned |
+| 5 | Everything else is accepted |
+
+**Two small tasks:** **Y4f** and **O3b,** beside O4 and O5. Both must be in before item 8 is accepted.
+
+### 83.2 A: the binary
+
+**Where the bytes went,** from the sections of the program after P1 and of `618b27f`:
+
+| Section | P1 | Now | More |
+|---|---|---|---|
+| Code | 4,212,396 | 4,266,892 | 54,496 |
+| Go's table of functions and lines | 3,488,975 | 3,525,164 | 36,189 |
+| Types | 961,496 | 970,816 | 9,320 |
+| Constants and texts | 411,417 | 413,849 | 2,432 |
+| Data with starting values, where the Unicode tables belong | 307,937 | 308,065 | 128 |
+
+- **The Unicode tables and `regexp` were in the program before.** `regexp` is used by ten other packages of ours. Writing `internal/template` without it would save almost nothing and make it harder to read.
+- **Most of it is `internal/template`:** about 1,400 lines of code. As a rule of thumb, a line of Go costs about 70 bytes in the program.
+
+**The new lines:**
+
+| After | Steps | Line |
+|---|---|---|
+| Now | | 9,865,138 (measured) |
+| **Item 8,** with O4, O5 and the two tasks here | + 2 | **9,897,906** |
+| **Item 9** | + 8 | **10,028,978** |
+| **Item 10** | + 9 | **10,176,434** |
+| Left to the limit | | 309,326 |
+
+- **By the rule of thumb,** item 9 needs about 95,000 of its 131,072 bytes: 900 lines of `internal/push`, about 400 of AA2, and the packed page files.
+- The mark of 10,240,000 bytes from 80.2 stays: above it I get a size task first.
+
+### 83.3 B: the approval screen
+
+| Note | Ruling |
+|---|---|
+| 1 | Accepted. New line for `approval.js`: 4,900 |
+| **2** | **Fixed,** code below |
+| 3 | Accepted. Nothing is sent, and quick turning is useful |
+| 4 | Accepted. Three rules on a low screen are rare, and three taps lead back |
+| 5 | Accepted. A bar that stays in one place is worth the empty space |
+| 6 | Accepted |
+
+In `page`, as the first line:
+```js
+      const focused = document.activeElement === rest;
+```
+As its last line, after `rest.hidden = false;`:
+```js
+      if (focused) rest.focus({ preventScroll: true }); // hiding it took the focus away
+```
+
+### 83.4 C: the routes
+
+| Note | Ruling |
+|---|---|
+| 1 | Confirmed. They are sentences shown on their own in the editor |
+| 2 | Confirmed |
+| 3 | Accepted. A browser replaces such bytes when it reads the file, before anything is sent. The replacement character is visible, and what is shown is what is stored |
+| 4 | Right |
+| 5 | Noted. It changed nothing |
+
+### 83.5 D: the phone
+
+| Note | Ruling |
+|---|---|
+| **1** | **Changed:** "Turned off" on narrow keys. It needs 55 px: 76 % of 72, 87 % of 63 |
+| **2** | For script keys solved with the same table. **For ordinary keys accepted:** it needs a press in the very moment of switching off, and three seconds later the key shows its state |
+| **3** | **Changed,** see below |
+| **4** | **Changed:** the text now fits both cases. That an open sheet doesn't follow edits stays as it is |
+| 5 | Accepted, all of it. White in Contrast is right: there, dim text is as bright as any other |
+| 6 | Good |
+
+**`web/phone/deck.js`,** in `look`:
+```js
+    // Without the right the list of approvals is empty, so its count says nothing.
+    // Switched off is the same surface; the right comes first, as on the Mac. A
+    // macro that still runs stays as it is, so that it can be stopped.
+    const off = key.off && view.lamp !== 'busy' && 'unavailable';
+    const why = can(key.need) ? off : 'not allowed';
+```
+The line after it stays. Only a running macro has the lamp `busy` here. Once it has ended, the next state shows the key as switched off. A hold that comes just after the end is refused by the Mac.
+
+**`web/extra/widgets.js`:** `BRIEF` gets two lines:
+```js
+  'Switched off': 'Turned off',
+  'Turn this on in the editor first': 'Turned off',
+```
+In `script`, the line for `why` becomes:
+```js
+  if (why) return { lines: [{ ...message(why, key), tag: 'p' }, line('small', key.label)], well: true };
+```
+It is still spoken as "Commits: Switched off".
+
+**`web/extra/session.js`:** 'Add prompts in the editor.' becomes 'Add or turn on prompts in the editor.'
+
+### 83.6 E: templates
+
+| Note | Ruling |
+|---|---|
+| 1 | Right |
+| 2 | Confirmed, all of it. Removing an unknown icon before decoding is better than what I wrote |
+| 3 | Accepted. The user sees the name in their own editor |
+| 4 | Accepted. `/Users` alone says nothing. The flag of England is refused as 82.4 wants |
+| 5 | Good. The race is settled |
+
+### 83.7 Tasks
+
+The coders decide nothing. As in 61.5, whatever misses a measure goes into the report with numbers and a screenshot. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply.
+
+**Y4f. Owns:** `web/extra/approval.js`. Does 83.3. Line: 4,900.
+
+| # | Check, Chrome with the mock |
+|---|---|
+| 1 | Tab to the bar, then Enter once for each page, twice round: each Enter turns one page, and the focus stays on the bar. With rules and with 12 reasons, 360×640 and 640×360 |
+| 2 | With a finger: the focus isn't moved to the bar if it was elsewhere |
+| 3 | Turning the phone with the focus on the bar: it stays, unless everything fits on one page |
+| 4 | Without reasons, pixel for pixel as in `618b27f`. `make check` |
+
+**O3b. Owns:** `web/phone/deck.js`, `web/extra/widgets.js`, `web/extra/session.js`. Does 83.5.
+
+| Line | Value |
+|---|---|
+| `widgets.js` | 6,990 |
+| `session.js` | 2,260 |
+| First load | 26,620, as before |
+
+| # | Check, Chrome with the mock |
+|---|---|
+| 1 | A switched-off script key in all sizes and views of 60.1, normal and Arial: "Turned off" on narrow keys, "Switched off" on wide ones, none cut. `aria-label` says "Switched off" everywhere |
+| 2 | A script key switched off in the moment of the press, narrow and wide: the message isn't cut on the narrow one |
+| 3 | A macro is switched off while it runs, with and without "Hold to run": the key keeps lamp, steps and label; a tap says "Hold to stop"; **a hold stops it.** Afterwards it is pale and can't be pressed |
+| 4 | The same macro ends by itself, well and with an error: pale afterwards |
+| 5 | Without the right `macros`, a running macro stays "not allowed", as before |
+| 6 | The session's sheet without prompts and with all of them switched off: the new text, on one line or two, not cut |
+| 7 | All other keys and widgets as before. `make check` |
+
+Screenshots: a switched-off script key in the four sizes at 360×740; check 3 before, during and after.
+
+**Before the acceptance of item 8** (72.9) must be in: O4, O5, Y4f, O3b. The binary is measured against 9,897,906. **Then Item 9,** as in 75.13. AA2 keeps the additions of 78.5.
+
+### 83.8 What was checked
+
+- **Compared:** the sections of the programs in the scratch folders of P1, O2 and the build of `618b27f`; which of our packages use `regexp`; the lines of code of each package.
+- **Read as built:** `page` in `approval.js`, all of `deck.js`, the script key and its short words in `widgets.js`, the text in `session.js`, how the Mac takes a cancel (`cancelRun` in `internal/httpd/phone.go` asks nothing about `off`).
+- **Widths** of the words calculated on this Mac at 11 px, in the system font and Arial.
+- **Not checked:** none of the code of this section has run. How many bytes the editor's files of O4 add isn't known; the two steps of item 8 are an estimate. That a browser replaces bad bytes on reading a file is how the standard describes it; I didn't try it.
+- I changed no file, started no agent and contacted no service.
