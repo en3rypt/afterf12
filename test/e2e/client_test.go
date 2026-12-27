@@ -440,6 +440,7 @@ type stream struct {
 	ended  time.Time     // set before done is closed
 	last   map[string][]byte
 	first  []string // the names of the first four events
+	all    []event  // every event that was read, in order
 }
 
 // open opens the event stream and reads the four events that every stream
@@ -519,6 +520,7 @@ func (s *stream) next(limit time.Duration) (event, bool) {
 	case ev, ok := <-s.events:
 		if ok {
 			s.last[ev.name] = ev.data
+			s.all = append(s.all, ev)
 		}
 		return ev, ok
 	case <-time.After(limit):
