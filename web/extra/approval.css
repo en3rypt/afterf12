@@ -87,4 +87,5 @@
 .ap[data-why] { display: flex; }
 .ap[data-why] > :is(.ap-where, .ap-reason, .ap-body, .ap-more, footer) { display: none; }
 .ap[data-why] > .ap-extra { display: flex; flex: 1; margin: 0; max-height: none; }
+.ap[data-why] > .ap-extra { align-self: stretch; }
 .ap[data-why] .ap-extra button { padding: var(--s2) var(--s3); font: var(--t-body); text-align: left; }
