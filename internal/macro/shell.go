@@ -51,7 +51,7 @@ func (e *Engine) shell(ctx context.Context, r *run, n int, s model.Step) error {
 	}
 
 	cmd := exec.CommandContext(ctx, shellPath, "-c", s.Script)
-	cmd.Dir, cmd.Env = dir, e.environ(r)
+	cmd.Dir, cmd.Env = dir, e.environ(r.project)
 	out := &cleaner{out: r.out}
 	cmd.Stdout, cmd.Stderr = out, out // one pipe for both
 	newGroup(cmd)
@@ -106,7 +106,7 @@ func (e *Engine) detach(ctx context.Context, r *run, n int, script, dir string) 
 	}
 
 	cmd := exec.Command(shellPath, "-c", script)
-	cmd.Dir, cmd.Env = dir, e.environ(r)
+	cmd.Dir, cmd.Env = dir, e.environ(r.project)
 	cmd.Stdout, cmd.Stderr = log, log
 	newSession(cmd)
 	if err := cmd.Start(); err != nil {
@@ -156,8 +156,8 @@ func (e *Engine) copyLog(path string, out *ring) {
 func exitFailure(code int) *failure { return fail("Exit code " + strconv.Itoa(code)) }
 
 // environ is this program's environment without CLAUDE* and DECK_PROJECT_*,
-// with the resolved PATH and, if the macro has a project, the project.
-func (e *Engine) environ(r *run) []string {
+// with the resolved PATH and, if there is a project, the project.
+func (e *Engine) environ(project *model.Project) []string {
 	var env []string
 	for _, v := range os.Environ() {
 		if strings.HasPrefix(v, "CLAUDE") || strings.HasPrefix(v, "DECK_PROJECT_") || strings.HasPrefix(v, "PATH=") {
@@ -167,10 +167,10 @@ func (e *Engine) environ(r *run) []string {
 	}
 	// Of two values of one name, exec keeps the later one.
 	env = append(env, "PATH="+e.env.Path, "NO_COLOR=1", "TERM=dumb")
-	if r.project != nil {
+	if project != nil {
 		env = append(env,
-			"DECK_PROJECT_PATH="+e.home(r.project.Path),
-			"DECK_PROJECT_NAME="+r.project.Name)
+			"DECK_PROJECT_PATH="+e.home(project.Path),
+			"DECK_PROJECT_NAME="+project.Name)
 	}
 	return env
 }

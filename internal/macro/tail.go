@@ -52,10 +52,14 @@ const (
 	inStringEscape
 )
 
+// sink takes the lines of a cleaner: the ring of a run, or the lines of a
+// script.
+type sink interface{ push(string) }
+
 // cleaner splits output into lines, removes escape sequences and control
 // characters except tab, and cuts long lines.
 type cleaner struct {
-	out   *ring
+	out   sink
 	rest  []byte // the start of a character that is not complete yet
 	line  strings.Builder
 	runes int
