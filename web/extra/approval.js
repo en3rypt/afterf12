@@ -4,6 +4,12 @@ import { el } from '/s/shared/dom.js';
 import { attachPress } from '/s/shared/press.js';
 import { symbol } from '/s/shared/symbols.js';
 
+export const ready = new Promise((settle) => {
+  document.head.append(el('link', {
+    rel: 'stylesheet', href: '/s/extra/approval.css', onLoad: settle, onError: settle,
+  }));
+});
+
 const LINES = { '+': 'add', '-': 'del', '@': 'path' };
 
 export function mountApproval(root, { items, act, close, now, buzz }) {

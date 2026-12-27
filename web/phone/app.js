@@ -1,7 +1,6 @@
 // Boot, state and layers.
 
 import { el } from '/s/shared/dom.js';
-import { mountApproval } from './approval.js';
 import { startAwake } from './awake.js';
 import { createDeck } from './deck.js';
 import {
@@ -11,7 +10,7 @@ import { createNet } from './net.js';
 import {
   isIOS, loadDevice, paint, store, unpaired,
 } from './pair.js';
-import { mountHelp } from './panels.js';
+import { button, mountHelp } from './panels.js';
 
 const app = document.getElementById('app');
 const root = document.getElementById('layers');
@@ -121,17 +120,20 @@ function start(device) {
     }
   });
 
-  // Fills a sheet from a file that is loaded when it is first needed.
+  // Fills a layer from a file that is loaded when it is first needed.
   const lazy = (file, mount) => (box, close) => {
     let handle;
     let last;
     let gone = false;
-    import(`/s/extra/${file}.js`).then((module) => {
+    import(`/s/extra/${file}.js`).then(async (module) => {
+      await module.ready; // its own styles, if it has some
       if (gone) return;
       handle = mount(module, box, close);
       if (last) handle.update?.(last);
     }, () => {
-      if (!gone) box.append(el('div', { class: 'panel' }, el('p', { class: 'note' }, "Didn't load. Try again.")));
+      if (gone) return;
+      box.append(el('div', { class: 'panel' }, el('p', { class: 'note' }, "Didn't load. Try again."),
+        el('div', { class: 'actions' }, button('btn', 'Close', { onTap: close }))));
     });
     return {
       update(value) {
@@ -151,9 +153,9 @@ function start(device) {
   function openApproval(id) {
     if (approval) return;
     approval = { first: id };
-    approval.layer = openLayer('screen', (box, close) => mountApproval(box, {
+    approval.layer = openLayer('screen', lazy('approval', (module, box, close) => module.mountApproval(box, {
       items: ordered(id), act: net.act, close, now: net.now, buzz,
-    }));
+    })));
   }
 
   const sessionById = (id) => data.state.sessions.find((s) => s.id === id);
@@ -191,9 +193,9 @@ function start(device) {
   function warm() {
     if (warmed) return;
     warmed = true;
-    setTimeout(() => {
-      for (const file of ['sheets', 'session']) import(`/s/extra/${file}.js`).catch(() => {});
-    }, 3000);
+    const ahead = (file) => import(`/s/extra/${file}.js`).catch(() => {});
+    ahead('approval');
+    setTimeout(() => ['sheets', 'session'].forEach(ahead), 3000);
   }
 
   // What each sheet of the sheets file is given.
