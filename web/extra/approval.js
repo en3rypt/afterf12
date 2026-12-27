@@ -12,7 +12,9 @@ export const ready = new Promise((settle) => {
 
 const LINES = { '+': 'add', '-': 'del', '@': 'path' };
 
-export function mountApproval(root, { items, act, close, now, buzz }) {
+export function mountApproval(root, {
+  items, reasons, act, close, now, buzz,
+}) {
   let list = items;
   let view = null; // what is shown: {item, count, sending}
   let drop = () => {}; // frees the listeners and timers of the view
@@ -50,6 +52,7 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
     let seen = false; // the body has been shown to its end
     let keep;
     let swap;
+    let guard;
 
     const press = (node, handlers) => {
       detach.push(attachPress(node, handlers));
@@ -147,9 +150,24 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
       onTap: () => body.scrollBy(0, body.clientHeight),
     });
     const note = el('p', { class: 'ap-note', role: 'status' }, long);
-    const extra = el('div', { class: 'ap-extra' },
-      !item.truncated && item.always.map(always),
-      button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer'));
+    // The reasons take the place of the other choices until one is tapped.
+    function offer() {
+      ap.toggleAttribute('data-guard', true);
+      guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
+      extra.replaceChildren(
+        ...reasons.map(({ id, text }) => button({}, {
+          onTap: () => send('Denied with your reason', 'deny', { reasonId: id }),
+        }, text)),
+        button({}, { onTap: () => { extra.replaceChildren(...usual); sync(); } }, 'Back'));
+      sync();
+    }
+    const usual = [
+      ...(item.truncated ? [] : item.always.map(always)),
+      reasons.length > 0 && !question && button({ class: 'ap-why' }, { onTap: offer },
+        item.kind === 'plan' ? 'Keep planning, with a reason' : 'Deny with a reason'),
+      button({ class: 'ap-desk' }, { onTap: () => send('Sent to the computer', 'release') }, 'Answer at computer'),
+    ].filter(Boolean);
+    const extra = el('div', { class: 'ap-extra' }, usual);
 
     const deny = { question: 'Skip', plan: 'Keep planning' }[item.kind] ?? 'Deny';
     const no = button({ class: 'ap-no' }, {
@@ -212,7 +230,7 @@ export function mountApproval(root, { items, act, close, now, buzz }) {
     };
     view = me;
     root.replaceChildren(ap);
-    const guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
+    guard = setTimeout(() => ap.removeAttribute('data-guard'), 400);
     sync();
     measure();
     sizes.observe(body);

@@ -18,10 +18,9 @@ export function mountSession(root, {
   function row(label, handlers, ...more) {
     const text = el('span', {}, label);
     const node = el('button', { class: more.length ? 'row hold' : 'row', type: 'button' }, text, more);
-    let busy = false;
     let timer;
     const item = { node, text };
-    const say = (message, ms) => {
+    const say = item.say = (message, ms) => {
       clearTimeout(timer);
       item.saying = true;
       text.textContent = message;
@@ -32,15 +31,15 @@ export function mountSession(root, {
       }, ms);
     };
     item.run = async (body, success) => {
-      if (busy) return;
-      busy = true;
+      if (item.busy) return;
+      item.busy = true;
       try {
         await send(body);
         if (success) say(success, 1200);
       } catch (error) {
         say(error.message, 3000);
       }
-      busy = false;
+      item.busy = false;
     };
     const off = attachPress(node, { ...handlers, enabled: () => !node.disabled });
     offs.push(() => {
@@ -55,20 +54,33 @@ export function mountSession(root, {
   const pull = row('Open pull request on the Mac', { onTap: () => pull.run({ op: 'pr' }) });
   const git = mountGit({ get, now, can });
   offs.push(git.destroy);
-  const list = el('div', { hidden: true },
-    el('p', { class: 'note' }, prompts.length
-      ? 'Copies the prompt. Paste it in the session.' : 'Add prompts in the editor.'),
-    prompts.map(({ id, name }) => {
-      const item = row(name, { onTap: () => item.run({ op: 'prompt', promptId: id }, 'Copied') });
-      return item.node;
-    }));
+  // Prompts are copied, or sent to a session that waits for one.
+  const list = (note, make) => el('div', { hidden: true },
+    el('p', { class: 'note' }, prompts.length ? note : 'Add prompts in the editor.'),
+    prompts.map(make));
+  const copies = list('Copies the prompt. Paste it in the session.', ({ id, name }) => {
+    const item = row(name, { onTap: () => item.run({ op: 'prompt', promptId: id }, 'Copied') });
+    return item.node;
+  });
+  const sent = []; // the rows of sends
+  const sends = list('Hold a prompt to send it. Claude starts at once.', ({ id, name }) => {
+    const item = row(name, {
+      onHold: () => {
+        buzz('hold');
+        item.run({ op: 'follow', promptId: id, held: true }, 'Sent');
+      },
+      onEarly: () => item.say('Hold to send', 1200),
+    }, el('span', { class: 'fill' }));
+    sent.push(item);
+    return item.node;
+  });
+  let open = false; // the list of prompts
   const ask = row('Send a prompt', {
     onTap: () => {
-      list.hidden = !list.hidden;
-      ask.setAttribute('aria-expanded', !list.hidden);
+      open = !open;
+      render();
     },
   }).node;
-  ask.setAttribute('aria-expanded', 'false');
   const stop = row('Stop', {
     onHold: () => {
       if (!current.canStop || current.stopping) return;
@@ -82,8 +94,8 @@ export function mountSession(root, {
   const none = el('p', { class: 'note' }, 'This phone can\'t change anything here.');
   const limits = el('p', { class: 'dim' });
   const node = el('div', { class: 'panel' },
-    el('div', { class: 'head' }, name, status, limits), git.node, none, jump.node, talk.node, pull.node, ask, list,
-    stop.node);
+    el('div', { class: 'head' }, name, status, limits), git.node, none, jump.node, talk.node, pull.node, ask, copies,
+    sends, stop.node);
 
   // The agent's limits: never after a reset, with their age after 30 minutes.
   function showLimits() {
@@ -110,10 +122,12 @@ export function mountSession(root, {
     pull.node.hidden = !can('keys') || !current.repo?.pr;
     git.update(current);
     ask.hidden = !manage;
-    if (!manage) {
-      list.hidden = true;
-      ask.setAttribute('aria-expanded', 'false');
-    }
+    open &&= manage;
+    ask.setAttribute('aria-expanded', open);
+    // A row keeps its list until its outcome has been shown.
+    const waits = current.canFollow || sent.some((item) => item.busy || item.saying);
+    copies.hidden = !open || waits;
+    sends.hidden = !open || !waits;
     stop.node.hidden = !manage || !current.canStop;
     stop.node.disabled = current.stopping;
     if (!stop.saying) stop.text.textContent = current.stopping ? 'Stops at the next step' : 'Stop';

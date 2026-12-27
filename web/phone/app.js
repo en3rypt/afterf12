@@ -172,7 +172,7 @@ function start(device) {
     if (approval) return;
     approval = { first: id };
     approval.layer = openLayer('screen', lazy('approval', (module, box, close) => module.mountApproval(box, {
-      items: ordered(id), act: net.act, close, now: net.now, buzz,
+      items: ordered(id), reasons: data.approvals.reasons ?? [], act: net.act, close, now: net.now, buzz,
     })));
   }
 
@@ -263,7 +263,11 @@ function start(device) {
       send: (s) => net.act('/api/session', {
         sessionId: s.id, op: 'prompt', promptId, held: false,
       }),
+      follow: (s) => net.act('/api/session', {
+        sessionId: s.id, op: 'follow', promptId, held: true,
+      }),
       close,
+      buzz,
     }),
     output: (sheets, box, close, {
       name, runId, hold, again,

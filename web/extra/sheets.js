@@ -41,26 +41,36 @@ export function mountProfiles(root, {
   return own;
 }
 
-export function mountChooser(root, { sessions, send, close }) {
+export function mountChooser(root, {
+  sessions, send, follow, close, buzz,
+}) {
   let busy = false;
   const rows = sessions.map((session) => {
-    const node = button('row', session.name, {
-      enabled: () => !busy,
-      onTap: async () => {
-        busy = true;
-        try {
-          const reply = await send(session);
-          node.firstChild.textContent = reply.message || 'Copied';
-          own.later(close, 1200);
-        } catch (error) {
-          busy = false;
-          complain(own, node, error.message);
-        }
-      },
-    }, el('span', { class: 'dim' }, session.project));
+    const run = async () => {
+      busy = true;
+      try {
+        const reply = await (session.canFollow ? follow : send)(session);
+        node.firstChild.textContent = reply.message || (session.canFollow ? 'Sent' : 'Copied');
+        own.later(close, 1200);
+      } catch (error) {
+        busy = false;
+        complain(own, node, error.message);
+      }
+    };
+    const node = session.canFollow
+      ? holdButton('row', session.name, () => {
+        if (busy) return;
+        buzz('hold');
+        run();
+      })
+      : button('row', session.name, { enabled: () => !busy, onTap: run });
+    node.append(el('span', { class: 'dim' }, session.project));
     return node;
   });
-  const own = panel(root, rows.length ? rows : el('p', { class: 'note' }, 'No sessions'));
+  const own = panel(root,
+    sessions.some((s) => s.canFollow)
+      && el('p', { class: 'note' }, 'Hold to send. The others get it on the clipboard.'),
+    rows.length ? rows : el('p', { class: 'note' }, 'No sessions'));
   return own;
 }
 
