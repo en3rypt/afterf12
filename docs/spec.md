@@ -15666,3 +15666,128 @@ AA4b (editor): 5. With the switch on and the connection off there is one read on
 O4c (editor, item 8): 8. If the user presses Tab before the apps arrive, nothing jumps, but the content still moves down by 22 px for each app line above. 9. A scroll by wheel doesn't count as going on: the focus stays on the row, so the list jumps back to it when the answer comes.
 
 AA5 (end-to-end): 10. The case "answered within the 20 s" also depends on the read 1 s after the next hook being too early to end the wait (which takes 5 s); on a very slow machine that read could end it, and the run would pass without proving the read before sending.
+
+
+---
+
+## 90. Follow-ups 50
+
+### 90.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **A is closed.** The lock that orders the lists is held from taking a request off the list until the shorter list is out |
+| 2 | "Turn off" on the phone ends the browser's registration first and tells the Mac afterwards |
+| 3 | Two one-line changes go into AB2 and AB3. All else is accepted |
+| 4 | **No flag that shortens the 20 s** |
+
+**Two small tasks, now,** beside AB0 and AB1: **AA2d** (broker) and **AA3c** (phone). Neither holds up AB2, but both must be in before item 10 is accepted. `bin/deck-notify` stays the right copy for the hand check of 74.12.
+
+### 90.2 A: `internal/agent/broker.go`
+
+`emit` already lets only one list out at a time. It now also covers the removal and the report.
+
+**1.** The comment of the field:
+```go
+	// emit keeps the calls of OnChange in order. Whoever takes a request off the
+	// list holds it until the shorter list is out, so that no list lacks a request
+	// whose release is not reported yet. It is taken before mu, never after it.
+	emit sync.Mutex
+```
+
+**2.** `Decide` and `resolve` begin with
+```go
+	b.emit.Lock()
+	defer b.emit.Unlock()
+```
+before their `b.mu.Lock()`. The rest of both stays.
+
+**3.** `finish` calls `b.send()` in place of `b.publish()`. Its comment gets: "b.emit is held."
+
+**4.** `publish` is split:
+```go
+// publish sends the current list to OnChange.
+func (b *Broker) publish() {
+	b.emit.Lock()
+	defer b.emit.Unlock()
+	b.send()
+}
+
+// send does it for a caller that holds b.emit.
+func (b *Broker) send() {
+	b.mu.Lock()
+	list := make([]model.Approval, len(b.items))
+	for i, p := range b.items {
+		list[i] = p.approval
+	}
+	b.mu.Unlock()
+	b.o.OnChange(list)
+}
+```
+`add` stays as it is. The comment of `Options` gets: "OnChange and OnEvent must not call the Broker's Decide, RequestStop or ReleaseAll, nor hand it a hook."
+
+**Why nothing can lock itself up:** `emit` always comes before `mu`, and nobody asks for `emit` with `mu` held. `OnChange` runs under `emit` today already; `OnEvent` now does for `Released` only. Both lead to the session table, the hub and the watchers, and none of these calls one of the functions above. What the hub's callback uses, `PhonesChanged`, takes `mu` only.
+
+**What it costs:** an answer or a hook event may wait for a list that is just going out. That is as long as one update of the state takes.
+
+### 90.3 B: the others
+
+| Note | Ruling |
+|---|---|
+| **2** | **Changed, in AB2:** in `cmd/deck/run.go`, `a.poller.refresh()` with its comment moves before the line that starts `a.poller.run`. Requests from before the start then become one read. The second read did no harm |
+| 3 | Confirmed, as 88.4 intends |
+| **4** | **Changed,** below |
+| 5 | Accepted. One small read on this Mac, without effect |
+| **6** | **Changed, in AB3:** in `read()` of `web/admin/phones.js`, `clearTimeout(timer); timer = 0;` stands once more directly after `taken = mine;` |
+| 7 | Accepted, for the same reason as 5 |
+| 8, 9 | Accepted. It is about the moment until the apps are there, usually well under a second |
+| 10 | Accepted. The end-to-end test shows that the parts fit together; the rule is proven with the changed clock |
+| 11 | **Fine as it is.** A program whose timing is changed for the test would no longer be the one that is tested. If the end-to-end tests ever take over three minutes, that is the time to look at it again |
+
+**`web/extra/push.js`,** `off`:
+```js
+  const off = () => step(async () => {
+    // The phone is off even if the page is closed now. The Mac is told if it can
+    // be; else it learns it from the push service.
+    await forget();
+    changed();
+    draw();
+    await act('/api/push/off', {}).catch(() => {});
+  });
+```
+Until the request has ended, the buttons stay deaf, as during every step. So a "Turn on" can't overtake it, and the Mac doesn't delete a newer registration.
+
+### 90.4 Tasks
+
+The coders decide nothing. As in 61.5, misses go into the report. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply; nobody contacts a push service.
+
+**AA2d. Owns:** `internal/agent/*`. Does 90.2.
+
+| # | Check |
+|---|---|
+| 1 | The coder's temporary test as a lasting one: `OnEvent` is held up while it reports the release of a request; meanwhile a second request of another session arrives, a third is answered, a fourth is ended by its agent's event. **No list without the first request comes before its report has ended** |
+| 2 | The same at random: 20 sessions, all ways a request can end, 10,000 rounds, `-race`. For each request that went back to the computer: report, then the first list without it. At the end no request is left and nobody waits |
+| 3 | A real session table behind `OnChange` and `OnEvent`: no session goes from `approval` or `question` to anything but `waiting` when its request goes back |
+| 4 | The end of the program with 20 open requests, and `PhonesChanged` called from many goroutines meanwhile: within the usual time |
+| 5 | The recording of rule 48 is byte for byte the same. `make check` |
+
+**AA3c. Owns:** `web/extra/push.js`. Line 2,300 as before.
+
+| # | Check, with the stand-ins of AA3 |
+|---|---|
+| 1 | "Turn off" with an answer after 0 s, 3 s, never, and an error: the browser's registration is ended at once, the sheet says "Off", the row too |
+| 2 | The page is closed while the request is under way: after opening it again, off |
+| 3 | "Turn on" tapped while that request is under way: nothing happens; afterwards it works |
+| 4 | The ten cases of 86.4 again |
+
+**AB2** gets note 2, **AB3** gets note 6, each in addition to section 75. Checks: at the program's start with a phone signed up, the roster is read once; an answer of the list that takes 8 s causes no extra read, and the 30 s run from it.
+
+**Order:** AA2d and AA3c at any time from now on. The order of 75.13 stays.
+
+### 90.5 What was checked
+
+- **Read at `3ddeab6`:** all of `broker.go`; `permission` in `hook.go`; what `OnEvent` and `OnChange` do in `cmd/deck` (`hookEvent`, `approvalsChanged`); the start of the workers in `run.go`; `off` in `push.js`; the reading of the list in `phones.js`; `ready` in `layout.js`.
+- **The gap of A:** `Decide` and `resolve` take the request off under `mu` and let go of it before `finish` reports. A `publish` of another goroutine fits in between. With 90.2 it waits at `emit`.
+- **That no callback comes back into the broker** I followed by reading, through the table, the hub, the watchers and the menu. Check 4 of AA2d is there to show it.
+- **Not checked:** none of this code has run.
+- I changed no file, started no agent and contacted no service.
