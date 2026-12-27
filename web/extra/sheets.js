@@ -2,13 +2,30 @@
 // certificate setup.
 
 import { button, holdButton, panel, say } from '/s/phone/panels.js';
-import { SECURE } from '/s/phone/pair.js';
+import { isIOS, SECURE, store } from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
 import { b64uEncode } from '/s/shared/sign.js';
 import { symbol } from '/s/shared/symbols.js';
 
+// The row of the notifications on a locked phone, for a browser that can have
+// them. An iPhone's can only from the home screen, and the row's sheet says so.
+function notifyRow(open) {
+  if (!(isIOS && !navigator.standalone)
+    && !('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return null;
+  const word = () => {
+    let had = null;
+    try { had = JSON.parse(store.get('deck.push')); } catch { /* unreadable: off */ }
+    if (had?.again) return 'Turn on again';
+    return had ? 'On' : 'Off';
+  };
+  const value = el('span', { class: 'dim' }, word());
+  return button('row', 'Notify when locked', {
+    onTap: () => open(() => { value.textContent = word(); }),
+  }, value);
+}
+
 export function mountProfiles(root, {
-  profiles, pin, choose, switches, fullScreen, home, disconnect, note,
+  profiles, pin, choose, switches, notify, fullScreen, home, disconnect, note,
 }) {
   const pinned = profiles.some((p) => p.id === pin) ? pin : null;
   const choice = (id, name) => {
@@ -19,12 +36,13 @@ export function mountProfiles(root, {
   const switched = switches.map(([label, on, toggle]) => {
     const word = () => (on() ? 'On' : 'Off');
     const value = el('span', { class: 'dim' }, word());
-    return button('row', label, {
+    const row = button('row', label, {
       onTap: () => {
         toggle();
         value.textContent = word();
       },
     }, value);
+    return label === 'Alert when done' && notify ? [row, notifyRow(notify)] : row;
   });
   const leave = holdButton('row', 'Disconnect this phone',
     () => disconnect().catch((error) => say(own, leave, error.message)));

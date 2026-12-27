@@ -555,3 +555,36 @@ func TestRule78(t *testing.T) {
 	}
 	t.Error("widgets.css does not keep the last line of a usage widget in place")
 }
+
+// The worker of the notifications has only its two listeners, keeps nothing and
+// asks nothing. Only push.js names it.
+func TestRule99(t *testing.T) {
+	src := readFile(t, "extra/sw.js")
+	var events []string
+	for _, m := range regexp.MustCompile(`addEventListener\(\s*'([^']*)'`).FindAllStringSubmatch(src, -1) {
+		events = append(events, m[1])
+	}
+	if want := []string{"push", "notificationclick"}; !slices.Equal(events, want) {
+		t.Errorf("sw.js listens to %v, want %v", events, want)
+	}
+	// No other way to a listener, so that these two are all.
+	if n := len(regexp.MustCompile(`\baddEventListener\b`).FindAllString(src, -1)); n != 2 {
+		t.Errorf("sw.js names addEventListener %d times, want twice", n)
+	}
+	if found := regexp.MustCompile(`\bon[a-z]+\s*=[^=]`).FindString(src); found != "" {
+		t.Errorf("sw.js has %q", found)
+	}
+	banned := regexp.MustCompile(`\b(fetch|caches|indexedDB|importScripts|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b`)
+	for _, found := range banned.FindAllString(src, -1) {
+		t.Errorf("sw.js has %q", found)
+	}
+	var names []string
+	for _, name := range files(t, ".") {
+		if path.Ext(name) != ".mp4" && strings.Contains(readFile(t, name), "/sw.js") {
+			names = append(names, name)
+		}
+	}
+	if want := []string{"extra/push.js"}; !slices.Equal(names, want) {
+		t.Errorf("/sw.js is named in %v, want %v", names, want)
+	}
+}

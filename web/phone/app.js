@@ -8,7 +8,7 @@ import {
 } from './feel.js';
 import { createNet } from './net.js';
 import {
-  isIOS, loadDevice, paint, store, unpaired,
+  isIOS, loadDevice, paint, SECURE, store, unpaired,
 } from './pair.js';
 import { button, mountHelp } from './panels.js';
 
@@ -219,9 +219,19 @@ function start(device) {
   async function disconnect() {
     await net.act('/api/unpair', {});
     net.stop();
+    if (store.get('deck.push')) import('/s/extra/push.js').then((push) => push.forget()).catch(() => {});
     store.set('deck.device', null);
     leave(unpaired);
   }
+
+  // Notifications on a locked phone: brings phone and computer together where
+  // this phone has them on.
+  const agree = () => SECURE && store.get('deck.push') && import('/s/extra/push.js')
+    .then((push) => push.agree({ hello: data.hello, act: net.act, done: choices.done.on() }), () => {});
+
+  const openNotify = (changed) => openLayer('sheet', lazy('push', (push, box, close) => push.mountPush(box, {
+    hello: () => data.hello, act: net.act, done: choices.done.on, home: () => openPanel('home'), close, changed,
+  })));
 
   // Fetches those files ahead, so that no tap waits for them.
   function warm() {
@@ -247,7 +257,10 @@ function start(device) {
           choices.sound.toggle();
           if (choices.sound.on()) alerts?.play('call');
         }],
-        ['Alert when done', choices.done.on, choices.done.toggle],
+        ['Alert when done', choices.done.on, () => {
+          choices.done.toggle();
+          agree();
+        }],
         data.layout.profiles.some((p) => p.pages.some((page) => page.kind === 'sessions'))
           && ['Go to sessions when needed', choices.visit.on, choices.visit.toggle],
       ].filter(Boolean),
@@ -255,6 +268,7 @@ function start(device) {
         goFull();
         close();
       } : null,
+      notify: data.hello.push && openNotify,
       home: () => openPanel('home'),
       disconnect,
       note: awake ? '' : 'Set the screen timeout to its longest while using the deck.',
@@ -338,6 +352,7 @@ function start(device) {
       data.host = value.host;
       if (approval && !can('approve')) approval.layer.close();
       shut();
+      agree();
     }
     if (name === 'state') {
       alerts?.update(value.sessions, away);
