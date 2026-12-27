@@ -134,12 +134,19 @@ function start(device) {
     let handle;
     let last;
     let gone = false;
+    const slow = el('div', { class: 'panel' }, el('p', { class: 'note' }, 'Loading'),
+      el('div', { class: 'actions' }, button('btn', 'Close', { onTap: close })));
+    const wait = setTimeout(() => box.append(slow), 400);
     import(`/s/extra/${file}.js`).then(async (module) => {
       await module.ready; // its own styles, if it has some
+      clearTimeout(wait);
+      slow.remove();
       if (gone) return;
       handle = mount(module, box, close);
       if (last) handle.update?.(last);
     }, () => {
+      clearTimeout(wait);
+      slow.remove();
       if (gone) return;
       box.append(el('div', { class: 'panel' }, el('p', { class: 'note' }, "Didn't load. Try again."),
         el('div', { class: 'actions' }, button('btn', 'Close', { onTap: close }))));
@@ -150,6 +157,8 @@ function start(device) {
         handle?.update?.(value);
       },
       destroy() {
+        clearTimeout(wait);
+        slow.remove();
         gone = true;
         handle?.destroy();
       },

@@ -493,7 +493,7 @@ func TestAdminClaude(t *testing.T) {
 		ids = append(ids, plan().ID)
 	}
 	wantError(t, r.editor("POST", "/admin/claude/install", `{"planId":"`+ids[0]+`"}`),
-		409, "conflict", "Show what will be added again")
+		409, "conflict", "This is out of date. Show it again.")
 	install(ids[1])
 
 	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {

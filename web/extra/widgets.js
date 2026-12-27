@@ -287,12 +287,15 @@ function clock() {
 const kind = (window) => (window.kind === '5h' ? '5 h' : `${window.kind[0].toUpperCase()}${window.kind.slice(1)}`);
 const OLD = 30 * 60000; // ms after which a reading shows its age
 
-// A reset today is a time; a later one has its weekday.
-function until(ms, time) {
+// A reset today is a time, one within six days a weekday, a later one a date. A
+// narrow key has no room for weekday and time.
+function until(ms, time, wide) {
   const date = new Date(ms);
-  const day = date.toDateString() === new Date(time).toDateString()
-    ? '' : `${date.toLocaleDateString([], { weekday: 'short' })} `;
-  return `until ${day}${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  const clock = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (date.toDateString() === new Date(time).toDateString()) return `until ${clock}`;
+  if (ms - time > 6 * 86400000) return `until ${date.toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+  const day = date.toLocaleDateString([], { weekday: 'short' });
+  return `until ${wide ? `${day} ${clock}` : day}`;
 }
 
 function usage(key, data, { now }) {
@@ -305,21 +308,30 @@ function usage(key, data, { now }) {
   }
   const since = time - Math.max(...windows.map((w) => w.at));
   const old = since > OLD;
-  const row = key.w === 2 && key.h === 1;
-  const shown = key.w === 1 && key.h === 1
-    ? [windows.reduce((a, b) => (b.used > a.used ? b : a))]
-    : windows.slice(0, key.w === 2 && key.h === 2 ? 3 : 2);
+  const wide = key.w === 2;
+  const large = wide && key.h === 2;
+  const flat = wide && key.h === 1;
+  const row = flat || windows.length > 2 && large; // name and number side by side
+  // Where not all have room, those most used show, in their usual order.
+  const room = large ? 3 : key.w * key.h;
+  const top = [...windows].sort((a, b) => b.used - a.used).slice(0, room);
+  const shown = windows.filter((w) => top.includes(w));
   const tone = (w) => (w.used >= 90 ? 'bad' : undefined);
   const bar = (w) => ({
     tag: 'span', cls: 'bar', tone: tone(w), value: w.used, kids: [line('i')],
   });
-  const lines = shown.flatMap((w) => (row
-    ? [{ tag: 'p', cls: 'pair', kids: [line('span', kind(w)), line('span', `${w.used}%`, tone(w))] }, bar(w)]
-    : [line('b', `${w.used}%`, tone(w)), line('p', kind(w)), bar(w), key.h === 2 && line('p', until(w.resetsAt, time))]));
-  const said = windows.map((w) => `${kind(w).toLowerCase()} ${w.used} percent used ${until(w.resetsAt, time)}`);
+  const lines = shown.flatMap((w) => {
+    const end = until(w.resetsAt, time, wide);
+    const name = large ? `${kind(w)}, ${end}` : kind(w);
+    return row
+      ? [{ tag: 'p', cls: 'pair', kids: [line('span', name), line('span', `${w.used}%`, tone(w))] }, bar(w)]
+      : [line('b', `${w.used}%`, tone(w)), line('p', name), bar(w),
+        !wide && key.h === 2 && { ...line('p', end), cls: 'until' }];
+  });
+  const said = windows.map((w) => `${kind(w).toLowerCase()} ${w.used} percent used ${until(w.resetsAt, time, true)}`);
   if (old) said.push(age(since));
   return {
-    lines: [...lines, old ? line('small', age(since)) : !row && line('small', agent)],
+    lines: [...lines, old ? line('small', age(since)) : !flat && line('small', agent)],
     lamp: shown.some(tone) && 'bad',
     old,
     said: `${agent} limits: ${said.join(', ')}`,
@@ -329,6 +341,9 @@ function usage(key, data, { now }) {
 const WIDGETS = {
   sessions, git, clock, usage,
 };
+
+// A kind this page doesn't know: the page is older than the program.
+const newer = () => ({ lines: [line('p', 'Reload this page')], tap: () => location.reload() });
 
 // One timer for all widgets: at each full minute of the phone's clock, and when
 // the page shows again. It redraws clocks and ages.
@@ -378,7 +393,7 @@ function mountWidget(node, key, name, tools) {
 
   function draw() {
     if (!data) return;
-    const view = WIDGETS[name](key, data, tools);
+    const view = (WIDGETS[name] ?? newer)(key, data, tools);
     tap = view.tap;
     const lines = view.lines.filter(Boolean);
     const lamp = view.lamp || 'none';
@@ -413,7 +428,8 @@ function mountWidget(node, key, name, tools) {
 }
 
 export function mountLive(node, key, tools) {
-  const [group, name] = key.kind.split('.'); // slider.volume or widget.<name>
-  node.dataset.live = group === 'slider' ? group : name;
-  return group === 'slider' ? mountSlider(node, key, tools) : mountWidget(node, key, name, tools);
+  const slider = key.kind === 'slider.volume';
+  const [, name] = key.kind.split('.'); // widget.<name>
+  node.dataset.live = slider ? 'slider' : name;
+  return slider ? mountSlider(node, key, tools) : mountWidget(node, key, name, tools);
 }

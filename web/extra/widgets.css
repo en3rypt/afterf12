@@ -327,6 +327,13 @@
 }
 .key[data-live="usage"][data-w="2"][data-h="2"] .facts > b { font-size: 28px; line-height: 30px; }
 
+.key[data-live="usage"][data-h="1"] .facts > b { line-height: 24px; }
+.key[data-live="usage"][data-h="1"] .facts > .bar { margin-bottom: 1px; }
+.key[data-live="usage"][data-h="2"] .facts > .pair + .bar { margin-bottom: 12px; }
+@container (max-height: 149.9px) {
+  .key[data-live="usage"] .facts > .until { display: none; }
+}
+
 /* In a pair only the number takes the tone, and an old one is dim as the rest. */
 .key .facts > .pair [data-tone="bad"] { color: var(--bad); }
 .key[data-old] .facts > .pair, .key[data-old] .facts > .pair [data-tone] { color: var(--dim); }

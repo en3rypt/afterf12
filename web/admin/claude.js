@@ -188,7 +188,10 @@ export function mount(root, { api, config, save }) {
       plan = null;
       await load();
     } catch (err) {
-      if (alive) error.textContent = err.message;
+      if (alive) {
+        error.textContent = err.message;
+        dropPlan(); // so that it can be shown anew
+      }
     }
     turnOn.disabled = false;
   }

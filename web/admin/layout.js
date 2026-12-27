@@ -50,7 +50,7 @@ const WIDGETS = {
   'widget.sessions': 'Sessions',
   'widget.git': 'Git status',
   'widget.clock': 'Clock',
-  'widget.usage': 'Usage limits',
+  'widget.usage': 'Claude limits', // a new one shows Claude's
 };
 const isWidget = (type) => Object.hasOwn(WIDGETS, type);
 
@@ -963,7 +963,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         return [selectField('action.project', 'Project', action.project ?? '',
           [['', 'Whichever needs you first'], ...named(config.projects)], setOptional('project'))];
       case 'widget.usage':
-        return [selectField('action.agent', 'Agent', action.agent, AGENTS, set('agent'))];
+        return [selectField('action.agent', 'Agent', action.agent, AGENTS, (value) => {
+          action.agent = value;
+          key.label = `${new Map(AGENTS).get(value)} limits`;
+        })];
       default:
         return [];
     }

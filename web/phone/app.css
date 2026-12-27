@@ -96,6 +96,8 @@ body {
 .strip-side { min-width: 0; max-width: 60%; }
 .strip-side[data-tone="news"] { color: var(--text); }
 .strip-side[data-tone="call"] { color: var(--accent); }
+.strip svg { flex: none; }
+.strip-side { flex: none; }
 
 .strip[data-mode="alert"] {
   padding: 0 0 6px;
@@ -279,6 +281,8 @@ body {
 .panel .note, .panel .head {
   padding: var(--s3) var(--s4) 0;
 }
+
+.panel .note:has(+ .row) { padding-bottom: var(--s3); }
 
 .panel .head h2 {
   font: var(--t-title);

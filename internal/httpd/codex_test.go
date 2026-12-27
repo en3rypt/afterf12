@@ -693,7 +693,7 @@ func codexPlanOf(t *testing.T, r *rig) model.ClaudePlan {
 
 func installBody(id string) string { return `{"planId":"` + id + `"}` }
 
-const msgAgain = "Show what will be added again"
+const msgAgain = "This is out of date. Show it again."
 
 // otherHooks is a hooks file of somebody else's, laid out in its own way.
 const otherHooks = `{ "description":"mine",

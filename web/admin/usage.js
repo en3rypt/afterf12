@@ -171,7 +171,10 @@ export function usagePart({ api, policies }) {
       plan = null;
       await load();
     } catch (err) {
-      if (alive) fail(err.message);
+      if (alive) {
+        fail(err.message);
+        dropPlan(); // so that it can be shown anew
+      }
     }
     turnOn.disabled = false;
   }

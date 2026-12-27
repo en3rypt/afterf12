@@ -664,7 +664,7 @@ func (a *admin) planned(w http.ResponseWriter, source, id string) (hookfile.Plan
 	defer a.mu.Unlock()
 	i := slices.IndexFunc(a.plans, func(p plan) bool { return p.id == id && p.source == source })
 	if i < 0 {
-		writeError(w, model.ErrConflict, "Show what will be added again")
+		writeError(w, model.ErrConflict, "This is out of date. Show it again.")
 		return hookfile.Plan{}, false
 	}
 	return a.plans[i].p, true

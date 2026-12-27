@@ -93,7 +93,7 @@ func (h *Hub) Update(fn func(*model.State)) {
 	}
 }
 
-// State returns a deep copy of the current state.
+// State returns a copy; the sessions' Repo and Test are shared and never changed.
 func (h *Hub) State() model.State {
 	h.mu.Lock()
 	defer h.mu.Unlock()

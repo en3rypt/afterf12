@@ -10,9 +10,8 @@
 .talk section > .dim { color: var(--dim); font: var(--t-small); }
 .talk pre {
   margin: var(--s2) 0;
-  padding: var(--s3);
-  border-radius: var(--radius);
-  background: var(--well);
+  padding: 0 var(--s3);
+  border-left: 2px solid var(--line);
   font: var(--t-code);
 }
 .talk [data-kind="error"] p { color: var(--bad); }
