@@ -1,11 +1,31 @@
-// The Phones page: the connection, pairing a phone, and the list of paired
-// phones.
+// The Phones page: the connection, pairing a phone, the list of paired phones
+// and the notifications on a locked phone.
 
 import { el, clear } from '/s/shared/dom.js';
 import { button, createOwn, goBack } from './own.js';
+import { ago } from './settings.js';
 
 const POLL = 1000;
 const TICK = 250;
+const DAY = 24 * 60 * 60 * 1000;
+const LIST_EVERY = 30000; // between two readings of the phones that have signed up
+const RESULT_EVERY = 1000; // and after "Send a test", until its result is there
+const RESULT_READS = 12; // at most
+const REFUSED_FOR = 5000; // how long a refused test stands in its row
+
+const NOTIFY = 'Let phones be notified while they are locked';
+const SERVERS = 'Your Mac then sends a short, encrypted message through the servers of Google, Apple or '
+  + 'Mozilla, whichever your phone\'s browser uses. They learn that and when it was sent, not what it says. '
+  + 'It never names a session, project or command.';
+const COMPANY = 'Before you turn this on for a work computer, check that your company allows it to contact '
+  + 'these servers.';
+const ASLEEP = 'While your Mac sleeps, nothing is sent.';
+const NEEDS_PRIVATE = 'This needs a private connection first. Turn one on above.';
+const NOT_NOW = 'Nothing can be sent now: this needs a private connection. Turn one on above.';
+const PHONE_FIRST = 'With \'Phone first\', requests go to the computer while the phone is locked. '
+  + 'To answer them on the phone, choose \'Both at once\' on the Claude page.';
+const NOBODY = 'On each phone: tap the profile name, then \'Notify when locked\'.';
+const FORGOTTEN = 'Off. The phones forget it the next time they open the deck.';
 
 const WIFI = 'Wi-Fi: what the phone shows is sent unencrypted. Use this only on a network you trust.';
 const ON = 'Private: phones connect encrypted, through your tailnet. The Wi-Fi port is closed.';
@@ -82,11 +102,258 @@ function lastSeen(ms) {
   return `Last seen ${relative.format(-Math.floor(s / size), unit)}`;
 }
 
+// The part "Notifications": the switch, and the phones that have signed up.
+// The rows are updated in place, so that reading the list again keeps the focus.
+function createNotify({ api, product, config: first, save, whenSaved }) {
+  let config = first;
+  let alive = true;
+  let known = false; // whether the program has said how the connection is
+  let secured = false; // a private connection of either kind is on
+  let working = false; // the program says that it is being switched
+  let switching = false; // a request that switches it is under way
+  let unticked = false; // the box was unticked on this page
+  let phones = null; // those that have signed up; null until read
+  let timer = 0;
+  let round = 0; // counts what makes the list and its tests out of date
+  let asked = 0; // counts readings, so that an older answer changes nothing
+  let taken = 0; // the newest reading that was shown, or is out of date
+  const rows = new Map(); // by device: {node, text, send}
+  const sending = new Set(); // devices whose test has no result yet
+  const silent = new Set(); // no result in time, until the next reading
+  const refused = new Map(); // by device: {why, timer}
+
+  const tick = el('input', { type: 'checkbox' });
+  const state = el('p', { role: 'status' });
+  const phoneFirst = el('p', {}, PHONE_FIRST);
+  const nobody = el('p', {}, NOBODY);
+  const list = el('ul', { class: 'list' });
+  const error = el('p', { class: 'error', role: 'alert' });
+  const node = el('div', { class: 'notify field fill' },
+    el('label', {}, 'Notifications'),
+    el('div', {}, el('label', { class: 'row' }, tick, el('span', {}, NOTIFY))), // right under it would be dim
+    [SERVERS, COMPANY, ASLEEP].map((text) => el('p', { class: 'dim' }, text)),
+    state,
+    phoneFirst,
+    nobody,
+    list,
+    error);
+
+  const ticked = () => config.settings.push.on;
+  // Whether there is anything to send, and so anything to read.
+  const sends = () => ticked() && secured;
+
+  // Reads again in a while, as long as the page is visible and somebody has
+  // signed up.
+  function arrange() {
+    if (!alive || document.hidden || !sends() || !phones?.length) {
+      clearTimeout(timer);
+      timer = 0;
+    } else if (!timer) {
+      timer = setTimeout(read, LIST_EVERY);
+    }
+  }
+
+  function sent(at) {
+    const days = Math.floor((Date.now() - at) / DAY);
+    return days < 1 ? ago(at) : `${days} ${days === 1 ? 'day' : 'days'} ago`;
+  }
+
+  function line({ device, name, at, error: problem }) {
+    if (refused.has(device)) return refused.get(device).why;
+    if (silent.has(device)) return `${name}: no answer yet`;
+    if (problem) return `${name}: ${problem}`;
+    return `${name}: ${at ? `last sent ${sent(at)}` : `nothing sent since ${product} was started`}`;
+  }
+
+  function newRow(device) {
+    const text = el('span', {});
+    const send = button('Send a test', () => test(device));
+    return { node: el('li', {}, el('div', { class: 'row' }, text, send)), text, send };
+  }
+
+  // A text is written only when it changes, so that it isn't read out again.
+  function say(target, text) {
+    if (target.textContent !== text) target.textContent = text;
+  }
+
+  function drawRows() {
+    const gone = new Set(rows.keys());
+    (phones ?? []).forEach((phone, i) => {
+      const id = phone.device;
+      gone.delete(id);
+      if (!rows.has(id)) rows.set(id, newRow(id));
+      const row = rows.get(id);
+      say(row.text, line(phone));
+      say(row.send, sending.has(id) ? 'Sending' : 'Send a test');
+      row.send.disabled = sending.has(id);
+      if (list.children[i] !== row.node) list.insertBefore(row.node, list.children[i] ?? null);
+    });
+    for (const id of gone) {
+      rows.get(id).node.remove();
+      rows.delete(id);
+    }
+  }
+
+  function draw() {
+    const on = sends();
+    tick.checked = ticked();
+    // Without a private connection it can only be unticked.
+    tick.disabled = !known || working || switching || (!secured && !ticked());
+    let text = '';
+    if (known && !secured) text = ticked() ? NOT_NOW : NEEDS_PRIVATE;
+    else if (unticked && !ticked()) text = FORGOTTEN;
+    say(state, text);
+    state.hidden = !text;
+    phoneFirst.hidden = !(on && config.settings.claude.hold === 'handoff');
+    nobody.hidden = !(on && phones?.length === 0);
+    list.hidden = !(on && phones?.length);
+    drawRows();
+    arrange();
+  }
+
+  // Reads the phones that have signed up. It returns them, or null.
+  async function read() {
+    clearTimeout(timer);
+    timer = 0;
+    const mine = ++asked;
+    let next = null;
+    let why = '';
+    try {
+      next = await api.get('/admin/push');
+    } catch (err) {
+      why = err.message;
+    }
+    if (!alive || mine <= taken) return null;
+    taken = mine;
+    say(error, why);
+    if (next) {
+      phones = next;
+      silent.clear();
+    }
+    draw();
+    return next;
+  }
+
+  function unrefuse(device) {
+    clearTimeout(refused.get(device)?.timer);
+    refused.delete(device);
+  }
+
+  // Drops what was read and what is being waited for.
+  function forget() {
+    round++;
+    taken = asked;
+    phones = null;
+    sending.clear();
+    silent.clear();
+    for (const device of [...refused.keys()]) unrefuse(device);
+    say(error, '');
+    draw();
+  }
+
+  // "Send a test": the list is read after each second until the phone's time or
+  // error differs from before. It is answered before the message is sent.
+  async function test(device) {
+    const before = phones.find((phone) => phone.device === device);
+    const mine = round;
+    const stale = () => !alive || mine !== round;
+    unrefuse(device);
+    silent.delete(device);
+    sending.add(device);
+    draw();
+    try {
+      await api.post('/admin/push/test', { device });
+    } catch (err) {
+      if (stale()) return;
+      sending.delete(device);
+      refused.set(device, {
+        why: err.message,
+        timer: setTimeout(() => {
+          refused.delete(device);
+          draw();
+        }, REFUSED_FOR),
+      });
+      draw();
+      return;
+    }
+    let changed = false;
+    for (let reads = 0; reads < RESULT_READS && !changed; reads++) {
+      await new Promise((done) => { setTimeout(done, RESULT_EVERY); });
+      if (stale()) return;
+      const answer = await read();
+      if (stale()) return;
+      const now = answer?.find((phone) => phone.device === device);
+      // A phone that is no longer in the list has no result to wait for.
+      changed = Boolean(answer) && (!now || now.at !== before.at || now.error !== before.error);
+    }
+    sending.delete(device);
+    if (!changed && !before.error) silent.add(device);
+    draw();
+  }
+
+  tick.addEventListener('change', async () => {
+    const on = tick.checked;
+    config.settings.push.on = on;
+    unticked = !on;
+    save(config);
+    forget();
+    if (!on) return;
+    // Which phones have signed up is known once the computer has the switch.
+    try {
+      await whenSaved();
+    } catch {
+      return; // the top line says why
+    }
+    if (alive && ticked()) read();
+  });
+
+  function seen() {
+    if (!document.hidden && sends() && (phones === null || phones.length)) read();
+    else arrange();
+  }
+  document.addEventListener('visibilitychange', seen);
+
+  draw();
+  if (ticked()) read();
+
+  return {
+    node,
+    connection(next) {
+      ({ known, secured, working } = next);
+      draw();
+    },
+    // While true, the box can't be changed.
+    switching(on) {
+      switching = on;
+      draw();
+    },
+    // Switching the connection removes the phones, with their registrations.
+    switched() {
+      forget();
+      if (ticked()) read();
+    },
+    // A paired phone was renamed or removed.
+    changed() {
+      if (phones?.length) read();
+    },
+    update(next) {
+      config = next;
+      draw();
+    },
+    destroy() {
+      alive = false;
+      clearTimeout(timer);
+      for (const device of [...refused.keys()]) unrefuse(device);
+      document.removeEventListener('visibilitychange', seen);
+    },
+  };
+}
+
 // "Make private" or "Repair" is under way. Kept outside mount, so that leaving
 // the page and coming back ends as staying would have.
 let turningOn = false;
 
-export function mount(root, { api }) {
+export function mount(root, { api, config, save, whenSaved }) {
   const product = document.documentElement.dataset.name;
   let alive = true;
   // The private connection as last answered. The state "wifi" is off: null when
@@ -114,6 +381,9 @@ export function mount(root, { api }) {
   const message = el('p', { class: 'error', role: 'alert' });
   const actions = el('div', { class: 'row' });
   const connectionError = el('p', { class: 'error', role: 'alert' });
+  const notify = createNotify({
+    api, product, config, save, whenSaved,
+  });
   const own = createOwn({
     api,
     product,
@@ -124,10 +394,13 @@ export function mount(root, { api }) {
     onSwitching: () => {
       resetCode();
       again.disabled = true;
+      notify.switching(true);
     },
     onSwitched: () => {
       again.disabled = false;
       loadDevices(); // switching removes the paired phones
+      notify.switching(false);
+      notify.switched();
     },
     onConnect: newCode,
   });
@@ -176,6 +449,7 @@ export function mount(root, { api }) {
     connection,
     notes,
     pairing,
+    notify.node,
   );
   root.append(box);
 
@@ -210,12 +484,20 @@ export function mount(root, { api }) {
     const wifi = !theirs && (view === null || view?.state === 'wifi');
     for (const note of notes) note.hidden = !wifi;
     pairing.hidden = own.guided;
+    notify.node.hidden = own.guided;
     encrypted.hidden = !own.on;
     noWarning.hidden = !own.on;
     connectionText.hidden = theirs;
     actions.hidden = theirs;
     message.hidden = theirs;
     own.render(wifi);
+    // The own certificate's mode stays on while the certificate can't be used:
+    // the phones and their registrations remain.
+    notify.connection({
+      known: view !== undefined,
+      secured: Boolean(view?.on) || own.on || (theirs && !own.guided),
+      working: view?.state === 'working',
+    });
     if (view === undefined) return;
     exposed.textContent = view?.exposed ? EXPOSED : '';
     if (theirs) return;
@@ -240,6 +522,7 @@ export function mount(root, { api }) {
     } else if (was && !now) {
       again.disabled = false;
       loadDevices(); // switching removes the paired phones
+      notify.switched();
     }
     view = next;
     if (now) {
@@ -277,16 +560,19 @@ export function mount(root, { api }) {
   async function ask(on) {
     for (const node of actions.children) node.disabled = true;
     connectionError.textContent = '';
+    if (on !== undefined) notify.switching(true);
     try {
       const next = on === undefined
         ? await api.get('/admin/private')
         : await api.post('/admin/private', { on });
       if (!alive) return;
+      notify.switching(false);
       if (on !== undefined) turningOn = on;
       own.leave(); // the choice leads here
       take(next);
     } catch (err) {
       if (!alive) return;
+      notify.switching(false);
       connectionError.textContent = err.message;
     }
     render(); // makes new buttons, so that a second click is asked for again
@@ -474,6 +760,7 @@ export function mount(root, { api }) {
       error.textContent = '';
       try {
         await api.patch(path, { name: name.value });
+        notify.changed();
       } catch (err) {
         error.textContent = err.message;
       }
@@ -490,6 +777,7 @@ export function mount(root, { api }) {
       error.textContent = '';
       try {
         await api.del(path);
+        notify.changed();
         await loadDevices();
       } catch (err) {
         remove.disabled = false;
@@ -529,12 +817,15 @@ export function mount(root, { api }) {
   loadDevices();
 
   return {
-    update() {},
+    update(next) {
+      notify.update(next);
+    },
     destroy() {
       alive = false;
       stop();
       clearTimeout(askTimer);
       own.destroy();
+      notify.destroy();
       box.remove();
     },
   };
