@@ -1,5 +1,6 @@
 #!/bin/sh
-# Turns the built binary into an ad-hoc signed macOS app bundle.
+# Turns the built binary into a signed macOS app bundle. The signature is ad hoc,
+# unless SIGN names a signing certificate of your own.
 # Usage, from the project root: sh packaging/build.sh <binary> <outdir>
 set -eu
 
@@ -30,7 +31,19 @@ if [ "$have" != "$want" ]; then
 	exit 1
 fi
 
-codesign --force --sign - --identifier "$BUNDLE_ID" "$app"
+codesign --force --sign "${SIGN:--}" --identifier "$BUNDLE_ID" "$app"
 codesign --verify --strict "$app"
+
+# macOS ties its permissions to the requirement of the signature. A checksum of
+# this build would lose them with the next one.
+if [ -n "${SIGN:-}" ]; then
+	requirement=$(codesign -d -r- "$app" 2>/dev/null)
+	case $requirement in
+	*cdhash*)
+		echo "Signed, but not with a lasting identity" >&2
+		exit 1
+		;;
+	esac
+fi
 
 printf '%s\n' "$app"
