@@ -16224,3 +16224,181 @@ In `off`, `draw();` becomes `latest();`.
 - **`requestPermission` in an async function:** all that stands before the first `await` runs in the tap itself, the call included. Check 7 holds this fast.
 - **Not checked:** none of the code of this section has run. Whether a real browser ever leaves its question unanswered isn't known; with this code it no longer matters.
 - I sent no key, asked for no permission, changed no file, started no agent and contacted no service.
+
+
+---
+
+## 93. Follow-ups 53
+
+### 93.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **At most two modifiers in a picture.** With three, the key shows the symbol `keyboard`; its label says what it does |
+| 2 | **A message that says why nothing happened gets the whole key** for its 3 s: the picture goes, the text is small and may take four lines. This holds for every key, not only the new ones |
+| 3 | Two headings of their own in the list "Switched off": "Keyboard shortcuts" and "Typed texts" |
+| 4 | The right `keys` names media keys |
+| 5 | Everything else is accepted |
+
+**Three tiny tasks,** side by side: **AB2c** (Go), **O3c** (phone), **AB3b** (editor). **All three go in before item 10 is accepted.** A1 and A2 are cuts on real phones, and "Not allowed on this Mac" is what most users see first with these keys. The running acceptance of `95368f6` is still useful as a trial. After the three commits it is repeated in full.
+
+### 93.2 A: rulings
+
+| Note | Ruling |
+|---|---|
+| **1** | **Changed,** 93.4 and 93.5. A smaller size for four signs would be hard to read and different from all other pictures |
+| **2** | **Changed,** 93.5. It also helps the longer texts: "Stopped: another app came forward", "Needs an encrypted connection", "A password field is active", "Turn this on in the editor first" |
+| 3 | Accepted. A small view, and the picture says it |
+| 4 | Accepted. One more small read on this Mac |
+
+**What a picture then looks like**
+
+| Shortcut | Picture | Widest share at 360×740 |
+|---|---|---|
+| ⌘P, ⌘⇧P, ⌘F12 | As now | 70 % (measured) |
+| ⌘⇧F1 | Signs, 4 characters | about 75 % (estimated) |
+| ⌘⇧F12, ⌘⇧⌥W, all four modifiers | `keyboard` | |
+
+### 93.3 B and C: rulings
+
+| Note | Ruling |
+|---|---|
+| B1 | Confirmed |
+| **B2** | **Changed:** own headings. **The gate is right for both:** what is typed into a terminal is a command. The sentence about all rights stands above them too |
+| B3 | Confirmed |
+| B4, B5 | Confirmed |
+| B6 | Accepted. If the permission is taken away, the key says so at the next press |
+| **B7** | **Changed,** 93.6 |
+| B8 | Fine |
+| B9 | Good. One place for the signs in the editor |
+| C1 | Accepted. Hold and switch are tested in `internal/actions` and `internal/httpd` with every combination |
+| C2 | Accepted. The call only reads, and `Info` itself is tested |
+| C3 | Accepted. **New line for `push.js`: 2,480.** The stale sheet needs an answer after closing and opening; the next tap puts it right |
+
+### 93.4 Task AB2c
+
+**Owns:** `internal/actions/layout.go` and its tests.
+
+`shortcutSigns` also returns the number of modifiers:
+```go
+// shortcutSigns is a shortcut such as "cmd+shift+p" as its signs, "⌘⇧P", and how
+// many of them are modifiers.
+func shortcutSigns(keys string) (string, int) {
+	var signs strings.Builder
+	modifiers := 0
+	for _, m := range modifierSigns {
+		if rest, ok := strings.CutPrefix(keys, m.name+"+"); ok {
+			signs.WriteString(m.sign)
+			modifiers++
+			keys = rest
+		}
+	}
+	// the rest as it is, then:
+	return signs.String(), modifiers
+}
+```
+In `iconView`:
+```go
+	case model.ActInputKeys:
+		// A shortcut shows its signs, unless they are too wide for a key.
+		signs, modifiers := shortcutSigns(key.Action.Keys)
+		if signs != "" && modifiers <= maxModifiers && utf8.RuneCountInString(signs) <= maxSigns {
+			return model.IconView{Text: signs}
+		}
+```
+```go
+// What fits on a key of a phone 360 wide: two modifiers and a key, whose name
+// may have two or three characters, such as F12.
+const (
+	maxModifiers = 2
+	maxSigns     = 4
+)
+```
+**Check,** as a table: `cmd+p`, `cmd+shift+p`, `cmd+f12`, `cmd+shift+f1` → signs; `cmd+shift+f12`, `cmd+shift+alt+w`, `cmd+shift+alt+ctrl+p`, `cmd+alt+ctrl+escape` → `keyboard`; `cmd++` → "⌘+". `make check`.
+
+### 93.5 Task O3c
+
+**Owns:** `web/phone/deck.js`, `web/shared/keys.css`.
+
+**`deck.js`,** in `patch`, after the line that sets `data-holdable`:
+```js
+    // Why nothing happened: such a text has the key for itself.
+    attr(node, 'data-note', over?.label && lamp === 'bad' ? '' : null);
+```
+**`keys.css`,** at the end:
+```css
+/* A message that says why nothing happened has the key for itself. */
+.key[data-note] .art {
+  visibility: hidden;
+}
+
+.key[data-note] .label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  font: var(--t-small);
+  white-space: normal;
+}
+```
+Lines: first load 27,120 as before (now 26,847).
+
+| # | Check, Chrome with the mock |
+|---|---|
+| 1 | Every text of 75.3 and 92.4, and "Not allowed on this phone", "Turn this on in the editor first", "This key no longer exists", "Too many presses", "Not connected", "App not found", on keys 1×1, 1×2, 2×1 and 2×2, in all views of 60.1, normal and Arial, four styles: **whole on every real phone.** "Only in " with a name of 30 characters may be cut at its end |
+| 2 | In the small views the same; what doesn't fit is listed |
+| 3 | No word is split, no text lies on the lamp or on another text |
+| 4 | After 3 s the key is as before, picture and label. A new state in the 3 s doesn't leave `data-note` behind |
+| 5 | A macro that failed shows its reason in the same way; "Hold to stop" and "Hold to run" look as before on a key without a red lamp |
+| 6 | "Holding" while a finger holds the key: as before |
+| 7 | All other keys, sessions, slider and widgets pixel for pixel as in `95368f6`; the editor's grid too. `make check` |
+
+Screenshots: "Not allowed on this Mac" and "Stopped: another app came forward" at 360×740, 740×360 and 480×360 in Matte and Contrast.
+
+### 93.6 Task AB3b
+
+**Owns:** `web/admin/{typing,layout,templates,phones}.js`.
+
+**1.** `typing.js` gets the rule of 93.4, and `layout.js` uses it in place of its own limit, which goes:
+```js
+// The picture of a shortcut's key: its signs, or '' if they are too wide for one.
+// The Mac decides the same way for the phone (internal/actions/layout.go).
+export function shortcutPicture(keys) {
+  const signs = shortcutSigns(keys);
+  return parseKeys(keys).mods.length <= 2 && Array.from(signs).length <= 4 ? signs : '';
+}
+```
+
+**2.** `templates.js`: `HEADINGS` gets `'Keyboard shortcuts', 'Typed texts'` before `'Other keys'`; `HEADING_OF` gets `'input.keys': 'Keyboard shortcuts'` and `'input.text': 'Typed texts'`. The sentence `RIGHTS` stands if one of "Commands", "Macros", "Keyboard shortcuts" and "Typed texts" has entries. "Turn on all" stays with apps and addresses only.
+
+**3.** `phones.js`, the right `keys`: "Open apps and links, sound and media keys, lock, copy text, bring a session to the front".
+
+| # | Check |
+|---|---|
+| 1 | The table of 93.4 in the editor's grid and in the panel; the same picture as on the phone for each |
+| 2 | The list with both kinds: under their headings, the gate works for a text of 200 lines; the sentence about all rights is there with only a typed text |
+| 3 | The Phones page at 960 and 1400: nothing cut. `make check` |
+
+### 93.7 Acceptance and hand check
+
+**Acceptance of item 10** as in 75.10 and 92.6, on the commit with the three tasks. Lines: binary 10,176,434, first load 27,120, `push.js` 2,480. The report says that no key was ever sent and nothing asked for a permission.
+
+**All rows that 75.11 gets** from sections 91 to 93:
+
+| Row | Addition |
+|---|---|
+| 2 | Before allowing it: tap a shortcut key. The key says "Not allowed on this Mac", whole, also with the phone sideways |
+| 3 | Lock the Mac and tap "Play or pause" again: it still works, or note what happens |
+| 4 | Look at the key on the phone: **are the signs ⌘⇧P shown, or empty boxes?** With empty boxes, choose the symbol `keyboard` or a text as its picture |
+| 6 | With "Press Return at the end" the key asks for a hold |
+| 9 | Editor, Settings, "Keyboard": what does it say after the new build, and after adding it again? |
+
+The coders decide nothing. As in 61.5, misses go into the report. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. **The standing rule stays: nobody sends a key, asks for the permission or opens System Settings.**
+
+### 93.8 What was checked
+
+- **Looked at:** the pictures of the usable keys in four styles, of the refusal at 740×360 and of the signs at 480×360.
+- **Read at `95368f6`:** `iconView` and `shortcutSigns`; `patch` in `deck.js`; the styles of pictures and labels in `keys.css`; `typing.js`; the headings and the sentence in `templates.js`; the picture in the editor's grid; the rights in `phones.js`.
+- **Widths** at 11 px in the system font and Arial, calculated on this Mac: the longest pieces that stay together are "connection" 58, "another app" 63 and "field is active" 69. At 65 px "came forward" goes on two lines, which makes four in all, as many as the rule allows.
+- **`data-note`** is used once more in the editor's file view, on another element; the new rules ask for `.key`.
+- **Not checked:** none of the code of this section has run. That "⌘⇧F1" needs about 75 % is estimated from the measured pictures. Which signs Android's fonts hold isn't known.
+- I sent no key, asked for no permission, changed no file, started no agent and contacted no service.
