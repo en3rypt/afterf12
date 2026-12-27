@@ -10178,3 +10178,483 @@ R4 starts when R1b is in. It owns `test/e2e/*`.
 - **Counted in the code, not measured:** `TestRule71` now starts about 2,000 shells beside the plain ones, and waits 156 times 100 ms. The table of 58.4 cuts that to roughly half and to 20 waits.
 - **Not run:** any test. That `TestSystemToggle` stays green is read from its order, not tried.
 - **Not checked:** whether a real Claude session reports its folder with links resolved. Both forms of the project's folder are compared, which covers the usual cases.
+
+---
+
+## 59. Follow-ups 32
+
+I looked at the screenshots. Points B1 to B6 are mistakes of my design, not of the coder. They are changed below with exact code.
+
+### 59.1 Sizes (A)
+
+**Nothing is cut and no limit is raised.** One file was counted in the first load by mistake: `awake.mp4`. The page asks for it only after the first tap, and only where the browser can't keep the screen on by itself. It moves to `web/extra`.
+
+| | Now | After R2b, estimate | New line |
+|---|---|---|---|
+| First load, download | 31,935 | about 30,360 | **30,500** |
+| First load, source | 82,718 | about 81,200 | 83,968, as before |
+| `widgets.js` | 4,461 | about 4,500 | **4,900** |
+| `widgets.css` | 1,133 | about 1,600 | **1,800** |
+| `web/extra` together | 12,147 | about 14,300 | 32,768 |
+
+- **The 787 bytes for item 3 are accepted.** My 500 left out the wiring.
+- **What is left of the first load:** 32,768 − 30,500 = 2,268. Items 4 to 10 may use 950. So 54.7 and 55.10 keep their lines of 350 and 100.
+- **55.10 changes:** `widgets.js` 5,600 and `widgets.css` 2,100, with the usage widget. All items together: about 21,000 of 32,768 on demand.
+- **Binary:** the line of item 3 stays 9,748,402.
+
+**The move:** `web/phone/awake.mp4` → `web/extra/awake.mp4`; in `awake.js` the address becomes `/s/extra/awake.mp4`. Rule 51 allows a third place next to `import()` and the look's link: `video.src = '/s/extra/awake.mp4'`.
+
+### 59.2 What changes in the look (B)
+
+| # | Ruling |
+|---|---|
+| 1. Sessions 2×1 | Two columns, two rows: number and word side by side, as in the other sizes. Nothing is cut upright or sideways |
+| 2. Branch in 2×2 | Two lines where the key is high enough; smaller type on low keys, where one line then holds about 22 characters |
+| 3. Cut words in narrow keys | Other words that fit (59.4). The text may use 2 px more at the right |
+| 4. Empty lower half | Rows spread over the height, and the type grows on high keys |
+| 5. Cut last line on low keys | Each size shows only as many lines as fit, by the height of the key. Calculated for every size, 59.6 |
+| 6. Level line of the slider | **The line goes, except for two short marks at the edges.** The middle stays free for number, symbol and label. The filled area still shows the height at a glance |
+| New | The slider's symbol was "louder", a speaker with a plus. It looked like a button. It gets a speaker with waves |
+| New | The clock stood 1.5 px off the middle. Fixed. In 2×2 it grows |
+
+### 59.3 `web/extra/widgets.css`, complete
+
+It replaces 51.5.
+```css
+/* Large keys, the slider and the widgets. Colours and type come from tokens.css,
+   surfaces from the look. */
+
+.key[data-h="2"] .art {
+  top: 8px;
+  bottom: 36px;
+  align-items: center;
+}
+
+.key[data-h="2"] .label {
+  -webkit-line-clamp: 3;
+}
+
+.key[data-w="2"][data-h="2"] .art img {
+  width: min(44cqmin, 100cqh - 84px);
+  height: min(44cqmin, 100cqh - 84px);
+}
+
+.key[data-w="2"][data-h="2"] .art svg {
+  width: 44px;
+  height: 44px;
+}
+
+.key[data-w="2"][data-h="2"] .art b {
+  font-size: 32px;
+  line-height: 44px;
+}
+
+.key[data-w="2"][data-h="2"] .art .count {
+  font-size: 44px;
+}
+
+.key[data-w="2"][data-h="2"]:not([data-holdable][data-press="hold"]) .label {
+  font: var(--t-button);
+  -webkit-line-clamp: 2;
+}
+
+/* The slider: an area that rises, and two marks at the edges for its height. The
+   marks leave the middle free and stay clear of round corners. */
+.key[data-live="slider"] {
+  touch-action: pan-x;
+}
+
+.key .level {
+  position: absolute;
+  inset: var(--inset, 0px);
+}
+
+.key .level::before, .key .level::after {
+  content: "";
+  position: absolute;
+  transition: height var(--d-release) ease-out, bottom var(--d-release) ease-out;
+}
+
+.key .level::before {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--level, 0) * 1%);
+  background: var(--down);
+}
+
+.key .level::after {
+  right: 4px;
+  bottom: clamp(5px, var(--level, 0) * 1% - var(--lamp), 100% - 8px - var(--lamp));
+  left: 4px;
+  height: var(--lamp);
+  border: solid var(--text);
+  border-width: 0 6px;
+}
+
+.key[data-drag] .level::before, .key[data-drag] .level::after {
+  transition: none;
+}
+
+.key[data-muted] .level::after {
+  border-color: var(--dim);
+}
+
+.key[data-fill="well"] .level::before {
+  background: none;
+}
+
+.key[data-fill="well"] .level::after {
+  border-color: var(--faint);
+}
+
+.key .num {
+  position: absolute;
+  top: 11px;
+  right: 0;
+  left: 0;
+  font: var(--t-title);
+  text-align: center;
+}
+
+.key .num[data-word] {
+  font: var(--t-small);
+}
+
+.key[data-live="slider"] .art {
+  top: 39px;
+}
+
+.key[data-live="slider"] .label {
+  right: 12px;
+  left: 12px;
+}
+
+.key[data-w="2"][data-live="slider"] .num:not([data-word]) {
+  font-size: 28px;
+  line-height: 28px;
+}
+
+/* Widgets: a few lines of text, placed like the text of a session tile. */
+.key .facts {
+  position: absolute;
+  inset: calc(clamp(3px, 100cqh - 66px, 8px) + var(--name-y, 0px)) 1px clamp(0px, 100cqh - 66px, 7px) 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--dim);
+  font: var(--t-small);
+  text-align: left;
+}
+
+.key .facts > * {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.key .facts > b {
+  color: var(--text);
+  font: var(--t-key);
+}
+
+.key .facts > small {
+  margin-top: auto;
+  font: inherit;
+}
+
+.key .facts > [data-tone="call"] { color: var(--accent); }
+.key .facts > [data-tone="busy"] { color: var(--busy); }
+.key .facts > [data-tone="ok"] { color: var(--ok); }
+.key .facts > [data-tone="bad"] { color: var(--bad); }
+
+.key[data-old] .facts > * {
+  color: var(--dim);
+}
+
+/* Sessions: number and word in rows that share the height. */
+.key[data-live="sessions"] .facts > p {
+  font: var(--t-key);
+}
+
+.key[data-live="sessions"]:is([data-w="2"], [data-h="2"]) .facts > p {
+  display: flex;
+  flex: 1 1 0;
+  gap: 5px;
+  align-items: baseline;
+  max-height: 40px;
+}
+
+.key[data-live="sessions"]:is([data-w="2"], [data-h="2"]) .facts > p b {
+  font: var(--t-title);
+  line-height: 24px;
+}
+
+.key[data-live="sessions"][data-w="2"][data-h="1"] .facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  row-gap: 4px;
+  align-content: center;
+}
+
+@container (max-height: 83.9px) {
+  .key[data-live="sessions"][data-w="1"][data-h="1"] .facts > p:nth-of-type(n + 4) { display: none; }
+}
+
+@container (min-height: 100px) {
+  .key[data-live="sessions"][data-w="1"][data-h="1"] .facts > p { line-height: 18px; }
+}
+
+@container (min-height: 170px) {
+  .key[data-live="sessions"][data-w="2"][data-h="2"] .facts > p {
+    max-height: 46px;
+    font: var(--t-body);
+  }
+  .key[data-live="sessions"][data-w="2"][data-h="2"] .facts > p b {
+    font-size: 28px;
+    line-height: 32px;
+  }
+}
+
+/* Git status: the height decides how many lines show. The first ones matter most. */
+.key[data-live="git"][data-w="2"][data-h="2"] .facts > b {
+  font-size: 14px;
+  line-height: 18px;
+}
+
+@container (min-height: 72px) {
+  .key[data-live="git"]:not([data-w="2"]) .facts > b {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+@container (max-height: 99.9px) {
+  .key[data-live="git"][data-w="1"][data-h="1"] .facts > p:nth-of-type(n + 2),
+  .key[data-live="git"][data-w="2"][data-h="1"] .facts > p:nth-of-type(n + 3) { display: none; }
+}
+
+@container (min-height: 100px) {
+  .key[data-live="git"][data-w="1"][data-h="1"] .facts > p:nth-of-type(n + 3),
+  .key[data-live="git"][data-w="2"][data-h="1"] .facts > p:nth-of-type(n + 4) { display: none; }
+}
+
+@container (max-height: 149.9px) {
+  .key[data-live="git"][data-h="2"] .facts > p:nth-of-type(n + 6) { display: none; }
+}
+
+@container (min-height: 150px) and (max-height: 199.9px) {
+  .key[data-live="git"][data-h="2"] .facts > p:nth-of-type(n + 7) { display: none; }
+}
+
+@container (min-height: 200px) {
+  .key[data-live="git"][data-h="2"] .facts > p { line-height: 18px; }
+  .key[data-live="git"][data-h="2"]:not([data-w="2"]) .facts > b { -webkit-line-clamp: 3; }
+  .key[data-live="git"][data-w="2"][data-h="2"] .facts > b {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font: var(--t-button);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .key[data-live="git"][data-w="2"][data-h="2"] .facts > p {
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+
+/* Clock */
+.key[data-live="clock"] .facts {
+  right: 3px;
+  left: 3px;
+  align-items: center;
+  justify-content: center;
+}
+
+.key[data-live="clock"] .facts > b {
+  font: var(--t-title);
+}
+
+.key[data-live="clock"][data-w="2"] .facts > b {
+  font-size: 40px;
+  line-height: 40px;
+}
+
+.key[data-live="clock"][data-w="2"] .facts > p {
+  font: var(--t-key);
+}
+
+@container (min-height: 170px) {
+  .key[data-live="clock"][data-w="2"][data-h="2"] .facts > b {
+    font-size: 56px;
+    line-height: 60px;
+  }
+  .key[data-live="clock"][data-w="2"][data-h="2"] .facts > p { font: var(--t-body); }
+}
+```
+**For item 5:** the rules `.bar` and `usage` of 55.6 are added at the end, unchanged.
+
+### 59.4 `web/extra/widgets.js`: what is replaced
+
+The script now gives **all** lines; the style file hides what doesn't fit. The slider's code stays, except for one word: `muted ? 'vol-mute' : 'volume'`.
+
+**Sessions:** the `slice` goes, all counts become lines.
+
+**Git status:**
+```js
+const OPS = {
+  merge: 'Merging', rebase: 'Rebasing', 'cherry-pick': 'Cherry-pick', revert: 'Reverting', bisect: 'Bisecting',
+};
+
+// The state of the checks. On a narrow key the note tells of failed ones.
+function checks({ passed, failed, running }, wide) {
+  const all = passed + failed + running;
+  const noun = all === 1 ? 'check' : 'checks';
+  if (!all) return null;
+  if (failed) return wide && line('p', `${failed} of ${all} ${noun} failed`, 'bad');
+  if (running) return line('p', wide ? `${running} of ${all} ${noun} running` : 'Checking', 'busy');
+  return line('p', wide ? `${all} ${noun} passed` : 'Checks OK', 'ok');
+}
+
+function git(key, data, { openSession, now }) {
+  // A first try that failed has left no values.
+  const session = first(data.state.sessions).find((s) => s.repo && (s.repo.at || !s.repo.failed)
+    && (!key.ref || s.in === key.ref));
+  if (!session) {
+    return { lines: [line('p', 'No Git status'), key.ref && line('small', key.ref)] };
+  }
+  const { repo, note } = session;
+  const {
+    branch, op, conflicts, changed, untracked, ahead, behind, upstream, pr,
+  } = repo;
+  const wide = key.w === 2;
+  const ran = ['open', 'draft'].includes(pr?.state) && checks(pr, wide);
+  // The number says more than the note, where there is room for it.
+  const instead = note === 'Checks failed' && wide && ran;
+  const files = some(changed, 'changed') || some(untracked, 'untracked') || (!conflicts && 'No changes');
+  const apart = [some(ahead, 'ahead'), some(behind, 'behind')];
+  let remote = wide ? [list(...apart)] : apart;
+  if (!upstream) remote = [branch && 'No upstream'];
+  const lines = [
+    conflicts ? line('p', `${conflicts} conflict${conflicts > 1 ? 's' : ''}`, 'bad')
+      : instead || (note && line('p', note, 'bad')),
+    op && line('p', OPS[op]),
+    files && line('p', files),
+    ...remote.map((text) => text && line('p', text)),
+    pr && line('p', wide ? `PR ${pr.number}, ${pr.state}` : `#${pr.number} ${pr.state}`),
+    (conflicts || !instead) && ran,
+  ];
+  const since = now() - repo.at;
+  const old = repo.failed || since > 600000;
+  return {
+    lines: [
+      line('b', branch || `At ${repo.commit}`),
+      ...lines,
+      line('small', old ? age(since) : key.ref || session.project),
+    ],
+    lamp: (note || conflicts > 0) && 'bad',
+    old,
+    tap: () => openSession(session.id),
+  };
+}
+```
+- `age`: under one minute "just now".
+- **Read aloud:** made from all lines, also those the size hides. A `small` that equals the key's label is left out, so it isn't said twice.
+- `key.w * key.h` and the limit of lines aren't used any more.
+
+**These replace in 51.6:** the table of Git lines, "A 1×1 key shows 1 …", and "in 1×1 only the first three".
+
+**New symbol `volume`:** `M4 9h4l5-4v14l-5-4H4z M16 9a4.5 4.5 0 0 1 0 6 M18.5 6.5a8 8 0 0 1 0 11`. Last in `symbols.js` and `model.Symbols`. It is the automatic symbol of `slider.volume` in `symbolOf` and in the editor's `TYPES`.
+
+### 59.5 Notes
+
+| # | Ruling |
+|---|---|
+| **C** The parts not run | They are part of R2b's checks |
+| C, blocking in DevTools | Accepted. A missing file and a cut connection are the real cases, and both work |
+| **D1** | Right: it means `touch-action: none` |
+| D2 | **Skip it** and take the next session with values. In the code above |
+| D3 | **Left out** on a detached head, as in the session's sheet. In the code above |
+| D4 | **"just now"** |
+| D5 | **Changed**, see "Read aloud" |
+| D6, D7 | Accepted. The time before `widgets.js` is there is very short |
+| D8 | Accepted. The 1×1 exception is gone |
+| D9 | Stays open for a real iPhone |
+| **E1** | Accepted. `TestProjectChanged` and the code show it |
+| E2, E3 | Accepted |
+| E4 | Accepted. Without a match the widget says "No Git status"; without a chosen project it works |
+| E5 | Noted |
+| **F1, F2, F3** | Accepted. W2's checks use the first round only (59.8). The mock isn't changed |
+| F4 to F7 | Accepted |
+| **G1, G2** | Accepted. 21 s is good |
+
+### 59.6 Does it fit? Calculated
+
+Free height inside a widget against what it shows. In Contrast there are 2 px less, which also fits.
+
+| Widget | Key at least | Free | Needed |
+|---|---|---|---|
+| Git 1×1 | 62 / 72 / 100 | 59 / 60 / 85 | 42 / 56 / 70 |
+| Git 2×1 | 62 / 100 | 59 / 85 | 56 / 70 |
+| Git 1×2 | 130 / 150 / 200 | 115 / 135 / 185 | 112 / 126 / 182 |
+| Git 2×2 | 130 / 150 / 200 | 115 / 135 / 185 | 102 / 116 / 178 |
+| Sessions 1×1 | 62 / 84 / 100 | 59 / 69 / 85 | 42 / 56 / 72 |
+| Sessions 2×1 | 62 | 59 | 52 |
+| Sessions, two high | 130 / 170 | 115 / 155 | 110 / 142 |
+| Clock 2×1, 2×2 | 62 / 170 | 59 / 155 | 54 / 84 |
+
+**Widths** I estimated from the screenshots: "Checks failed" takes 70 px, a narrow key has 72.5. The longest others are "12 untracked", "#1234 merged" and "12 waiting". R2b measures them.
+
+### 59.7 Task R2b: finish item 3 on the phone
+
+**Owns:** all files of R2; also `web/phone/awake.js`, the video's move, `web/shared/symbols.js`, `internal/model/*` for the new symbol only, `internal/actions/layout.go` and its test.
+**May run beside:** R3, R4. **X0** starts after R2b.
+**R3, one word:** in `TYPES`, the symbol of `slider.volume` is `volume`. If R3 is already finished, R2b does it.
+
+**Order**
+1. The symbol and the video's move. Commit, so that others can go on.
+2. 59.3 and 59.4 as given.
+3. All checks below.
+
+**Checks in Chrome,** with touch emulation
+
+| Part | What |
+|---|---|
+| **No text cut in the middle of a word** | At 360×740, 390×844, 360×640, 360×480 and each sideways, with all `-git` states. For every line in `.facts`, `.num` and `.label`, `scrollWidth` must not exceed `clientWidth`. Only branch names, project names and the user's own labels may be cut |
+| **No text cut at the lower edge** | Same sizes: `scrollHeight` of `.facts` must not exceed `clientHeight` |
+| Long values | 12 waiting, 12 working; "#1234 merged"; "10 of 123 checks running"; a branch of 60 characters; a project of 40 |
+| Slider, marks | At 0, 1, 5, 38, 50, 72, 95, 100 in 1×2 and 2×2 and all four styles: the marks touch neither number, symbol nor label "Volume", and aren't cut by round corners |
+| Slider, not run before | Lower end and back; second finger; `-lag 400`; `-audio muted` and `none`; a phone without `keys`; connection lost during a drag |
+| Widgets | An old Git status, a failed first try with a later good session, no sessions, only idle ones, detached head |
+| Screen kept awake | Over plain Wi-Fi addresses the video still plays: 200, `video/mp4`, from `/s/extra/`. Rule 51's test knows the third place |
+| Requests | The profile "Meeting" asks for neither file of the widgets |
+
+**If a word of ours is cut, stop and report the measured widths.** Don't shorten or shrink anything yourself.
+
+**Screenshots for the coordinator** (as in 51.11, now all): the pages "Sizes" and "Widgets" in the 16 looks upright; both sideways in Matte and Glass; both at 360×480; the slider's states in four styles with Graphite and Paper; the widgets' special states in Matte, Glass and Paper.
+
+**The coordinator looks for,** beyond 51.11: empty halves of large keys; whether the filled area of the slider is easy to see in every theme without the line. If it isn't, it comes back to me.
+
+### 59.8 W2's brief, beyond 54.8
+
+- **Start:** after R2b. `web/web_test.go`, `deck.js` and `app.js` are then in their final form for item 3.
+- **Mock:** start it anew for every check and use only the first 119 s. "Second" in 54.8 counts from the opening of the stream.
+- **At second 111** the unanswered request ends and `s_0` becomes "waiting". Expected: the line "At computer: API refactor", **no** vibration, **no** sound. That is the rule for `approval` → `waiting`.
+- **At second 120** the mock starts over. "Error: Deploy script" is then right and not a fault.
+- **`s_2`** is "waiting" in the very first state and idle at once after it. Neither may alert, and no line may show.
+- **Live keys** (sessions, Git) open sheets by a tap of their own. They aren't deaf after a change of page. Accepted, because they only open something to read.
+- **First load:** at most + 350 on what R2b ends with.
+- **`goTo` and large keys:** check once that going to the sessions page and back keeps a page with a slider intact.
+
+### 59.9 What was checked
+
+- **Looked at:** five of R2's screenshots (both pages at 360×740 and 360×480, widgets sideways).
+- **Read:** `widgets.js` and the changes to the phone's files as they are in the working tree, the sizes of all files of the first load, who uses the video and the volume symbols, and how both servers deliver a video from the extra folder.
+- **Calculated:** the heights of 59.6.
+- **Not run:** the new code and styles. I can only read here, so no screenshot of the new look exists yet. The widths are estimates from the pictures.
+- **Not settled:** whether the slider's filled area is clear enough in the middle. Its edge there has only 1.4 to 1.5:1; the marks at the sides carry the contrast.
