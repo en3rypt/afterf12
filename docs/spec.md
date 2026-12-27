@@ -9900,3 +9900,139 @@ X1 (wrapping the status line, section 55):
 20. `Wrap` has no field for our address, so `internal/hookfile/wrap.go` holds the pattern `127.0.0.1:<port>/hook/v1/usage` itself, and the two texts of 55.5 as `ErrEdited` and `ErrUnusable`.
 21. After a change of the port, "Now" in the plan shows the old wrapped command, not only the user's own.
 22. `TestRule71` has a twelfth command that compares the whole environment, and runs in `/bin/sh`, `/bin/bash`, Homebrew's `bash` and `/bin/zsh`. Its "not held up" part raises `curl`'s two limits to 50 s and checks that `curl` is still waiting when the command has ended.
+
+---
+
+## 57. Follow-ups 30
+
+### 57.1 Rulings
+
+| # | Ruling |
+|---|---|
+| **A. Binary** | **Confirmed, no size task.** Items count from where the one before really ended. Item 3: 9,682,866 + 4 steps (51.10) = **9,748,402**. Items 3 to 10 may use 39 steps, because sections 51 and 54 ask for one less than 45.4 each. That gives 10,321,842 at most and leaves 163,918 |
+| 1 | **Change** (57.4). The watcher always exists. With `-fake` and no flag it finds neither program, but keeps test runs and notes |
+| 2, 3, 5, 7 | Accepted |
+| 4 | Accepted, and right. A program started from the Finder gets a PATH without the user's own folders |
+| 6 | Accepted: 10 s |
+| 8 | **Change** (57.5). The build itself switches the stamp off. Nothing reads it, and the binary no longer depends on the state of the repository |
+| 9 to 14 | Accepted. 11 is a good control |
+| 15 | **Another form of the command** (57.2). Nothing is refused |
+| 16 | **Change** for the user's own `:` (57.3). For `padding` in the member we made: accepted, the whole member goes. Without a status line it means nothing, and the backup has it |
+| 17 | Accepted, as with the hooks. Rule 72 names it |
+| 18 | Accepted, and right |
+| 19 | Gone with the new form: there is no suffix any more |
+| 20 | The address pattern moves out of `hookfile` (57.3). The two texts stay where they are |
+| 21 | **Change** (57.3): "Now" always shows the user's own command |
+| 22 | Accepted. Homebrew's `bash` only where it exists |
+
+### 57.2 The new command
+
+**What was wrong:** the old command stood between `{` and `}`, in a part of its own. So it had to be a complete list of commands, and it wasn't the last thing the shell ran.
+
+**Now nothing comes after it.** Our part gives the shell itself a new input; then the old command follows exactly as it would alone. Four lines, the fourth is the old command:
+```
+deck_in=$(/bin/cat); ( { printf %s "$deck_in" | /usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 2 -H 'Content-Type: application/json' -H @'<token file>' --data-binary @- 'http://127.0.0.1:<port>/hook/v1/usage'; } >/dev/null 2>&1 & ); exec <<deck_end; unset deck_in
+$deck_in
+deck_end
+<old command>
+```
+- **The prefix** is the first three lines with their line breaks. There is no suffix.
+- **The brackets around `… &`** keep our sending out of the old command's own jobs, so its `wait` doesn't wait for us.
+- **The input isn't searched for `deck_end`** and nothing in it is replaced: the shell looks for the end line before it puts in the value.
+
+**In place of 55.4:** the command, the sentence about bytes, and "What I ran". 55.4's other parts stay.
+
+**What differs from running the old command alone**
+
+| Difference | Why it is accepted |
+|---|---|
+| The input always ends with exactly one line break | It is one JSON object. For `read` this is even safer |
+| The shell may keep the input in a temporary file while the command runs. It is readable only by this user, and its name is removed at once | That is how shells do `<<`. The same content is in Claude's own files |
+| Line numbers in the shell's own error messages; the shell's record of its own command text | Claude shows only the output |
+
+**What I ran:** 37 commands, each with none, one and two line breaks at the end of the input, in `/bin/sh`, `/bin/bash`, `/bin/zsh`, `/bin/dash` and Homebrew's `bash`: 555 comparisons of output and exit code with the plain command.
+- 546 were the same, among them all of note 15: empty, spaces, only a comment, ending in `\`, a here-document without its end, both traps.
+- The other 9 are one command, `set | grep -c deck`, in the three kinds of `bash`. It counts lines of the shell's own record of the command.
+- Also: 400 KB of input; an empty input; a missing temporary folder (`TMPDIR=/nonexistent`); a receiver that takes 3 s, which held nothing up (at most 10 ms).
+
+### 57.3 Changes in the code (X1b)
+
+**`internal/claudecli/wrap.go`**
+```go
+func statusPrefix(token, port string) string {
+	return `deck_in=$(/bin/cat); ( { printf %s "$deck_in" | ` +
+		`/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 2 -H 'Content-Type: application/json' -H @` +
+		token + ` --data-binary @- 'http://127.0.0.1:` + port + `/hook/v1/usage'; } >/dev/null 2>&1 & ); ` +
+		"exec <<deck_end; unset deck_in\n$deck_in\ndeck_end\n"
+}
+```
+- `Ours` is built from it as now. **It doesn't match the former form.** No copy of the program ever wrote that one.
+
+**`internal/hookfile/wrap.go`**
+
+| What | New |
+|---|---|
+| `Wrap` | `Prefix string`; `Ours *regexp.Regexp`; `Address *regexp.Regexp` ("names us in a command, whatever the port"). `Suffix` goes, with everything that handles it |
+| `address` | Goes. `claudecli` passes `127\.0\.0\.1:[0-9]+/hook/v1/usage` |
+| `none` | `: no status line before`. The shell ignores the words after `:`. A user's own `:` is then an ordinary command and is given back |
+| `before` of `PlanWrap` | The command after our wraps are taken off; `""` if there is no member or only `none` is left. So also after a change of the port |
+
+**States, in place of the table in 55.4**
+
+| State | When |
+|---|---|
+| `on` | The command begins with the prefix for the present port and token file |
+| `off` | No status line; or none of our address; or it begins with our prefix for another port or token file |
+| `edited` | Our address is in it, but it doesn't begin with a prefix of ours |
+| `unusable` | As before |
+
+Whatever follows the prefix is the user's. Text added there is kept when turning off.
+
+**Rules**
+- **71** now reads: "Around the user's status line nothing changes: same input but for line breaks at its end, same environment, output and exit code, also without Sidekey and without the token file. It isn't held up by us, and its own `wait` isn't either."
+- **72** now reads: "Turning off gives back the file byte for byte; only blanks in an otherwise empty object may go. Changes made meanwhile stay. Without a clear match nothing is written."
+
+**`TestRule71`:** the plain command gets the input with one line break at its end. The wrapped one gets it with none, one and two. Compared are stdout and exit code. The 12 commands of now, and these:
+
+| Group | Commands |
+|---|---|
+| Note 15 | empty; three spaces; `# only a comment`; `echo a \`; `cat\`; a here-document without its end line; `trap 'echo bye' EXIT`; `trap 'echo bye' EXIT; cat; exit 4` |
+| Jobs | `echo "[$!]"; wait; echo waited`; `sleep 0.1 & wait; echo x`; `jobs; echo j` |
+| Input | `cat; cat`; `(cat) \| cat`; `exec cat`; `exec 3<&0; cat <&3`; an input with `$HOME`, backticks, quotes, backslashes, an "é", and a line `deck_end` |
+| Shell | `echo "[$?]"`; `set -e; false; echo no`; `}`; `if true`; `:` |
+
+- `not held up` also runs with `wait` as the old command.
+- One run with `TMPDIR` naming a folder that doesn't exist.
+
+**`TestRule72`:** add a user's own `:`, also with `padding`; text added after the old command; "Now" after a change of the port, and for a member that we made.
+
+If a command gives a difference that isn't in the table of 57.2, stop and report.
+
+### 57.4 The watcher in a `-fake` run (for R1)
+
+In `cmd/deck/repo.go`, `repoOptions` always returns options and no longer `ok`. With `-fake`, `search` stays `""`, so without a flag both programs are `""`, and nothing is started. `a.repos` always exists; the checks for nil in `internal/httpd` stay for its own tests.
+
+**Checks:** `-fake` without flags: a test run from hooks appears with its note; no program is started; `GET /admin/git` answers as before. The end-to-end tests stay green unchanged.
+
+### 57.5 Building without the stamp (Q8)
+
+- `Makefile`, below the `export` line: `export GOFLAGS += -buildvcs=false`. It covers `build`, `windows`, `mock` and all else.
+- `test/e2e/helpers_test.go`, `build`: `"-buildvcs=false"` after `"-trimpath"`.
+
+**Checks:** `go version -m bin/deck` names no `vcs` line, also in a folder with `.git`. `make check` and `make e2e` pass. No agent needs its own `GOFLAGS` any more.
+
+### 57.6 Tasks
+
+| Task | Owns | Needs | May run beside |
+|---|---|---|---|
+| **X1b** The new command | `internal/hookfile/wrap.go`, `internal/claudecli/wrap.go`, and their tests | nothing | R0, R1, all others |
+| **Q8** Build | `Makefile`, `test/e2e/helpers_test.go` | nothing | R0, R1. Done before R4 starts |
+| **R1**, one more point | 57.4, in its own files | R0 | as before |
+
+**For X4 and X6:** nothing changes. The states, routes and texts of 55.3 and 55.5 stay. In the plan, "After" is now a little longer.
+
+### 57.7 What was checked
+
+- **Run by me,** read-only and without any file of the project or an agent: the comparisons of 57.2, with a harmless program in place of `curl`. `fish` isn't on this Mac and stays untested.
+- **Read:** section 56, `wrap.go` in both packages, `repo.go` in `cmd/deck`, the end-to-end build, and Go's help on `-buildvcs`. No code here reads the stamp.
+- **Not checked:** the new prefix in the real `curl` call against the program (X1b and X7 do it); that Claude Code runs the status line with one of these shells; whether `go run` of the mock stamped at all.
