@@ -226,7 +226,8 @@ export function createDeck(root, {
       attr(node, 'data-id', session?.id ?? null);
       attr(node, 'data-fill', fill);
       attr(node, 'data-lamp', lamp);
-      attr(node, 'aria-label', session ? `${session.name}, ${words}` : null);
+      const note = session?.note ? `, ${session.note}` : '';
+      attr(node, 'aria-label', session ? `${session.name}, ${words}${note}` : null);
       attr(node, 'aria-hidden', session ? null : 'true');
       text(name, session?.name ?? '');
       text(status, word);

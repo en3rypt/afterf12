@@ -33,7 +33,7 @@ export function mountGit({ get, now = Date.now, can }) {
       const {
         branch, commit, upstream, conflicts, failed, pr,
       } = repo;
-      const known = branch || commit;
+      const known = repo.at > 0; // 0: there are no older values
       if (known) {
         add(list(branch || `At commit ${commit}`, branch && !upstream && 'no upstream',
           count(repo.ahead, 'ahead'), count(repo.behind, 'behind'), repo.worktree && 'worktree'));
@@ -47,13 +47,15 @@ export function mountGit({ get, now = Date.now, can }) {
         add(list(files || 'No changes', count(repo.stash, 'stashed'), failed && age(repo.at)));
       }
       if (pr) {
-        add(list(`Pull request ${pr.number}`, pr.state, REVIEW[pr.review], pr.conflicts && 'has conflicts'));
+        // It is asked every 10 minutes, so an age shows only when that fails.
+        add(list(`Pull request ${pr.number}`, pr.state, REVIEW[pr.review], pr.conflicts && 'has conflicts',
+          pr.at > 0 && now() - pr.at > 1200000 && age(pr.at)));
         if (detail) lines.push(el('p', {}, detail.title));
         const checks = list(count(pr.passed, 'passed'), count(pr.failed, 'failed'), count(pr.running, 'running'));
         add(checks ? `Checks: ${checks}` : 'No checks');
         // They come failed first, then running.
         for (const check of (detail?.checks ?? []).filter((c) => c.state !== 'passed').slice(0, NAMES)) {
-          lines.push(el('p', {}, check.name));
+          lines.push(el('p', {}, `${check.name}: ${check.state}`));
         }
       }
     }

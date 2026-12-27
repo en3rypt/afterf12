@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"deck/internal/model"
 )
@@ -99,6 +100,29 @@ func TestGitSessions(t *testing.T) {
 	}
 	if m.config.Config.Settings.Git != (model.GitSettings{Show: true}) {
 		t.Errorf("with -git none the settings are the default: %+v", m.config.Config.Settings.Git)
+	}
+}
+
+// The page shows the age of a pull request from 20 minutes on, and none of a
+// repository whose At is 0.
+func TestGitPullRequestAge(t *testing.T) {
+	m, _, _ := mayServers(t, model.FullControl())
+	age := func(at int64) time.Duration { return time.Since(time.UnixMilli(at)) }
+	for _, git := range []string{"clean", "busy"} {
+		m.restart(git)
+		for id, s := range m.sessions() {
+			if s.Repo != nil && s.Repo.PR != nil && (s.Repo.PR.At == 0 || age(s.Repo.PR.At) >= 20*time.Minute) {
+				t.Errorf("%s %s: not fresh: %d", git, id, s.Repo.PR.At)
+			}
+		}
+	}
+	m.restart("failed")
+	failed := m.sessions()
+	if r := failed["s_2"].Repo; r.PR == nil || age(r.PR.At) < 35*time.Minute || r.PR.Failed == 0 || r.PR.Running == 0 {
+		t.Errorf("s_2: an old pull request with failed and running checks: %+v", r.PR)
+	}
+	if r := failed["s_1"].Repo; !r.Failed || r.At != 0 || r.PR != nil {
+		t.Errorf("s_1: a first failure: %+v", r)
 	}
 }
 

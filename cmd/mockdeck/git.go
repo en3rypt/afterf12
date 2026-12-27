@@ -19,6 +19,10 @@ var (
 // How long ago the mock's last answer from GitHub was.
 const githubAge = 2 * time.Minute
 
+// With -git failed, the age of a pull request that could not be asked about
+// again. The phone shows an age from 20 minutes on.
+const oldPRAge = 35 * time.Minute
+
 // gitSession is what is known of the repository and tests of one session.
 type gitSession struct {
 	repo  *model.RepoView
@@ -68,6 +72,9 @@ func gitSessions(state string, now time.Time) map[string]gitSession {
 				s.repo.Failed = true
 				all[id] = s
 			}
+			// This one has failed and running checks, as they were long ago.
+			old := all["s_2"].repo.PR
+			old.Passed, old.Failed, old.Running, old.At = 12, 1, 2, ago(oldPRAge)
 			// The first try of this one failed, so there is nothing older.
 			all["s_1"] = gitSession{repo: &model.RepoView{Failed: true}}
 		}
