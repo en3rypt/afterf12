@@ -11565,3 +11565,116 @@ Rules 1–78 are unchanged but for rule 10's list.
 - **In our code:** what a phone may send with a denial today (the gap above), that answers to questions are matched against those offered, how prompts are copied, that requests come only to phones with `approve`, that the server sets no limit on long answers, and the three cases of the recording.
 - **Tried by me:** the hook's shell form, with stand-ins.
 - **Not checked:** that waking works in practice for a hook on `Stop` that waits for hours; what the terminal shows; what Esc does to it; whether Claude acts on the text; whether it works in VS Code; since which version the hook exists. A copy of Claude inside an editor can be older than the one we ask for its version.
+
+---
+
+## 66. Follow-ups 37
+
+### 66.1 The binary (A)
+
+**Items 4 and 5 get one line together,** because parts of item 5 land before item 4 is accepted. A line for item 4 alone no longer says anything.
+
+| | Bytes |
+|---|---|
+| Item 3 ended at | 9,732,434 |
+| Now, after X4 | 9,864,850 |
+| **Line for items 4 and 5 together** (11 steps) | **9,912,658** |
+| Items 6 to 10, 26 steps | 10,338,642 at most |
+| Then left to the limit | 147,118 |
+
+- **Two steps more than planned.** The rest of item 5 is mainly embedded web files, which count as they are. X5 and X6 have 47,808 bytes.
+- **Where the bytes went:** about 1,550 lines of new Go code in two dozen files, above all `usage`, `talk`, `follow` and the two adapters' texts, and 9,500 bytes of web files. A few hundred lines of small packages, not one large thing. No size task.
+- **A reserve, not used now:** the embedded web files are 325,700 bytes as they are and are packed only when the program starts. Packing them before the build would save about 200,000 bytes, but it would be a build step. That stays the last resort.
+
+### 66.2 Closing the gap in denials (B): task Y2a, now
+
+**It needn't wait for Y0.** It only takes something away; nothing is stored, so the configuration version isn't touched.
+
+**How serious it is:** the text can come only from a paired phone with `approve`, only as the reason of a denial, and the page never offered it. But it breaks rule 10's intent.
+
+**Changes**
+
+| Where | What |
+|---|---|
+| `internal/model/requests.go` | `Decision.Message` gets `json:"-"` and the comment "set on the Mac only". A request with `message` is then refused as unknown: 400, "The request isn't valid" |
+| `internal/claude/approval.go` | `replies`: without a text, a denied question says "The user skipped this question" |
+| `web/extra/approval.js` | The constant `why` and its two uses go |
+| `internal/httpd/rules_test.go` | Rule 10: `ApprovalRequest` has "answers decision held id interrupt rid suggestion" |
+| `internal/httpd` | **Rule 79 gets its test now:** every text field of every request filled with a marked text; it is in no reply to a hook. `answers` must be refused with it |
+
+**The recording of rule 48.** It is written anew with its own switch (`-record-boundary`). Allowed differences, and no others:
+
+| File | Difference |
+|---|---|
+| The 8 files `permission-*.txt` | The blocks "deny with a message", "deny with a long message" and "deny and stop with a message" go |
+| The same 8 | One new block in the place of the first: "a denial with a text of its own". The phone sends it, is told 400, the request is still held |
+| `permission-question.txt` only | In the blocks "deny", "deny and stop", "answers that are refused" and "stopped from the session's tile": in the hook's answer, "Denied from phone" becomes "The user skipped this question" |
+
+- All other files, `extra-questions.txt` and `extra-sessions.txt` too, stay byte for byte. No other block names one of the three, so no reference changes.
+- **Proof in the report:** `git diff --stat` with exactly 8 files, and the whole difference of `permission-question.txt` and of one other file.
+- `maxBoundaryMessage` in the test goes. The limit of 500 in the broker stays for the Mac's own texts.
+
+**Owns:** the files above, `internal/claude/*_test.go`, `internal/httpd/{boundary,rules}_test.go`, `internal/httpd/testdata/boundary/*`.
+**Beside:** W2b, X5, X6, X7, Y1b. **W2b must be told now:** it owned `approval.js` for the move, which is done. It doesn't change the file any more.
+
+**Checks:** `make check`; in Chrome against the mock: skip a question, stop at a question, deny, keep planning. The tests of the broker with a text stay: inside the program it still exists.
+
+**What stays for later:** Y0 `Reasons` and `ReasonID`; Y2 nothing more in `internal/agent` and `internal/claude` than what they need for it; Y3 looking up the reason, the new block "deny with a reason", and the new requests in `TestRule79`. The paragraph on the recording in 65.8 is replaced by this one.
+
+**For the user's copies:** the next one, with item 4, closes the gap. The older ones in `bin` should then no longer be used. No extra build is needed.
+
+### 66.3 Y1 (C)
+
+| # | Ruling |
+|---|---|
+| **1** | **Change.** The command becomes `deck_out=$(…) || exit 0; [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2`. I tried it in `sh`, `bash` and `zsh`: a cut answer (`curl` ends with 18) gives 0 and nothing, a whole one 2 and the text. The program's answer must have a length, so that `curl` notices a cut; Y3 sets it |
+| 2 | Accepted. The session then doesn't start working, which the phone shows |
+| 3 | Accepted |
+| **4** | **Change:** `Send` with an empty or blank text returns false and leaves the wait. The rest accepted. The version is checked in Y3 |
+| 5 | Accepted, good |
+
+### 66.4 X2b (D)
+
+| # | Ruling |
+|---|---|
+| 1, 2, 4, 5 | Accepted |
+| **3** | **Change.** A first reading is taken only if at least one window qualifies, as now, **and none speaks against it.** One speaks against it if its reset is more than 60 s before the known one, or if, with the same reset, its number is lower. So the idle session of the example is only remembered. A window that the reading lacks doesn't count against it. No merging: a reading is one moment |
+
+### 66.5 X4 (E)
+
+| # | Ruling |
+|---|---|
+| 1, 2, 3, 5, 7, 8, 10, 11, 12 | Accepted |
+| 4 | Accepted. In 55.5 the period goes |
+| 6 | Accepted. The editor shows "You have no status line now" only while it is off |
+| **9** | **Change,** one line: `cloneState` also copies `Usage`. It is harmless today only by luck |
+
+### 66.6 Task Y1b: three small corrections
+
+**Owns:** `internal/claudecli/install.go`, `internal/follow/*`, `internal/usage/*`, `internal/hub/*`, and their tests.
+**Beside:** everything that runs now, and Y2a.
+
+**Content:** C1 and C4 of 66.3, D3 of 66.4, E9 of 66.5.
+
+**Checks**
+- The new command word for word; rule 81 with a cut answer, in three shells; no text; an answer of only blanks.
+- A blank text doesn't end a wait.
+- **First reading:** the example of D3; a lower week with a new 5 h window (not taken); the same week with a new 5 h window (taken); an earlier reset; a lacking window; after a restart with nothing known.
+- Changing the copy that `Hub.State()` returns doesn't change the hub's.
+
+### 66.7 Order from here
+
+1. Now: Y2a and Y1b, beside W2b, X6 and X7.
+2. X5 after W2b, as planned.
+3. Acceptance of item 4, then of item 5, each against the common line of 66.1.
+4. Then Y0, and the rest of 65.10. **Y3** builds on Y1b, **Y4** on the `approval.js` of Y2a.
+
+As in 61.5: misses go into the report. Stop only if the given code can't work, a check needs another file, or a call is blocked.
+
+### 66.8 What was checked
+
+- **Read:** the recording's cases, how it is written, and that no block refers to one that goes; which blocks hold today's text for denied questions; the waiting package and its command; the rule for a first reading; the hub's copy; what changed in the code since item 3.
+- **Tried by me,** with stand-ins and no files: the corrected command in three shells with a cut, a whole, a failed and an empty answer.
+- **Counted:** lines of Go since item 3, and the web files' sizes.
+- **Not measured:** which package takes how many bytes in the binary; what packing the web files would save (an estimate from their packed sizes).
+- **Not run:** any test, and none of the changes.
