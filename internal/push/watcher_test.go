@@ -94,6 +94,14 @@ func (r *rig) set(change func()) {
 	r.mu.Unlock()
 }
 
+// deck opens or closes the deck on a phone and, as the program does, tells the
+// Watcher.
+func (r *rig) deck(device string, open bool) {
+	r.set(func() { r.online[device] = open })
+	r.w.Look()
+	synctest.Wait()
+}
+
 // want checks what was sent since the last call, without the times.
 func (r *rig) want(messages ...string) {
 	r.t.Helper()
@@ -239,11 +247,11 @@ func TestRule98(t *testing.T) {
 
 	bubble(t, "none while the deck is open", func(t *testing.T) {
 		r := newRig(t, []Phone{phoneOf("p", true), phoneOf("q", true)}, "a busy", "b busy")
-		r.set(func() { r.online["p"] = true })
+		r.deck("p", true)
 		r.state("a approval", "b busy")
 		r.after(20*time.Second, "q need 1")
 		r.quiet()
-		r.set(func() { r.online["p"] = false })
+		r.deck("p", false)
 		r.quiet() // what was on the open deck is no news
 		r.state("a approval", "b approval")
 		r.after(20*time.Second, "p need 2", "q need 2")
@@ -253,9 +261,9 @@ func TestRule98(t *testing.T) {
 		r.pass(time.Hour)
 		r.state("a approval", "b busy")
 		r.pass(10 * time.Second)
-		r.set(func() { r.online["p"] = true })
+		r.deck("p", true)
 		r.pass(2 * time.Second)
-		r.set(func() { r.online["p"] = false })
+		r.deck("p", false)
 		r.after(8*time.Second, "q need 1")
 		r.quiet()
 	})
@@ -264,12 +272,23 @@ func TestRule98(t *testing.T) {
 		r := newRig(t, one(), "a busy", "b busy")
 		r.state("a approval", "b busy")
 		r.after(20*time.Second, "p need 1")
-		r.set(func() { r.online["p"] = true })
+		r.deck("p", true)
 		r.pass(time.Minute)
-		r.set(func() { r.online["p"] = false })
-		r.pass(time.Second)
+		r.deck("p", false)
 		r.state("a approval", "b failed")
 		r.after(20*time.Second, "p need 1") // a still needs you
+	})
+
+	bubble(t, "a deck open for 100 ms", func(t *testing.T) {
+		r := newRig(t, one(), "a busy", "b busy")
+		r.state("a failed", "b busy")
+		r.pass(10 * time.Second)
+		r.deck("p", true)
+		r.pass(100 * time.Millisecond)
+		r.deck("p", false)
+		r.quiet() // what was there has been seen
+		r.state("a failed", "b done")
+		r.after(20*time.Second, "p done 1") // without a
 	})
 
 	bubble(t, "finished only after 30 s of work, and if wanted", func(t *testing.T) {
@@ -311,10 +330,9 @@ func TestRule98(t *testing.T) {
 		r := newRig(t, one(), "a busy", "b busy")
 		r.state("a failed", "b busy")
 		r.after(20*time.Second, "p failed 1")
-		r.set(func() { r.online["p"] = true })
+		r.deck("p", true)
 		r.pass(time.Minute)
-		r.set(func() { r.online["p"] = false })
-		r.pass(time.Second)
+		r.deck("p", false)
 		r.state("a failed", "b done")
 		r.after(20*time.Second, "p done 1")
 	})
@@ -490,8 +508,55 @@ func TestStateNeverBlocks(t *testing.T) {
 	for i := range 1000 {
 		sessions[0].Status = []string{model.StBusy, model.StApproval}[i%2]
 		w.State(sessions)
+		w.Look()
 		w.Test("p", 0)
 	}
+}
+
+// A finished session stays listed for half an hour. While the phone is locked
+// that must not wake anything.
+func TestNoTimeToLookAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var sent []Message
+		w := New(Options{
+			Phones: one,
+			Send: func(_ context.Context, _ Subscription, m Message) Reply {
+				sent = append(sent, m)
+				return Reply{Outcome: Sent}
+			},
+		})
+		// step is called here in the place of Run.
+		none := func(when string) {
+			t.Helper()
+			if next := w.step(t.Context()); !next.IsZero() {
+				t.Errorf("%s: look again in %v", when, time.Until(next))
+			}
+			synctest.Wait()
+		}
+		sessions := func(status ...string) {
+			list := []model.Session{}
+			for i, s := range status {
+				list = append(list, model.Session{ID: fmt.Sprint(i), Status: s})
+			}
+			w.State(list)
+		}
+
+		sessions(model.StDone, model.StBusy)
+		none("finished before the start")
+		sessions(model.StDone, model.StDone) // at work since the start: long
+		if next := w.step(t.Context()); time.Until(next) != 20*time.Second {
+			t.Errorf("waiting: look again in %v", time.Until(next))
+		}
+		time.Sleep(20 * time.Second)
+		none("being sent")
+		if len(sent) != 1 || sent[0] != (Message{KindDone, 1}) {
+			t.Fatalf("sent %v", sent)
+		}
+		none("told")
+		sessions(model.StDone, model.StDone, model.StBusy)
+		sessions(model.StDone, model.StDone, model.StDone) // too short to count
+		none("finished after a short time")
+	})
 }
 
 // Three phones over real connections to a receiver of the test; one push service

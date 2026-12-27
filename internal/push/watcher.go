@@ -15,7 +15,6 @@ const (
 	minGap     = time.Minute      // between two messages to a phone
 	perHour    = 12               // messages to a phone in any hour
 	minAgain   = time.Minute      // before the one further try
-	look       = time.Second      // for an open deck, while something could be told
 )
 
 // Phone is a phone that has signed up.
@@ -31,7 +30,8 @@ type Options struct {
 	// Phones returns the phones that have signed up: none while notifications are
 	// off.
 	Phones func() []Phone
-	// Online reports whether the deck is open and visible on the phone.
+	// Online reports whether the deck is open and visible on the phone. Call Look
+	// when it changes.
 	Online func(device string) bool
 	// Send sends one message, as (*Sender).Send does. It must return when ctx ends.
 	Send func(ctx context.Context, sub Subscription, m Message) Reply
@@ -202,6 +202,10 @@ func (w *Watcher) outdate(p *phone) {
 	p.told = Message{}
 }
 
+// Look makes Run look at the phones again. Call it when a deck is opened or
+// closed, and when a registration or the switch changes. It never blocks.
+func (w *Watcher) Look() { w.signal() }
+
 // Test sends the test message to the phone after the given time, whether its deck
 // is open or not. It never blocks. The caller limits how often it is asked.
 func (w *Watcher) Test(device string, after time.Duration) {
@@ -266,14 +270,6 @@ func (w *Watcher) step(ctx context.Context) (next time.Time) {
 			p.sub = Subscription{} // should it come back, it is new
 		}
 	}
-	holds := false
-	for _, s := range w.sessions {
-		holds = holds || s.group != ""
-	}
-	if holds && len(list) > 0 {
-		sooner(now.Add(look))
-	}
-
 	for _, ph := range list {
 		p := w.phones[ph.Device]
 		if p == nil {
