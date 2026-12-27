@@ -16067,3 +16067,160 @@ The coders decide nothing. As in 61.5, misses go into the report. **Stop only if
 - **A gap closed:** a press runs with a context that doesn't end with the program, so "stops when quitting" of 75.4 would not have held.
 - **Not checked:** none of this code has run. That a program opened from the Finder has parent 1 is how macOS usually does it; I didn't start one to see. The names of the page in macOS 27 come from the research notes.
 - I sent no key, asked for no permission, changed no file, started no agent and contacted no service.
+
+
+---
+
+## 92. Follow-ups 52
+
+### 92.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | **An app's ID never reaches a phone or the log.** For an app without a name the key says "App not found", as a key that opens an app does |
+| 2 | "Stopped: another app came forward" with a colon, one sentence |
+| 3 | The browser's question for the permission no longer blocks the sheet, and a sheet that is opened anew is brought up to date |
+| 4 | Whether the program was started as an app is found out at its start |
+| 5 | The rest is accepted |
+
+**Two small tasks:** **AB2b** (Go) and **AA3e** (phone), beside AB3 and AB4. Both must be in before item 10 is accepted.
+
+**To be told now**
+
+| Coder | |
+|---|---|
+| **AB4** | For "Only in …", name an app that the fake has, such as TextEdit. A name the fake doesn't have now gives "App not found". If the test expects the text about another app coming forward, it has the colon |
+| **AB3** | Nothing |
+
+### 92.2 A: rulings
+
+| Note | Ruling |
+|---|---|
+| **1** | **Changed,** 92.4. "App not found" also tells what to do: the app the key names isn't on this Mac. The test covers it |
+| **2** | **Changed,** 92.4 |
+| 3 | Confirmed, both |
+| 4 | Accepted. Nobody sees it: the connection ends with the program |
+| 5 | Accepted. The end-to-end test runs a real macro with a media step |
+| 6 | The two kinds get a comment of their own: "need the right to type, which full control lacks" |
+| 7 | **Confirmed: 500 `failed`.** All failed effects of a press answer so, and the phone shows the text. A code of its own would change nothing for anybody |
+
+### 92.3 B: rulings
+
+| Note | Ruling |
+|---|---|
+| 1 | Confirmed |
+| 2 | Accepted. The file shows what would have been sent, and a failed call sends nothing |
+| 3 | **Changed:** the fake refuses it too, 92.4. A stand-in should be no more lenient than the real thing |
+| 4 | Accepted. The comment gets: "Unsupported returns ErrUnsupported." |
+| 5 | **Changed in part:** asked at the start, 92.4. `Stable` can only be seen by the user, in rows 9 and 10 of the hand check |
+| 6 | Good |
+
+### 92.4 Task AB2b
+
+**Owns:** `internal/platform/*`, `internal/osx/input/*`, `internal/native/*`, `internal/actions/actions_test.go`, `internal/httpd/input_test.go`, `cmd/deck/input_test.go`, `cmd/mockdeck/input.go` and its test.
+
+**1. `internal/platform/input.go`**
+```go
+	ErrInputStopped    InputError = "Stopped: another app came forward"
+```
+```go
+// OnlyIn means that another app is in front than the one the key names. name is
+// "" for an app that this Mac doesn't have. The app's ID is never told.
+func OnlyIn(name string) InputError {
+	if name == "" {
+		return "App not found"
+	}
+	return InputError("Only in " + name)
+}
+```
+
+**2. No place falls back to the ID:** `onlyIn` in `internal/osx/input/input.go` passes on what `Name` says, "" if `Name` is nil; the comment of `Options.Name` becomes: `"" or nil: "App not found"`. The fake passes "" for an app it doesn't have. `appName` in `internal/native` returns "" for an app that is neither running nor installed. The mock passes "" in the same way.
+
+**3. The fake's `SendText`** refuses the app `""` with `ErrInputApp`, before the other checks.
+
+**4. `native.New`** calls `input.Info()` once and drops the answer: "Found out now: later the terminal that started the program may be gone." It only reads the program's own signature and its parent.
+
+| # | Check |
+|---|---|
+| 1 | `TestRule104`: a key that names a marked ID of an app that is neither running nor installed, for a shortcut and a text. The mark is in no event, no answer and no log line. The answer is "App not found" |
+| 2 | The same with the real `Name` of `internal/native` and an ID that no app has. This only reads the lists of apps |
+| 3 | An app that is installed but not running: "Only in" and its name |
+| 4 | The rule for messages takes "Stopped: another app came forward" without an exception |
+| 5 | `TestPermit` as before, with its comment |
+| 6 | Rules 100 to 105, `make check` |
+
+### 92.5 C: the notification sheet, task AA3e
+
+| Note | Ruling |
+|---|---|
+| **1** | **Changed:** nothing waits for the browser's question |
+| **2** | **Changed:** the result of a step goes to the sheet that is open at that time |
+| 3 | New line: 2,450 |
+
+**Owns:** `web/extra/push.js`.
+
+**1.** Beside `working`:
+```js
+let latest = () => {}; // draws the sheet that was opened last
+```
+In `mountPush`, `latest = draw;` stands before the `draw();` at the end.
+
+**2.** `step` and `off` use it:
+```js
+  const step = (work) => {
+    working = true;
+    work().then((message) => latest(message), (error) => latest(error.message)).finally(() => { working = false; });
+  };
+```
+In `off`, `draw();` becomes `latest();`.
+
+**3.** `on`:
+```js
+  const on = async () => {
+    const now = hello();
+    if (!now.push) { // switched off meanwhile
+      close();
+      return;
+    }
+    // Asked in the tap itself. The question may stay unanswered, so nothing waits
+    // for it, and an answer after the sheet was closed signs up nobody.
+    const answer = await Notification.requestPermission().catch(() => 'default');
+    if (!own.node.isConnected || working) return;
+    if (answer !== 'granted') {
+      draw();
+      return;
+    }
+    step(async () => {
+      const sub = await signUp(now.push).catch(() => {
+        throw new Error("This phone couldn't sign up for notifications.");
+      });
+      await report(sub, { hello: now, act, done: done() });
+      changed();
+    });
+  };
+```
+
+| # | Check, with the stand-ins of AA3 |
+|---|---|
+| 1 | The question is never answered: "Not now" closes the sheet, opened again all buttons work |
+| 2 | It is answered with "Allow" after the sheet was closed: no registration, "Off" |
+| 3 | "Turn on" tapped twice while the question is open, then allowed: one registration, one request |
+| 4 | Refused, and closed without an answer: the texts as before |
+| 5 | The request is held back, the sheet closed and opened, then answered: the new sheet says "On" by itself, or shows the error. No second registration |
+| 6 | The same with "Turn off" and "Send a test" |
+| 7 | The question is asked in the tap itself: nothing is awaited before `requestPermission` is called |
+| 8 | The checks of AA3d and the ten cases of 86.4 again |
+
+### 92.6 Order and lines
+
+- **Before the acceptance of item 10:** AB3, AB4, AB2b, AA3e. The acceptance is that of 75.10, with rule 104 as made exact in 91.3 and here.
+- **Lines:** binary 10,176,434 (now 10,083,266; the editor's part of AB3 is still to come), `push.js` 2,450, first load 27,120.
+- The coders decide nothing. As in 61.5, misses go into the report. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. **The standing rule stays: nobody sends a key, asks for the permission or opens System Settings.**
+
+### 92.7 What was checked
+
+- **Read at `78a5b36`:** `internal/platform/input.go` and the fake's three functions, `onlyIn` and `check` in `internal/osx/input`, how `internal/native` makes the sender, how a failed press becomes an answer (`failure`, `explain`), all places that name `OnlyIn`, `push.js`.
+- **"App not found"** is the text that `macro.ErrorText` already gives for an app that can't be opened.
+- **`requestPermission` in an async function:** all that stands before the first `await` runs in the tap itself, the call included. Check 7 holds this fast.
+- **Not checked:** none of the code of this section has run. Whether a real browser ever leaves its question unanswered isn't known; with this code it no longer matters.
+- I sent no key, asked for no permission, changed no file, started no agent and contacted no service.
