@@ -273,3 +273,16 @@
 .head {
   overflow-wrap: anywhere;
 }
+
+/* A message that says why nothing happened has the key for itself. */
+.key[data-note] .art {
+  visibility: hidden;
+}
+
+.key[data-note] .label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  font: var(--t-small);
+  white-space: normal;
+}

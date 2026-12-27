@@ -291,6 +291,8 @@ export function createDeck(root, {
     attr(node, 'data-fill', view.fill);
     attr(node, 'data-lamp', lamp);
     attr(node, 'data-holdable', view.holdable ? '' : null);
+    // Why nothing happened: such a text has the key for itself.
+    attr(node, 'data-note', over?.label && lamp === 'bad' ? '' : null);
     attr(node, 'aria-label', words ? `${base}, ${words}` : base);
     const steps = lamp === 'busy' ? view.steps : 0;
     if (lampNode.children.length !== steps) {

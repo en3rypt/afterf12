@@ -7,7 +7,7 @@
   align-items: center;
 }
 
-.key[data-h="2"] .label {
+.key[data-h="2"]:not([data-note]) .label {
   -webkit-line-clamp: 3;
 }
 
@@ -30,7 +30,7 @@
   font-size: 44px;
 }
 
-.key[data-w="2"][data-h="2"]:not([data-holdable][data-press="hold"]) .label {
+.key[data-w="2"][data-h="2"]:not([data-holdable][data-press="hold"]):not([data-note]) .label {
   font: var(--t-button);
   -webkit-line-clamp: 2;
 }
