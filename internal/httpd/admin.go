@@ -91,6 +91,8 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/macro/run":        a.macroRun,
 		"POST /admin/macro/cancel":     a.macroCancel,
 		"GET /admin/macro/run":         a.macroStatus,
+		"POST /admin/template/export":  a.templateExport,
+		"POST /admin/template/read":    a.templateRead,
 		"GET /admin/claude":            a.claudeStatus,
 		"POST /admin/claude/plan":      a.claudePlan,
 		"POST /admin/claude/install":   a.claudeInstall,
@@ -285,11 +287,17 @@ func (a *admin) putConfig(w http.ResponseWriter, r *http.Request) {
 	rev, err := a.d.Store.SaveConfig(req.Config, req.Rev)
 	var invalid *store.ValidationError
 	if errors.As(err, &invalid) {
-		writeJSON(w, http.StatusUnprocessableEntity,
-			model.ErrorResponse{Error: model.ErrInvalid, Message: invalid.Message, Path: invalid.Path})
+		writeInvalid(w, invalid)
 		return
 	}
 	a.answer(w, model.RevResponse{Rev: rev}, err)
+}
+
+// writeInvalid says which field of a configuration, or of a request about it,
+// cannot be used, and why.
+func writeInvalid(w http.ResponseWriter, invalid *store.ValidationError) {
+	writeJSON(w, http.StatusUnprocessableEntity,
+		model.ErrorResponse{Error: model.ErrInvalid, Message: invalid.Message, Path: invalid.Path})
 }
 
 func (a *admin) apps(w http.ResponseWriter, _ *http.Request) {

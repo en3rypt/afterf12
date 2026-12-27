@@ -169,7 +169,7 @@ func TestValidateTable(t *testing.T) {
 		{"page id in two profiles", func(c *model.Config) { c.Profiles[1].Pages[0].ID = "apps" }, "", ""},
 		{"key twice in the config", func(c *model.Config) { c.Profiles[1].Pages[0].Keys[0].ID = "k_mic" },
 			"profiles[1].pages[0].keys[0].id", "Used twice"},
-		{"macro twice", func(c *model.Config) { c.Macros = append(c.Macros, c.Macros[0]) }, "macros[4].id", "Used twice"},
+		{"macro twice", func(c *model.Config) { c.Macros = append(c.Macros, c.Macros[0]) }, "macros[5].id", "Used twice"},
 
 		// any name
 		{"blank name", func(c *model.Config) { c.Projects[0].Name = "  " }, "projects[0].name", "Enter a name"},

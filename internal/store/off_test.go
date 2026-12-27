@@ -98,6 +98,19 @@ func TestOffStored(t *testing.T) {
 		}},
 	} {
 		config := full(t)
+		for i := range config.Profiles {
+			for j := range config.Profiles[i].Pages {
+				for k := range config.Profiles[i].Pages[j].Keys {
+					config.Profiles[i].Pages[j].Keys[k].Off = false
+				}
+			}
+		}
+		for i := range config.Macros {
+			config.Macros[i].Off = false
+		}
+		for i := range config.Prompts {
+			config.Prompts[i].Off = false
+		}
 		c.change(&config)
 		dir := t.TempDir()
 		save(t, open(t, dir), config)

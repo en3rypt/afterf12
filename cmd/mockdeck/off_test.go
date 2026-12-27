@@ -122,3 +122,24 @@ func TestOff(t *testing.T) {
 	for next().Items["k_script"].At == 0 { // turned on, it shows something again
 	}
 }
+
+// The page "From a template" has a switched-off key of each kind of 72.3.
+func TestPageFromATemplate(t *testing.T) {
+	m, _, _ := mayServers(t, model.FullControl())
+	var kinds []string
+	for id, key := range m.keys {
+		if strings.HasPrefix(id, "k_off_") {
+			if !key.Off {
+				t.Errorf("%s is on", id)
+			}
+			kinds = append(kinds, key.Kind)
+		}
+	}
+	slices.Sort(kinds)
+	want := []string{model.ActApp, model.ActClaudeNew, model.ActClaudePrompt, model.ActClipboard,
+		model.ActMacro, model.ActShortcut, model.ActURL, model.ActWidgetScript}
+	slices.Sort(want)
+	if !slices.Equal(kinds, want) {
+		t.Errorf("kinds %v, want %v", kinds, want)
+	}
+}

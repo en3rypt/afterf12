@@ -62,7 +62,7 @@ func TestScriptStates(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			t.Cleanup(func() { cancel(); s.Close() })
 			w := widgetsStream(t, ctx, s.URL)()
-			if len(w.Items) != len(ids) {
+			if len(w.Items) != len(ids)+1 { // and the switched-off one of "From a template"
 				t.Fatalf("items = %+v", w.Items)
 			}
 			v := w.Items["k_script_big"]

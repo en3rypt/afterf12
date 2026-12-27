@@ -56,7 +56,7 @@ func TestFixturesLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fx.tools) != 6 || len(fx.asks) != 3 || len(fx.config.Macros) != 4 {
+	if len(fx.tools) != 6 || len(fx.asks) != 3 || len(fx.config.Macros) != 5 {
 		t.Errorf("loaded %d tools, %d asks, %d macros", len(fx.tools), len(fx.asks), len(fx.config.Macros))
 	}
 }

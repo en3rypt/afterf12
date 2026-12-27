@@ -50,6 +50,12 @@
       "id": "pr_review",
       "name": "Review changes",
       "text": "Review the uncommitted changes and report problems."
+    },
+    {
+      "id": "pr_off",
+      "name": "Release notes",
+      "text": "Write release notes for the changes since the last tag.",
+      "off": true
     }
   ],
   "reasons": [],
@@ -1121,6 +1127,143 @@
               }
             }
           ]
+        },
+        {
+          "id": "template",
+          "name": "From a template",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_off_app",
+              "slot": 0,
+              "w": 1,
+              "h": 1,
+              "label": "Safari",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Safari"
+              },
+              "off": true
+            },
+            {
+              "id": "k_off_url",
+              "slot": 1,
+              "w": 1,
+              "h": 1,
+              "label": "Docs",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "url",
+                "url": "https://example.com/docs"
+              },
+              "off": true
+            },
+            {
+              "id": "k_off_clip",
+              "slot": 2,
+              "w": 1,
+              "h": 1,
+              "label": "Build",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "clipboard",
+                "text": "npm run build"
+              },
+              "off": true
+            },
+            {
+              "id": "k_off_short",
+              "slot": 3,
+              "w": 1,
+              "h": 1,
+              "label": "Focus",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "shortcut",
+                "name": "Focus"
+              },
+              "off": true
+            },
+            {
+              "id": "k_off_new",
+              "slot": 4,
+              "w": 1,
+              "h": 1,
+              "label": "Pull requests",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "claude.new",
+                "project": "web",
+                "prompt": "Look at the open pull requests and say which need me.",
+                "mode": "background"
+              },
+              "off": true
+            },
+            {
+              "id": "k_off_macro",
+              "slot": 5,
+              "w": 1,
+              "h": 1,
+              "label": "Deploy",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": true,
+              "action": {
+                "type": "macro",
+                "macro": "m_off"
+              }
+            },
+            {
+              "id": "k_off_prompt",
+              "slot": 6,
+              "w": 1,
+              "h": 1,
+              "label": "Release notes",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "claude.prompt",
+                "prompt": "pr_off"
+              }
+            },
+            {
+              "id": "k_off_script",
+              "slot": 7,
+              "w": 1,
+              "h": 1,
+              "label": "Commits",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.script",
+                "project": "web",
+                "script": "git log --since=midnight --oneline | wc -l\necho commits today",
+                "every": 300
+              },
+              "off": true
+            }
+          ]
         }
       ]
     },
@@ -1256,6 +1399,22 @@
           "cwd": "${project.path}"
         }
       ]
+    },
+    {
+      "id": "m_off",
+      "name": "Deploy",
+      "project": "web",
+      "icon": {
+        "type": "symbol",
+        "value": "run"
+      },
+      "steps": [
+        {
+          "type": "shell",
+          "script": "./deploy.sh"
+        }
+      ],
+      "off": true
     }
   ]
 }
