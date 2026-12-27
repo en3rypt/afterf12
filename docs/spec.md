@@ -15378,3 +15378,246 @@ The coders decide nothing. As in 61.5, misses go into the report. **Stop only if
 - **Locks:** the watcher calls `Refresh` without its lock; the way back to `State` goes through the hub's lock first and then the watcher's, as everywhere.
 - **Not checked:** none of this code has run. What one read costs in time and battery on this Mac hasn't been measured; nobody has started a real `claude` for it. That Claude's roster really says `busy` while an approved command runs is taken from the earlier sections; the new half of row 5 of the hand check shows it.
 - I changed no file, started no agent and contacted no service.
+
+
+---
+
+## 88. Follow-ups 49
+
+### 88.1 Decisions in short
+
+| # | Decision |
+|---|---|
+| 1 | Both of the O4b coder's additions are **confirmed.** The first closed a real hole |
+| 2 | **E4 is real.** A request that goes back to the computer must never look answered in between. The broker gets a fixed order |
+| 3 | **"Turn off" on the phone always turns off,** also without a connection and with the permission refused |
+| 4 | The editor notices a first sign-up within 5 s |
+| 5 | The second registration of C2 is avoided with a counter |
+| 6 | The rest is accepted |
+
+**Four small tasks,** all side by side: **AA2c** (broker), **AA3b** (phone), **AA4b** (editor, phones), **O4c** (editor, list).
+
+| Must be in before item 9 is accepted | May wait |
+|---|---|
+| AA5, AA2c, AA3b, AA4b | O4c. It belongs to item 8 and blocks nothing |
+
+### 88.2 A: the list "Switched off"
+
+| Note | Ruling |
+|---|---|
+| 1 | **Confirmed.** What has no size hasn't been seen |
+| 2 | Confirmed. A file of 256 KiB with 10,000 lines would hold almost nothing but line breaks |
+| **3** | **Changed,** code below |
+| 4 | Accepted. Whoever presses `End` and then "Turn on" skips the text on purpose. A limit of speed would also catch people who scroll briskly while reading |
+| 5 | Accepted. It is about apps and addresses only, and one press on each row's button does the same |
+| 6 | Confirmed. Redo repeats a step that the user took after seeing the text |
+
+**`web/admin/layout.js`,** at the end of `mount`. Both answers of `/admin/apps` call `ready()` in place of `render()`:
+```js
+  // The names of the apps make the rows higher, so the one asked for is shown
+  // again, unless the user has gone on meanwhile.
+  function ready() {
+    render();
+    if (asked && selection?.type === 'off' && document.activeElement?.dataset.focus === `off:${asked}`) showOff(asked);
+  }
+```
+
+### 88.3 B: AA2b
+
+| Note | Ruling |
+|---|---|
+| 1 | Accepted. **87.2 is corrected:** if the read fails, the message goes by what the hooks said. What only the roster said is no longer known, and then saying nothing is right. The next read comes 30 s later |
+| 2 | Accepted. **87.2 is corrected:** "at most three a minute" is the usual case, not a limit. Each read still needs a new moment that is 20 s old, and the poller does them one after another |
+
+### 88.4 C: the phone
+
+| Note | Ruling |
+|---|---|
+| 1 | Accepted. **New line for `push.js`: 2,300** |
+| **2** | **Changed,** below |
+| **3** | **Changed.** The browser's registration is ended in any case. The Mac's next message is then answered with 404 or 410, and the Mac forgets it too |
+| **4** | **Changed:** "Turn off" also stands there if the phone has it on, or says "Turn on again" |
+| 5 | Accepted. All of it is right again when the sheet is opened anew |
+| 6 | Confirmed, all, but for the button of note 4 |
+| 7 | Good. Nothing of it stays on this Mac |
+
+**`web/extra/push.js`:**
+
+**1.** Before `report`:
+```js
+let reports = 0; // registrations that the Mac has taken from this page
+```
+In `report`, directly after `await act(…)`: `reports += 1;`
+
+**2.** `settle` and `agree`:
+```js
+async function settle(all, told) {
+```
+Its condition becomes:
+```js
+  if (!sub || had.key !== hello.push || !(hello.pushed || told)) {
+```
+```js
+let busy = Promise.resolve();
+export function agree(all) {
+  const before = reports;
+  // A hello that came while a registration was on its way doesn't know of it.
+  busy = busy.then(() => settle(all, reports > before)).catch(() => {});
+  return busy;
+}
+```
+
+**3.** `off`:
+```js
+  const off = () => step(async () => {
+    // Without a connection the Mac learns it from the push service.
+    await act('/api/push/off', {}).catch(() => {});
+    await forget();
+    changed();
+  });
+```
+
+**4.** In `draw`, for the refused permission:
+```js
+      show([again, "Notifications are blocked for this page. Allow them in your browser's settings for it."],
+        ...(had ? [tap('Turn off', off)] : []));
+```
+
+### 88.5 D: the editor
+
+| Note | Ruling |
+|---|---|
+| **1** | **Changed:** while the page is visible, the switch is on and a private connection is there, the list is always read: every 30 s, and every 5 s as long as nobody has signed up. This replaces the condition in 87.4 |
+| 2 | Confirmed. What counts is whether phones are paired over a private connection, not whether it works at this moment |
+| 3 | Accepted. The sentence is true without hooks too |
+| 4 | Confirmed, all |
+
+**`web/admin/phones.js`:**
+```js
+const LIST_FIRST = 5000; // while nobody has signed up yet
+```
+```js
+  // Reads again in a while, as long as the page is visible.
+  function arrange() {
+    if (!alive || document.hidden || !sends()) {
+      clearTimeout(timer);
+      timer = 0;
+    } else if (!timer) {
+      timer = setTimeout(read, phones?.length ? LIST_EVERY : LIST_FIRST);
+    }
+  }
+```
+```js
+  function seen() {
+    if (!document.hidden && sends()) read();
+    else arrange();
+  }
+```
+
+### 88.6 E: the end-to-end test, and the broker
+
+| Note | Ruling |
+|---|---|
+| 1 | Fine. A 410 means the same, whatever the message was |
+| 2, 3 | Fine |
+| **4** | **Changed,** below |
+
+**What happens today:** `resolve` closes the request and then publishes the shorter list. The goroutine that held the request says `Released` by itself. If the list comes first, the table has neither a request nor the mark "waiting at the computer". For a moment the session counts as working, then as waiting again. The watcher sees a new need. A phone whose deck had just shown the request would be told of it 20 s later, though the user has seen it. By chance it goes one way or the other. `Decide` with "Answer at computer" has the same gap.
+
+**The order becomes fixed:** first the event, then the answer to the agent, then the list.
+
+**`internal/agent/broker.go`:**
+- `pending` gets `event Event // the request, for its release`. `newPending` in `hook.go` sets it from `c.Event`.
+```go
+// finish ends requests that are off the list. One that goes back to the computer
+// is reported first, so that its session waits without a gap.
+func (b *Broker) finish(list []*pending) {
+	for _, p := range list {
+		if p.handed {
+			b.released(p.event)
+		}
+		close(p.done)
+	}
+	b.publish()
+}
+```
+- `Decide`: `close(p.done)` goes; after `b.mu.Unlock()` stands `b.finish([]*pending{p})` in place of `b.publish()`.
+- `resolve` collects the matching requests and no longer closes them:
+```go
+	b.mu.Lock()
+	var out []*pending
+	b.items = slices.DeleteFunc(b.items, func(p *pending) bool {
+		if !match(p) {
+			return false
+		}
+		if reply != nil {
+			p.reply = reply(p)
+		}
+		p.handed = handed
+		out = append(out, p)
+		return true
+	})
+	b.mu.Unlock()
+	if len(out) == 0 {
+		return false
+	}
+	b.finish(out)
+	return true
+```
+**`internal/agent/hook.go`,** in `permission`: `if p.handed { b.released(ev) }` after `<-p.done` goes. The three other calls of `released` stay; those requests never were on the list.
+
+A request that was taken off the list can't be found by anyone else, so each `done` is closed once.
+
+### 88.7 Tasks
+
+The coders decide nothing. As in 61.5, misses go into the report. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply; nobody contacts a push service.
+
+**AA2c. Owns:** `internal/agent/*`, and `cmd/deck/push_test.go` for check 3. Does 88.6.
+
+| # | Check |
+|---|---|
+| 1 | **For each way back to the computer** (last deck closed, time over, "Answer at computer", the program's end): `Released` comes before the list without the request, 1,000 times with `-race` |
+| 2 | The session's status goes from `approval` or `question` straight to `waiting`, seen at every change of the table |
+| 3 | The request was seen on an open deck, the deck is closed, the request goes back: **no message.** The next new request is told |
+| 4 | A request answered by the phone, or finished by the agent's own event: no `Released`, as before |
+| 5 | The connection of the hook breaks while the request goes back: nothing hangs, `done` is closed once |
+| 6 | The recording of rule 48 is byte for byte the same. `make check` |
+
+**AA3b. Owns:** `web/extra/push.js`. Does 88.4. Line: 2,300.
+
+| # | Check, with the stand-ins of AA3 |
+|---|---|
+| 1 | A new hello while the renewal's request is under way: one registration, one request |
+| 2 | The same, but the hello has another key: a second registration with the new key |
+| 3 | The ten cases of 86.4 again |
+| 4 | "Turn off" without a connection, with a server error, and normally: afterwards "Off", the browser's registration ended |
+| 5 | Permission refused: "Turn off" with it on and with "Turn on again", not when off |
+
+**AA4b. Owns:** `web/admin/phones.js`. Does 88.5.
+
+| # | Check, Chrome with the mock |
+|---|---|
+| 1 | Nobody signed up, page visible: a phone signs up, its row comes within 5 s, and the reading goes over to 30 s |
+| 2 | Hidden: no reading. Visible again: at once |
+| 3 | Switch off, connection off, page left: no reading |
+| 4 | A failing read: the error stays below, tried again after 5 s or 30 s, no second timer |
+
+**O4c. Owns:** `web/admin/layout.js`. Does 88.2.
+
+| # | Check |
+|---|---|
+| 1 | From the Macros page with 6 and 40 switched-off apps above, answers after 0, 300 and 2,000 ms: the row stands at the top |
+| 2 | The user has tabbed on or opened a key before the answer: nothing jumps |
+| 3 | The answer is an error: the same |
+
+**For AA5:** its test runs once more with AA2c. It may count on the order of 88.6, not on the moment.
+
+**Acceptance of item 9** as in 74.11, with rule 94's addition of 87.3 and the lines of 83.2 and of here: first load 26,870, `push.js` 2,300, `sw.js` 600, binary 10,028,978. **`bin/deck-templates-2`** is the right copy for the hand check of 72.10.
+
+### 88.8 What was checked
+
+- **Read at `8a6d5c3`:** `push.js`, the wiring in `app.js` and `sheets.js`; the gate in `templates.js` and the end of `mount` in `layout.js`; the whole part "Notifications" in `phones.js`; `broker.go` and `hook.go`; how the session table takes `Released` and a new list.
+- **E4:** in the table, `Released` sets a mark that a later list leaves alone. The other way round, the status falls to "working" or "idle" in between, and the watcher counts the change as a new moment. I followed this in the code and didn't make it happen.
+- **C3:** that a push service answers 404 or 410 after the browser has ended its registration is what the standards foresee (RFC 8030); how soon each service does so isn't known.
+- **Not checked:** none of the code of this section has run.
+- I changed no file, started no agent and contacted no service.
