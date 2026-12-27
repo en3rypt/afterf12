@@ -332,3 +332,69 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* A switched-off key is pale, as the unavailable surface of the phone. */
+.layout .cell[data-off] { background: var(--well); color: var(--faint); }
+.layout .cell[data-off] img { opacity: 0.35; filter: grayscale(1); }
+
+/* The line under the grid */
+.layout .l-off {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+}
+
+/* Templates: making one and using one */
+.layout .tpl { display: flex; flex-direction: column; gap: var(--s5); }
+.layout .tpl > * + * { padding-top: var(--s4); border-top: 1px solid var(--line); }
+.layout .tpl-part { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.layout .tpl-part:empty { display: none; }
+.layout .tpl-part > .btn { align-self: flex-start; }
+.layout .tpl .btn[aria-disabled="true"] { background: var(--well); color: var(--faint); cursor: default; }
+.layout .tpl ul { overflow-wrap: anywhere; }
+.layout .tpl-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.layout .tpl .row { flex-wrap: wrap; }
+
+/* The panel's h3: the kinds in the list "Switched off" */
+.layout .panel h3 { padding: 0 var(--s2) var(--s1); font: var(--t-strip); }
+
+/* A file that is shown scrolls in its own box. */
+.layout .tpl-file {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--s3);
+  border-radius: var(--radius);
+  background: var(--well);
+  font: var(--t-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* What is switched off is shown whole: nothing here scrolls by itself. */
+.layout .off-item,
+.layout .off-field,
+.layout .off-steps,
+.layout .off-steps li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.layout .off-item { gap: var(--s2); padding: var(--s3) var(--s2); }
+.layout .off-item > .btn,
+.layout .panel section > .btn { align-self: flex-start; }
+.layout .off-steps { gap: var(--s3); }
+.layout .off-steps li { gap: var(--s1); }
+.layout .off-text {
+  margin: 0;
+  padding: var(--s2);
+  border-radius: var(--radius);
+  background: var(--well);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.layout pre.off-text { font: var(--t-code); }

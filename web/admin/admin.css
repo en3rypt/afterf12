@@ -361,3 +361,12 @@ input:where([type="checkbox"], [type="radio"]) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* What is switched off, above its fields: in the panel of a key and on the
+   Macros page */
+.off-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+}

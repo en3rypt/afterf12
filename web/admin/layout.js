@@ -4,6 +4,8 @@ import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
 import { STARTERS } from './starters.js';
 import { scriptTest } from './script.js';
+import { isOff, offCount, offText, offBlock, offList, templatesView } from './templates.js';
+import { lookAt, STEP_TYPES, CONTROLS } from './macros.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -153,7 +155,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let profileId = last.profile;
   let pageId = last.page;
   // null shows the library. Else {type: 'key'|'page'|'profile', id}, or
-  // {type: 'project', starter, slot, name, path} while a starter asks for one.
+  // {type: 'project', starter, slot, name, path} while a starter asks for one,
+  // or {type: 'templates', view}, or {type: 'off'}: the list of what is off.
   let selection = null;
   let past = [];
   let future = [];
@@ -181,6 +184,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const picker = el('select', { class: 'l-profile', 'aria-label': 'Profile' });
   const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
   const newProfile = el('button', { type: 'button', class: 'btn', onClick: addProfile }, 'New profile');
+  const templates = el('button', { type: 'button', class: 'btn', onClick: openTemplates }, 'Templates');
   const tabs = el('div', { class: 'l-tabs' });
   const newPage = el('button', { type: 'button', class: 'btn', 'aria-label': 'New page', onClick: addPage }, '+');
   const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
@@ -195,15 +199,31 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
   const board = el('div', { class: 'l-board' }, grid, sessions);
   const full = el('p', { class: 'error l-say', role: 'alert' });
+  const offCounted = el('span', { role: 'status' });
+  const offLine = el('div', { class: 'l-off', hidden: true }, offCounted,
+    el('button', { type: 'button', class: 'btn', onClick: showOff }, 'Look at them'));
   const panel = el('aside', { class: 'panel' });
+  // A file can be dropped on the panel "Templates".
+  const takesFile = (e) => selection?.type === 'templates' && !drag && e.dataTransfer.types.includes('Files');
+  panel.addEventListener('dragover', (e) => {
+    if (!takesFile(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  panel.addEventListener('drop', (e) => {
+    if (!takesFile(e)) return;
+    e.preventDefault();
+    selection.view.takeFile(e.dataTransfer.files[0]);
+  });
   // The preview of a test follows what is typed or chosen.
   for (const type of ['input', 'change']) panel.addEventListener(type, () => tester?.paint());
   const box = el('div', { class: 'layout' },
     el('div', { class: 'l-main' },
-      el('div', { class: 'l-bar' }, pick, newProfile),
+      el('div', { class: 'l-bar' }, pick, newProfile, templates),
       el('div', { class: 'l-bar' }, tabs, newPage),
       board,
-      full),
+      full,
+      offLine),
     panel);
 
   // --- The configuration ---
@@ -228,6 +248,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   };
   const appById = (id) => apps?.find((a) => a.id === id);
   const macroById = (id) => config.macros.find((m) => m.id === id);
+  const keyName = (key) => key.label || TYPES[key.action.type]?.[0] || key.action.type;
 
   // True where there is no room for one more script key. but is a key that
   // would go or change.
@@ -254,8 +275,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   // --- Undo ---
 
-  const snapshot = () => structuredClone({
+  // Only a step that may add projects puts them back too.
+  const snapshot = (projects) => structuredClone({
     profiles: config.profiles, macros: config.macros, prompts: config.prompts,
+    ...(projects && { projects: config.projects }),
   });
 
   const lacks = (key) => NEEDS[key.action.type] && !key.action[NEEDS[key.action.type]];
@@ -267,8 +290,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   // Returns the step that fell out of a full history.
-  function remember() {
-    past.push(snapshot());
+  function remember(projects) {
+    past.push(snapshot(projects));
     future = [];
     return past.length > MAX_UNDO ? past.shift() : null;
   }
@@ -331,7 +354,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       }
     }
     if (!from.length) return;
-    to.push(snapshot());
+    to.push(snapshot('projects' in from.at(-1)));
     Object.assign(config, from.pop());
     typing = null;
     invalid = null;
@@ -340,6 +363,80 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     save(config);
     render();
   }
+
+  // --- Templates and what is switched off ---
+
+  // Turning on is the usual save without "off" on the thing itself, as one step.
+  function turnOn(items) {
+    change(() => {
+      for (const item of items) delete item.off;
+    });
+    render();
+  }
+
+  // In the list. No button gets the focus, so that a key held down turns on
+  // nothing more, and a row whose start was passed is shown from its start.
+  function turnOnListed(items, row) {
+    const rows = () => [...panel.querySelectorAll('.off-item')];
+    const at = rows().indexOf(row);
+    const passed = row.getBoundingClientRect().top < panel.getBoundingClientRect().top;
+    turnOn(items);
+    if (selection?.type !== 'off') {
+      templates.focus();
+      return;
+    }
+    const next = rows()[Math.min(at, rows().length - 1)];
+    // The first row of its kind comes with the heading.
+    if (passed) (next.previousElementSibling ? next : next.closest('section')).scrollIntoView({ block: 'start' });
+    next.focus({ preventScroll: true });
+  }
+
+  // One step that may add projects, pages, macros and prompts. apply() does it
+  // and returns the profile and page to show.
+  function addTemplate(apply) {
+    dropDraft();
+    lost = remember(true);
+    typing = null;
+    const shownNext = apply();
+    commit();
+    profileId = shownNext.profile;
+    pageId = shownNext.page;
+    inView = null;
+    render();
+  }
+
+  function openTemplates() {
+    if (selection?.type === 'templates') return;
+    const next = { type: 'templates' };
+    next.view = templatesView({
+      api,
+      config: () => config,
+      profile,
+      apps: () => (appsError ? null : apps),
+      whenSaved,
+      limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, macros: MAX_MACROS, scripts: MAX_SCRIPTS },
+      current: () => alive && selection === next,
+      add: addTemplate,
+      showOff,
+    });
+    select(next);
+  }
+
+  function showOff() {
+    select({ type: 'off' });
+    panel.scrollTop = 0;
+    panel.querySelector('.off-item')?.focus({ preventScroll: true });
+  }
+
+  const offPanel = () => offList({
+    config,
+    apps: appsError ? null : apps,
+    keyName,
+    stepTypes: STEP_TYPES,
+    controls: CONTROLS,
+    runs: RUNS,
+    turnOn: turnOnListed,
+  });
 
   // --- Keys ---
 
@@ -601,7 +698,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       || (draft?.key.id === id && draft.page === pageId)))
       || (type === 'page' && id === pageId)
       || (type === 'profile' && id === profileId)
-      || type === 'project';
+      || type === 'project'
+      || type === 'templates'
+      || (type === 'off' && offCount(config) > 0);
     if (!there) selection = null;
   }
 
@@ -664,7 +763,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     pick.toggleAttribute('data-bad', !!owner && (invalid.type === 'profile' || owner !== profile()));
   }
 
-  // The line under the grid.
+  // The lines under the grid.
   // A save refused for the number of script keys stays said until one is saved.
   function say() {
     const text = removing ? 'Release to remove' : notice || (invalid?.message === TOO_MANY ? TOO_MANY : '');
@@ -812,6 +911,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       }
       const selected = !!key && selection?.type === 'key' && selection.id === key.id;
       cell.toggleAttribute('data-key', !!key);
+      cell.toggleAttribute('data-off', !!key && isOff(config, key));
       cell.toggleAttribute('data-selected', selected);
       if (selected) cell.setAttribute('aria-current', 'true');
       else cell.removeAttribute('aria-current');
@@ -825,6 +925,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         cell.append(el('span', { class: 'art' }, drawArt(view.art)), el('span', { class: 'label' }, view.label));
       }
     });
+    const off = offCount(config);
+    offLine.hidden = !off;
+    const counted = off ? offText(off) : '';
+    if (offCounted.textContent !== counted) offCounted.textContent = counted;
     const held = selectedKey();
     corner.hidden = !held || held === draft?.key;
     if (!corner.hidden) corner.style.gridArea = gridArea(areaOf(held.slot, held));
@@ -1044,11 +1148,34 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       else delete action.every;
     });
     runs.append(el('p', { class: 'dim' }, WHEN));
+    // What is switched off is not tried.
+    if (key.off) return [command, folder, runs];
     if (tester?.id !== key.id) {
       tester?.destroy();
       tester = scriptTest({ api, key: selectedKey, look: () => config.settings.look });
     }
     return [command, folder, runs, tester.node];
+  }
+
+  // What stands above the fields of a key that is switched off, by its own
+  // switch, by its macro's or prompt's, or both.
+  function offBlocks(key) {
+    const { type, macro, prompt } = key.action;
+    let its = null;
+    if (type === 'macro' && macroById(macro)?.off) its = ['macro', 'macros', macro];
+    else if (type === 'claude.prompt' && config.prompts.find((p) => p.id === prompt)?.off) {
+      its = ['prompt', 'prompts', prompt];
+    }
+    return [
+      key.off && offBlock('Switched off', 'Turn on', 'turn-on', () => {
+        turnOn([key]);
+        panel.querySelector('.off-block button, input, select, textarea')?.focus();
+      }),
+      its && offBlock(`Its ${its[0]} is switched off`, 'Look at it', 'look', () => {
+        lookAt(its[1], its[2]);
+        location.hash = 'macros';
+      }),
+    ].filter(Boolean);
   }
 
   function holdField(key) {
@@ -1097,6 +1224,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
     const labelled = !['widget.git', 'widget.clock', 'widget.usage'].includes(key.action.type);
     return [
+      ...offBlocks(key),
       ...(labelled ? [textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 })] : []),
       ...(widget ? [] : iconFields(key)),
       selectField('action.type', 'Action', key.action.type,
@@ -1278,7 +1406,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // The test of a key that is left goes, and a run under way with it.
   function dropTest() {
     const key = selectedKey();
-    if (key?.id === tester?.id && key?.action.type === 'widget.script') return;
+    if (key?.id === tester?.id && key?.action.type === 'widget.script' && !key.off) return;
     tester?.destroy();
     tester = null;
   }
@@ -1291,7 +1419,17 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     fields = [];
     other = el('p', { class: 'error', role: 'alert' });
-    const build = { key: () => keyPanel(selectedKey()), page: pagePanel, profile: profilePanel, project: projectForm };
+    const build = {
+      key: () => keyPanel(selectedKey()),
+      page: pagePanel,
+      profile: profilePanel,
+      project: projectForm,
+      templates: () => {
+        selection.view.refresh();
+        return [selection.view.node];
+      },
+      off: offPanel,
+    };
     panel.replaceChildren(...(selection ? build[selection.type]() : library()), other);
     shown = view;
     tester?.paint();
