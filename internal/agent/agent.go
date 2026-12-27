@@ -29,7 +29,7 @@ type Event struct {
 	Background                                   bool
 	Test                                         *TestRun // the test command that just ran, if its result is known
 	Edited                                       bool     // the agent has edited files
-	Pushed                                       bool     // the agent ran git push or a gh pr command
+	Pushed                                       bool     // the agent seems to have pushed or changed a pull request
 }
 
 // TestRun is the result of one test command: the name to show, never the

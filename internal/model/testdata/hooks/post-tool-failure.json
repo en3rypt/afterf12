@@ -10,5 +10,5 @@
     "description": "Run test suite"
   },
   "tool_use_id": "toolu_1",
-  "error": "exit 1"
+  "error": "Exit code 1"
 }

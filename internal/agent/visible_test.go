@@ -19,8 +19,8 @@ func TestVisible(t *testing.T) {
 		{`\u202E`, `\u202E`},
 	}
 	for _, tc := range cases {
-		if got := visible(tc.in); got != tc.want {
-			t.Errorf("visible(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := Visible(tc.in); got != tc.want {
+			t.Errorf("Visible(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

@@ -7,9 +7,9 @@ import (
 	"unicode/utf8"
 )
 
-// visible returns s with hidden characters written as escapes, so that what is
+// Visible returns s with hidden characters written as escapes, so that what is
 // approved is what is seen. Newline, tab and the normal space are kept.
-func visible(s string) string {
+func Visible(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])

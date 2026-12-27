@@ -80,6 +80,11 @@ func TestRule61(t *testing.T) {
 		{"failed", evPostToolUseFailure, map[string]any{"error": "Exit code 1\nFAIL", "is_interrupt": false}, failed},
 		{"failed, interrupted", evPostToolUseFailure, map[string]any{"error": "Exit code 130", "is_interrupt": true}, nil},
 		{"is_interrupt is no boolean", evPostToolUseFailure, map[string]any{"error": "Exit code 1", "is_interrupt": "no"}, nil},
+		{"exit code 2", evPostToolUseFailure, map[string]any{"error": "Exit code 2"}, failed},
+		{"exit code 125", evPostToolUseFailure, map[string]any{"error": "Exit code 125"}, failed},
+		{"exit code 126", evPostToolUseFailure, map[string]any{"error": "Exit code 126"}, nil},
+		{"exit code 127", evPostToolUseFailure, map[string]any{"error": "Exit code 127"}, nil},
+		{"exit code 130", evPostToolUseFailure, map[string]any{"error": "Exit code 130"}, nil},
 		{"no exit code line", evPostToolUseFailure, map[string]any{"error": "spawn /bin/zsh ENOENT"}, nil},
 		{"no error", evPostToolUseFailure, map[string]any{"error": nil}, nil},
 	} {
@@ -123,7 +128,10 @@ func TestEditedAndPushed(t *testing.T) {
 		}
 	}
 	for command, pushes := range map[string]bool{
-		"git push": true, "cd web && gh pr create --fill 2>&1": true, "git push && echo ok": false, "git status": false,
+		"git push": true, "cd web && gh pr create --fill 2>&1": true, "git push && echo ok": true, "git status": false,
+		"git add -A && git commit -m x && git push": true, "git -C web push": true,
+		"gh pr create --body \"$(cat <<EOF\nWhat changed.\nEOF\n)\"": true,
+		"git stash push": false, "git pushed": false, "mygit push": false, "gh pr view": false, "gh pr checks --watch": false,
 	} {
 		// A push that failed ran all the same.
 		success, failure := after(t, map[string]any{"command": command})

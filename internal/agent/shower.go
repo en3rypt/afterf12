@@ -15,7 +15,7 @@ type Shower struct{ Cut bool }
 
 // Show returns v with hidden characters written out, cut to MaxShown bytes.
 func (s *Shower) Show(v string) string {
-	v = visible(v)
+	v = Visible(v)
 	if len(v) <= MaxShown {
 		return v
 	}
