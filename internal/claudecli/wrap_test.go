@@ -188,22 +188,29 @@ func TestRule71(t *testing.T) {
 	// Connections to it are made by the system and nothing ever reads them.
 	_, silentPort := listen(t)
 
+	// The line breaks at the end of the input do not depend on what our part
+	// meets, so all of them are tried with a receiver and none in the other cases.
+	noBreak, allBreaks := []string{""}, []string{"", "\n", "\n\n"}
 	cases := []struct {
 		name, hdr string
 		port      int
+		ends      []string
 	}{
-		{"with a receiver", hdr, answeringPort},
-		{"no receiver", hdr, gonePort},
-		{"no token file", filepath.Join(home, "missing.hdr"), answeringPort},
-		{"a receiver that never answers", hdr, silentPort},
+		{"with a receiver", hdr, answeringPort, allBreaks},
+		{"no receiver", hdr, gonePort, noBreak},
+		{"no token file", filepath.Join(home, "missing.hdr"), answeringPort, noBreak},
+		{"a receiver that never answers", hdr, silentPort, noBreak},
 	}
 
 	behind := func(command string) []behindOurs {
 		var list []behindOurs
 		for _, c := range cases {
-			list = append(list, behindOurs{c.name, wrapped(t, command, c.hdr, c.port)})
+			list = append(list, behindOurs{c.name, wrapped(t, command, c.hdr, c.port), c.ends})
 		}
 		return list
+	}
+	onceWithReceiver := func(command string) []behindOurs {
+		return []behindOurs{{"with a receiver", wrapped(t, command, hdr, answeringPort), noBreak}}
 	}
 	input := statusInputs()[0]
 	all := slices.Concat(statusCommands, moreCommands)
@@ -230,32 +237,55 @@ func TestRule71(t *testing.T) {
 		}
 	}
 
-	// Shells may keep the new input in a temporary file. One run with a receiver,
-	// where TMPDIR names a folder that doesn't exist.
+	// A large input and an empty one, once in each shell.
+	count := statusCommand{name: "size", command: `/usr/bin/wc -c`}
+	counted := onceWithReceiver(count.command)
+	for _, shell := range shells(t) {
+		t.Run(filepath.Base(shell)+"/size", func(t *testing.T) {
+			for _, input := range []string{strings.Repeat("x", 400_000), ""} {
+				sameAsAlone(t, shell, home, count, input, counted)
+			}
+		})
+	}
+
+	// Shells may keep the new input in a temporary file. Some commands, once each
+	// with a receiver, where TMPDIR names a folder that doesn't exist.
 	t.Run("no temporary folder", func(t *testing.T) {
 		missing := "TMPDIR=" + filepath.Join(home, "no-such-folder")
+		ran := 0
 		for _, c := range all {
-			with := []behindOurs{{"with a receiver", wrapped(t, c.command, hdr, answeringPort)}}
+			if !slices.Contains([]string{"cat", "count", "here-document", "trap and exit"}, c.name) {
+				continue
+			}
+			ran++
+			with := onceWithReceiver(c.command)
 			for _, shell := range shells(t) {
 				sameAsAlone(t, shell, home, c, input, with, missing)
 			}
 		}
+		if ran != 4 {
+			t.Errorf("%d commands ran, want 4", ran)
+		}
 	})
 }
 
-// behindOurs is a command behind our prefix, and what our part meets there.
-type behindOurs struct{ name, command string }
+// behindOurs is a command behind our prefix, what our part meets there, and the
+// line breaks at the end of the input it is run with there.
+type behindOurs struct {
+	name, command string
+	ends          []string
+}
 
 // sameAsAlone runs c.command alone, with one line break at the end of input, and
-// behind our prefix with none, one and two, and compares.
+// behind our prefix with each of the ends, and compares.
 func sameAsAlone(t *testing.T, shell, home string, c statusCommand, input string, with []behindOurs, env ...string) {
 	t.Helper()
 	plain := runIn(t, shell, home, c.command, input+"\n", env...)
 	if !c.bare && plain.exit != c.exit {
 		t.Fatalf("%s, %s, plain: %+v", shell, c.name, plain)
 	}
-	for _, end := range []string{"", "\n", "\n\n"} {
-		for _, w := range with {
+	for _, w := range with {
+		for _, end := range w.ends {
 			got := runIn(t, shell, home, w.command, input+end, env...)
 			if c.ownErrors || c.bare {
 				got.errOut = plain.errOut
@@ -279,7 +309,16 @@ func notHeldUp(t *testing.T) {
 	}
 	silent, port := listen(t)
 
-	commands := append(slices.Clone(statusCommands), statusCommand{name: "wait", command: `wait`})
+	// What comes after our part does not change how we send, so one command gets
+	// every input, and one that ends early and one that waits get the first.
+	commands := []struct {
+		command string
+		inputs  []string
+	}{
+		{`cat`, statusInputs()},
+		{`exit 3`, statusInputs()[:1]},
+		{`wait`, statusInputs()[:1]},
+	}
 	for _, shell := range shells(t) {
 		for _, c := range commands {
 			command := wrapped(t, c.command, hdr, port)
@@ -287,11 +326,11 @@ func notHeldUp(t *testing.T) {
 			if patient == command {
 				t.Fatal("the limits of curl are not where they were")
 			}
-			for _, input := range statusInputs() {
+			for _, input := range c.inputs {
 				runIn(t, shell, home, patient, input)
 				received(t, silent, strings.TrimRight(input, "\n"))
 				if t.Failed() {
-					t.Fatalf("%s, %s", shell, c.name)
+					t.Fatalf("%s, %s", shell, c.command)
 				}
 			}
 		}

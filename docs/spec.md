@@ -9509,7 +9509,7 @@ func WrapState(path, member string, w Wrap) (state string, exists bool, err erro
 | `on`, no reading | "On. No reading yet. It comes with Claude's next answer in a terminal." |
 | `on`, with reading | "On. 5 h 42% used, week 18% used. Read 2 min ago." |
 | `on` | Button "Turn off" |
-| `edited` | "Your status line was changed by hand, so it can't be restored here. In settings.json, remove the part around your own command that names 127.0.0.1." |
+| `edited` | "Your status line was changed by hand, so it can't be restored here. In settings.json, remove everything in front of your own command, up to and including deck_end." |
 | `unusable` | "This status line has an unexpected form and is left alone." |
 | Policy `blocked`, `managed` | The two sentences already used on this page |
 

@@ -15,7 +15,7 @@ import (
 
 var (
 	// ErrEdited means our part of the command was changed by someone else.
-	ErrEdited = errors.New("Your status line was changed by hand, so it can't be restored here. In settings.json, remove the part around your own command that names 127.0.0.1.")
+	ErrEdited = errors.New("Your status line was changed by hand, so it can't be restored here. In settings.json, remove everything in front of your own command, up to and including deck_end.")
 	// ErrUnusable means the member isn't a command we know how to wrap.
 	ErrUnusable = errors.New("This status line has an unexpected form and is left alone.")
 )
