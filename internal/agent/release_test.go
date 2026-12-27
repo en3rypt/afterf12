@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -39,6 +40,7 @@ type releases struct {
 	statuses []string         // of the session, at every change of the table
 	call     *hookCall        // the request under way
 	wait     chan struct{}    // if set, the next Released waits for it
+	entered  chan struct{}    // closed when that one has begun to wait
 }
 
 // hookCall is one permission request in flight.
@@ -79,10 +81,11 @@ func newReleases(t *testing.T) *releases {
 				if r.call != nil && r.call.finished() {
 					r.t.Error("the agent was answered before the release was reported")
 				}
-				wait := r.wait
-				r.wait = nil
+				wait, entered := r.wait, r.entered
+				r.wait, r.entered = nil, nil
 				r.mu.Unlock()
 				if wait != nil {
+					close(entered)
 					<-wait
 				}
 			}
@@ -274,22 +277,25 @@ func TestConnectionBreaksWhileGoingBack(t *testing.T) {
 				r := newReleases(t)
 				r.hold = way.hold
 				c, a := r.held(hookBody(t, "permission-bash"))
-				wait := make(chan struct{})
+				wait, entered := make(chan struct{}), make(chan struct{})
 				r.mu.Lock()
-				r.wait = wait
+				r.wait, r.entered = wait, entered
 				r.mu.Unlock()
 				done := make(chan struct{})
 				go func() { defer close(done); way.end(r, a) }()
-				// The release is being reported.
-				time.Sleep(agents.RaceHold)
-				synctest.Wait()
+				<-entered // the release is being reported
 				c.cancel()
-				synctest.Wait()
+				// The handler may now wait for the list to go out, which synctest
+				// cannot wait for. So it only gets the chance to run.
+				for range 100 {
+					runtime.Gosched()
+				}
 				if calls, _ := r.noted(); c.finished() || !slices.Equal(calls, []string{"list 1", "released"}) {
 					t.Errorf("while reporting: %q, answered %v", calls, c.finished())
 				}
 				close(wait)
 				<-done
+				<-c.done
 				synctest.Wait()
 				if calls, _ := r.noted(); !c.finished() || !slices.Equal(calls, []string{"list 1", "released", "list 0"}) {
 					t.Errorf("at the end: %q, answered %v", calls, c.finished())

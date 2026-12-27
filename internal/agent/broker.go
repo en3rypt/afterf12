@@ -33,7 +33,9 @@ const (
 // Notifier tells the user about a new approval.
 type Notifier interface{ Notify(model.Approval) }
 
-// Options connects a Broker to the rest of the program.
+// Options connects a Broker to the rest of the program. OnChange and OnEvent
+// must not call the Broker's Decide, RequestStop or ReleaseAll, nor hand it a
+// hook.
 type Options struct {
 	Adapters []Adapter
 	Hold     func(source string) string // a hold of the configuration, or HoldOff
@@ -65,7 +67,10 @@ type pending struct {
 type Broker struct {
 	o Options
 
-	emit sync.Mutex // keeps OnChange calls in order
+	// emit keeps the calls of OnChange in order. Whoever takes a request off the
+	// list holds it until the shorter list is out, so that no list lacks a request
+	// whose release is not reported yet. It is taken before mu, never after it.
+	emit sync.Mutex
 
 	mu       sync.Mutex
 	items    []*pending           // oldest first
@@ -100,6 +105,8 @@ func NewBroker(o Options) *Broker {
 // Decide answers the approval with the given ID. It returns ErrGone, ErrInvalid
 // or ErrHold, checked in that order.
 func (b *Broker) Decide(id string, d model.Decision) error {
+	b.emit.Lock()
+	defer b.emit.Unlock()
 	b.mu.Lock()
 	i := slices.IndexFunc(b.items, func(p *pending) bool { return p.approval.ID == id })
 	if i < 0 {
@@ -258,6 +265,8 @@ func (b *Broker) ReleaseAll() {
 // an empty body if reply is nil. handed says that the prompts go back to the
 // computer. It reports whether there was any.
 func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte, handed bool) bool {
+	b.emit.Lock()
+	defer b.emit.Unlock()
 	b.mu.Lock()
 	var out []*pending
 	b.items = slices.DeleteFunc(b.items, func(p *pending) bool {
@@ -280,7 +289,7 @@ func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte,
 }
 
 // finish ends requests that are off the list. One that goes back to the computer
-// is reported first, so that its session waits without a gap.
+// is reported first, so that its session waits without a gap. b.emit is held.
 func (b *Broker) finish(list []*pending) {
 	for _, p := range list {
 		if p.handed {
@@ -288,7 +297,7 @@ func (b *Broker) finish(list []*pending) {
 		}
 		close(p.done)
 	}
-	b.publish()
+	b.send()
 }
 
 // add puts p on the list, unless the list is full.
@@ -308,6 +317,11 @@ func (b *Broker) add(p *pending) bool {
 func (b *Broker) publish() {
 	b.emit.Lock()
 	defer b.emit.Unlock()
+	b.send()
+}
+
+// send does it for a caller that holds b.emit.
+func (b *Broker) send() {
 	b.mu.Lock()
 	list := make([]model.Approval, len(b.items))
 	for i, p := range b.items {
