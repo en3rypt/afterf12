@@ -5,6 +5,7 @@ import { isIOS, store } from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
 
 let working = false; // one step at a time, also after the sheet was closed and opened again
+let latest = () => {}; // draws the sheet that was opened last
 
 const MINE = 'deck.push'; // {key, endpoint, done}, or with again: a tap is needed
 const mine = () => {
@@ -113,7 +114,7 @@ export function mountPush(root, {
   // Ends with what the step says, or why it failed, in the sheet.
   const step = (work) => {
     working = true;
-    work().then(draw, (error) => draw(error.message)).finally(() => { working = false; });
+    work().then((message) => latest(message), (error) => latest(error.message)).finally(() => { working = false; });
   };
   const test = () => step(async () => {
     await act('/api/push/test', {});
@@ -124,15 +125,24 @@ export function mountPush(root, {
     // be; else it learns it from the push service.
     await forget().catch(() => {});
     changed();
-    draw();
+    latest();
     await act('/api/push/off', {}).catch(() => {});
   });
-  const on = () => {
+  const on = async () => {
     const now = hello();
-    if (!now.push) return close(); // switched off meanwhile
-    const asked = Notification.requestPermission(); // in the tap itself
-    return step(async () => {
-      if (await asked !== 'granted') return;
+    if (!now.push) { // switched off meanwhile
+      close();
+      return;
+    }
+    // Asked in the tap itself. The question may stay unanswered, so nothing waits
+    // for it, and an answer after the sheet was closed signs up nobody.
+    const answer = await Notification.requestPermission().catch(() => 'default');
+    if (!own.node.isConnected || working) return;
+    if (answer !== 'granted') {
+      draw();
+      return;
+    }
+    step(async () => {
       const sub = await signUp(now.push).catch(() => {
         throw new Error("This phone couldn't sign up for notifications.");
       });
@@ -141,6 +151,7 @@ export function mountPush(root, {
     });
   };
 
+  latest = draw;
   draw();
   return own;
 }
