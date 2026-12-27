@@ -1,5 +1,5 @@
-// Package claudecli runs the Claude Code program and edits the hook section of
-// a settings file that the caller names.
+// Package claudecli runs the Claude Code program and edits the hook section and
+// the status line of a settings file that the caller names.
 package claudecli
 
 import (
