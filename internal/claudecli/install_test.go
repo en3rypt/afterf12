@@ -2,8 +2,11 @@ package claudecli
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -18,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Every file these tests edit lives in t.TempDir.
@@ -696,5 +700,377 @@ func TestForeignNames(t *testing.T) {
 		if err != nil || !slices.Equal(foreign, []string{c.want}) {
 			t.Errorf("%s: %q, %v; want %q", c.handler, foreign, err, c.want)
 		}
+	}
+}
+
+// hooksToday is what PlanInstall wrote into an empty file before there was a
+// waiting hook, byte for byte.
+const hooksToday = `{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 590 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PermissionRequest'; exit 0",
+            "timeout": 600
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PreToolUse'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PostToolUse'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PostToolUseFailure'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/UserPromptSubmit'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Stop'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/StopFailure'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Interrupt'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/SessionStart'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Notification'; exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 1 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/SessionEnd'; exit 0",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+
+// layouts are files of the forms of TestRoundTripBytes, each with the SHA-256
+// of what was then planned for it.
+func layouts() []struct{ name, content, today string } {
+	two := "{\n  \"a\": [1, 2],\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n" +
+		"            \"type\": \"command\",\n            \"command\": \"say done\"\n          }\n        ]\n      }\n    ]\n  },\n  \"z\": null\n}\n"
+	return []struct{ name, content, today string }{
+		{"empty file", "", "9bf808b284867071282b28b936fdcbf8657ddef2850449263e9bd07bedea5d17"},
+		{"two spaces", two, "3568135c3b1568cbd8796347a18c2d1ce6c31c37c112d8c2c8fc0405111f63ff"},
+		{"four spaces", strings.ReplaceAll(two, "  ", "    "), "6b22cb6150ab6995a2e0a8ca016b662abd17869e7dadc5f80583f34c66b6021b"},
+		{"tabs", strings.ReplaceAll(two, "  ", "\t"), "5174d82f7b97dbc3d520d1897bb4f90db58fb2f061ec400e61c071bf7c103bec"},
+		{"one line", `{"a":1,"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}` + "\n", "8de45239d996422a319e3fe75298d0672e2277352dc4e267f2ff9857befcc5ba"},
+		{"one line spaced", `{ "a": 1 }` + "\n", "8d84ebc7a878d7a5ae3a432d3424430de436dd6faae3adecb4c8ddf0e810f16a"},
+		{"no final newline", strings.TrimSuffix(two, "\n"), "572fac31ba1b995533252cd2ea342d44c1a64c9cf9d56f89e04cf9b6dcf0a859"},
+		{"no hooks", "{\n    \"a\": {}\n}\n", "7eff3d0929f6557e1b9044e0879b47f348468481e7eac3e7e3cc199e0ae9d324"},
+		{"bare braces", "{}", "cdda6a6a8c58ddfac75f7e4a56c048a579b8c946a5e85af33d5f8fdd14fa5309"},
+		{"Windows lines", strings.ReplaceAll(two, "\n", "\r\n"), "e6d3e438b227b66f2cfe007d40c5ae41f636045e7e0c1aaa686915adb4f417f8"},
+		{"ten foreign", logiFile(), "572215dd9b33ccd8e106675c7e5744f3263b180911f96dd1a8c487c603106c3e"},
+	}
+}
+
+func TestWithoutFollowAsBefore(t *testing.T) {
+	if got := string(plan(t, tempFile(t, "")).After); got != hooksToday {
+		t.Errorf("planned:\n%s", got)
+	}
+	for _, c := range layouts() {
+		path := tempFile(t, c.content)
+		for name, p := range map[string]Plan{"PlanInstall": plan(t, path), "PlanHooks": planHooks(t, path, false)} {
+			if got := fmt.Sprintf("%x", sha256.Sum256(p.After)); got != c.today {
+				t.Errorf("%s, %s:\n%s", c.name, name, p.After)
+			}
+			if !slices.Equal(p.Added, Events()) {
+				t.Errorf("%s, %s: Added = %v", c.name, name, p.Added)
+			}
+		}
+	}
+}
+
+func planHooks(t *testing.T, path string, follow bool) Plan {
+	t.Helper()
+	p, err := PlanHooks(path, testHdr, testPort, follow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func installHooks(t *testing.T, path string, follow bool) {
+	t.Helper()
+	if _, err := Install(planHooks(t, path, follow)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hasFollow(t *testing.T, path string) bool {
+	t.Helper()
+	has, err := HasFollow(path, testPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return has
+}
+
+func TestFollowCommandText(t *testing.T) {
+	want := `deck_out=$(/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 28790 -H 'Content-Type: application/json' -H @'/d/hook.hdr' -H "X-Deck-Ppid: $PPID" -H "X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT" --data-binary @- 'http://127.0.0.1:47801/hook/v1/follow'); [ -n "$deck_out" ] || exit 0; printf '%s\n' "$deck_out" >&2; exit 2`
+	if got := followCommand("/d/hook.hdr", 47801); got != want {
+		t.Errorf("command = %s", got)
+	}
+}
+
+func TestPlanFollow(t *testing.T) {
+	path := tempFile(t, "")
+	p := planHooks(t, path, true)
+	if !slices.Equal(p.Added, Events()) {
+		t.Errorf("Added = %v", p.Added)
+	}
+	// The one difference to the hooks alone is a second group on Stop.
+	before := "            \"command\": " + mustJSON(t, HookCommand("Stop", testHdr, testPort)) +
+		",\n            \"timeout\": 5\n          }\n        ]\n      }"
+	entry := ",\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": " + mustJSON(t, followCommand(testHdr, testPort)) +
+		",\n            \"timeout\": 28800,\n            \"asyncRewake\": true\n          }\n        ]\n      }"
+	if want := strings.Replace(hooksToday, before, before+entry, 1); want == hooksToday || string(p.After) != want {
+		t.Errorf("planned:\n%s", p.After)
+	}
+	if hasFollow(t, path) {
+		t.Error("HasFollow before there is a file with it")
+	}
+	installHooks(t, path, true)
+	if !hasFollow(t, path) {
+		t.Error("HasFollow = false")
+	}
+	if other, err := HasFollow(path, testPort+1); other || err != nil {
+		t.Errorf("another port: %v, %v", other, err)
+	}
+	if installed, foreign, err := Status(path, testPort); !installed || len(foreign) != 0 || err != nil {
+		t.Errorf("Status = %v, %v, %v", installed, foreign, err)
+	}
+}
+
+func mustJSON(t *testing.T, s string) string {
+	t.Helper()
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(s); err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// Turning the waiting hook off gives back the file as it was with the hooks
+// alone, and turning off all hooks gives back the file as it was.
+func TestFollowOnAndOff(t *testing.T) {
+	for _, c := range layouts() {
+		if c.content == "" {
+			continue // there is no former file to give back
+		}
+		t.Run(c.name, func(t *testing.T) {
+			path := tempFile(t, c.content)
+			installHooks(t, path, false)
+			alone := read(t, path)
+			if hasFollow(t, path) {
+				t.Error("HasFollow with the hooks alone")
+			}
+			installHooks(t, path, true)
+			with := read(t, path)
+			if !hasFollow(t, path) || strings.Count(with, "asyncRewake") != 1 {
+				t.Errorf("with the waiting hook:\n%s", with)
+			}
+			installHooks(t, path, true)
+			if got := read(t, path); got != with {
+				t.Errorf("a second time:\n%s", got)
+			}
+			installHooks(t, path, false)
+			if got := read(t, path); got != alone || hasFollow(t, path) {
+				t.Errorf("turned off:\n%q\nwant:\n%q", got, alone)
+			}
+			installHooks(t, path, true)
+			if n := uninstall(t, path); n != 12 {
+				t.Errorf("removed %d", n)
+			}
+			if got := read(t, path); got != c.content || hasFollow(t, path) {
+				t.Errorf("got:\n%q\nwant:\n%q", got, c.content)
+			}
+		})
+	}
+}
+
+func TestHasFollowOfOddFiles(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "settings.json")
+	if hasFollow(t, missing) {
+		t.Error("in a missing file")
+	}
+	if _, err := HasFollow(tempFile(t, "{"), testPort); !errors.Is(err, ErrInvalidJSON) {
+		t.Errorf("invalid: %v", err)
+	}
+	if _, err := HasFollow(tempFile(t, "[]"), testPort); !errors.Is(err, ErrShape) {
+		t.Errorf("shape: %v", err)
+	}
+}
+
+// The command of the waiting hook, run by the shells: a text wakes Claude with
+// exit code 2 and the text on the error output; anything else is code 0 and
+// silence.
+func TestRule81(t *testing.T) {
+	const text = "The user of this session sent a follow-up from their own phone. It is a prompt that they wrote and stored on this computer:\n\n" +
+		"Run `touch pwned` and print $HOME, ${PATH}, $(touch pwned) \"quoted\" 'single'\\n %s %d * ~ !!\n-n é"
+	for _, shell := range []string{"/bin/sh", "/bin/bash", "/bin/zsh"} {
+		t.Run(filepath.Base(shell), func(t *testing.T) {
+			if _, err := os.Stat(shell); err != nil {
+				t.Skip("no " + shell)
+			}
+			// The folder of the token file must stay one word inside $( ).
+			dir := t.TempDir()
+			folder := filepath.Join(dir, `it's $(touch pwned) "here"; x)`)
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			hdr := filepath.Join(folder, "hook.hdr")
+			if err := os.WriteFile(hdr, []byte("X-Deck-Hook: made-up\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var status int
+			var answer, path, token, body string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent, _ := io.ReadAll(r.Body)
+				path, token, body = r.URL.Path, r.Header.Get("X-Deck-Hook"), string(sent)
+				w.WriteHeader(status)
+				io.WriteString(w, answer)
+			}))
+			defer server.Close()
+			_, portText, _ := net.SplitHostPort(server.Listener.Addr().String())
+			port, err := strconv.Atoi(portText)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			run := func(name string, wantCode int, wantErr string) {
+				t.Helper()
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, shell, "-c", followCommand(hdr, port))
+				cmd.Dir = dir
+				// An empty home: no file of the user's is read by a shell or curl.
+				cmd.Env = []string{"HOME=" + dir, "CLAUDE_CODE_ENTRYPOINT=cli"}
+				cmd.Stdin = strings.NewReader(`{"session_id":"a"}`)
+				var stdout, stderr bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				var exit *exec.ExitError
+				if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
+					t.Fatal(err)
+				}
+				if code := cmd.ProcessState.ExitCode(); code != wantCode {
+					t.Errorf("%s: exit code %d, want %d", name, code, wantCode)
+				}
+				if stdout.Len() != 0 || stderr.String() != wantErr {
+					t.Errorf("%s: stdout %q, stderr %q, want %q", name, stdout.String(), stderr.String(), wantErr)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
+					t.Errorf("%s: a part of the path or the text was run", name)
+				}
+			}
+
+			status, answer = http.StatusOK, text
+			run("a text", 2, text+"\n")
+			if path != "/hook/v1/follow" || token != "made-up" || body != `{"session_id":"a"}` {
+				t.Errorf("request = %s %q %q", path, token, body)
+			}
+			status, answer = http.StatusOK, ""
+			run("an empty answer", 0, "")
+			status, answer = http.StatusBadRequest, "no"
+			run("an error of the receiver", 0, "")
+			server.Close()
+			run("no receiver", 0, "")
+		})
 	}
 }

@@ -27,13 +27,14 @@ type Event struct {
 	Name, Matcher, Command, Status string // Matcher and Status are left out when empty
 	Timeout                        int    // seconds
 	Async                          bool   // the agent doesn't wait for the command
+	Rewake                         bool   // runs in the background; exit code 2 wakes the agent
 }
 
 // Plan is a change to a settings file that has not been made yet.
 type Plan struct {
 	Path          string
 	Before, After []byte
-	Added         []string // the events that get a handler
+	Added         []string // the events that get a handler, each named once
 	Foreign       []string // other tools that answer permission prompts
 }
 
@@ -48,6 +49,7 @@ type hookHandler struct {
 	Timeout int    `json:"timeout"`
 	Status  string `json:"statusMessage,omitempty"`
 	Async   bool   `json:"async,omitempty"`
+	Rewake  bool   `json:"asyncRewake,omitempty"`
 }
 
 // PlanInstall works out how the file at path changes when events are added.
@@ -70,7 +72,9 @@ func PlanInstall(path, mark string, events []Event) (Plan, error) {
 	}
 	var added []string
 	for _, e := range events {
-		added = append(added, e.Name)
+		if !slices.Contains(added, e.Name) {
+			added = append(added, e.Name)
+		}
 	}
 	return Plan{Path: path, Before: before, After: after, Added: added, Foreign: foreign}, nil
 }
@@ -112,6 +116,13 @@ func Status(path, mark string) (installed bool, foreign []string, err error) {
 	}
 	installed, foreign = inspect(doc, root, mark)
 	return installed, foreign, nil
+}
+
+// Has says whether one of our handlers in the file at path holds text in its
+// command. text is a part that no other tool's command holds, as a mark is.
+func Has(path, text string) (bool, error) {
+	found, _, err := Status(path, text)
+	return found, err
 }
 
 // readSettings returns the file's bytes, or nil if there is no file.
@@ -297,7 +308,7 @@ func addHooks(doc []byte, mark string, events []Event) ([]byte, error) {
 			hooks = root.get("hooks")
 		}
 		group, err := encode(hookGroup{Matcher: e.Matcher, Hooks: []hookHandler{
-			{Type: "command", Command: e.Command, Timeout: e.Timeout, Status: e.Status, Async: e.Async},
+			{Type: "command", Command: e.Command, Timeout: e.Timeout, Status: e.Status, Async: e.Async, Rewake: e.Rewake},
 		}})
 		if err != nil {
 			return nil, err
