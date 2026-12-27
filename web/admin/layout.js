@@ -4,8 +4,8 @@ import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
 import { STARTERS } from './starters.js';
 import { scriptTest } from './script.js';
-import { isOff, offCount, offText, offBlock, offList, templatesView } from './templates.js';
-import { lookAt, STEP_TYPES, CONTROLS } from './macros.js';
+import { isOff, offCount, offText, offBlock, offList, templatesView, takeWanted } from './templates.js';
+import { STEP_TYPES, CONTROLS } from './macros.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -201,8 +201,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const full = el('p', { class: 'error l-say', role: 'alert' });
   const offCounted = el('span', { role: 'status' });
   const offLine = el('div', { class: 'l-off', hidden: true }, offCounted,
-    el('button', { type: 'button', class: 'btn', onClick: showOff }, 'Look at them'));
+    el('button', { type: 'button', class: 'btn', onClick: () => showOff() }, 'Look at them'));
   const panel = el('aside', { class: 'panel' });
+  let gates = []; // each looks whether what is above its "Turn on" has been in view
+  const lookAtGates = () => gates.forEach((look) => look());
+  panel.addEventListener('scroll', lookAtGates, { passive: true });
+  const panelSize = new ResizeObserver(lookAtGates);
+  panelSize.observe(panel);
   // A file can be dropped on the panel "Templates".
   const takesFile = (e) => selection?.type === 'templates' && !drag && e.dataTransfer.types.includes('Files');
   panel.addEventListener('dragover', (e) => {
@@ -417,15 +422,17 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, macros: MAX_MACROS, scripts: MAX_SCRIPTS },
       current: () => alive && selection === next,
       add: addTemplate,
-      showOff,
+      showOff: () => showOff(),
     });
     select(next);
   }
 
-  function showOff() {
+  function showOff(id) {
     select({ type: 'off' });
     panel.scrollTop = 0;
-    panel.querySelector('.off-item')?.focus({ preventScroll: true });
+    const row = id && panel.querySelector(`[data-focus="${CSS.escape(`off:${id}`)}"]`);
+    row?.scrollIntoView({ block: 'start' });
+    (row || panel.querySelector('.off-item'))?.focus({ preventScroll: true });
   }
 
   const offPanel = () => offList({
@@ -436,6 +443,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     controls: CONTROLS,
     runs: RUNS,
     turnOn: turnOnListed,
+    gates,
   });
 
   // --- Keys ---
@@ -1162,19 +1170,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function offBlocks(key) {
     const { type, macro, prompt } = key.action;
     let its = null;
-    if (type === 'macro' && macroById(macro)?.off) its = ['macro', 'macros', macro];
-    else if (type === 'claude.prompt' && config.prompts.find((p) => p.id === prompt)?.off) {
-      its = ['prompt', 'prompts', prompt];
-    }
+    if (type === 'macro' && macroById(macro)?.off) its = ['macro', macro];
+    else if (type === 'claude.prompt' && config.prompts.find((p) => p.id === prompt)?.off) its = ['prompt', prompt];
     return [
-      key.off && offBlock('Switched off', 'Turn on', 'turn-on', () => {
-        turnOn([key]);
-        panel.querySelector('.off-block button, input, select, textarea')?.focus();
-      }),
-      its && offBlock(`Its ${its[0]} is switched off`, 'Look at it', 'look', () => {
-        lookAt(its[1], its[2]);
-        location.hash = 'macros';
-      }),
+      key.off && offBlock('Switched off', 'look', () => showOff(key.id)),
+      its && offBlock(`Its ${its[0]} is switched off`, 'look-its', () => showOff(its[1])),
     ].filter(Boolean);
   }
 
@@ -1418,6 +1418,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const scroll = view === shown ? [panel.scrollTop, panel.querySelector('.l-apps')?.scrollTop ?? 0] : [0, 0];
     const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     fields = [];
+    gates = [];
     other = el('p', { class: 'error', role: 'alert' });
     const build = {
       key: () => keyPanel(selectedKey()),
@@ -1445,6 +1446,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       }
     }
     markInvalid();
+    requestAnimationFrame(lookAtGates);
   }
 
   function render() {
@@ -1713,6 +1715,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   root.append(box);
   render();
+  const asked = takeWanted();
+  if (asked) showOff(asked);
 
   api.get('/admin/apps').then((list) => {
     if (!alive) return;
@@ -1739,6 +1743,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     destroy() {
       dropDraft();
       alive = false;
+      panelSize.disconnect();
       tester?.destroy();
       clearTimeout(waiting);
       leaveTab();

@@ -4,7 +4,7 @@
 import { el, clamp, newId } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
 import { STARTERS } from './starters.js';
-import { offBlock } from './templates.js';
+import { offBlock, wantOff } from './templates.js';
 
 const MAX_MACROS = 64;
 const MAX_STEPS = 30;
@@ -71,12 +71,6 @@ function uid(item) {
 // followed and stopped after a look at another page.
 const tests = new Map();
 let repaint = null; // shows the test run, while the page is on screen
-
-// What another page asks to be shown: a macro or a prompt.
-let wanted = null; // {list: 'macros'|'prompts', id}
-export function lookAt(list, id) {
-  wanted = { list, id };
-}
 
 const pause = () => new Promise((resolve) => { setTimeout(resolve, POLL); });
 
@@ -565,20 +559,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       errorFor(project, '*'));
   }
 
-  // Turning on is the usual save without "off", as one step. The focus goes to
-  // what runs nothing.
-  function turnOn(item, focus) {
-    change(() => { delete item.off; });
-    render();
-    box.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus();
-  }
-
-  const switchedOff = (item, focus) => item.off && offBlock('Switched off', 'Turn on', `${uid(item)}.on`,
-    () => turnOn(item, focus));
+  const switchedOff = (item) => item.off && offBlock('Switched off', `${uid(item)}.off`, () => {
+    wantOff(item.id);
+    location.hash = 'layout';
+  });
 
   function promptItem(prompt) {
     return el('li', {},
-      switchedOff(prompt, `${uid(prompt)}.name`),
+      switchedOff(prompt),
       typed(prompt, 'name', 'Name', line({ maxlength: 40 }), prompt.name, (value) => { prompt.name = value; },
         () => showHeld('prompts', prompt)),
       typed(prompt, 'text', 'Text', area(), prompt.text, (value) => { prompt.text = value; },
@@ -1022,7 +1010,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       Object.entries(TYPES).map(([type, [text]]) => [text, () => addStep(macro, type)]),
       { disabled: macro.steps.length >= MAX_STEPS });
 
-    const off = switchedOff(macro, `macro-${macro.id}`);
+    const off = switchedOff(macro);
     editor.replaceChildren(
       ...(off ? [off] : []),
       el('div', { class: 'm-head-fields' }, name, project, icon),
@@ -1114,19 +1102,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   root.append(box);
   repaint = paint;
-  const asked = wanted;
-  wanted = null;
-  if (asked?.list === 'macros') selected = asked.id;
-  else if (asked) tab = asked.list;
   render();
-  if (asked) {
-    const prompt = asked.list === 'prompts' && config.prompts.find((p) => p.id === asked.id);
-    const focus = prompt ? `${uid(prompt)}.name` : `macro-${asked.id}`;
-    const node = side.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
-    node?.focus({ preventScroll: true });
-    // A prompt is shown from its "Switched off".
-    (prompt ? node?.closest('li') : node)?.scrollIntoView({ block: prompt ? 'start' : 'nearest' });
-  }
 
   api.get('/admin/apps').then((list) => {
     if (!alive) return;

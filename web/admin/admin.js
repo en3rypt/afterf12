@@ -181,6 +181,15 @@ async function start() {
   build();
 }
 
+// A file dropped where none is taken would replace the editor in this tab.
+for (const type of ['dragover', 'drop']) {
+  addEventListener(type, (e) => {
+    if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    if (type === 'dragover') e.dataTransfer.dropEffect = 'none';
+  });
+}
+
 addEventListener('hashchange', () => {
   if (location.hash.startsWith('#c=')) location.reload();
   else if (view && !signedOut) show();

@@ -42,9 +42,64 @@ const button = (focus, text, onClick, attrs = {}) => el('button', {
   type: 'button', class: 'btn', 'data-focus': focus, onClick, ...attrs,
 }, text);
 
-// What stands above the fields of something that is switched off.
-export function offBlock(text, label, focus, onClick) {
-  return el('div', { class: 'off-block' }, el('strong', {}, text), button(focus, label, once(onClick)));
+// What stands above the fields of something that is switched off. It is turned on
+// in the list only, below its whole text.
+export function offBlock(text, focus, onClick) {
+  return el('div', { class: 'off-block' }, el('strong', {}, text), button(focus, 'Look at it', once(onClick)));
+}
+
+// Something switched off that another page wants to be shown in the list.
+let wanted = null;
+export const wantOff = (id) => { wanted = id; };
+export function takeWanted() {
+  const id = wanted;
+  wanted = null;
+  return id;
+}
+
+// How far what stands above each "Turn on" has been in view. It is kept, because
+// the list is built anew after each change.
+const seen = new Map(); // data-focus of the button to {mark, width, read, done}
+
+// A button below the content of box, for items. It acts only once all that is
+// above it has been in view without a gap; before, it leads to what has not.
+// gates gets the function that looks at this.
+function gate(box, focus, label, items, act, gates) {
+  const mark = JSON.stringify(items);
+  let state = seen.get(focus);
+  if (state?.mark !== mark) {
+    state = { mark, width: 0, read: 0, done: false };
+    seen.set(focus, state);
+  }
+  const word = () => (state.done ? label : 'Show the rest');
+  const node = button(focus, word(), once(() => {
+    if (state.done) {
+      act();
+      return;
+    }
+    const panel = box.closest('.panel');
+    // One line of what was seen is shown again.
+    const from = box.getBoundingClientRect().top + Math.max(0, state.read - 24);
+    panel.scrollTop += from - panel.getBoundingClientRect().top;
+    // Not on the button, so that a key held down turns on nothing.
+    (box.matches('[tabindex]') ? box : box.querySelector('[tabindex]')).focus({ preventScroll: true });
+  }));
+  gates.push(() => {
+    // In a window too narrow for the editor it is not shown, and all sizes are 0.
+    if (state.done || !box.isConnected || !box.clientWidth) return;
+    if (box.clientWidth !== state.width) {
+      state.width = box.clientWidth; // the lines break elsewhere now
+      state.read = 0;
+    }
+    const view = box.closest('.panel').getBoundingClientRect();
+    const { top } = box.getBoundingClientRect();
+    const first = Math.max(view.top, 0) - top;
+    const last = Math.min(view.bottom, innerHeight) - top;
+    if (first <= state.read + 1) state.read = Math.max(state.read, last);
+    state.done = state.read >= node.getBoundingClientRect().top - top;
+    node.textContent = word();
+  });
+  return node;
 }
 
 // --- The list "Switched off" ---
@@ -95,8 +150,8 @@ const command = (value) => el('pre', { class: 'off-text' }, value);
 
 // apps is null until it is known which there are. keyName, stepTypes, controls
 // and runs are the editor's own names. turnOn takes what is to be turned on and
-// the row where it was asked for.
-export function offList({ config, apps, keyName, stepTypes, controls, runs, turnOn }) {
+// the row where it was asked for. gates gets the looks of the buttons.
+export function offList({ config, apps, keyName, stepTypes, controls, runs, turnOn, gates }) {
   const projectName = (id) => config.projects.find((p) => p.id === id)?.name ?? id;
   // Name and ID, and whether this Mac has the app.
   const appLines = (id) => {
@@ -195,19 +250,22 @@ export function offList({ config, apps, keyName, stepTypes, controls, runs, turn
     const node = el('li', { class: 'off-item', tabindex: '-1', 'data-focus': `off:${item.id}` },
       el('strong', {}, name),
       where.map((text) => el('div', { class: 'dim' }, text)),
-      details.filter(Boolean),
-      button(`on:${item.id}`, 'Turn on', once(() => turnOn([item], node))));
+      details.filter(Boolean));
+    node.append(gate(node, `on:${item.id}`, 'Turn on', [item], () => turnOn([item], node), gates));
     return node;
   }
 
   function section(heading) {
     const listed = entries.get(heading);
     const rows = listed.map(row);
-    return el('section', {},
+    const node = el('section', {},
       el('h3', {}, heading),
-      el('ul', { class: 'list' }, rows),
-      ALL_AT_ONCE.includes(heading) && listed.length > 1 && button(`all:${heading}`, `Turn on all ${listed.length}`,
-        once(() => turnOn(listed.map((e) => e.item), rows[0]))));
+      el('ul', { class: 'list' }, rows));
+    if (ALL_AT_ONCE.includes(heading) && listed.length > 1) {
+      node.append(gate(node, `all:${heading}`, `Turn on all ${listed.length}`, listed.map((e) => e.item),
+        () => turnOn(listed.map((e) => e.item), rows[0]), gates));
+    }
+    return node;
   }
 
   return [
@@ -359,10 +417,13 @@ export function templatesView({
     drawnFile = file;
     clear(shown);
     if (!file) return;
+    const noted = new Set(file.notes.map((n) => n.line));
+    const lines = file.text.replace(/\n$/, '').split('\n')
+      .map((line, i) => el('span', { 'data-note': noted.has(i + 1) }, `${line}\n`));
     shown.append(...[
       ...file.leftOut.map((sentence) => el('p', {}, sentence)),
       file.notes.length > 0 && el('ul', {}, file.notes.map((n) => el('li', {}, `Line ${n.line}: ${n.what}`))),
-      el('pre', { class: 'tpl-file', tabindex: '0', 'data-focus': 'tpl-file' }, file.text),
+      el('pre', { class: 'tpl-file', tabindex: '0', 'data-focus': 'tpl-file' }, lines),
       el('p', { class: 'dim' }, DIM),
       el('div', { class: 'row' }, button('tpl-save', 'Save file', saveFile), button('tpl-copy', 'Copy', copy)),
     ].filter(Boolean));

@@ -373,6 +373,18 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.layout .tpl-file { counter-reset: line; }
+.layout .tpl-file span { position: relative; display: block; padding-left: 40px; counter-increment: line; }
+.layout .tpl-file span::before {
+  content: counter(line);
+  position: absolute;
+  left: 0;
+  width: 28px;
+  color: var(--dim);
+  text-align: right;
+  white-space: nowrap; /* four digits are wider than the box, and would break */
+}
+.layout .tpl-file span[data-note] { color: var(--bad); }
 
 /* What is switched off is shown whole: nothing here scrolls by itself. */
 .layout .off-item,
