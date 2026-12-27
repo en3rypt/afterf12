@@ -182,7 +182,6 @@ const first = (sessions) => [...sessions].sort(
 const line = (tag, text, tone, n) => ({
   tag, text, tone, n,
 });
-const some = (n, word) => n > 0 && `${n} ${word}`;
 const list = (...parts) => parts.filter(Boolean).join(', ');
 
 function sessions(key, data, { openApproval, openSession, showPage, sessionsPage }) {
@@ -221,14 +220,16 @@ const OPS = {
   merge: 'Merging', rebase: 'Rebasing', 'cherry-pick': 'Cherry-pick', revert: 'Reverting', bisect: 'Bisecting',
 };
 
+const upTo99 = (n) => (n > 99 ? '99+' : n);
+const some = (n, word) => n > 0 && `${upTo99(n)} ${word}`;
+
+const SHORT = { 'Checks failed': 'Checks fail', 'Tests failed': 'Tests fail' };
+
 // The state of the checks. On a narrow key the note tells of failed ones.
 function checks({ passed, failed, running }, wide) {
-  const all = passed + failed + running;
-  const noun = all === 1 ? 'check' : 'checks';
-  if (!all) return null;
-  if (failed) return wide && line('p', `${failed} of ${all} ${noun} failed`, 'bad');
-  if (running) return line('p', wide ? `${running} of ${all} ${noun} running` : 'Checking', 'busy');
-  return line('p', wide ? `${all} ${noun} passed` : 'Checks OK', 'ok');
+  if (failed) return wide && line('p', `Checks: ${some(failed, 'failed')}`, 'bad');
+  if (running) return line('p', wide ? `Checks: ${some(running, 'running')}` : 'Checking', 'busy');
+  return passed > 0 && line('p', wide ? `Checks: ${some(passed, 'passed')}` : 'Checks OK', 'ok');
 }
 
 function git(key, data, { openSession, now }) {
@@ -236,7 +237,7 @@ function git(key, data, { openSession, now }) {
   const session = first(data.state.sessions).find((s) => s.repo && (s.repo.at || !s.repo.failed)
     && (!key.ref || s.in === key.ref));
   if (!session) {
-    return { lines: [line('p', 'No Git status'), key.ref && line('small', key.ref)] };
+    return { lines: [line('p', key.w === 2 ? 'No Git status' : 'No Git'), key.ref && line('small', key.ref)] };
   }
   const { repo, note } = session;
   const {
@@ -246,17 +247,17 @@ function git(key, data, { openSession, now }) {
   const ran = ['open', 'draft'].includes(pr?.state) && checks(pr, wide);
   // The number says more than the note, where there is room for it.
   const instead = note === 'Checks failed' && wide && ran;
-  const files = some(changed, 'changed') || some(untracked, 'untracked') || (!conflicts && 'No changes');
+  const files = some(changed, 'changed') || some(untracked, wide ? 'untracked' : 'new') || (!conflicts && 'No changes');
   const apart = [some(ahead, 'ahead'), some(behind, 'behind')];
   let remote = wide ? [list(...apart)] : apart;
-  if (!upstream) remote = [branch && 'No upstream'];
+  if (!upstream) remote = [wide && branch && 'No upstream'];
   const lines = [
-    conflicts ? line('p', `${conflicts} conflict${conflicts > 1 ? 's' : ''}`, 'bad')
-      : instead || (note && line('p', note, 'bad')),
+    conflicts ? line('p', some(conflicts, conflicts > 1 ? 'conflicts' : 'conflict'), 'bad')
+      : instead || (note && line('p', wide ? note : SHORT[note] ?? note, 'bad')),
     op && line('p', OPS[op]),
     files && line('p', files),
     ...remote.map((text) => text && line('p', text)),
-    pr && line('p', wide ? `PR ${pr.number}, ${pr.state}` : `#${pr.number} ${pr.state}`),
+    pr && line('p', wide ? `PR ${pr.number}, ${pr.state}` : `PR ${pr.state === 'open' ? pr.number : pr.state}`),
     (conflicts || !instead) && ran,
   ];
   const since = now() - repo.at;
@@ -276,7 +277,7 @@ function git(key, data, { openSession, now }) {
 function clock() {
   const date = new Date();
   const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).formatToParts(date)
-    .filter((part) => part.type !== 'dayPeriod').map((part) => part.value).join('').trim();
+    .filter(({ type }) => type === 'hour' || type === 'minute').map(({ value }) => value).join(':');
   const day = date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   return { lines: [line('b', time), line('p', day)] };
 }

@@ -94,6 +94,10 @@
   text-align: center;
 }
 
+.key[data-muted] .num {
+  font-size: 16px;
+}
+
 .key .num[data-word] {
   font: var(--t-small);
 }
@@ -152,20 +156,24 @@
 
 /* Sessions: number and word in rows that share the height. */
 .key[data-live="sessions"] .facts > p {
+  font: var(--t-small);
+}
+
+.key[data-live="sessions"] .facts > p b {
   font: var(--t-key);
 }
 
 .key[data-live="sessions"]:is([data-w="2"], [data-h="2"]) .facts > p {
   display: flex;
   flex: 1 1 0;
-  gap: 5px;
+  gap: 4px;
   align-items: baseline;
   max-height: 40px;
 }
 
+/* On very narrow keys the number gives way, not the word. */
 .key[data-live="sessions"]:is([data-w="2"], [data-h="2"]) .facts > p b {
-  font: var(--t-title);
-  line-height: 24px;
+  font: 650 clamp(16px, 25cqw, 20px)/24px var(--font);
 }
 
 .key[data-live="sessions"][data-w="2"][data-h="1"] .facts {
@@ -257,6 +265,11 @@
   font: var(--t-title);
 }
 
+.key[data-live="clock"] .facts > p {
+  text-align: center;
+  white-space: normal;
+}
+
 .key[data-live="clock"][data-w="2"] .facts > b {
   font-size: 40px;
   line-height: 40px;
@@ -268,8 +281,8 @@
 
 @container (min-height: 170px) {
   .key[data-live="clock"][data-w="2"][data-h="2"] .facts > b {
-    font-size: 56px;
-    line-height: 60px;
+    font-size: 52px;
+    line-height: 56px;
   }
   .key[data-live="clock"][data-w="2"][data-h="2"] .facts > p { font: var(--t-body); }
 }

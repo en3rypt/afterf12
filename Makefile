@@ -54,7 +54,7 @@ size-web:
 	echo "setup page: $$n bytes to download, $$r bytes of source"; \
 	test $$n -le $(MAX_SETUP) && test $$r -le $(MAX_SETUP_SRC)
 	@n=0; for f in web/extra/*; do \
-	  s=$$(($$(gzip -9 -c $$f | wc -c))); r=$$(($$(wc -c < $$f))); \
+	  case $$f in *.mp4) s=$$(($$(wc -c < $$f)));; *) s=$$(($$(gzip -9 -c $$f | wc -c)));; esac; r=$$(($$(wc -c < $$f))); \
 	  echo "$$f: $$s bytes to download, $$r bytes of source"; \
 	  test $$s -le $(MAX_EXTRA_ONE) && test $$r -le $(MAX_EXTRA_SRC) || exit 1; \
 	  n=$$((n+s)); done; \
