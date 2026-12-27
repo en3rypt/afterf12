@@ -9272,3 +9272,573 @@ Tests of the mock run the table with a shortened unit of time.
 - **Not run:** the code above. I could only read here.
 - **Open until a real phone shows it:** whether the tones interrupt music; what silent mode does to them; whether sound still works on an iPhone after it was paused between two tones. If it doesn't, the fix is to leave out `audio.suspend()`, which costs some battery.
 - **A guess, not measured:** 30 s, 2 s and 10 s. The hand check asks about them.
+
+---
+
+## 55. Usage limits with a widget; the conversation view
+
+Item 5 of 45.2. Nothing here is built yet. All parts are off until the user switches them on.
+
+### 55.1 Decisions in short
+
+| Decision | Why |
+|---|---|
+| **Claude's limits come from its status line,** the only documented source. Our command is put **around** the user's own, inside the same setting | Claude Code allows one status line. The old one keeps running, also when Sidekey is closed or gone |
+| **Codex's limits come from the end of its session file,** after a click | Codex's hooks name that file. Its format is unpublished, so anything unexpected means "Unknown" |
+| **Shown as "used", for both** | Codex itself shows what is **left**. Mixing both would be read wrongly |
+| **Conversations come only from the hooks we already get** | Documented, and no agent file is opened |
+| Kept in memory, 50 entries per session, never a tool's output | Output is the largest part and the likeliest to hold secrets |
+| The phone asks for the conversation while the view is open; the stream never carries it | So no phone gets text it may not read |
+| **No `state.widgets` yet.** Limits go into the state as `usage`, and the phone draws the widget from it | One value per widget (45.3) is too little for two windows. `state.widgets` comes with the script key, item 7. Rule 66 stays true |
+| Configuration version 6 | Two switches, both off |
+
+**An important limit:** Claude Code's documentation says these numbers exist only on the Pro, Max and Ultra plans, or behind a company gateway with a spend limit. On a Team or Enterprise plan the widget will probably stay "Unknown". The editor says so before the click.
+
+### 55.2 Sources, and what is read
+
+**Claude: input of the status line** (documented; `rate_limits` since 2.1.80)
+
+| Field | Use |
+|---|---|
+| `rate_limits.five_hour`, `.seven_day`, `.spend_limit`, each with `used_percentage` and `resets_at` (seconds) | The windows "5 h", "Week", "Spend" |
+| `session_id`, `cost.total_api_duration_ms` | Only to tell a new reading from an old one sent again |
+
+- **A reading is new** if the API duration differs from the last one of this session. Without that field: if any number changed. Other readings are ignored, because an idle session repeats old numbers.
+- A new reading with `rate_limits` replaces all windows of Claude. One without `rate_limits` changes nothing: it can come from a session with an API key.
+- A window is ignored if a number is missing, `used` is under 0 or over 1000, or `resets_at` is past or more than 400 days ahead.
+
+**Codex: session file** (public source, `rust-v0.180.0`; not documented)
+```
+{"timestamp":"…","type":"event_msg","payload":{"type":"token_count","info":…,"rate_limits":{"limit_id":…,"primary":{"used_percent":…,"window_minutes":…,"resets_at":…},"secondary":{…}}}}
+```
+- **Which file:** `transcript_path` of the hook. It is opened only if, with all links resolved, it lies in `<Codex folder>/sessions`, is a regular file, and is named `rollout-….jsonl`. In developer mode the user's own folder is refused, as today.
+- **When:** 1 s after `Stop`; after `PostToolUse` at most every 30 s per session. One file at a time.
+- **What:** the last 512 KiB. From the end, the first complete line that is a `token_count` with `rate_limits`, and whose `limit_id` is missing, null or `codex`. Everything else is thrown away at once.
+- `at` is the line's `timestamp`. An older line never replaces a newer one.
+- **Window names** by `window_minutes`, within 5 %, as in Codex: 300 → "5 h", 1,440 → "Day", 10,080 → "Week", 43,200 → "Month", else "Limit".
+
+**Percentage shown:** Claude `round(used)`; Codex `100 − round(100 − used)`, so that it fits Codex's own "% left".
+
+**Conversation: hook fields**
+
+| Event | Entry |
+|---|---|
+| `UserPromptSubmit` | `prompt`: field `prompt` |
+| `PostToolUse`, `PostToolUseFailure` | `tool`: a word and one line, below |
+| `Stop` | `answer`: `last_assistant_message`, if not empty |
+| `StopFailure` (Claude) | `error`: `last_assistant_message`, else `error` |
+| `Interrupt` | `stop`, without text |
+
+- Events with an `agent_id` are left out: they belong to subagents.
+- Claude also sends `UserPromptSubmit` for turns it starts itself. So the heading is "Prompt", not "You".
+- Texts between two tools are in no hook we have. Only the last answer of a turn is shown.
+
+| Tool | Word | Line |
+|---|---|---|
+| `Bash` | Ran | First line of `command`; " …" if there are more |
+| `Edit`, `Write`, `NotebookEdit` | Changed | `file_path` or `notebook_path` |
+| `Read` | Read | `file_path` |
+| `Grep`, `Glob` | Searched | `pattern` |
+| `WebSearch` | Searched | `query` |
+| `WebFetch` | Opened | `url` |
+| `Task`, `Agent` | Subagent | `description` |
+| `apply_patch` (Codex) | Changed | Names from the `*** … File:` lines, joined with ", " |
+| Anything else | Used | Name of the tool |
+
+A path inside the session's folder is shown from that folder on. A field that is missing or not a text leaves the line empty.
+
+### 55.3 Contracts
+
+```go
+// model
+const ConfigVersion = 6
+const ActWidgetUsage = "widget.usage"
+Action.Agent string `json:"agent,omitempty"` // widget.usage: claude | codex; required there, refused elsewhere
+
+Settings.Talk  TalkSettings  `json:"talk"`  // {Keep bool `json:"keep"`}
+Settings.Usage UsageSettings `json:"usage"` // {Codex bool `json:"codex"`}
+
+type UsageWindow struct {
+	Agent    string `json:"agent"`    // claude | codex
+	Kind     string `json:"kind"`     // 5h | day | week | month | spend | other
+	Used     int    `json:"used"`     // percent, can exceed 100
+	ResetsAt int64  `json:"resetsAt"` // ms
+	At       int64  `json:"at"`       // ms
+}
+State.Usage List[UsageWindow] `json:"usage,omitempty"` // by agent, then the shorter window first
+
+type TalkView struct {
+	Kept    bool            `json:"kept"`  // false: the switch is off
+	Since   int64           `json:"since"` // when keeping began
+	Entries List[TalkEntry] `json:"entries"`
+}
+type TalkEntry struct {
+	N    int64  `json:"n"`    // grows; starts at the program's start in ms, so never repeats
+	Kind string `json:"kind"` // prompt | answer | tool | error | stop
+	Word string `json:"word,omitempty"`
+	Text string `json:"text"`
+	OK   bool   `json:"ok"`
+	Cut  bool   `json:"cut,omitempty"`
+	At   int64  `json:"at"`
+}
+
+type UsageStatus struct { // GET /admin/usage
+	Wrap    string            `json:"wrap"`    // off | on | edited | unusable
+	Line    bool              `json:"line"`    // the user has a status line
+	Policy  string            `json:"policy"`  // as in ClaudeStatus
+	Windows List[UsageWindow] `json:"windows"`
+}
+type UsagePlan struct { ID, Path, Before, After string } // id, path, before, after: the command only
+
+// agent.Event
+Said       []Said // for the conversation; nil if there is nothing
+Transcript string // Codex only
+type Said struct { Kind, Word, Text string; OK bool }
+```
+- **Migration 5 → 6:** adds `"talk":{"keep":false}` and `"usage":{"codex":false}`.
+- `widget.usage` needs no right; `ref` is the agent; automatic symbol `adjust`. All four sizes.
+
+**New packages**
+```go
+// internal/usage
+func New(o Options) *Table // Options{CodexDir func() string; CodexOn func() bool; OnChange func(); Log}
+func (t *Table) Claude(body []byte)      // one status line input
+func (t *Table) Event(e agent.Event)     // never blocks
+func (t *Table) Run(ctx context.Context) // reads Codex's files
+func (t *Table) Windows() []model.UsageWindow
+func (t *Table) Clear(agent string)
+
+// internal/talk
+func New(keep func() bool) *Log
+func (l *Log) Event(e agent.Event)
+func (l *Log) View(session string, after int64) model.TalkView
+func (l *Log) Clear()
+```
+- `usage`: `OnChange` when a number or window changes, or `At` is 5 minutes past the one last announced. Windows past `resetsAt` are left out of `Windows`.
+- `talk`, limits:
+
+| Limit | Value |
+|---|---|
+| Text of a prompt, answer or error | 8,192 bytes, then `cut` |
+| Line of a tool | 512 bytes |
+| Entries per session | 50. When full, the oldest `tool` goes first while there are more than 25, else the oldest entry |
+| One session | 256 KiB |
+| All together | 8 MiB; the session silent for longest goes first |
+| Session silent for 12 hours, or `SessionEnd` | Removed |
+
+- All texts go through `agent.Visible` before they are cut, and cuts respect whole characters.
+- Switching "Keep" off calls `Clear` at once. While it is off, nothing is stored.
+
+**Requests**
+
+| Port | Request | Right |
+|---|---|---|
+| Phone | `GET /api/talk?id=<session>&after=<n>` → `TalkView`, entries with `n` above `after` | `read` **and** encrypted, checked as for `/api/repo`, with the same two messages. An unknown session gives an empty list |
+| Editor | `GET /admin/usage` | Editor's token, as all below |
+| | `POST /admin/usage/plan` → `UsagePlan` | |
+| | `POST /admin/usage/install` `{planId}` → `InstallResponse` | |
+| | `POST /admin/usage/uninstall` → `UninstallResponse` | |
+| Editor's port | `POST /hook/v1/usage` | Hook token. Handled **before** the broker; body at most 1 MiB; always answers 200 and nothing |
+
+### 55.4 The status line
+
+**File:** only the user's own `settings.json`, from `SettingsPath("user")`. A project's own status line overrides it; there Claude reports nothing to us.
+
+**The new command** is prefix + the old command + suffix. The prefix is one line and ends with a line break; the suffix starts with one:
+```
+deck_in=$(/bin/cat; printf x); deck_in=${deck_in%x}; { printf %s "$deck_in" | /usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 2 -H 'Content-Type: application/json' -H @'<token file>' --data-binary @- 'http://127.0.0.1:<port>/hook/v1/usage'; } >/dev/null 2>&1 & printf %s "$deck_in" | {
+<old command>
+}
+```
+- The old command gets the same bytes, runs in the same shell with the same environment, and its output and exit code are passed on.
+- Sending runs beside it and never holds it up. The token stays in its file.
+- **I ran this form** in `sh`, `bash`, `zsh` and `dash` with 11 kinds of command and 3 inputs. Output and exit code were the same in all cases, except for the line number in the shell's own message for a missing command. It took 10 ms.
+- **No status line yet:** the member `"statusLine":{"type":"command","command":"…"}` is added, with `:` as the old command. Claude then shows an empty line.
+
+**Edits.** New file `internal/hookfile/wrap.go`, with the file's existing means (edits by byte ranges, backup, `ErrChanged`, rename):
+```go
+type Wrap struct {
+	Prefix, Suffix string
+	Ours           *regexp.Regexp // matches the prefix of every version, port and token file
+}
+func PlanWrap(path, member string, w Wrap) (p Plan, before, after string, err error)
+func Unwrap(path, member string, w Wrap) (removed bool, err error)
+func WrapState(path, member string, w Wrap) (state string, exists bool, err error)
+```
+
+| Step | Rule |
+|---|---|
+| Wrap | Only the content of the `command` text changes. **The old command's own bytes in the file stay as they are**; prefix and suffix are written around them in JSON form. `padding`, `refreshInterval` and all else stay |
+| Wrap again | An older wrap of ours is taken off first |
+| Unwrap | Prefix and suffix are cut off, by their bytes. If another program wrote the file anew, so that the bytes differ, the decoded text is cut and written again |
+| Unwrap, we had added the member | If the old command is `:`, the whole member goes |
+
+**States**
+
+| State | When |
+|---|---|
+| `on` | Prefix for the present port and token file, and the suffix |
+| `off` | No status line, or one without our address. Also with an older port: planning again repairs it |
+| `edited` | Our address is there, but prefix or suffix don't fit |
+| `unusable` | `statusLine` isn't an object with `"type":"command"` and a text as `command` |
+
+**What happens if …**
+
+| Case | Result |
+|---|---|
+| The file changed between showing and "Turn on" | Refused: "The settings file changed. Show the plan again." |
+| The user changes the inner command later | Works. Turning off keeps the change |
+| The user or `/statusline` replaces the whole command | State `off`. Nothing to undo |
+| Someone cut into our part | State `edited`. **We change nothing** and say what to remove |
+| Claude Code is updated | The setting stays. If the fields change, the limits become "Unknown"; the old status line still works |
+| Sidekey is updated | The command stays valid. A changed prefix is a new version; `Ours` must match all former ones |
+| Sidekey isn't running, or is removed without turning off | Sending fails unseen. The old status line works as before |
+| The user's shell for this isn't `sh`-like (fish) | Not tested; the status line would be blank. "Turn off" restores it |
+
+### 55.5 Texts
+
+**Editor, Claude page,** new part "Usage limits" at the end, shown whether hooks are on or not
+
+| State | Text and buttons |
+|---|---|
+| Always | "Claude Code tells its limits only to its status line. %NAME% can listen there with a short command around your own. What you see in Claude stays the same." Dim: "Claude reports limits only on the Pro, Max and Ultra plans, or behind a company gateway with a spend limit." |
+| `off` | Button "Show the change" |
+| `off`, no status line | Also: "You have no status line now. With one, Claude hides some hints, such as '? for shortcuts'." |
+| Plan shown | Path; "Now" with the old command or "None"; "After" with the new one; "Copy", "Cancel", "Turn on" |
+| Just turned on | "Added. A backup is at …." |
+| `on`, no reading | "On. No reading yet. It comes with Claude's next answer in a terminal." |
+| `on`, with reading | "On. 5 h 42% used, week 18% used. Read 2 min ago." |
+| `on` | Button "Turn off" |
+| `edited` | "Your status line was changed by hand, so it can't be restored here. In settings.json, remove the part around your own command that names 127.0.0.1." |
+| `unusable` | "This status line has an unexpected form and is left alone." |
+| Policy `blocked`, `managed` | The two sentences already used on this page |
+
+The page asks every 5 s while it is open.
+
+**Editor, Codex page,** at the end, only while the hooks are installed: tick box "Show Codex's usage limits". Dim: "Read from the end of Codex's session file after each answer. Only the percentages are kept. Codex doesn't publish this format. If it changes, the limits show as unknown."
+
+**Editor, Settings page,** new part "Conversations"
+- Tick box "Keep conversations for your phones" (off).
+- Dim: "Prompts, answers and which tools ran, never their output. The last 50 entries of each session, in memory only, gone when %NAME% quits. Only over an encrypted connection."
+- Dim: "Before you turn this on for a work computer, check that your company allows it on your phone."
+- While on: "Phones that can read them: Pixel, iPad", or "No phone can read them yet. Allow it on the Phones page."
+
+**Editor, Phones page,** the right `read`: "Read titles, names and conversations"; short "read conversations"; dim "Titles of pull requests, names of checks, and conversations if you keep them. Only over an encrypted connection."
+
+**Editor, Layout page:** library entry "Usage limits" in "Widgets", for Claude. Panel: "Agent" (Claude, Codex) and "Size". No label, no icon, no hold.
+
+**Phone, session sheet**
+- In the head, for the session's agent, if known: "Limits used: 5 h 42%, week 18%". Older than 30 minutes: ", 45 min ago" at the end.
+- Row "Conversation", between "Bring to front" and "Open pull request on the Mac". Only with `read` and an encrypted connection.
+
+**Phone, conversation**
+
+| Case | Text |
+|---|---|
+| Head | Name of the session, below "Since 14:05. Nothing earlier is kept." |
+| Not kept | "Conversations aren't kept. Turn this on in the editor, under Settings." |
+| Nothing yet | "Nothing yet. New prompts and answers appear here." |
+| Headings | "Prompt", "Claude" or "Codex", "Error", "Interrupted", each with the time |
+| Tool | "Ran go test ./…"; failed: "Ran, failed" |
+| Cut | "Cut here. The rest is on the computer." |
+| Something waits for you | Orange button at the lower edge: "1 waiting for you". Opens the request |
+| Not reached | The message of the request; the entries stay |
+
+### 55.6 The widget
+
+Kind `usage`, drawn in `widgets.js` as in 51.6. Windows of `key.ref` whose `resetsAt` is after `now()`; `at` is the newest of them.
+
+| Size | Content |
+|---|---|
+| 1×1 | The window with the highest use: "42%" as main line, "5 h" below, bar; last line the agent |
+| 2×1 | Two windows, each "5 h" left and "42%" right with a bar below; no last line |
+| 1×2 | Two windows, each "42%" large, "5 h", bar, "until 16:30"; last line the agent |
+| 2×2 | As 1×2 with larger type, three windows at most |
+
+- **"until":** time today, else weekday and time ("until Thu 09:00"), in the phone's form.
+- **From 90 %:** number and bar in the colour of errors, lamp `bad`. Never orange, because orange means "needs you". No other step.
+- **Older than 30 minutes:** `data-old`, and the last line is the age: "45 min ago". In 2×1 a last line appears for it.
+- **Nothing known:** "Unknown" and the agent.
+- **Tap:** nothing; `disabled` with its normal surface, like the clock.
+- **Read aloud:** "Claude limits: 5 h 42 percent used until 16:30, week 18 percent used until Thu 09:00".
+
+**Added to `widgets.css`:**
+```css
+.key .bar {
+  display: block;
+  height: var(--lamp);
+  margin: 2px 3px 4px 0;
+  background: var(--down);
+}
+.key .bar i {
+  display: block;
+  width: min(var(--value, 0) * 1%, 100%);
+  height: 100%;
+  background: var(--text);
+}
+.key .bar[data-tone="bad"] i { background: var(--bad); }
+.key[data-old] .bar i { background: var(--dim); }
+.key[data-live="usage"] .facts > b { font: var(--t-title); }
+.key[data-live="usage"] .facts > .pair {
+  display: flex;
+  justify-content: space-between;
+  padding-right: 3px;
+  color: var(--text);
+  font: var(--t-key);
+}
+.key[data-live="usage"][data-w="2"][data-h="2"] .facts > b { font-size: 28px; line-height: 30px; }
+```
+In `.facts` the order is `b`, `p`, `.bar`, `p` for each window; in 2×1 `.pair`, `.bar`.
+
+### 55.7 The conversation view
+
+Opened as a sheet above the session's sheet. `web/extra/talk.js`, complete:
+```js
+// The conversation of a session, as plain text. Nothing of it is stored on the phone.
+
+import { button, panel } from '/s/phone/panels.js';
+import { el } from '/s/shared/dom.js';
+
+const EVERY = 3000; // ms between two questions while the sheet is open
+const MOST = 50;
+const NEAR = 60; // px from the end within which new entries are followed
+const HEADS = { prompt: 'Prompt', error: 'Error', stop: 'Interrupted' };
+
+document.head.append(el('link', { rel: 'stylesheet', href: '/s/extra/talk.css' }));
+
+const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+export function mountTalk(root, { session, load, answer }) {
+  const agent = session.source === 'codex' ? 'Codex' : 'Claude';
+  const note = el('p', { class: 'dim', role: 'status' });
+  const list = el('div', { class: 'talk' });
+  const wait = button('talk-wait', '', { onTap: answer });
+  const own = panel(root, el('div', { class: 'head' }, el('h2', {}, session.name), note), list, wait);
+  let last = 0;
+  let timer = 0;
+  let round = 0; // an answer to an earlier question is dropped
+  wait.hidden = true;
+
+  // Text between ``` lines is shown as code. Nothing else is interpreted.
+  const body = (text) => text.split(/^ {0,3}```.*$/m)
+    .map((part, i) => part.trim() && el(i % 2 ? 'pre' : 'p', {}, part.replace(/^\n+|\s+$/g, '')));
+
+  function entry({ kind, word, text, ok, cut, at }) {
+    if (kind === 'tool') {
+      return el('p', { class: 'talk-tool', 'data-bad': !ok }, `${word}${ok ? '' : ', failed'} `, el('code', {}, text));
+    }
+    return el('section', { 'data-kind': kind },
+      el('h3', {}, HEADS[kind] ?? agent, el('time', {}, time(at))),
+      body(text),
+      cut && el('p', { class: 'dim' }, 'Cut here. The rest is on the computer.'));
+  }
+
+  function show(view) {
+    if (!view.kept) {
+      empty();
+      note.textContent = 'Conversations aren\'t kept. Turn this on in the editor, under Settings.';
+      return;
+    }
+    const follow = !last || root.scrollHeight - root.scrollTop - root.clientHeight < NEAR;
+    for (const item of view.entries) {
+      list.append(entry(item));
+      last = item.n;
+    }
+    while (list.childElementCount > MOST) list.firstChild.remove();
+    note.textContent = last ? `Since ${time(view.since)}. Nothing earlier is kept.`
+      : 'Nothing yet. New prompts and answers appear here.';
+    if (follow && view.entries.length) root.scrollTop = root.scrollHeight;
+  }
+
+  function empty() {
+    list.replaceChildren();
+    last = 0;
+  }
+
+  async function ask() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    const mine = ++round;
+    try {
+      const view = await load(last);
+      if (mine === round) show(view);
+    } catch (error) {
+      if (mine === round) note.textContent = error.message;
+    }
+    if (mine === round) timer = setTimeout(ask, EVERY);
+  }
+
+  // Not left on screen while another app is in front.
+  function visibility() {
+    round++;
+    clearTimeout(timer);
+    empty();
+    ask();
+  }
+
+  document.addEventListener('visibilitychange', visibility);
+  ask();
+
+  return {
+    update({ waiting }) {
+      wait.hidden = !waiting;
+      wait.firstChild.textContent = `${waiting} waiting for you`;
+    },
+    destroy() {
+      round++;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibility);
+      own.destroy();
+    },
+  };
+}
+```
+`web/extra/talk.css`, complete:
+```css
+/* The conversation view. */
+
+.sheet:has(.talk) { height: 80%; }
+.talk { padding: 0 var(--s4) var(--s4); }
+.talk section { margin-top: var(--s4); }
+.talk h3 { display: flex; justify-content: space-between; color: var(--dim); font: var(--t-strip); }
+.talk h3 time { font: var(--t-small); }
+.talk :is(p, pre) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.talk section > p { margin-top: var(--s1); }
+.talk section > .dim { color: var(--dim); font: var(--t-small); }
+.talk pre {
+  margin: var(--s2) 0;
+  padding: var(--s3);
+  border-radius: var(--radius);
+  background: var(--well);
+  font: var(--t-code);
+}
+.talk [data-kind="error"] p { color: var(--bad); }
+.talk-tool { margin-top: var(--s2); color: var(--dim); font: var(--t-small); }
+.talk-tool code { font-family: var(--mono); }
+.talk-tool[data-bad] { color: var(--bad); }
+.talk-wait {
+  position: sticky;
+  bottom: 0;
+  width: 100%;
+  min-height: 48px;
+  background: var(--accent);
+  color: var(--bg);
+  font: var(--t-button);
+}
+```
+**`app.js`:** `openTalk(id)` opens `openLayer('sheet', lazy('talk', …))` with `session`, `load: (after) => net.get(…)` and `answer`, which opens the first waiting request. The layer is kept in `talk`, updated with `{ waiting: data.approvals.items.length }` when opened and with each `state` and `approvals` event, and forgotten in `popstate`. The session sheet gets `openTalk` and `usage: () => data.state.usage ?? []`. When the `read` right is taken away (`hello`), the sheet closes.
+
+### 55.8 Safety
+
+| Risk | Answer |
+|---|---|
+| A prepared text runs code or loads something | Texts go in as text nodes only. No Markdown, links or pictures. The page's own rule blocks other sources too |
+| A text imitates a button or a request | It can't be tapped, and always stands under its heading. Requests are answered only on their own screen |
+| Hidden or reversed characters | Written out by `Visible`, as for requests |
+| Very long texts | The limits of 55.3 |
+| Private text reaches a phone that may not read it | `read` and encryption are checked at each request. The stream holds nothing of it |
+| Private text reaches the disk or the log | Memory only. The log names event, session and tool, as today |
+| Another program sends false limits or texts | It would need the token file, which only this user can read. The damage: wrong numbers on a widget |
+| Memory of the program | Can be read by this user's own programs, as Claude's own files can |
+| Someone looks at the phone | The view empties when another app comes to the front. The system's own preview picture may still show it. Accepted |
+| The status line breaks | The old command never depends on us; tested in rule 71. Backup and "Turn off" |
+
+### 55.9 Rules
+
+Rules 1–70 are unchanged. Rule 38's table gets `/api/talk` and `widget.usage`.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **71** | Around the user's status line nothing changes: same input, environment, output and exit code, also without Sidekey and without the token file. It isn't held up by us | `TestRule71`, `internal/claudecli`: the 11 commands of 55.10 in `sh`, `bash` and `zsh`; a receiver that never answers |
+| **72** | Turning off gives back the file byte for byte. Changes made meanwhile stay. Without a clear match nothing is written | `TestRule72`, `internal/hookfile`: at least 20 files (indentation, one line, escapes, line breaks, other members, twice the same member) |
+| **73** | The status line changes only after the change was shown, and only if the file is still the same | `TestRule73`, `internal/httpd` |
+| **74** | Of the status line's input and of Codex's file only the fields of 55.2 are used. Codex's file is opened only with the switch on, only inside its sessions folder, and only its end is read | `TestRule74`, `internal/usage` |
+| **75** | Conversations exist only in memory and only while the switch is on. Switching off empties them at once | `TestRule75`, `cmd/deck`: a marked text runs through prompt, tool and answer; it is then in no file of the data folder, no log, no stream and no answer but `/api/talk` |
+| **76** | `/api/talk` needs `read` and an encrypted connection | `TestRule76`, `internal/httpd` |
+| **77** | Conversation text is shown as text only | `TestRule77`, `web`: `talk.js` sets no `href` but its style file's, and no attribute from an entry except `data-kind` and `data-bad` |
+| **78** | A limit is never shown without its age once it is older than 30 minutes, and never after its reset | `TestRule78`, `internal/usage`, for the reset; the age in Chrome |
+
+### 55.10 Sizes and tasks
+
+| | Line | Estimate |
+|---|---|---|
+| Binary | + 8 steps, as in 45.4 | 5 |
+| First load, download | + 100 | about 90 |
+| `talk.js`, `talk.css` | 1,800 and 600 | 1,500 and 450 |
+| `widgets.js`, `widgets.css` | 3,300 and 1,100 (before: 2,800 and 900) | |
+| `session.js` | 1,850 | |
+
+On demand with all items: about 17,100 of 32,768.
+
+| Task | Owns | Needs | May run beside |
+|---|---|---|---|
+| **X1** Wrapping | `internal/hookfile/*`, `internal/claudecli/*` | nothing | Everything, from now on |
+| **X0** Contracts | `internal/model/*`, `internal/store/*`, `internal/agent/agent.go` | R0 accepted | R1 to R4, W1, W2 |
+| **X2** Limits and conversation | `internal/usage/*`, `internal/talk/*` | X0 | R, W, X3 |
+| **X3** Adapters | `internal/claude/*`, `internal/codex/*` | X0 | R, W, X2 |
+| **X4** Servers, program, mock | `internal/httpd/*`, `internal/actions/*`, `cmd/deck/*`, `cmd/mockdeck/*` | R1, W1, X1 to X3 | R2 to R4, W2 |
+| **X5** Phone | `web/phone/app.js`, `web/extra/{talk.js,talk.css,widgets.js,widgets.css,session.js}`, `web/web_test.go` | W2, X4 | X6, X7 |
+| **X6** Editor | `web/admin/*` | R3, X4 | X5, X7 |
+| **X7** End-to-end | `test/e2e/*` | R4, X4 | X5, X6 |
+
+**Checks**
+- **X0:** version 5 becomes 6; `agent` is refused for other kinds.
+- **X1:** rules 71 and 72. The 11 commands: `cat`; `/usr/bin/wc -c`; `input=$(cat); echo "$input" | tr a b`; a comment at the end; `exit 3`; `read -r l; echo "$l"`; `echo one; false`; `awk '{print $0}'`; a here-document; output to stderr with `$COLUMNS`, `$0`, `$#`; a missing command with `|| echo fallback`. Each with input without, with one and with two line breaks at the end. Compare stdout and exit code.
+- **X2:** rules 74 and 78; repeated old readings from a second session; a session with an API key; a session file with other lines, half a last line, a line over 512 KiB, a link that leads out; each limit of 55.3; `-race`.
+- **X3:** each event and tool of 55.2; fields missing or of another type; subagents left out; the recording of rule 48 unchanged.
+- **X4:** rules 73, 75, 76. In developer mode neither the user's settings nor Codex's folder is touched. Mock: `-usage none|normal|high|old` (default `normal`), `-talk off|empty|long|hostile` (default `long`), all states of `wrap`. `hostile` holds HTML, a script address, reversed text, 8 KB without a space, and "Approve" in many forms.
+- **X5,** Chrome at 360×740 and 740×360: the widget in all sizes and all four `-usage` states, in Matte, Glass, Contrast and Paper; the conversation in all `-talk` states; following at the end, staying put when scrolled up; another app in front and back; a request arriving; right taken away; no `read`; plain Wi-Fi (no row, no request sent).
+- **X6,** Chrome at 960 and 1400 px: every text of 55.5; a plan with a long command.
+- **X7:** `TestUsage` (a settings file in a temporary folder: plan, install, run the command with a prepared input, the stream shows the numbers, turn off, the file is the same), `TestTalk` (prompt, tool, answer over TLS with `read`; refused without; switched off: empty).
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, the sizes, rules 71 to 78, and screenshots of the widget in 1×1 and 2×2 (normal, high, old, unknown), the conversation (`long`, `hostile`) in Matte and Paper, and the plan in the editor.
+
+**All agents:** the standing rules of 43.10 with 52.5. **Never read or write anything under `~/.claude` or `~/.codex`.** If a tool call is blocked, stop and report. Test data is written by hand from 55.2.
+
+### 55.11 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Editor, Claude, "Usage limits", "Show the change". **Compare "Now" with your own status line** | Your command, unchanged inside "After" |
+| 2 | "Turn on", then use Claude in a terminal | The status line looks as before |
+| 3 | After Claude's next answer | A reading in the editor. **If none comes within a few answers, note your plan** |
+| 4 | Add the widget "Usage limits"; type `/usage` in Claude | The same percentages. **Note differences of more than 1** |
+| 5 | Quit Sidekey, use Claude | Status line as before |
+| 6 | "Turn off" | Status line as before. If you like, compare settings.json with the backup |
+| 7 | Codex page: tick "Show Codex's usage limits", send a prompt; then `/status` in Codex | Codex shows what is **left**: its number and ours make 100 |
+| 8 | **Only if your company allows it:** Settings, "Keep conversations for your phones"; Phones page, allow reading for one phone; open a session, "Conversation" | Prompt, tools and answer, a few seconds after they happen |
+| 9 | Switch to another app and back | The view is filled anew |
+| 10 | Switch keeping off while the view is open | "Conversations aren't kept. …" |
+
+### 55.12 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| Asking a server of Anthropic or OpenAI for limits | No documented address. It would need the user's sign-in |
+| Older conversations | Only in the agents' own files. Internal format |
+| Output of tools, thinking, texts between tools | Secrets and size; the last two are in no hook we use |
+| Listening to every text while Claude writes | A further hook that runs many times per answer |
+| Limits per model, costs, tokens | Not in the status line's input, or estimates |
+| Charts over time | Would have to be stored. A number and its reset answer the question |
+| Search, copy, share | More places for private text on the phone |
+| Answering from this view | Item 6 |
+| An alert at a high limit | The widget turns red. Can follow if asked for |
+| Limits kept over a restart | They return with the next answer |
+
+### 55.13 What was checked
+
+- **Documentation of Claude Code, read today:** the status line's setting, its input, when it runs and is cancelled, that a failing or empty command leaves it blank, that company rules and untrusted folders switch it off, and which plans report limits; the hook fields used in 55.2.
+- **Public source of Codex, `rust-v0.180.0`, read today:** the token record and its names, that it is written to the session file, the file's name and folder, the window names, "% left", and `transcript_path`, `prompt` and `last_assistant_message` in its hooks.
+- **Run by me:** the wrapped command against the plain one, in four shells, with a stand-in for `curl` and no files.
+- **In our code:** how settings files are changed today, the token check, that the log holds no texts, and the check for `/api/repo` that is used again.
+
+**Not checked**
+- Whether this user's plan reports limits at all.
+- Which shell Claude Code uses for the status line on this Mac. The page only says "a shell".
+- Whether the status line also runs in VS Code, the desktop app or background sessions.
+- Whether Claude Code ends our sending when it cancels a run. Then the next run sends again.
+- Whether Codex has written the last record 1 s after `Stop`. If not, the numbers are one answer behind.
+- How each program rounds. A difference of 1 is possible.
+- Real files of either agent. I read none, and no agent may.
+
+**Pages read:** `code.claude.com/docs/en/statusline`, `code.claude.com/docs/en/hooks`; on `raw.githubusercontent.com/openai/codex/rust-v0.180.0`: `protocol.rs`, `history/src/lib.rs`, `history/src/rollout_payload.rs`, `rollout/src/{policy,recorder,compression}.rs`, `hooks/src/schema.rs`, `tui/src/status/{rate_limits,helpers}.rs`, `tui/src/chatwidget/rate_limits.rs`.
