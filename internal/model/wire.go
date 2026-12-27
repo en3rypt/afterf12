@@ -52,6 +52,7 @@ const (
 	EvLayout    = "layout"
 	EvState     = "state"
 	EvApprovals = "approvals"
+	EvWidgets   = "widgets"
 )
 
 // Hello is the first event of a stream.
@@ -252,4 +253,21 @@ type Question struct {
 type Option struct {
 	Label       string `json:"label"`
 	Description string `json:"description"`
+}
+
+// Widgets is what the script keys show. A phone without the right to run macros
+// gets no items.
+type Widgets struct {
+	Rev   int                   `json:"rev"`
+	Items map[string]WidgetView `json:"items"` // by key ID
+}
+
+// WidgetView is what one script key shows.
+type WidgetView struct {
+	Lines   List[string] `json:"lines"`             // at most 6
+	Value   *int         `json:"value,omitempty"`   // of the bar, 0 to 100
+	State   string       `json:"state,omitempty"`   // "", ok or bad
+	Error   string       `json:"error,omitempty"`   // of the last run
+	At      int64        `json:"at"`                // of the last good run in Unix ms, 0: none
+	Running bool         `json:"running,omitempty"` // started by a tap
 }

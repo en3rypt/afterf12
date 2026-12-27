@@ -2,12 +2,13 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 7
+	ConfigVersion = 8
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
 	MaxReasons    = 12
 	MaxSteps      = 30
+	MaxScriptKeys = 16 // across the configuration
 	SlotsPerPage  = 24
 	MaxSpan       = 2 // the widest and the highest a key can be, in cells
 )
@@ -68,6 +69,7 @@ const (
 	ActWidgetGit       = "widget.git"
 	ActWidgetClock     = "widget.clock"
 	ActWidgetUsage     = "widget.usage"
+	ActWidgetScript    = "widget.script"
 )
 
 // System operations.
@@ -243,6 +245,10 @@ type Action struct {
 	Prompt  string `json:"prompt,omitempty"` // claude.prompt: prompt ID. claude.new: literal text
 	Mode    string `json:"mode,omitempty"`   // terminal | background
 	Agent   string `json:"agent,omitempty"`  // widget.usage: claude | codex
+	Script  string `json:"script,omitempty"` // widget.script: the command, at most 10,000 characters
+	// Every is how often a widget.script runs by itself, in seconds: 30, 60,
+	// 300, 900 or 3600, or 0 for only on a tap.
+	Every int `json:"every,omitempty"`
 }
 
 // Macro is a named list of steps.

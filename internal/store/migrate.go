@@ -66,6 +66,11 @@ var migrations = map[int]func(map[string]any) error{
 		doc["reasons"] = []any{}
 		return nil
 	},
+	// Version 8 added script keys. An older file has none, so nothing changes;
+	// the number makes an older program refuse the file.
+	7: func(map[string]any) error {
+		return nil
+	},
 }
 
 // objects returns the objects in the list v. Anything else is left for the

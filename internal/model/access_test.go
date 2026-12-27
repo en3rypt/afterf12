@@ -84,6 +84,7 @@ func TestEveryActionTypeHasARight(t *testing.T) {
 		ActWidgetGit:       {"", true},
 		ActWidgetClock:     {"", true},
 		ActWidgetUsage:     {"", true},
+		ActWidgetScript:    {MayMacros, true},
 		// Reserved names, refused by validation and by NeedOf.
 		ActInputKeys: {"", false},
 		ActInputText: {"", false},

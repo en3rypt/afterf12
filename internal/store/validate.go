@@ -49,6 +49,7 @@ const (
 	msgNoFit              = "The key doesn't fit there"
 	msgSliderHeight       = "A slider is two keys high"
 	msgOneLine            = "Use one line"
+	msgTooManyScripts     = "Too many script keys"
 )
 
 const (
@@ -82,6 +83,7 @@ type ids map[string]bool
 type validator struct {
 	projects, prompts, profiles, macros ids
 	keys                                ids // seen so far, across the configuration
+	scripts                             int // script keys seen so far
 }
 
 // Validate returns the first problem of c in file order, or nil.
@@ -268,6 +270,25 @@ func placeholderProblem(s string, hasProject bool) string {
 		}
 	}
 	return ""
+}
+
+// scriptProblem checks the length of a script, of a shell step or of a key. An
+// empty one passes.
+func scriptProblem(script string) string {
+	if utf8.RuneCountInString(script) > maxScript {
+		return msgNoScript
+	}
+	return ""
+}
+
+// everyProblem checks how often a script key runs by itself, in seconds. 0, only
+// on a tap, is left out and not checked here.
+func everyProblem(seconds int) string {
+	switch seconds {
+	case 30, 60, 300, 900, 3600:
+		return ""
+	}
+	return msgUnknownValue
 }
 
 func clipboardProblem(text string) string {
@@ -545,6 +566,8 @@ func actionFields(typ string) (map[string]presence, bool) {
 		return map[string]presence{"project": optional}, true
 	case model.ActWidgetUsage:
 		return map[string]presence{"agent": required}, true
+	case model.ActWidgetScript:
+		return map[string]presence{"project": optional, "script": required, "every": optional}, true
 	}
 	return nil, false
 }
@@ -556,6 +579,11 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 	takes, known := actionFields(a.Type)
 	if !known {
 		return invalid(path+".type", msgBadAction)
+	}
+	if a.Type == model.ActWidgetScript {
+		if v.scripts++; v.scripts > model.MaxScriptKeys {
+			return invalid(path+".type", msgTooManyScripts)
+		}
 	}
 	needsPrompt := a.Type == model.ActClaudeNew && a.Mode == model.ModeBackground
 	noPrompt := msgMissing
@@ -585,6 +613,8 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 		{"agent", a.Agent != "", msgMissing, func() string {
 			return oneOf(a.Agent, model.SourceClaude, model.SourceCodex)
 		}},
+		{"script", a.Script != "", msgNoScript, func() string { return scriptProblem(a.Script) }},
+		{"every", a.Every != 0, msgMissing, func() string { return everyProblem(a.Every) }},
 	}, takes)
 }
 
@@ -702,12 +732,7 @@ func (v *validator) step(path string, s model.Step, hasProject bool) *Validation
 		{"url", s.URL != "", msgNoAddress, func() string {
 			return then(urlProblem(s.URL, s.Type == model.StepWaitHTTP), s.URL)
 		}},
-		{"script", s.Script != "", msgNoScript, func() string {
-			if utf8.RuneCountInString(s.Script) > maxScript {
-				return msgNoScript
-			}
-			return ""
-		}},
+		{"script", s.Script != "", msgNoScript, func() string { return scriptProblem(s.Script) }},
 		{"cwd", s.Cwd != "", msgMissing, func() string { return then(pathProblem(s.Cwd), s.Cwd) }},
 		{"detach", s.Detach, msgMissing, nil},
 		{"unlessPort", s.UnlessPort != 0, msgMissing, func() string { return portProblem(s.UnlessPort) }},

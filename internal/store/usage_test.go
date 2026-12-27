@@ -31,7 +31,7 @@ func TestConfigOlderGetsTalkAndUsage(t *testing.T) {
 		write(t, dir, configName, content)
 		s := open(t, dir)
 		c, _ := s.Config()
-		if c.Version != 7 || c.Settings.Talk.Keep || c.Settings.Usage.Codex {
+		if c.Version != 8 || c.Settings.Talk.Keep || c.Settings.Usage.Codex {
 			t.Fatalf("from %d: version %d, talk %+v, usage %+v", from, c.Version, c.Settings.Talk, c.Settings.Usage)
 		}
 		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -42,7 +42,7 @@ func TestConfigOlderGetsTalkAndUsage(t *testing.T) {
 		}
 		save(t, s, c)
 		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 7 || read(t, dir, configName+bakSuffix) != content {
+		if err != nil || version != 8 || read(t, dir, configName+bakSuffix) != content {
 			t.Fatalf("from %d: saved as %v, %v", from, version, err)
 		}
 	}
@@ -124,6 +124,7 @@ func TestUsageWidgetAction(t *testing.T) {
 	for _, typ := range []string{model.ActSliderVolume, model.ActWidgetSessions, model.ActWidgetGit, model.ActWidgetClock} {
 		others = append(others, model.Action{Type: typ})
 	}
+	others = append(others, model.Action{Type: model.ActWidgetScript, Script: "date"})
 	seen := map[string]bool{}
 	for _, action := range others {
 		seen[action.Type] = true
@@ -144,7 +145,7 @@ func TestUsageWidgetAction(t *testing.T) {
 		}
 	}
 	// Every kind but widget.usage was tried.
-	if len(seen) != 15 {
-		t.Errorf("%d kinds tried, want 15: %v", len(seen), seen)
+	if len(seen) != 16 {
+		t.Errorf("%d kinds tried, want 16: %v", len(seen), seen)
 	}
 }

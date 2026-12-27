@@ -32,6 +32,7 @@ var actionNeeds = map[string]string{
 	ActWidgetGit:       "",
 	ActWidgetClock:     "",
 	ActWidgetUsage:     "",
+	ActWidgetScript:    MayMacros, // a command of the user's, like a macro's
 }
 
 // FullControl returns the rights of full control, in this order.
@@ -65,7 +66,8 @@ func ValidMay(may List[string]) bool {
 }
 
 // NeedOf returns the right an action type needs, "" for page, profile and the
-// widgets, which the phone handles itself. ok is false for an unknown type.
+// widgets that the phone handles itself. A script widget runs on the computer and
+// has a right. ok is false for an unknown type.
 func NeedOf(action string) (need string, ok bool) {
 	need, ok = actionNeeds[action]
 	return need, ok
