@@ -57,6 +57,8 @@ func DefaultConfig(pinned []platform.App, hasAgent bool) model.Config {
 			Codex:      model.CodexSettings{Ask: true},
 			Look:       model.LookSettings{Style: model.StyleMatte, Theme: model.ThemeGraphite},
 			Git:        model.GitSettings{Show: true, GitHub: false},
+			Talk:       model.TalkSettings{Keep: false},
+			Usage:      model.UsageSettings{Codex: false},
 		},
 		Projects: model.List[model.Project]{},
 		Prompts:  model.List[model.Prompt]{},

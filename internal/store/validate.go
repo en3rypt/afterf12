@@ -510,6 +510,8 @@ func actionFields(typ string) (map[string]presence, bool) {
 		return map[string]presence{}, true
 	case model.ActWidgetGit:
 		return map[string]presence{"project": optional}, true
+	case model.ActWidgetUsage:
+		return map[string]presence{"agent": required}, true
 	}
 	return nil, false
 }
@@ -547,6 +549,9 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 			return promptProblem(a.Prompt)
 		}},
 		{"mode", a.Mode != "", msgMissing, func() string { return modeProblem(a.Mode) }},
+		{"agent", a.Agent != "", msgMissing, func() string {
+			return oneOf(a.Agent, model.SourceClaude, model.SourceCodex)
+		}},
 	}, takes)
 }
 

@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 5
+	ConfigVersion = 6
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
@@ -66,6 +66,7 @@ const (
 	ActWidgetSessions  = "widget.sessions"
 	ActWidgetGit       = "widget.git"
 	ActWidgetClock     = "widget.clock"
+	ActWidgetUsage     = "widget.usage"
 )
 
 // System operations.
@@ -133,6 +134,8 @@ type Settings struct {
 	Codex      CodexSettings  `json:"codex"`
 	Look       LookSettings   `json:"look"`
 	Git        GitSettings    `json:"git"`
+	Talk       TalkSettings   `json:"talk"`
+	Usage      UsageSettings  `json:"usage"`
 }
 
 // LookSettings says how the deck looks on every phone.
@@ -145,6 +148,16 @@ type LookSettings struct {
 type GitSettings struct {
 	Show   bool `json:"show"`   // the Git status, read on this computer
 	GitHub bool `json:"github"` // ask GitHub about pull requests
+}
+
+// TalkSettings says whether conversations are kept for the phones.
+type TalkSettings struct {
+	Keep bool `json:"keep"` // in memory only, from the agents' hooks
+}
+
+// UsageSettings says which usage limits are read after a click.
+type UsageSettings struct {
+	Codex bool `json:"codex"` // from the end of Codex's session files
 }
 
 // ClaudeSettings holds the Claude options.
@@ -220,6 +233,7 @@ type Action struct {
 	Project string `json:"project,omitempty"`
 	Prompt  string `json:"prompt,omitempty"` // claude.prompt: prompt ID. claude.new: literal text
 	Mode    string `json:"mode,omitempty"`   // terminal | background
+	Agent   string `json:"agent,omitempty"`  // widget.usage: claude | codex
 }
 
 // Macro is a named list of steps.

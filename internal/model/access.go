@@ -31,6 +31,7 @@ var actionNeeds = map[string]string{
 	ActWidgetSessions:  "",
 	ActWidgetGit:       "",
 	ActWidgetClock:     "",
+	ActWidgetUsage:     "",
 }
 
 // FullControl returns the rights of full control, in this order.

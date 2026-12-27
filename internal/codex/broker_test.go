@@ -448,7 +448,7 @@ func TestEventsAndStates(t *testing.T) {
 		first.Pid = 4321
 		last := event(evSessionEnd, "other")
 		last.Pid = 4321
-		if len(events) != 7 || events[0] != first || events[6] != last {
+		if len(events) != 7 || !reflect.DeepEqual(events[0], first) || !reflect.DeepEqual(events[6], last) {
 			t.Errorf("events %+v", events)
 		}
 

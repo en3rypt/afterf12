@@ -51,6 +51,16 @@ var migrations = map[int]func(map[string]any) error{
 		}
 		return nil
 	},
+	// Version 6 added the conversation view and the usage limits. Both are off.
+	5: func(doc map[string]any) error {
+		settings, ok := doc["settings"].(map[string]any)
+		if !ok {
+			return errors.New("no settings")
+		}
+		settings["talk"] = map[string]any{"keep": false}
+		settings["usage"] = map[string]any{"codex": false}
+		return nil
+	},
 }
 
 // objects returns the objects in the list v. Anything else is left for the

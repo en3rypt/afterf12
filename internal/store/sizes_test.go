@@ -224,7 +224,7 @@ func TestConfigOlderGetsSizes(t *testing.T) {
 				}
 			}
 		}
-		if c.Version != 5 || keys != before || keys == 0 {
+		if c.Version != 6 || keys != before || keys == 0 {
 			t.Fatalf("version %d: became %d with %d of %d keys", from, c.Version, keys, before)
 		}
 		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -232,7 +232,7 @@ func TestConfigOlderGetsSizes(t *testing.T) {
 		}
 		save(t, s, c)
 		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 5 || read(t, dir, configName+bakSuffix) != content {
+		if err != nil || version != 6 || read(t, dir, configName+bakSuffix) != content {
 			t.Fatalf("version %d: saved as %v, %v", from, version, err)
 		}
 	}
@@ -257,7 +257,7 @@ func TestConfigOlderWithoutKeys(t *testing.T) {
 		dir := t.TempDir()
 		write(t, dir, configName, string(data))
 		s := open(t, dir)
-		if c, _ := s.Config(); s.Fresh() || c.Version != 5 || len(c.Profiles[0].Pages[0].Keys) != 0 {
+		if c, _ := s.Config(); s.Fresh() || c.Version != 6 || len(c.Profiles[0].Pages[0].Keys) != 0 {
 			t.Errorf("%q: fresh %v, %+v", keys, s.Fresh(), c.Profiles)
 		}
 	}
@@ -282,7 +282,7 @@ func TestLiveActions(t *testing.T) {
 		{"sessions with a project", model.Action{Type: model.ActWidgetSessions, Project: "web"}, path + "project", "Not used here"},
 		{"clock with an op", model.Action{Type: model.ActWidgetClock, Op: model.OpLock}, path + "op", "Not used here"},
 		{"git with a mode", model.Action{Type: model.ActWidgetGit, Mode: model.ModeTerminal}, path + "mode", "Not used here"},
-		{"usage, not yet", model.Action{Type: "widget.usage"}, path + "type", "Unknown action"},
+		{"usage without an agent", model.Action{Type: model.ActWidgetUsage}, path + "agent", "Missing"},
 	} {
 		config := full(t)
 		k := key(&config, 0)

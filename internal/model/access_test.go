@@ -83,6 +83,7 @@ func TestEveryActionTypeHasARight(t *testing.T) {
 		ActWidgetSessions:  {"", true},
 		ActWidgetGit:       {"", true},
 		ActWidgetClock:     {"", true},
+		ActWidgetUsage:     {"", true},
 		// Reserved names, refused by validation and by NeedOf.
 		ActInputKeys: {"", false},
 		ActInputText: {"", false},

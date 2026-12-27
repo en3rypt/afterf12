@@ -137,6 +137,9 @@ type State struct {
 	Sessions List[Session] `json:"sessions"`
 	Runs     List[Run]     `json:"runs"`
 	Setup    int           `json:"setup,omitempty"` // port of the setup page while a certificate is being set up, else 0
+	// Usage is the known limits of the agents, by agent, then the shorter window
+	// first. Left out when none is known.
+	Usage List[UsageWindow] `json:"usage,omitempty"`
 }
 
 // AudioState is the sound and microphone state.

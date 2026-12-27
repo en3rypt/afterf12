@@ -30,6 +30,14 @@ type Event struct {
 	Test                                         *TestRun // the test command that just ran, if its result is known
 	Edited                                       bool     // the agent has edited files
 	Pushed                                       bool     // the agent seems to have pushed or changed a pull request
+	Said                                         []Said   // for the conversation; nil if there is nothing
+	Transcript                                   string   // Codex only
+}
+
+// Said is one thing a hook says about the conversation of its session.
+type Said struct {
+	Kind, Word, Text string
+	OK               bool
 }
 
 // TestRun is the result of one test command: the name to show, never the

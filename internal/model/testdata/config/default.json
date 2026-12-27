@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -20,6 +20,12 @@
     "git": {
       "show": true,
       "github": false
+    },
+    "talk": {
+      "keep": false
+    },
+    "usage": {
+      "codex": false
     }
   },
   "projects": [],
