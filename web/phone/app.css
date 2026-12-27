@@ -361,6 +361,8 @@ body {
     justify-self: end;
   }
 
+  .strip-side { max-width: 100%; }
+
   .strip[data-mode="alert"] {
     display: flex;
     padding: 0 0 6px;

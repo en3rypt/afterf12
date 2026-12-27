@@ -81,7 +81,7 @@ export function createAlerts({ can, deck, openSession, isOpen, changed }) {
     ending.clear();
     if (!ended.length) return;
     for (const id of ended) news.set(id, statusOf(id));
-    signal(ended.some((id) => statusOf(id) === 'failed') ? 'fail' : 'done');
+    if (!document.hidden) signal(ended.some((id) => statusOf(id) === 'failed') ? 'fail' : 'done');
     changed();
   }
 
@@ -132,14 +132,15 @@ export function createAlerts({ can, deck, openSession, isOpen, changed }) {
       if (first || prior === status) continue;
       if (NEEDS.includes(status)) {
         const fresh = !NEEDS.includes(prior);
-        // What this phone can answer has the orange strip and its own signal.
-        if (status === 'waiting' || !can('approve')) {
+        // What this phone can answer has the orange strip and its own signal. An
+        // open sheet of the session shows the rest.
+        if ((status === 'waiting' || !can('approve')) && !isOpen(id)) {
           news.set(id, status);
           loud ||= fresh;
         }
         if (fresh && !quiet) visit(id);
       } else if (status === 'failed' || (status === 'done' && choices.done.on()
-        && was && was.since !== null && now - was.since >= LONG)) {
+        && (quiet || (was && was.since !== null && now - was.since >= LONG)))) {
         if (quiet) news.set(id, status);
         else ending.add(id);
       }
@@ -173,5 +174,5 @@ export function createAlerts({ can, deck, openSession, isOpen, changed }) {
     };
   }
 
-  return { update, line, signal };
+  return { update, line, signal, play };
 }

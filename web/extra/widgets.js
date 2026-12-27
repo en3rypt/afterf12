@@ -19,7 +19,7 @@ const STEPS = {
 };
 const pause = (ms) => new Promise((go) => { setTimeout(go, Math.max(ms, 0)); });
 
-function mountSlider(node, key, { slide, buzz }) {
+function mountSlider(node, key, { slide, buzz, deaf }) {
   const level = el('span', { class: 'level' });
   const num = el('span', { class: 'num' });
   const art = el('span', { class: 'art' });
@@ -114,7 +114,7 @@ function mountSlider(node, key, { slide, buzz }) {
 
   const listeners = {
     pointerdown(e) {
-      if (drag || e.button !== 0 || !on) return;
+      if (drag || e.button !== 0 || !on || deaf()) return;
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
       node.setPointerCapture(e.pointerId);
     },

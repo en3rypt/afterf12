@@ -211,7 +211,7 @@ function start(device) {
         canBuzz() && ['Vibration', choices.buzz.on, choices.buzz.toggle],
         ['Sound', choices.sound.on, () => {
           choices.sound.toggle();
-          if (choices.sound.on()) alerts?.signal('call');
+          if (choices.sound.on()) alerts?.play('call');
         }],
         ['Alert when done', choices.done.on, choices.done.toggle],
         data.layout.profiles.some((p) => p.pages.some((page) => page.kind === 'sessions'))

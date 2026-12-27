@@ -74,6 +74,7 @@ export function createDeck(root, {
   const tools = {
     slide, openApproval, openSession, showPage, buzz, now,
     sessionsPage: () => pages.find((p) => p.sessions)?.id,
+    deaf: () => performance.now() < deaf,
   };
 
   const items = () => data.approvals?.items ?? [];
