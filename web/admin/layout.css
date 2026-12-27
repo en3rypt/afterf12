@@ -53,6 +53,7 @@
   min-width: 0; overflow-x: auto; scrollbar-width: thin;
 }
 .layout .l-tab { flex: none; max-width: 120px; }
+.layout .l-tab { padding: 0 var(--s2); }
 
 /* The lamp of the current page and of the chosen symbol, and the red one of a
    refused field. z-index keeps it above the outline of a selected key. */
@@ -160,6 +161,7 @@
   pointer-events: none;
 }
 .layout .l-drop[data-bad] { outline-color: var(--bad); }
+.layout .l-drop { border: 3px solid var(--bg); }
 .layout .l-size {
   position: relative;
   z-index: 3;
@@ -175,12 +177,13 @@
 .layout .l-size::after {
   content: "";
   position: absolute;
-  right: 6px;
-  bottom: 6px;
-  width: 9px;
-  height: 9px;
-  border: solid var(--text);
-  border-width: 0 2px 2px 0;
+  right: -4px;
+  bottom: -4px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg);
+  border-radius: 3px;
+  background: var(--text);
 }
 
 /* Large keys */

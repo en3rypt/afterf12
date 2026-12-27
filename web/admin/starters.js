@@ -52,7 +52,7 @@ export const STARTERS = [
   macro('build', 'Build', 'Runs npm run build in the project folder',
     'terminal', { needsProject: true }, () => [shell('npm run build')]),
   // The output of a run that ends well is not shown on the phone, so changes end it red.
-  macro('gitstatus', 'Git status',
+  macro('gitstatus', 'Show git status',
     'Green when everything is committed, red when there are changes. Tap a red key to see them.',
     'branch', { needsProject: true }, () => [shell('git status --short --branch && test -z "$(git status --porcelain)"')]),
   macro('gitpull', 'Git pull', 'Pulls new commits. Stops if a merge would be needed.',
