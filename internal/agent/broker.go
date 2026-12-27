@@ -55,6 +55,7 @@ type pending struct {
 	hash     [sha256.Size]byte
 	handoff  bool
 	request  Request       // the replies of its agent
+	event    Event         // the request, for its release
 	done     chan struct{} // closed once, when answered
 	reply    []byte        // set before done is closed
 	handed   bool          // given back to the computer; set before done is closed
@@ -113,10 +114,9 @@ func (b *Broker) Decide(id string, d model.Decision) error {
 	}
 	p.reply = reply
 	p.handed = d.Choice == "release"
-	close(p.done)
 	b.items = slices.Delete(b.items, i, i+1)
 	b.mu.Unlock()
-	b.publish()
+	b.finish([]*pending{p})
 	return nil
 }
 
@@ -259,7 +259,7 @@ func (b *Broker) ReleaseAll() {
 // computer. It reports whether there was any.
 func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte, handed bool) bool {
 	b.mu.Lock()
-	before := len(b.items)
+	var out []*pending
 	b.items = slices.DeleteFunc(b.items, func(p *pending) bool {
 		if !match(p) {
 			return false
@@ -268,15 +268,27 @@ func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte,
 			p.reply = reply(p)
 		}
 		p.handed = handed
-		close(p.done)
+		out = append(out, p)
 		return true
 	})
-	found := len(b.items) != before
 	b.mu.Unlock()
-	if found {
-		b.publish()
+	if len(out) == 0 {
+		return false
 	}
-	return found
+	b.finish(out)
+	return true
+}
+
+// finish ends requests that are off the list. One that goes back to the computer
+// is reported first, so that its session waits without a gap.
+func (b *Broker) finish(list []*pending) {
+	for _, p := range list {
+		if p.handed {
+			b.released(p.event)
+		}
+		close(p.done)
+	}
+	b.publish()
 }
 
 // add puts p on the list, unless the list is full.

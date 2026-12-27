@@ -159,9 +159,6 @@ func (b *Broker) permission(ctx context.Context, adapter Adapter, c Call) []byte
 		release(true)
 	}
 	<-p.done
-	if p.handed {
-		b.released(ev)
-	}
 	return p.reply
 }
 
@@ -180,6 +177,7 @@ func newPending(c Call, can Can, name, project string) (*pending, bool) {
 		agent:   c.Event.AgentID,
 		hash:    c.Hash,
 		request: request,
+		event:   c.Event,
 		done:    make(chan struct{}),
 	}
 	a := &p.approval

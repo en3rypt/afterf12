@@ -11,6 +11,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -28,10 +29,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	agents "deck/internal/agent"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
 	"deck/internal/codex"
 	"deck/internal/httpd"
+	"deck/internal/hub"
 	"deck/internal/model"
 	"deck/internal/platform/fake"
 	"deck/internal/push"
@@ -219,8 +222,10 @@ func newLockedApp(t *testing.T, o lockedOptions) *lockedApp {
 	a.setLayout(config, rev)
 	a.publishSessions()
 	var workers sync.WaitGroup
-	workers.Go(func() { a.poller.run(ctx) })
+	// Asked for before the poller runs, so that it is one with what the signing up
+	// has asked for, and there is one read at the start, not sometimes two.
 	a.poller.refresh()
+	workers.Go(func() { a.poller.run(ctx) })
 	workers.Go(func() { a.notify.watcher.Run(ctx) })
 	h.stop = sync.OnceFunc(func() {
 		cancel()
@@ -1072,4 +1077,132 @@ func TestPushReadsAtStart(t *testing.T) {
 		lines, _ := os.ReadFile(runs)
 		return strings.Contains(string(lines), "agents")
 	})
+}
+
+// holds saves how Claude's permission requests are held.
+func (h *lockedApp) holds(mode string) {
+	h.t.Helper()
+	config, rev := h.a.store.Config()
+	config.Settings.Claude.Hold = mode
+	if _, err := h.a.store.SaveConfig(config, rev); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// request sends a permission request and does not wait for its answer. The
+// channel is closed once the agent has it.
+func (h *lockedApp) request(session string) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		body := fmt.Sprintf(`{"session_id":%q,"cwd":"/tmp/web","hook_event_name":"PermissionRequest",`+
+			`"tool_name":"Bash","tool_input":{"command":"ls"}}`, session)
+		req := httptest.NewRequest(http.MethodPost, "/hook/v1/PermissionRequest", strings.NewReader(body))
+		h.a.broker.HandleHook(httptest.NewRecorder(), req, claude.Source, "PermissionRequest")
+	}()
+	synctest.Wait()
+	return done
+}
+
+// approval is the ID of the request that the open deck was shown.
+func (h *lockedApp) approval(deck *hub.Sub) string {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(h.t.Context(), time.Second)
+	defer cancel()
+	for {
+		event, data, err := deck.Next(ctx)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		var list model.Approvals
+		if event == model.EvApprovals && json.Unmarshal(data, &list) == nil && len(list.Items) == 1 {
+			return list.Items[0].ID
+		}
+	}
+}
+
+// A request that the user has seen on an open deck and that then goes back to the
+// computer is not told again (spec 88.6).
+func TestPushSeenRequestGoesBack(t *testing.T) {
+	for _, way := range []struct {
+		name, hold string
+		end        func(h *lockedApp, deck *hub.Sub)
+	}{
+		{"the last deck closed", model.HoldHandoff, func(_ *lockedApp, deck *hub.Sub) {
+			deck.Close()
+			time.Sleep(agents.PhoneGrace)
+		}},
+		{"time over while open", model.HoldHandoff, func(_ *lockedApp, deck *hub.Sub) {
+			time.Sleep(agents.HandoffHold)
+			deck.Close()
+		}},
+		{"time over after the deck closed", model.HoldRace, func(_ *lockedApp, deck *hub.Sub) {
+			deck.Close()
+			time.Sleep(agents.RaceHold)
+		}},
+		{"Answer at computer", model.HoldHandoff, func(h *lockedApp, deck *hub.Sub) {
+			if err := h.a.broker.Decide(h.approval(deck), model.Decision{Choice: "release"}); err != nil {
+				h.t.Error(err)
+			}
+			deck.Close()
+		}},
+	} {
+		inBubble(t, way.name, func(t *testing.T) {
+			// Which of two things comes first is what is tried, so several times.
+			for range 20 {
+				h := working(t)
+				h.holds(way.hold)
+				h.hook("UserPromptSubmit", "s1")
+				h.hook("PreToolUse", "s1")
+				h.pass(time.Minute)
+				deck, err := h.a.hub.Subscribe(h.device)
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				h.roster(listedAs("s1", "waiting"))
+				answered := h.request("s1")
+				h.pass(3 * time.Second)
+				status := func() string { return h.a.table.View()[0].Status }
+				if got := status(); got != model.StApproval {
+					t.Fatalf("seen as %q", got)
+				}
+				way.end(h, deck)
+				synctest.Wait()
+				select {
+				case <-answered:
+				default:
+					t.Fatal("still held")
+				}
+				if got := status(); got != model.StWaiting {
+					t.Fatalf("after it went back: %q", got)
+				}
+				h.quiet()
+
+				// The next new request is told.
+				h.roster(listedAs("s1", "busy"))
+				h.hook("PostToolUse", "s1")
+				h.hook("PreToolUse", "s1")
+				h.pass(time.Minute)
+				h.roster(listedAs("s1", "waiting"))
+				next := h.request("s1")
+				h.pass(19 * time.Second)
+				h.sent()
+				h.pass(2 * time.Second)
+				h.svc.mu.Lock()
+				n := len(h.svc.sent)
+				h.svc.sent = nil
+				h.svc.mu.Unlock()
+				if n != 1 {
+					t.Fatalf("%d messages for the next request", n)
+				}
+				h.a.broker.ReleaseAll()
+				<-next
+				h.stop()
+				if t.Failed() {
+					return
+				}
+			}
+		})
+	}
 }
