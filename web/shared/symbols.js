@@ -27,6 +27,7 @@ export const SYMBOLS = {
   warn: 'M12 4l9 16H3z M12 10v5 M12 16.5v2',
   phone: 'M7 2h10v20H7z M11 18h2',
   adjust: 'M4 7h10 M18 7h2 M16 4v6 M4 17h2 M10 17h10 M8 14v6',
+  clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2',
 };
 
 export function symbol(name, size = 28) {

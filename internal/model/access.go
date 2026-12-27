@@ -25,8 +25,12 @@ var actionNeeds = map[string]string{
 	ActClaudeNew:       MaySessions,
 	ActClaudePrompt:    MaySessions,
 	ActClaudeApprovals: MayApprove,
+	ActSliderVolume:    MayKeys,
 	ActPage:            "",
 	ActProfile:         "",
+	ActWidgetSessions:  "",
+	ActWidgetGit:       "",
+	ActWidgetClock:     "",
 }
 
 // FullControl returns the rights of full control, in this order.
@@ -59,8 +63,8 @@ func ValidMay(may List[string]) bool {
 	return true
 }
 
-// NeedOf returns the right an action type needs, "" for page and profile, which
-// the phone handles itself. ok is false for an unknown type.
+// NeedOf returns the right an action type needs, "" for page, profile and the
+// widgets, which the phone handles itself. ok is false for an unknown type.
 func NeedOf(action string) (need string, ok bool) {
 	need, ok = actionNeeds[action]
 	return need, ok

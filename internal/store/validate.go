@@ -45,6 +45,9 @@ const (
 	msgNoProject          = "Choose a project for this macro"
 	msgUnknownPlaceholder = "Unknown placeholder"
 	msgNoText             = "Enter the text"
+	msgBadSize            = "Not a valid size"
+	msgNoFit              = "The key doesn't fit there"
+	msgSliderHeight       = "A slider is two keys high"
 )
 
 const (
@@ -60,6 +63,9 @@ const (
 	maxTimeoutMs = 3600000
 	minPort      = 1024
 	maxPortNum   = 65535
+	// The upright grid of a page, which the slots count row by row.
+	columns = 4
+	rows    = model.SlotsPerPage / columns
 )
 
 var (
@@ -363,21 +369,18 @@ func (v *validator) pageList(profile string, pages []model.Page) *ValidationErro
 		if err := at(path+".kind", oneOf(p.Kind, model.PageKeys, model.PageSessions)); err != nil {
 			return err
 		}
-		slots := map[int]bool{}
+		taken := map[int]bool{} // the cells that earlier keys cover
 		for j, k := range p.Keys {
 			key := fmt.Sprintf("%s.keys[%d]", path, j)
 			if err := checkID(key, k.ID, v.keys); err != nil {
 				return err
 			}
-			switch {
-			case p.Kind == model.PageSessions:
+			if p.Kind == model.PageSessions {
 				return invalid(key+".slot", msgSessionsPage)
-			case k.Slot < 0 || k.Slot >= model.SlotsPerPage:
-				return invalid(key+".slot", msgBadSlot)
-			case slots[k.Slot]:
-				return invalid(key+".slot", msgSlotTaken)
 			}
-			slots[k.Slot] = true
+			if err := place(key, k, taken); err != nil {
+				return err
+			}
 			if utf8.RuneCountInString(k.Label) > maxLabel {
 				return invalid(key+".label", msgLong)
 			}
@@ -388,6 +391,34 @@ func (v *validator) pageList(profile string, pages []model.Page) *ValidationErro
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// place checks where the key at path is and how large it is, and adds its cells
+// to taken.
+func place(path string, k model.Key, taken map[int]bool) *ValidationError {
+	switch {
+	case k.Slot < 0 || k.Slot >= model.SlotsPerPage:
+		return invalid(path+".slot", msgBadSlot)
+	case k.W < 1 || k.W > model.MaxSpan:
+		return invalid(path+".w", msgBadSize)
+	case k.H < 1 || k.H > model.MaxSpan:
+		return invalid(path+".h", msgBadSize)
+	case k.Slot%columns+k.W > columns || k.Slot/columns+k.H > rows:
+		return invalid(path+".slot", msgNoFit)
+	}
+	for y := range k.H {
+		for x := range k.W {
+			cell := k.Slot + y*columns + x
+			if taken[cell] {
+				return invalid(path+".slot", msgSlotTaken)
+			}
+			taken[cell] = true
+		}
+	}
+	if k.Action.Type == model.ActSliderVolume && k.H != model.MaxSpan {
+		return invalid(path+".h", msgSliderHeight)
 	}
 	return nil
 }
@@ -475,6 +506,10 @@ func actionFields(typ string) (map[string]presence, bool) {
 		return map[string]presence{"project": required, "prompt": optional, "mode": required}, true
 	case model.ActClaudePrompt:
 		return map[string]presence{"prompt": required}, true
+	case model.ActSliderVolume, model.ActWidgetSessions, model.ActWidgetClock:
+		return map[string]presence{}, true
+	case model.ActWidgetGit:
+		return map[string]presence{"project": optional}, true
 	}
 	return nil, false
 }

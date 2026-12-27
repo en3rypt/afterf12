@@ -19,6 +19,9 @@
             {
               "id": "k_app0",
               "slot": 0,
+              "side": 0,
+              "w": 1,
+              "h": 1,
               "label": "Calendar",
               "icon": {
                 "app": "/icon/calendar.png"
@@ -31,6 +34,9 @@
             {
               "id": "k_app1",
               "slot": 1,
+              "side": 1,
+              "w": 1,
+              "h": 1,
               "label": "Notes",
               "icon": {
                 "app": "/icon/notes.png"
@@ -43,6 +49,9 @@
             {
               "id": "k_app2",
               "slot": 2,
+              "side": 2,
+              "w": 1,
+              "h": 1,
               "label": "System Settings",
               "icon": {
                 "app": "/icon/system-settings.png"
@@ -55,6 +64,9 @@
             {
               "id": "k_app3",
               "slot": 3,
+              "side": 3,
+              "w": 1,
+              "h": 1,
               "label": "Terminal",
               "icon": {
                 "app": "/icon/terminal.png"
@@ -67,6 +79,9 @@
             {
               "id": "k_app4",
               "slot": 4,
+              "side": 4,
+              "w": 1,
+              "h": 1,
               "label": "Activity Monitor",
               "icon": {
                 "app": "/icon/activity-monitor.png"
@@ -79,6 +94,9 @@
             {
               "id": "k_app5",
               "slot": 5,
+              "side": 5,
+              "w": 1,
+              "h": 1,
               "label": "iTerm",
               "icon": {
                 "app": "/icon/iterm.png"
@@ -91,6 +109,9 @@
             {
               "id": "k_app6",
               "slot": 6,
+              "side": 6,
+              "w": 1,
+              "h": 1,
               "label": "Zoom",
               "icon": {
                 "app": "/icon/zoom.png"
@@ -103,6 +124,9 @@
             {
               "id": "k_app7",
               "slot": 7,
+              "side": 7,
+              "w": 1,
+              "h": 1,
               "label": "Spotify",
               "icon": {
                 "app": "/icon/spotify.png"
@@ -115,6 +139,9 @@
             {
               "id": "k_app8",
               "slot": 8,
+              "side": 8,
+              "w": 1,
+              "h": 1,
               "label": "Slack",
               "icon": {
                 "app": "/icon/slack.png"
@@ -127,6 +154,9 @@
             {
               "id": "k_app9",
               "slot": 9,
+              "side": 9,
+              "w": 1,
+              "h": 1,
               "label": "Cursor",
               "icon": {
                 "app": "/icon/cursor.png"
@@ -139,6 +169,9 @@
             {
               "id": "k_app10",
               "slot": 10,
+              "side": 10,
+              "w": 1,
+              "h": 1,
               "label": "Dia",
               "icon": {
                 "app": "/icon/dia.png"
@@ -151,6 +184,9 @@
             {
               "id": "k_app11",
               "slot": 11,
+              "side": 11,
+              "w": 1,
+              "h": 1,
               "label": "Claude",
               "icon": {
                 "app": "/icon/claude.png"
@@ -163,6 +199,9 @@
             {
               "id": "k_app12",
               "slot": 12,
+              "side": 12,
+              "w": 1,
+              "h": 1,
               "label": "Obsidian",
               "icon": {
                 "app": "/icon/obsidian.png"
@@ -175,6 +214,9 @@
             {
               "id": "k_app13",
               "slot": 13,
+              "side": 13,
+              "w": 1,
+              "h": 1,
               "label": "Ghostty",
               "icon": {
                 "app": "/icon/ghostty.png"
@@ -187,6 +229,9 @@
             {
               "id": "k_app14",
               "slot": 14,
+              "side": 14,
+              "w": 1,
+              "h": 1,
               "label": "Safari",
               "icon": {
                 "app": "/icon/safari.png"
@@ -199,6 +244,9 @@
             {
               "id": "k_app15",
               "slot": 15,
+              "side": 15,
+              "w": 1,
+              "h": 1,
               "label": "Mail",
               "icon": {
                 "app": "/icon/mail.png"
@@ -211,6 +259,9 @@
             {
               "id": "k_app16",
               "slot": 16,
+              "side": 16,
+              "w": 1,
+              "h": 1,
               "label": "Messages",
               "icon": {
                 "app": "/icon/messages.png"
@@ -223,6 +274,9 @@
             {
               "id": "k_app17",
               "slot": 17,
+              "side": 17,
+              "w": 1,
+              "h": 1,
               "label": "Music",
               "icon": {
                 "app": "/icon/music.png"
@@ -235,6 +289,9 @@
             {
               "id": "k_app18",
               "slot": 18,
+              "side": 18,
+              "w": 1,
+              "h": 1,
               "label": "Preview",
               "icon": {
                 "app": "/icon/preview.png"
@@ -247,6 +304,9 @@
             {
               "id": "k_app19",
               "slot": 19,
+              "side": 19,
+              "w": 1,
+              "h": 1,
               "label": "Reminders",
               "icon": {
                 "app": "/icon/reminders.png"
@@ -259,6 +319,9 @@
             {
               "id": "k_mic",
               "slot": 20,
+              "side": 20,
+              "w": 1,
+              "h": 1,
               "label": "Mic",
               "icon": {
                 "symbol": "mic"
@@ -271,6 +334,9 @@
             {
               "id": "k_voldn",
               "slot": 21,
+              "side": 21,
+              "w": 1,
+              "h": 1,
               "label": "Quieter",
               "icon": {
                 "symbol": "vol-down"
@@ -283,6 +349,9 @@
             {
               "id": "k_volup",
               "slot": 22,
+              "side": 22,
+              "w": 1,
+              "h": 1,
               "label": "Louder",
               "icon": {
                 "symbol": "vol-up"
@@ -295,6 +364,9 @@
             {
               "id": "k_lock",
               "slot": 23,
+              "side": 23,
+              "w": 1,
+              "h": 1,
               "label": "Lock",
               "icon": {
                 "symbol": "lock"
@@ -320,6 +392,9 @@
             {
               "id": "k_start",
               "slot": 0,
+              "side": 0,
+              "w": 1,
+              "h": 1,
               "label": "Start web",
               "icon": {
                 "symbol": "run"
@@ -332,6 +407,9 @@
             {
               "id": "k_test",
               "slot": 1,
+              "side": 1,
+              "w": 1,
+              "h": 1,
               "label": "Run tests",
               "icon": {
                 "symbol": "test"
@@ -344,6 +422,9 @@
             {
               "id": "k_fail",
               "slot": 2,
+              "side": 2,
+              "w": 1,
+              "h": 1,
               "label": "Build",
               "icon": {
                 "symbol": "terminal"
@@ -356,6 +437,9 @@
             {
               "id": "k_push",
               "slot": 3,
+              "side": 3,
+              "w": 1,
+              "h": 1,
               "label": "Push",
               "icon": {
                 "symbol": "branch"
@@ -368,6 +452,9 @@
             {
               "id": "k_appr",
               "slot": 4,
+              "side": 4,
+              "w": 1,
+              "h": 1,
               "label": "Approvals",
               "icon": {
                 "symbol": "ask"
@@ -380,6 +467,9 @@
             {
               "id": "k_new",
               "slot": 5,
+              "side": 5,
+              "w": 1,
+              "h": 1,
               "label": "New session",
               "icon": {
                 "symbol": "plus"
@@ -392,6 +482,9 @@
             {
               "id": "k_prompt",
               "slot": 6,
+              "side": 6,
+              "w": 1,
+              "h": 1,
               "label": "Run tests",
               "icon": {
                 "symbol": "terminal"
@@ -404,6 +497,9 @@
             {
               "id": "k_clip",
               "slot": 7,
+              "side": 7,
+              "w": 1,
+              "h": 1,
               "label": "Address",
               "icon": {
                 "symbol": "clip"
@@ -416,6 +512,9 @@
             {
               "id": "k_url",
               "slot": 8,
+              "side": 8,
+              "w": 1,
+              "h": 1,
               "label": "Local site",
               "icon": {
                 "symbol": "link"
@@ -428,6 +527,9 @@
             {
               "id": "k_short",
               "slot": 9,
+              "side": 9,
+              "w": 1,
+              "h": 1,
               "label": "Focus",
               "icon": {
                 "symbol": "day"
@@ -440,6 +542,9 @@
             {
               "id": "k_mute",
               "slot": 10,
+              "side": 10,
+              "w": 1,
+              "h": 1,
               "label": "Mute",
               "icon": {
                 "symbol": "vol-mute"
@@ -452,6 +557,9 @@
             {
               "id": "k_text",
               "slot": 11,
+              "side": 11,
+              "w": 1,
+              "h": 1,
               "label": "Deploy notes and changelog",
               "icon": {
                 "text": "GO"
@@ -464,6 +572,9 @@
             {
               "id": "k_page",
               "slot": 12,
+              "side": 12,
+              "w": 1,
+              "h": 1,
               "label": "Apps",
               "icon": {
                 "symbol": "grid"
@@ -476,6 +587,9 @@
             {
               "id": "k_prof",
               "slot": 13,
+              "side": 13,
+              "w": 1,
+              "h": 1,
               "label": "Meeting",
               "icon": {
                 "symbol": "meet"
@@ -504,6 +618,9 @@
             {
               "id": "k_m_mic",
               "slot": 0,
+              "side": 0,
+              "w": 1,
+              "h": 1,
               "label": "Mic",
               "icon": {
                 "symbol": "mic"
@@ -516,6 +633,9 @@
             {
               "id": "k_m_lock",
               "slot": 1,
+              "side": 1,
+              "w": 1,
+              "h": 1,
               "label": "Lock",
               "icon": {
                 "symbol": "lock"

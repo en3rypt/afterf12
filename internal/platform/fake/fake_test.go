@@ -81,6 +81,17 @@ func TestVolumeIsClamped(t *testing.T) {
 	}
 }
 
+func TestHasVolume(t *testing.T) {
+	f := New()
+	if a, err := f.Audio(); err != nil || !a.HasVolume {
+		t.Errorf("a new fake: %+v, %v, want HasVolume", a, err)
+	}
+	f.SetAudio(platform.Audio{Volume: 100})
+	if a, _ := f.Audio(); a.HasVolume {
+		t.Errorf("SetAudio did not take HasVolume away: %+v", a)
+	}
+}
+
 func TestMenuClick(t *testing.T) {
 	f := New()
 	f.ClickMenu("early")

@@ -40,6 +40,30 @@ var migrations = map[int]func(map[string]any) error{
 		settings["git"] = map[string]any{"show": true, "github": false}
 		return nil
 	},
+	// Version 5 added the sizes of keys. Every key was one cell.
+	4: func(doc map[string]any) error {
+		for _, profile := range objects(doc["profiles"]) {
+			for _, page := range objects(profile["pages"]) {
+				for _, key := range objects(page["keys"]) {
+					key["w"], key["h"] = 1, 1
+				}
+			}
+		}
+		return nil
+	},
+}
+
+// objects returns the objects in the list v. Anything else is left for the
+// decoding that follows to judge.
+func objects(v any) []map[string]any {
+	list, _ := v.([]any)
+	var out []map[string]any
+	for _, item := range list {
+		if object, ok := item.(map[string]any); ok {
+			out = append(out, object)
+		}
+	}
+	return out
 }
 
 // migrate brings data from the version from to the current one.

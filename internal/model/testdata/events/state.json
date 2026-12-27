@@ -11,7 +11,8 @@
     "volume": 38,
     "muted": false,
     "micMuted": false,
-    "hasMic": true
+    "hasMic": true,
+    "hasVolume": true
   },
   "claude": {
     "installed": true,

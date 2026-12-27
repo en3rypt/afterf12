@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -38,6 +38,8 @@
             {
               "id": "k_app0",
               "slot": 0,
+              "w": 1,
+              "h": 1,
               "label": "Calendar",
               "icon": {
                 "type": "auto"
@@ -51,6 +53,8 @@
             {
               "id": "k_app1",
               "slot": 1,
+              "w": 1,
+              "h": 1,
               "label": "Notes",
               "icon": {
                 "type": "auto"
@@ -64,6 +68,8 @@
             {
               "id": "k_app2",
               "slot": 2,
+              "w": 1,
+              "h": 1,
               "label": "System Settings",
               "icon": {
                 "type": "auto"
@@ -77,6 +83,8 @@
             {
               "id": "k_app3",
               "slot": 3,
+              "w": 1,
+              "h": 1,
               "label": "Terminal",
               "icon": {
                 "type": "auto"
@@ -90,6 +98,8 @@
             {
               "id": "k_app4",
               "slot": 4,
+              "w": 1,
+              "h": 1,
               "label": "Activity Monitor",
               "icon": {
                 "type": "auto"
@@ -103,6 +113,8 @@
             {
               "id": "k_app5",
               "slot": 5,
+              "w": 1,
+              "h": 1,
               "label": "iTerm",
               "icon": {
                 "type": "auto"
@@ -116,6 +128,8 @@
             {
               "id": "k_app6",
               "slot": 6,
+              "w": 1,
+              "h": 1,
               "label": "Zoom",
               "icon": {
                 "type": "auto"
@@ -129,6 +143,8 @@
             {
               "id": "k_app7",
               "slot": 7,
+              "w": 1,
+              "h": 1,
               "label": "Spotify",
               "icon": {
                 "type": "auto"
@@ -142,6 +158,8 @@
             {
               "id": "k_app8",
               "slot": 8,
+              "w": 1,
+              "h": 1,
               "label": "Slack",
               "icon": {
                 "type": "auto"
@@ -155,6 +173,8 @@
             {
               "id": "k_app9",
               "slot": 9,
+              "w": 1,
+              "h": 1,
               "label": "Cursor",
               "icon": {
                 "type": "auto"
@@ -168,6 +188,8 @@
             {
               "id": "k_app10",
               "slot": 10,
+              "w": 1,
+              "h": 1,
               "label": "Dia",
               "icon": {
                 "type": "auto"
@@ -181,6 +203,8 @@
             {
               "id": "k_app11",
               "slot": 11,
+              "w": 1,
+              "h": 1,
               "label": "Claude",
               "icon": {
                 "type": "auto"
@@ -194,6 +218,8 @@
             {
               "id": "k_app12",
               "slot": 12,
+              "w": 1,
+              "h": 1,
               "label": "Obsidian",
               "icon": {
                 "type": "auto"
@@ -207,6 +233,8 @@
             {
               "id": "k_app13",
               "slot": 13,
+              "w": 1,
+              "h": 1,
               "label": "Ghostty",
               "icon": {
                 "type": "auto"
@@ -220,6 +248,8 @@
             {
               "id": "k_app14",
               "slot": 14,
+              "w": 1,
+              "h": 1,
               "label": "Safari",
               "icon": {
                 "type": "auto"
@@ -233,6 +263,8 @@
             {
               "id": "k_app15",
               "slot": 15,
+              "w": 1,
+              "h": 1,
               "label": "Mail",
               "icon": {
                 "type": "auto"
@@ -246,6 +278,8 @@
             {
               "id": "k_app16",
               "slot": 16,
+              "w": 1,
+              "h": 1,
               "label": "Messages",
               "icon": {
                 "type": "auto"
@@ -259,6 +293,8 @@
             {
               "id": "k_app17",
               "slot": 17,
+              "w": 1,
+              "h": 1,
               "label": "Music",
               "icon": {
                 "type": "auto"
@@ -272,6 +308,8 @@
             {
               "id": "k_app18",
               "slot": 18,
+              "w": 1,
+              "h": 1,
               "label": "Preview",
               "icon": {
                 "type": "auto"
@@ -285,6 +323,8 @@
             {
               "id": "k_app19",
               "slot": 19,
+              "w": 1,
+              "h": 1,
               "label": "Reminders",
               "icon": {
                 "type": "auto"
@@ -298,6 +338,8 @@
             {
               "id": "k_mic",
               "slot": 20,
+              "w": 1,
+              "h": 1,
               "label": "Mic",
               "icon": {
                 "type": "symbol",
@@ -312,6 +354,8 @@
             {
               "id": "k_voldn",
               "slot": 21,
+              "w": 1,
+              "h": 1,
               "label": "Quieter",
               "icon": {
                 "type": "symbol",
@@ -326,6 +370,8 @@
             {
               "id": "k_volup",
               "slot": 22,
+              "w": 1,
+              "h": 1,
               "label": "Louder",
               "icon": {
                 "type": "symbol",
@@ -340,6 +386,8 @@
             {
               "id": "k_lock",
               "slot": 23,
+              "w": 1,
+              "h": 1,
               "label": "Lock",
               "icon": {
                 "type": "symbol",

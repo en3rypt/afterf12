@@ -121,7 +121,7 @@ func New() *Fake {
 			"com.googlecode.iterm2",
 		},
 		front: "com.apple.Notes",
-		audio: platform.Audio{Volume: 38, HasMic: true},
+		audio: platform.Audio{Volume: 38, HasMic: true, HasVolume: true},
 	}
 }
 

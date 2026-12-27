@@ -28,6 +28,8 @@ func DefaultConfig(pinned []platform.App, hasAgent bool) model.Config {
 		keys = append(keys, model.Key{
 			ID:     "k_app" + strconv.Itoa(slot),
 			Slot:   slot,
+			W:      1,
+			H:      1,
 			Label:  truncate(app.Name, maxLabel),
 			Icon:   model.Icon{Type: model.IconAuto},
 			Action: model.Action{Type: model.ActApp, App: app.ID},
@@ -67,6 +69,8 @@ func systemKey(id string, slot int, label, symbol, op string) model.Key {
 	return model.Key{
 		ID:     id,
 		Slot:   slot,
+		W:      1,
+		H:      1,
 		Label:  label,
 		Icon:   model.Icon{Type: model.IconSymbol, Value: symbol},
 		Action: model.Action{Type: model.ActSystem, Op: op},

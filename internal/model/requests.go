@@ -43,6 +43,13 @@ type PressRequest struct {
 	Held  bool   `json:"held"`
 }
 
+// SlideRequest reports where a slider was moved to.
+type SlideRequest struct {
+	RID   string `json:"rid"`
+	KeyID string `json:"keyId"`
+	Value *int   `json:"value"` // 0 to 100; nil is refused, so a missing value never means silence
+}
+
 // ActionResponse answers an action.
 type ActionResponse struct {
 	Status  string `json:"status"` // ok | started | busy

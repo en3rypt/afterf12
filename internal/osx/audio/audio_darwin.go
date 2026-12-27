@@ -80,7 +80,7 @@ func newMixer(hw hardware) *mixer {
 var system = newMixer(coreAudio{})
 
 // Get returns the output volume and mute, and the microphone state. An output
-// without a volume control has volume 100.
+// without a volume control has volume 100 and no HasVolume.
 func Get() (platform.Audio, error) { return system.get() }
 
 // SetVolume sets the output volume, from 0 to 100. Above 0 it also unmutes.
@@ -101,6 +101,7 @@ func (m *mixer) get() (platform.Audio, error) {
 		if a.Volume, a.Muted, err = m.read(d, output); err != nil {
 			return platform.Audio{}, err
 		}
+		a.HasVolume = m.canSet(d, output, volume)
 	}
 	if d := m.hw.defaultDevice(input); d != 0 {
 		a.HasMic = true

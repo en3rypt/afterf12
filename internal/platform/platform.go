@@ -25,6 +25,7 @@ type App struct{ ID, Name, Path string }
 type Audio struct {
 	Volume                  int
 	Muted, MicMuted, HasMic bool
+	HasVolume               bool // there is an output whose volume can be set
 }
 
 // EventKind says what changed.

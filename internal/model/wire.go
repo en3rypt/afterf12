@@ -109,6 +109,9 @@ type PromptView struct {
 type KeyView struct {
 	ID    string   `json:"id"`
 	Slot  int      `json:"slot"`
+	Side  int      `json:"side"` // the top left cell in the sideways grid of 6 by 4
+	W     int      `json:"w"`    // cells wide
+	H     int      `json:"h"`    // cells high
 	Label string   `json:"label"`
 	Icon  IconView `json:"icon"`
 	Kind  string   `json:"kind"` // an Act* value
@@ -142,6 +145,8 @@ type AudioState struct {
 	Muted    bool `json:"muted"`
 	MicMuted bool `json:"micMuted"`
 	HasMic   bool `json:"hasMic"`
+	// HasVolume says that there is an output whose volume can be set.
+	HasVolume bool `json:"hasVolume"`
 }
 
 // ClaudeState says whether Claude is connected.

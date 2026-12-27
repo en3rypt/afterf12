@@ -383,7 +383,7 @@ func TestSystemToggle(t *testing.T) {
 			t.Errorf("after %s: %+v, want %+v", op, got, want)
 		}
 	}
-	a := platform.Audio{Volume: 38, HasMic: true}
+	a := platform.Audio{Volume: 38, HasMic: true, HasVolume: true}
 	a.Volume = 44
 	check(model.OpVolumeUp, nil, a)
 	a.Volume = 38

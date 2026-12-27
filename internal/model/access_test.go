@@ -79,6 +79,10 @@ func TestEveryActionTypeHasARight(t *testing.T) {
 		ActClaudeApprovals: {MayApprove, true},
 		ActPage:            {"", true},
 		ActProfile:         {"", true},
+		ActSliderVolume:    {MayKeys, true},
+		ActWidgetSessions:  {"", true},
+		ActWidgetGit:       {"", true},
+		ActWidgetClock:     {"", true},
 		// Reserved names, refused by validation and by NeedOf.
 		ActInputKeys: {"", false},
 		ActInputText: {"", false},
@@ -178,7 +182,7 @@ func TestAccessJSONNames(t *testing.T) {
 		{"Device", Device{}, []string{"createdAt", "id", "key", "lastSeen", "may", "name"}},
 		{"DeviceView", DeviceView{}, []string{"createdAt", "id", "lastSeen", "may", "name", "online"}},
 		{"HelloDevice", HelloDevice{}, []string{"id", "may", "name"}},
-		{"KeyView", KeyView{}, []string{"hold", "icon", "id", "kind", "label", "need", "ref", "slot"}},
+		{"KeyView", KeyView{}, []string{"h", "hold", "icon", "id", "kind", "label", "need", "ref", "side", "slot", "w"}},
 		{"PairOfferRequest", PairOfferRequest{}, []string{"may"}},
 		{"DeviceUpdate", DeviceUpdate{}, []string{"may", "name"}},
 	} {

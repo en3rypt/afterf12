@@ -363,7 +363,7 @@ func TestPercent(t *testing.T) {
 func TestRulesRead(t *testing.T) {
 	f := newFake()
 	m := newMixer(f)
-	if got, want := state(t, m), (platform.Audio{Volume: 40, HasMic: true}); got != want {
+	if got, want := state(t, m), (platform.Audio{Volume: 40, HasMic: true, HasVolume: true}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 
@@ -395,6 +395,33 @@ func TestRulesRead(t *testing.T) {
 	f.devices = [2]uint32{}
 	if got, want := state(t, m), (platform.Audio{Volume: 100}); got != want {
 		t.Errorf("no devices: got %+v, want %+v", got, want)
+	}
+}
+
+// HasVolume says that there is an output whose volume can be set.
+func TestRulesHasVolume(t *testing.T) {
+	vol := key{speaker, output, volume}
+	for _, c := range []struct {
+		name   string
+		change func(*fake)
+		want   bool
+	}{
+		{"a device with a control", func(*fake) {}, true},
+		{"muted", func(f *fake) { f.values[key{speaker, output, mute}] = 1 }, true},
+		{"volume 0", func(f *fake) { f.values[vol] = 0 }, true},
+		{"no mute", func(f *fake) { delete(f.values, key{speaker, output, mute}) }, true},
+		{"no device", func(f *fake) { f.devices[output] = 0 }, false},
+		{"no control", func(f *fake) { delete(f.values, vol) }, false},
+		{"a control that cannot be set", func(f *fake) { f.readOnly[vol] = true }, false},
+	} {
+		f := newFake()
+		c.change(f)
+		if got := state(t, newMixer(f)); got.HasVolume != c.want {
+			t.Errorf("%s: HasVolume %v, want %v (%+v)", c.name, got.HasVolume, c.want, got)
+		}
+		if len(f.writes) != 0 {
+			t.Errorf("%s: reading wrote %v", c.name, f.writes)
+		}
 	}
 }
 

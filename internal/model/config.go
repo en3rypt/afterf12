@@ -2,12 +2,13 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 4
+	ConfigVersion = 5
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
 	MaxSteps      = 30
 	SlotsPerPage  = 24
+	MaxSpan       = 2 // the widest and the highest a key can be, in cells
 )
 
 // How long a permission prompt is held for the phone.
@@ -61,6 +62,10 @@ const (
 	ActClaudePrompt    = "claude.prompt"
 	ActInputKeys       = "input.keys"
 	ActInputText       = "input.text"
+	ActSliderVolume    = "slider.volume"
+	ActWidgetSessions  = "widget.sessions"
+	ActWidgetGit       = "widget.git"
+	ActWidgetClock     = "widget.clock"
 )
 
 // System operations.
@@ -186,7 +191,9 @@ type Page struct {
 // Key is one configured key.
 type Key struct {
 	ID     string `json:"id"`
-	Slot   int    `json:"slot"`
+	Slot   int    `json:"slot"` // the top left cell
+	W      int    `json:"w"`    // cells wide, 1 or 2
+	H      int    `json:"h"`    // cells high, 1 or 2
 	Label  string `json:"label"`
 	Icon   Icon   `json:"icon"`
 	Hold   bool   `json:"hold"`
