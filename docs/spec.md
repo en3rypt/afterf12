@@ -7524,7 +7524,7 @@ func (w *Watcher) Status() model.GitStatus
 
 | Risk | Closed or accepted |
 |---|---|
-| Repository settings or hooks start a program (`core.fsmonitor`, filters, hooks, pager) | **Closed.** The sandbox lets only the Git program itself run. The two `-c` options and the empty attribute source also keep Git from trying |
+| Repository settings or hooks start a program (`core.fsmonitor`, filters, hooks, pager) | **Closed.** The sandbox lets only the Git program itself run. It passes the sandbox on to anything it starts. The options for fsmonitor, hooks and LFS also keep Git from trying. A repository can make Git start Git again. That one can do nothing more than the first |
 | An agent in its own sandbox writes such a setting so that we run it outside | **Closed** by the same rule. This is the reason for the sandbox |
 | Git writes or locks something and disturbs the agent | **Closed.** No writing at all, and no optional locks |
 | Git contacts a server (missing objects, credentials) | **Closed.** No network |
@@ -7541,7 +7541,7 @@ Rules 1–55 are unchanged. Rule 38's table gets the two requests above. Rule 48
 | Rule | Statement | Test |
 |---|---|---|
 | **56** | Git runs only for folders of listed sessions, only while a phone is connected and the setting is on, and within the limits of 48.2 | `TestRule56`, `internal/repo`, with a stand-in |
-| **57** | Nothing in a repository can start a program, write a file or use the network through us. Without the sandbox, Git isn't run | `TestRule57`, `internal/repo`: the real Git on a repository in a temporary folder with a filter (in `.gitattributes` and in `info/attributes`), an fsmonitor program, a hook and a pager, each of which would leave a file |
+| **57** | Nothing in a repository can start a program other than Git itself, write a file or use the network through us. A Git started that way stays in the same sandbox. Without the sandbox, Git isn't run | `TestRule57`, `internal/repo`: the real Git on a repository in a temporary folder with a filter (in `.gitattributes` and in `info/attributes`), an fsmonitor program, a hook and a pager, each of which would leave a file |
 | **58** | Reading the status changes nothing in the repository | `TestRule58`, same place: every file's bytes and time before and after, also with a touched file and a lock present |
 | **59** | GitHub is asked only with the switch on, with exactly the command and environment of 48.3, and never more often than stated there | `TestRule59`, `internal/repo`, with a stand-in for `gh` |
 | **60** | Titles and names of checks leave the Mac only in answer to a phone with `read`, over an encrypted connection. They are never in the stream | `TestRule60`, `internal/httpd` |
@@ -8763,3 +8763,512 @@ What the Q2 coder did was right.
 | 1 | Compare with `git status`. A staged rename counts as two; a new folder counts once |
 | 3 | Also with a command such as `go test -run 'A\|B'`. A command that ends in `\| tail` shows no result: its exit code is that of `tail` |
 | 5 | Let Claude commit and push in one command: the pull request follows within about 15 seconds. If the push itself takes longer, it can take up to 10 minutes |
+
+---
+
+## 53. Follow-ups 29
+
+### 53.1 Rulings
+
+| # | Ruling |
+|---|---|
+| 1 | Accepted: `notfound` |
+| 2 | Accepted. Two checks at a place where an address is opened are right |
+| 3 | Accepted, also for `-fake` |
+| 4 | Accepted. Q7 must then do it for real: watcher, stream and `/api/repo` in one test, with a phone with `read` and one without |
+| 5 | Accepted, and right. My table forgot `$'…'` |
+| 6 | Accepted. `make test -nk` shows "passed" for a run that tested nothing. Rare, and only a label |
+| 7 | Accepted. The pull request then follows within 10 minutes |
+| 8 | Accepted, all as intended |
+| 9 | The block is right. "Before everything else" meant before the `-c` options and the command |
+| 10 | Right, that was meant |
+| 11 | Accepted |
+| 12 | **Enough; no code change, only words** (below) |
+| 13 | Accepted. The table of 52.1 already says so. Not tested stays noted |
+| 14 | Noted, no consequence |
+| 15 | Accepted, and right |
+
+### 53.2 Git as its own filter (12)
+
+What the coder found is what the profile says: Git may start Git. It is harmless for these reasons:
+- The second Git is in the same sandbox: no writing, no network, no other program.
+- A filter of one word can't carry arguments. With arguments Git needs a shell, and the shell is refused.
+- Its output goes back to the first Git only, which uses it to compare a file.
+- The limit of 5 s ends both.
+
+**Rule 57** now reads: "Nothing in a repository can start a program other than Git itself, write a file or use the network through us. A Git started that way stays in the same sandbox. Without the sandbox, Git isn't run."
+
+**48.7, first row,** as in 52.1, with this at its end: "A repository can make Git start Git again. That one can do nothing more than the first."
+
+No task. The coordinator changes both texts. The statement in the comment of `TestRule57` follows when that file is next touched.
+
+---
+
+## 54. Alerts in the open page; switching on agent state
+
+Item 4 of 45.2. Nothing here is built yet.
+
+### 54.1 Decisions in short
+
+| Decision | Why |
+|---|---|
+| **Everything happens on the phone.** The Mac isn't changed: no setting, no new request, configuration version stays 5 | The stream already carries every status |
+| **Each phone chooses for itself,** in the sheet behind the profile name, next to "Vibration" | The phone on the desk may ring and switch, the one in the pocket not |
+| **Alerts for:** needs you, error, done. Done only after at least 30 s of work | Short turns are watched at the computer anyway. More would be noise |
+| **The message is one line at the right of the top strip.** It stays until you have seen it. No pop-up, no cards | A message that vanishes after some seconds is missed by whoever looks up later |
+| **Vibration on, sound off, switching off** at first | Vibration is on today. Sound disturbs others |
+| **Switching goes to the sessions page, never into a request** | A screen that opens by itself could take a tap meant for something else |
+| **It comes back by itself** | Otherwise every request would leave the deck on the wrong page |
+| Code in `web/extra/alerts.js`, loaded once the deck is up | The first load has 1,644 bytes left for seven items |
+
+45.4 planned no extra file for this item. That changes to one.
+
+### 54.2 What alerts, and when
+
+**Moments,** from the change of a session's status:
+
+| Moment | Condition | Vibration | Sound | Line in the strip |
+|---|---|---|---|---|
+| **Needs you,** answered on this phone | A new approval or question, phone has `approve` | `call`, as today | `call` | None. The orange strip "1 waiting for you" shows it, as today |
+| **Needs you,** otherwise | `approval` or `question` on a phone without `approve`; `waiting` on any phone | `call` | `call` | "At computer: API refactor" |
+| **Error** | → `failed` | `fail`, as today for keys | `fail` | "Error: API refactor" |
+| **Done** | → `done`, at least 30 s after the session began to work, and "Alert when done" is on | `done` (new: 40 ms) | `done` | "Done: API refactor" |
+
+- **Began to work:** the last change from `idle`, `done` or `failed` to any other status. A session already at work when the page is opened counts as long.
+- **Done and Error wait 1.5 s.** The status must still be the same then. All that end in this time make one alert, the most serious.
+- **No alert** when `approval` or `question` becomes `waiting`: you know about that one. Only the line appears.
+- **No alert** for a session whose own sheet is open.
+
+**The line in the strip**
+
+| | |
+|---|---|
+| Place | Right side, where "Full screen" is otherwise. "Reconnecting" and "Can't reach …" come first, then this line, then "Full screen" |
+| While something waits for you | The strip is orange as today; its right side shows the profile |
+| One session | "Needs approval: ", "Question: ", "At computer: ", "Error: " or "Done: ", then the name of the session |
+| Several | "1 waiting, 1 failed, 3 done", parts with 0 left out |
+| Colour | Orange if one needs you, else red with an error, else the normal text colour |
+| Too long | Cut with "…" at the end; the word at the start always shows. At most 60 % of the width |
+| Tap | One: its sheet opens. Several: the sessions page; without one in this profile, the sheet of the most serious |
+| Ends | With the tap, or when the status changes: a new prompt, someone looked at it on another phone, or 30 minutes after "done" |
+
+Names of sessions are already on every phone's tiles, so nothing private is added. The line never shows a title, a branch or a prompt.
+
+**Situations**
+
+| Situation | Behaviour |
+|---|---|
+| Page just opened | What is there is the start. No alert |
+| Page was hidden or the phone locked | No alert at that time. On return: what ended meanwhile is in the line, without vibration or sound. A waiting request opens at once, as today |
+| Connection lost with the page visible | What changed meanwhile alerts after reconnecting |
+| Several phones | Each alerts by its own choices. An answer or a look on one ends the line on all |
+| View-only phone | Alerts and line, as in the table |
+| Plain Wi-Fi | Everything works. Vibration and sound need no encrypted connection |
+| Keep-awake video | Not affected. It has no sound track and stays muted |
+| iPhone | No vibration, because Safari has none. Sound is the only signal there |
+
+**Sound:** short tones made by the browser, no files.
+
+| Kind | Tones |
+|---|---|
+| `call` | 660 Hz, then 880 Hz |
+| `done` | 784 Hz |
+| `fail` | 440 Hz, then 330 Hz |
+
+Browsers allow sound only after a tap on the page. After opening the deck, the first tap anywhere allows it. An alert before that is silent.
+
+### 54.3 Going to the sessions page
+
+Only with "Go to sessions when needed" on.
+
+1. A session starts to need you: `approval`, `question` or `waiting`, coming from any other status.
+2. The deck goes to the sessions page of the shown profile, to the part with that session. If the profile has none, or it is already shown, nothing happens.
+3. It goes only when the deck is **calm**: no finger down, no sheet or screen open, and no touch in the last 2 s. It waits for that for up to 10 s, then gives up. The strip and the tile still show the request.
+4. It returns to the page from before, when all sessions that called have not needed you for 10 s, and the deck is calm again.
+5. If you change the page yourself, or the profile changes, it doesn't return. Leaving the sessions page during a request is respected: only a **new** one goes there again.
+
+**After each such change, keys don't react for 0.4 s.** So a tap on its way can't press a key that has just appeared.
+
+A reload opens the page you chose yourself; pages reached this way are not remembered. The profile never changes.
+
+### 54.4 The sheet
+
+The rows below the profiles, in this order, each with "On" or "Off" at its right like "Vibration" today:
+
+| Row | At first | Stored as |
+|---|---|---|
+| "Vibration", only where the phone can | On | `deck.buzz` (as today) |
+| "Sound". Switching it on plays the `call` tones | Off | `deck.sound` |
+| "Alert when done" | On | `deck.done` |
+| "Go to sessions when needed", only if any profile has a sessions page | Off | `deck.visit` |
+
+Below them the dim line: "Alerts work while the deck is open."
+
+### 54.5 Code
+
+**`web/phone/feel.js`:** `PATTERNS` gets `done: 40`. `buzzOn` and `toggleBuzz` are replaced by:
+```js
+// A choice of this phone, kept in its storage.
+const choice = (key, first) => {
+  const on = () => (store.get(key) ?? (first ? '1' : '0')) === '1';
+  return { on, toggle: () => store.set(key, on() ? '0' : '1') };
+};
+export const choices = {
+  buzz: choice('deck.buzz', true),
+  sound: choice('deck.sound', false),
+  done: choice('deck.done', true),
+  visit: choice('deck.visit', false),
+};
+```
+
+**`web/extra/alerts.js`,** complete:
+```js
+// Alerts in the open page: the line in the strip, sound, and going to the
+// sessions page. It reads the status of sessions and sends nothing.
+
+import { buzz, choices } from '/s/phone/feel.js';
+
+const LONG = 30000; // ms a session must have worked for its end to alert
+const SETTLE = 1500; // ms an end must last; those within it are told together
+const CALM = 2000; // ms without a touch before the page may change
+const PATIENCE = 10000; // ms in which it may still change for a request
+const LINGER = 10000; // ms without a request before it changes back
+const NEEDS = ['approval', 'question', 'waiting'];
+const RESTING = ['idle', 'done', 'failed'];
+const WORDS = {
+  approval: 'Needs approval', question: 'Question', waiting: 'At computer', failed: 'Error', done: 'Done',
+};
+// kind: tones, as frequency and start in seconds
+const NOTES = {
+  call: [[660, 0], [880, 0.14]],
+  done: [[784, 0]],
+  fail: [[440, 0], [330, 0.16]],
+};
+
+let audio = null;
+let unlocked = false;
+let pauseTimer = 0;
+
+// Wakes the sound output and lets it sleep again soon.
+async function wake() {
+  audio ??= new AudioContext();
+  clearTimeout(pauseTimer);
+  await audio.resume();
+  pauseTimer = setTimeout(() => audio.suspend(), 1500);
+}
+
+async function play(kind) {
+  if (!choices.sound.on()) return;
+  const asked = Date.now();
+  try { await wake(); } catch { return; }
+  if (Date.now() - asked > 1000) return; // allowed too late, by a later tap
+  for (const [frequency, start] of NOTES[kind]) {
+    const at = audio.currentTime + start;
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    tone.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.25, at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+    tone.connect(gain).connect(audio.destination);
+    tone.start(at);
+    tone.stop(at + 0.24);
+  }
+}
+
+// Some browsers let a page make sound only once a tap has started it.
+addEventListener('pointerup', () => {
+  if (unlocked || !choices.sound.on()) return;
+  unlocked = true;
+  wake().catch(() => { unlocked = false; });
+}, true);
+
+export function createAlerts({ can, deck, openSession, isOpen, changed }) {
+  let seen = null; // session ID → {status, since}; since: when its work began, or null
+  let list = [];
+  const news = new Map(); // session ID → the status it is in the line for
+  const ending = new Set(); // sessions that have just ended
+  let endTimer = 0;
+  let trip = null; // {ids, until}; once on the sessions page {ids, from, at, free}
+  let tripTimer = 0;
+
+  const statusOf = (id) => seen.get(id)?.status;
+  const needy = (id) => NEEDS.includes(statusOf(id));
+
+  function signal(kind) {
+    buzz(kind);
+    play(kind);
+  }
+
+  function settle() {
+    endTimer = 0;
+    const ended = [...ending].filter((id) => ['done', 'failed'].includes(statusOf(id)) && !isOpen(id));
+    ending.clear();
+    if (!ended.length) return;
+    for (const id of ended) news.set(id, statusOf(id));
+    signal(ended.some((id) => statusOf(id) === 'failed') ? 'fail' : 'done');
+    changed();
+  }
+
+  // One step of going to the sessions page and back.
+  function step() {
+    tripTimer = 0;
+    const now = Date.now();
+    trip.ids = trip.ids.filter(needy);
+    if (trip.from) {
+      if (deck.spot() !== trip.at) trip = null; // the user has moved on
+      else if (trip.ids.length) trip.free = 0;
+      else if (!trip.free) trip.free = now;
+      else if (now - trip.free >= LINGER && deck.calm(CALM)) {
+        deck.goTo(trip.from);
+        trip = null;
+      }
+    } else if (!trip.ids.length || now > trip.until) {
+      trip = null;
+    } else if (deck.calm(CALM)) {
+      const from = deck.spot();
+      const at = deck.sessionsSpot(list.find((s) => s.id === trip.ids[0]).slot);
+      trip = at && at !== from && deck.goTo(at) ? { ids: trip.ids, from, at, free: 0 } : null;
+    }
+    if (trip) tripTimer = setTimeout(step, 500);
+  }
+
+  function visit(id) {
+    if (!choices.visit.on()) return;
+    trip ??= { ids: [] };
+    trip.ids.push(id);
+    trip.until = Date.now() + PATIENCE;
+    tripTimer ||= setTimeout(step); // after the deck has drawn this state
+  }
+
+  // Takes in the sessions of a state. quiet: the page was hidden meanwhile.
+  function update(sessions, quiet) {
+    const first = !seen;
+    const before = seen ?? new Map();
+    const now = Date.now();
+    let loud = false;
+    seen = new Map();
+    list = sessions;
+    for (const { id, status } of sessions) {
+      const was = before.get(id);
+      const prior = was?.status ?? 'idle';
+      const since = RESTING.includes(status) ? null : was?.since ?? (first ? -Infinity : now);
+      seen.set(id, { status, since });
+      if (first || prior === status) continue;
+      if (NEEDS.includes(status)) {
+        const fresh = !NEEDS.includes(prior);
+        // What this phone can answer has the orange strip and its own signal.
+        if (status === 'waiting' || !can('approve')) {
+          news.set(id, status);
+          loud ||= fresh;
+        }
+        if (fresh && !quiet) visit(id);
+      } else if (status === 'failed' || (status === 'done' && choices.done.on()
+        && was && was.since !== null && now - was.since >= LONG)) {
+        if (quiet) news.set(id, status);
+        else ending.add(id);
+      }
+    }
+    for (const [id, status] of news) if (statusOf(id) !== status) news.delete(id);
+    if (loud && !quiet) signal('call');
+    if (ending.size) endTimer ||= setTimeout(settle, SETTLE);
+  }
+
+  // The line for the strip, or null.
+  function line() {
+    if (!news.size) return null;
+    const ids = [...news.keys()];
+    const failed = (id) => news.get(id) === 'failed';
+    const top = ids.find(needy) ?? ids.find(failed) ?? ids[0];
+    const { name, slot } = list.find((s) => s.id === top);
+    const counts = [
+      [ids.filter(needy).length, 'waiting'],
+      [ids.filter(failed).length, 'failed'],
+      [ids.filter((id) => news.get(id) === 'done').length, 'done'],
+    ];
+    return {
+      text: ids.length === 1 ? `${WORDS[news.get(top)]}: ${name}`
+        : counts.filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(', '),
+      tone: (needy(top) && 'call') || (failed(top) && 'bad') || 'news',
+      open() {
+        news.clear();
+        changed();
+        if (ids.length === 1 || !deck.goTo(deck.sessionsSpot(slot))) openSession(top);
+      },
+    };
+  }
+
+  return { update, line, signal };
+}
+```
+
+**`web/phone/deck.js`**
+- State: `let touched = -Infinity; let deaf = 0;`. `release` sets `touched = performance.now()`.
+- `enabled` in `makeKey` gets `&& performance.now() >= deaf`.
+- New, and returned next to `update` and `showPage`:
+```js
+  // For changes of the page that no finger asked for.
+  const nameOf = (page) => `${profile.id} ${page.id} ${page.n}`;
+  const spot = () => (profile ? nameOf(pages[index]) : '');
+  const calm = (ms) => !held && !document.getElementById('layers').childElementCount
+    && performance.now() - touched >= ms;
+  function sessionsSpot(slot) {
+    const page = pages.find((p) => p.sessions && p.n === Math.floor(slot / 24));
+    return page ? nameOf(page) : '';
+  }
+  function goTo(want) {
+    const i = pages.findIndex((p) => nameOf(p) === want);
+    if (i < 0) return false;
+    go(i); // not remembered: a reload opens the page the user chose
+    deaf = performance.now() + 400;
+    return true;
+  }
+```
+- `side` gets a child `el('span', { 'aria-live': 'polite' })`; its text goes there.
+- `paintStrip`: after the two lines for a lost connection comes `else if (data.news) label = data.news.text;`. `data-tone`: `null` while `alert`; else `bad` when lost; else `data.news.tone` if the news is what is shown; else `null`.
+- The tap on `side`: after the line for `trying` comes `else if (data.news) data.news.open();`.
+
+**`web/phone/app.js`**
+- `refresh` becomes `() => { data.news = alerts?.line() ?? null; deck.update(data); }`.
+- New state: `alerts = null`, `asking = false`, `away = false`. On link `off`, `away = true`. On any link but `on`, `asking = false`.
+- In `onEvent` for `state`, **before** `refresh()`:
+```js
+    if (name === 'state') {
+      alerts?.update(value.sessions, away);
+      away = false;
+      bringAlerts();
+    }
+```
+```js
+  // The alerts come once the deck is up; without them only new approvals buzz.
+  function bringAlerts() {
+    if (alerts || asking) return;
+    asking = true;
+    import('/s/extra/alerts.js').then(({ createAlerts }) => {
+      alerts = createAlerts({
+        can, deck, openSession, isOpen: (id) => session?.id === id, changed: refresh,
+      });
+      alerts.update(data.state.sessions, true);
+    }, () => {});
+  }
+```
+- `arrived`: `buzz('call')` becomes `(alerts?.signal ?? buzz)('call')`.
+- The profile sheet gets `switches` instead of `vibration`: an array of `[label, on, toggle]` as in 54.4, entries that don't apply left out. The toggle of "Sound" calls `choices.sound.toggle()` and then, if it is now on, `alerts?.signal('call')`.
+
+**`web/extra/sheets.js`:** `mountProfiles` draws one row for each entry of `switches`, in the way it draws "Vibration" now, then the dim line of 54.4 as `p.note`.
+
+**`web/phone/app.css`:** `.strip-main span` becomes `.strip button span`. Added:
+```css
+.strip-side { min-width: 0; max-width: 60%; }
+.strip-side[data-tone="news"] { color: var(--text); }
+.strip-side[data-tone="call"] { color: var(--accent); }
+```
+
+If this code doesn't do what 54.2 and 54.3 say, the coder stops and reports.
+
+### 54.6 Rules
+
+Rules 1–67 are unchanged. Rule 52 gets one pair: Glass, text and accent on the bare wall. Calculated: accent at least 4.8:1 (Paper), text at least 10.3:1.
+
+| Rule | Statement | Test (package `web`) |
+|---|---|---|
+| **68** | Alerts send nothing and contact nothing, and use only a session's ID, name, slot and status | `TestRule68`: `alerts.js` imports only `feel.js`. It contains no `fetch`, `XMLHttpRequest`, `sendBeacon`, `Notification`, `serviceWorker`, `/api/`, and no `.repo`, `.test`, `.note`, `.project` |
+| **69** | The page never changes by itself under a finger, with a sheet or screen open, or within 2 s of a touch. After a change, keys are deaf for 0.4 s | `TestRule69`: `goTo` is named only in `deck.js` and `alerts.js`; `goTo` sets `deaf`, and `enabled` checks it. The behaviour: Chrome checks and hand check |
+| **70** | Sound and going to the sessions page are off until switched on, on that phone | `TestRule70`: the four lines of `choices`, exactly |
+
+### 54.7 Sizes
+
+| | Line | Estimate |
+|---|---|---|
+| Binary | + 1 step (45.4 allowed 2) | 0 to 1 |
+| First load, download | + 350, as in 45.4 | about 280 |
+| `alerts.js` | 2,300 to download | about 1,900 |
+
+**First load:** 31,124 now, so 1,644 are left. Item 3 takes 500, this item 350, items 5 to 10 may take 600. That leaves 194. **On demand:** about 16,850 of 32,768 when all items are built.
+
+A task that passes its line stops and reports.
+
+### 54.8 Tasks
+
+| Task | Owns | Needs | Beside section 51 |
+|---|---|---|---|
+| **W1** Mock | `cmd/mockdeck/*` | R1 | Beside R2, R3, R4 |
+| **W2** Phone | `web/phone/{app,deck,feel}.js`, `web/phone/app.css`, `web/extra/{alerts,sheets}.js`, `web/web_test.go` | R2, W1 | Beside R3 and R4 |
+
+No task for the Mac's program. The existing end-to-end tests must stay green unchanged.
+
+**W1:** flag `-story`. After the first stream opens, by session ID of the test data:
+
+| Second | Change |
+|---|---|
+| 0 | `s_2` idle, so that nothing waits |
+| 8 | `s_3` done |
+| 14 | `s_7` failed |
+| 20 and 20.5 | `s_0` done, `s_1` done |
+| 28 and 32 | `s_6` busy, then done (4 s of work) |
+| 36, 40, 50 | `s_5` busy, waiting, busy |
+| 66 | A tool approval, as with the existing trigger 1 |
+| 120 | Back to the start, and again |
+
+Tests of the mock run the table with a shortened unit of time.
+
+**W2, checks in Chrome** at 360×740 and 740×360 against `-story`, with touch emulation. `navigator.vibrate` is replaced by a function that notes its calls, and `AudioContext.prototype.createOscillator` by one that counts.
+
+*Alerts*
+- One alert each at 8, 14 and 20 s (together, "2 done" added to the line), none at 32 s, one at 40 s, one at 66 s (not two).
+- "Alert when done" off: nothing at 8 and 20 s, still at 14 s.
+- `-may view`: the approval at 66 s alerts once and shows "Needs approval: …"; the strip isn't orange.
+- Page hidden from 5 to 25 s: no alert, on return the line shows the counts.
+- Line with one and with several sessions; tap; a name of 60 characters; "Reconnecting" has priority; "Full screen" comes back afterwards.
+- `alerts.js` blocked: the deck works, new approvals still vibrate; after a reconnect with the file back, alerts work.
+- Without a tap since loading and with sound on: no error in the console, and no late tone after the first tap.
+
+*Switching*
+- On: goes at 40 s, back at about 60 s. Off: never.
+- A finger held down from 39 to 45 s: goes about 2 s after release. A sheet open from 39 to 55 s: never goes.
+- Page changed by hand at 45 s: doesn't return.
+- A tap 200 ms after a change does nothing; one after 500 ms works.
+- Reload at 45 s: opens the user's page.
+- A profile without a sessions page: nothing.
+
+**Acceptance by the coordinator:** `make check && make e2e && make app`, the measured sizes, and screenshots at 360×740: the line with "Done", "Error" and "At computer", in the four styles with Graphite and Paper; three counts with a long profile name; the sheet with all rows; one sideways. Look for: orange only where something needs the user, no text on another, the strip calm with nothing to say.
+
+**All agents:** the standing rules of 43.10 with the wording of 52.5.
+
+### 54.9 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Tap the profile name | Four rows with "On" or "Off" |
+| 2 | Switch "Sound" on | Two short tones. **Note whether they are loud enough, too loud or unpleasant** |
+| 3 | Give Claude a task of a minute, phone on a page of keys | At the end a vibration, a tone, and "Done: …" at the top right. A tap opens the session |
+| 4 | Give it one of a few seconds | Nothing |
+| 5 | Play music on the phone, then let a session end | **Note whether the music stops or gets quieter** |
+| 6 | Switch the phone to silent | **Note whether tones and vibration still come** |
+| 7 | Switch "Go to sessions when needed" on, stay on a page of keys, let Claude ask for something | The sessions page comes. After your answer, about 10 s later, your page is back |
+| 8 | The same while your finger rests on a key | Nothing moves until you let go |
+| 9 | Use it for half a day | **Does the switching help or annoy? Is 30 s for "done" right?** |
+| 10 | Lock the phone while Claude works, unlock later | No old alarms, but the line says what ended |
+
+### 54.10 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| Alerts with the phone locked | Item 9. An open page can't do it |
+| System notifications while the page is open | They need a service worker and an encrypted connection, and show nothing the page doesn't |
+| Opening a request by itself | It could take a tap meant for something else. One tap on the strip opens it |
+| Switching to another profile | Two things that switch profiles, the front app and an agent, would fight |
+| Rules of the user's own ("when X, show page Y") | An editor of rules for one useful case |
+| Alerts for macros | You started them yourself, and their key shows the result |
+| Choice of tones, volume, quiet hours | Three switches cover it. The phone has its own volume |
+| Notifications on the Mac | Claude Code and Codex have their own |
+| A switch on the Mac for all phones | See 54.1 |
+
+### 54.11 What was checked
+
+- **In the code:** how each status comes about; that Claude's hook reports only permission prompts and dialogs as a notification, so an idle session doesn't become "waiting"; that approvals reach only phones with `approve`; that opening a session's sheet acknowledges "done" for all phones; that a page is remembered only by a swipe or a key.
+- **By calculation:** the two new contrast pairs.
+- **From documentation** (research notes): vibration and sound need an earlier tap; iPhones have no vibration; both work without an encrypted connection.
+- **Not run:** the code above. I could only read here.
+- **Open until a real phone shows it:** whether the tones interrupt music; what silent mode does to them; whether sound still works on an iPhone after it was paused between two tones. If it doesn't, the fix is to leave out `audio.suspend()`, which costs some battery.
+- **A guess, not measured:** 30 s, 2 s and 10 s. The hand check asks about them.
