@@ -198,7 +198,7 @@ func (d *deck) addPage(t *testing.T, keys []map[string]any, macros []map[string]
 
 func key(id string, slot int, hold bool, action map[string]any) map[string]any {
 	return map[string]any{
-		"id": id, "slot": slot, "label": id, "icon": map[string]any{"type": "auto"}, "hold": hold, "action": action,
+		"id": id, "slot": slot, "w": 1, "h": 1, "label": id, "icon": map[string]any{"type": "auto"}, "hold": hold, "action": action,
 	}
 }
 
