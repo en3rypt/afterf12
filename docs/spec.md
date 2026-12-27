@@ -16402,3 +16402,48 @@ The coders decide nothing. As in 61.5, misses go into the report. **Stop only if
 - **`data-note`** is used once more in the editor's file view, on another element; the new rules ask for `.key`.
 - **Not checked:** none of the code of this section has run. That "⌘⇧F1" needs about 75 % is estimated from the measured pictures. Which signs Android's fonts hold isn't known.
 - I sent no key, asked for no permission, changed no file, started no agent and contacted no service.
+
+---
+
+## 94. Acceptance of item 10: keyboard shortcuts, stored text and media keys
+
+Added by the coordinator, not the planner.
+
+**No key was ever sent, and nothing ever asked for the permission.** No agent, coder, test or command called the sending functions outside a test program, where the last function before macOS refuses; none called `CGRequestPostEventAccess`, opened System Settings or changed a privacy setting. The program was started only with `-fake`, by tests. So nothing of this item has been tried for real: not whether macOS gives the permission on this Mac, not a single key reaching an app, not a media key, not the signs on a real phone. That is the hand check of 75.11, which begins with T1.
+
+**Acceptance**, in a `git archive` copy of commit `cc9d4f7`, 28 December 2026, as 75.10, 92.6 and 93.7 ask.
+
+| Check | Result |
+|---|---|
+| `make check` | exit 0, 33 packages and the packed test ok |
+| `make e2e`, three times | ok each time (105 to 106 s) |
+| `make app` | exit 0; `codesign --verify --deep --strict` accepts the bundle; its requirement is a checksum (signed ad hoc, as before) |
+| Binary | **10,083,266 bytes** of 10,485,760. The line of item 10 (83.2) is 10,176,434: 93,168 under. 402,494 are left to the limit |
+| First load | 26,962 bytes to download (line 27,120, limit 32,768); 73,030 of source of 83,968 |
+| On-demand files | `push.js` 2,463 (line 2,480), `widgets.js` 6,933, `widgets.css` 2,381, `approval.js` 4,883; 33,083 together of 40,960 |
+| The editor's files | 283,451 bytes of source |
+
+Rules 100 to 105 each have their numbered test (`internal/httpd` for 100; `internal/actions` and `internal/httpd` for 101; `internal/osx/input` for 102, 103 and 105; `cmd/deck` for 104). Rules 38, 79, 89, 90 and 92 know the new kinds. The recording of rule 48 is unchanged by this item.
+
+**What I read and looked at:**
+- **The guard, in the code:** `post` and `Ask` in `internal/osx/input/input_darwin.go` begin with `if testing.Testing() { panic(…) }`. `CGEventPost(` and `CGRequestPostEventAccess(` stand only in `input_darwin.m`. `input.Ask` is named only in `internal/native`, and `AskInput()` is called only in `internal/httpd/input.go`, the route behind the editor's button.
+- **The editor** (`/private/tmp/claude-502/s/858612263311/scratchpad/AB3/shots/`): the part "Keyboard" in the state "asked"; the panel of a text key with its dim sentence, "Press Return at the end", "Only in" and "Hold to run".
+- **The phone** (`/private/tmp/claude-502/s/858612263311/scratchpad/AB3/shots/phone-sheet-usable.png`, `/private/tmp/claude-502/s/858612263311/scratchpad/O3c/shots/sheet-mac.png`): the new keys in the four styles; "Not allowed on this Mac" on keys of the four sizes at 360×740, 740×360 and 480×360, whole everywhere.
+
+**Checks that the coders ran and I did not repeat:** the six states of "Keyboard" with the count of requests (nothing but the button asks); the sixteen combinations of modifiers and all named keys; the editor and the Mac deciding alike on a shortcut's picture in 656 combinations; every refusal's text on keys of four sizes in eleven views and two fonts (9,504 measurements); `TestInput` ten times and broken in four ways; `TestRule86`, `TestPush` and the broker's order as recorded in sections 82, 89 and 90.
+
+The copies for the user's hand check (75.11 with the rows of 93.7) are `bin/deck-keys` and the same build as an app, `build/Sidekey-keys.app`. Only the app can get the permission (75.2). Its configuration is version 11.
+
+**With this, all ten items of 45.2 are built and accepted.**
+
+**Decided by the coordinator, for the planner to confirm or correct** (O3c): the two rules of `web/extra/widgets.css` for labels on large keys got `:not([data-note])` (`.key[data-h="2"]:not([data-note]) .label` and the 2×2 rule), since they beat the new rule of 93.5 and cut "Needs an encrypted connection" on a 2×2 key on phones 360 wide. With it every listed text is whole on all four sizes in all eleven views.
+
+**Notes not ruled on.**
+
+O3c: 1. "This holds for every key" is true of ordinary keys; script keys and the slider don't use `data-note` and show refusals their own way, unchanged. 2. An app's name of 30 characters in one word is broken across lines rather than cut at its end (the existing `overflow-wrap: anywhere` on taller keys), now also on 2×2. 3. A new state within the 3 s keeps `data-note` while the message shows; an early tap on a hold key and a press that goes through remove it at once. 4. If a key is held again while its message is up, it shows "Holding" without the picture.
+
+AB3b: 5. "⌘⇧F1" needs 82.4 % of the key at 360×740 (93.2 estimated about 75 %) and 92.3 % at 480×360; both are within their lines. Among the named keys and lower-case ASCII characters the widest allowed picture is 79.7 % in the system font and 87.8 % in Arial; other characters weren't measured. 6. `shortcutSigns` stays exported in `typing.js`, though only `shortcutPicture` uses it. 7. The text of the gate's check must stay within the store's 2,000 characters, so "200 lines" were 1,691 characters.
+
+AB2c: none.
+
+**Never verified anywhere, for the whole backlog:** anything on a real phone; a real Claude or Codex session; a real `gh`; a real iTerm; Tailscale; a real status line or session file; a real push service; the Accessibility permission and a sent key; Windows.
