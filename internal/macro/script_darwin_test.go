@@ -59,9 +59,9 @@ func TestRule86(t *testing.T) {
 		{"exits with 0 when asked", `trap 'exit 0' TERM; sleep 60 & echo $! > a; wait`, short, true, false, short, real},
 		{"prints for ever", `echo $$ > a; while :; do echo x; sleep 0.05; done`, short, true, false, short, real},
 		// The real limit: the flood ends these, not the time.
-		{"floods", `echo $$ > a; yes & echo $! > b; wait`, real, false, true, 0, 25 * time.Second},
-		{"floods the errors", `yes >&2 & echo $! > a; wait`, real, false, true, 0, 25 * time.Second},
-		{"floods and ignores the request", `trap '' TERM; (trap '' TERM; exec yes) & echo $! > a; wait`,
+		{"floods", `echo $$ > a; sh -c 'echo $$ > b; exec yes' & wait`, real, false, true, 0, 25 * time.Second},
+		{"floods the errors", `sh -c 'echo $$ > a; exec yes >&2' & wait`, real, false, true, 0, 25 * time.Second},
+		{"floods and ignores the request", `trap '' TERM; sh -c 'trap "" TERM; echo $$ > a; exec yes' & wait`,
 			real, false, true, killAfter, 25 * time.Second},
 		{"floods with its own words", `echo $$ > a; while :; do printf '%01000d\n' 1; done`,
 			real, false, true, 0, 25 * time.Second},

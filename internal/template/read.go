@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -62,7 +63,7 @@ func Read(text []byte) (model.TemplateParts, error) {
 	if err != nil {
 		return none, err
 	}
-	if d.hasHidden() {
+	if _, found := d.firstHidden(); found {
 		return none, errHidden
 	}
 	parts, err := d.parts()
@@ -223,11 +224,47 @@ func known(fields object, names map[string]bool) bool {
 	return true
 }
 
-// knownIcon reports whether an icon has no field that is not known. What is no
-// object is judged later.
+// knownIcon reports whether this program knows an icon: its fields, its type and
+// its symbol. An empty type or symbol and what is no object are judged later.
 func knownIcon(raw json.RawMessage) bool {
 	var fields object
-	return json.Unmarshal(raw, &fields) != nil || known(fields, iconNames)
+	if json.Unmarshal(raw, &fields) != nil {
+		return true
+	}
+	if !known(fields, iconNames) {
+		return false
+	}
+	kind, ok := str(fields["type"])
+	if !ok || kind == "" {
+		return true
+	}
+	if !knownIcons[kind] {
+		return false
+	}
+	symbol, ok := str(fields["value"])
+	return kind != model.IconSymbol || !ok || symbol == "" || slices.Contains(model.Symbols, symbol)
+}
+
+// knownOp reports whether the operation of a key or step is one that this program
+// knows, or none. What is no text is judged later.
+func knownOp(fields object) bool {
+	op, ok := str(fields["op"])
+	return !ok || op == "" || knownOps[op]
+}
+
+// decodable returns an object without its icon if that one is not known, so that
+// a field of a new form in it does not stand in the way.
+func decodable(it item) json.RawMessage {
+	if knownIcon(it.fields["icon"]) {
+		return it.raw
+	}
+	fields := maps.Clone(it.fields)
+	delete(fields, "icon")
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return it.raw
+	}
+	return raw
 }
 
 // decode reads an object whose names have been checked.
@@ -243,9 +280,17 @@ func decode(raw json.RawMessage, into any, place string) error {
 	return nil
 }
 
-// hasHidden reports whether anything that can run or be sent holds a hidden
-// character, also in a key that is left out.
-func (d *document) hasHidden() bool {
+// where names an item of a document: of the prompts or macros the one at i, or
+// of the keys the one at j on the page at i.
+type where struct {
+	list string // "apps" | "prompts" | "macros" | "keys"
+	i, j int
+}
+
+// firstHidden returns the first item in which something that can run or be sent
+// holds a hidden character, also in a key that is left out. The names of the
+// apps come last: each is also found where it is used.
+func (d *document) firstHidden() (where, bool) {
 	in := func(fields object, names ...string) bool {
 		return slices.ContainsFunc(names, func(name string) bool {
 			s, _ := str(fields[name])
@@ -260,39 +305,34 @@ func (d *document) hasHidden() bool {
 		kind, _ := str(icon["type"])
 		return kind == model.IconApp && in(icon, "value")
 	}
-	for id, name := range d.apps {
-		if hasHidden(id) || hasHidden(name) {
-			return true
-		}
-	}
-	for _, p := range d.prompts {
+	for i, p := range d.prompts {
 		if in(p.fields, "text") {
-			return true
+			return where{list: "prompts", i: i}, true
 		}
 	}
 	for i, m := range d.macros {
-		if appIcon(m.fields["icon"]) {
-			return true
-		}
-		for _, s := range d.macroSteps[i] {
-			if in(s.fields, "app", "path", "url", "script", "cwd", "text", "name", "prompt") {
-				return true
-			}
+		if appIcon(m.fields["icon"]) || slices.ContainsFunc(d.macroSteps[i], func(s item) bool {
+			return in(s.fields, "app", "path", "url", "script", "cwd", "text", "name", "prompt")
+		}) {
+			return where{list: "macros", i: i}, true
 		}
 	}
-	for _, p := range d.pages {
-		for _, k := range p.keys {
+	for i, p := range d.pages {
+		for j, k := range p.keys {
 			var action object
 			if json.Unmarshal(k.fields["action"], &action) == nil &&
-				in(action, "app", "url", "text", "name", "script", "prompt") {
-				return true
-			}
-			if appIcon(k.fields["icon"]) {
-				return true
+				in(action, "app", "url", "text", "name", "script", "prompt") ||
+				appIcon(k.fields["icon"]) {
+				return where{list: "keys", i: i, j: j}, true
 			}
 		}
 	}
-	return false
+	for id, name := range d.apps {
+		if hasHidden(id) || hasHidden(name) {
+			return where{list: "apps"}, true
+		}
+	}
+	return where{}, false
 }
 
 // newIDs checks the IDs of a list and returns a new one for each.
@@ -319,6 +359,7 @@ type reading struct {
 	used, needed                   map[string]bool   // new IDs of projects
 	apps                           map[string]string // of what is taken
 	leftOut                        int               // keys
+	symbols                        int               // icons of what is taken that are not known
 }
 
 func (d *document) parts() (model.TemplateParts, error) {
@@ -399,12 +440,18 @@ func (d *document) parts() (model.TemplateParts, error) {
 	case r.leftOut > 1:
 		parts.LeftOut = append(parts.LeftOut, fmt.Sprintf("%d keys need a newer version and are left out.", r.leftOut))
 	}
+	switch {
+	case r.symbols == 1:
+		parts.LeftOut = append(parts.LeftOut, "1 symbol isn't known here. The usual one is shown instead.")
+	case r.symbols > 1:
+		parts.LeftOut = append(parts.LeftOut, fmt.Sprintf("%d symbols aren't known here. The usual ones are shown instead.", r.symbols))
+	}
 	return parts, nil
 }
 
 // macroList returns the macros that are taken, and for each its index in the
-// file. A macro with a step or a field that is not known, or with a project that
-// the file has not, is left out, and with it the keys that run it.
+// file. A macro with a step, a field or an operation that is not known, or with a
+// project that the file has not, is left out, and with it the keys that run it.
 func (r *reading) macroList() (model.List[model.Macro], []int, error) {
 	_, inOrder, err := newIDs(r.d.macros, "macros", "m")
 	if err != nil {
@@ -414,7 +461,7 @@ func (r *reading) macroList() (model.List[model.Macro], []int, error) {
 next:
 	for i, it := range r.d.macros {
 		place := fmt.Sprintf("macros[%d]", i)
-		if !known(it.fields, macroNames) || !knownIcon(it.fields["icon"]) {
+		if !known(it.fields, macroNames) {
 			continue
 		}
 		unknown := false
@@ -423,7 +470,7 @@ next:
 			if !ok || kind == "" {
 				return nil, nil, damagedAt(fmt.Sprintf("%s.steps[%d].type", place, j))
 			}
-			unknown = unknown || !knownSteps[kind] || !known(s.fields, stepNames)
+			unknown = unknown || !knownSteps[kind] || !known(s.fields, stepNames) || !knownOp(s.fields)
 		}
 		if unknown {
 			continue
@@ -435,7 +482,7 @@ next:
 			}
 		}
 		var m fileMacro
-		if err := decode(it.raw, &m, place); err != nil {
+		if err := decode(decodable(it), &m, place); err != nil {
 			return nil, nil, err
 		}
 		if m.Project != "" && r.projects[m.Project] == "" {
@@ -449,7 +496,7 @@ next:
 
 		out := model.Macro{
 			ID: inOrder[i], Name: m.Name, Project: r.project(m.Project, true),
-			Icon: r.icon(m.Icon), Steps: model.List[model.Step]{}, Off: true,
+			Icon: r.icon(m.Icon, it.fields["icon"]), Steps: model.List[model.Step]{}, Off: true,
 		}
 		for _, s := range m.Steps {
 			r.app(s.App)
@@ -507,7 +554,7 @@ func (r *reading) pageList() (model.List[model.Page], [][]int, error) {
 // is not known, or because what it needs is not in the file.
 func (r *reading) key(it item, place string) (model.Key, bool, error) {
 	var none model.Key
-	if !known(it.fields, keyNames) || !knownIcon(it.fields["icon"]) {
+	if !known(it.fields, keyNames) {
 		return none, false, nil
 	}
 	var action object
@@ -519,11 +566,11 @@ func (r *reading) key(it item, place string) (model.Key, bool, error) {
 		return none, false, damagedAt(place + ".action.type")
 	}
 	// A template holds no profile, so the one a key leads to is never there.
-	if !knownActions[kind] || kind == model.ActProfile || !known(action, actionNames) {
+	if !knownActions[kind] || kind == model.ActProfile || !known(action, actionNames) || !knownOp(action) {
 		return none, false, nil
 	}
 	var k fileKey
-	if err := decode(it.raw, &k, place); err != nil {
+	if err := decode(decodable(it), &k, place); err != nil {
 		return none, false, err
 	}
 
@@ -565,7 +612,7 @@ func (r *reading) key(it item, place string) (model.Key, bool, error) {
 
 	return model.Key{
 		ID: model.NewID("k"), Slot: k.Slot, W: k.W, H: k.H, Label: k.Label,
-		Icon: r.icon(k.Icon), Action: out,
+		Icon: r.icon(k.Icon, it.fields["icon"]), Action: out,
 		// A command is held, whatever the file says (72.4).
 		Hold: k.Hold || a.Type == model.ActMacro && r.commands[out.Macro],
 		Off:  !noOwnSwitch[a.Type],
@@ -584,7 +631,13 @@ func (r *reading) project(old string, needed bool) string {
 	return id
 }
 
-func (r *reading) icon(i fileIcon) model.Icon {
+// icon returns the icon of a key or macro that is taken. One that is not known
+// only decorates, so the usual one is shown in its place.
+func (r *reading) icon(i fileIcon, raw json.RawMessage) model.Icon {
+	if !knownIcon(raw) {
+		r.symbols++
+		return model.Icon{Type: model.IconAuto}
+	}
 	if i.Type == model.IconApp {
 		r.app(i.Value)
 	}

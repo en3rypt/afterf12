@@ -16,7 +16,7 @@ func TestTemplateJSONNames(t *testing.T) {
 		want  []string
 	}{
 		{"TemplateExport", TemplateExport{}, []string{"name", "note", "pages", "profile"}},
-		{"TemplateFile", TemplateFile{}, []string{"notes", "text"}},
+		{"TemplateFile", TemplateFile{}, []string{"leftOut", "notes", "text"}},
 		{"TemplateNote", TemplateNote{}, []string{"line", "what"}},
 		{"TemplateParts", TemplateParts{}, []string{
 			"apps", "leftOut", "macros", "name", "note", "pages", "projects", "prompts",

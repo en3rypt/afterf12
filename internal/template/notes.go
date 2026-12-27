@@ -32,12 +32,13 @@ var (
 	}
 	userURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^/?#\s"'@]+@`)
 	email   = regexp.MustCompile(`[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}`)
-	// A slash that starts a word: not one inside a relative path, an address or
-	// a path that starts with ~ or a placeholder.
-	fullPath = regexp.MustCompile("(?:^|[\\s\"'`=(\\[{>|;&,:])/[\\p{L}\\p{N}._]")
-	ipv4     = regexp.MustCompile(`[0-9][0-9.]*`)
-	ipv6     = regexp.MustCompile(`[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:]*`)
-	hostName = regexp.MustCompile(`[A-Za-z0-9._-]+`)
+	// A path begins a word and has a folder. Group 1 is its first folder.
+	fullPath = regexp.MustCompile("(?:^|[\\s\"'`=(\\[{>|;&,:])(/[\\p{L}\\p{N}._-]+/)")
+	// Folders that are the same on every Mac say nothing about this one.
+	systemFolders = set("/dev/", "/bin/", "/sbin/", "/usr/", "/tmp/", "/etc/", "/var/", "/Applications/", "/System/")
+	ipv4          = regexp.MustCompile(`[0-9][0-9.]*`)
+	ipv6          = regexp.MustCompile(`[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:]*`)
+	hostName      = regexp.MustCompile(`[A-Za-z0-9._-]+`)
 )
 
 // notes names the lines of text that hold something to look at. What is written
@@ -62,7 +63,7 @@ func notes(text, user string) model.List[model.TemplateNote] {
 		{noteUserURL, userURL.MatchString},
 		// An address with a user name is not also an e-mail address.
 		{noteEmail, func(s string) bool { return email.MatchString(userURL.ReplaceAllLiteralString(s, " ")) }},
-		{noteFullPath, fullPath.MatchString},
+		{noteFullPath, ownPath},
 		{noteName, func(s string) bool { return own != nil && own.MatchString(s) }},
 		{notePrivate, privateAddress},
 	}
@@ -86,6 +87,17 @@ func notes(text, user string) model.List[model.TemplateNote] {
 		}
 	}
 	return out
+}
+
+// ownPath reports whether s names a full path that is not in a folder of the
+// system.
+func ownPath(s string) bool {
+	for _, m := range fullPath.FindAllStringSubmatch(s, -1) {
+		if !systemFolders[m[1]] {
+			return true
+		}
+	}
+	return false
 }
 
 // privateAddress reports whether s names an address of a private network or a

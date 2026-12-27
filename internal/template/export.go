@@ -3,6 +3,7 @@ package template
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,8 +19,9 @@ import (
 // with what to look at before passing it on.
 //
 // The home folder and the short name of the user are those of the environment.
-// An error is a *store.ValidationError, but for one that says that the file
-// would be too large to be read again.
+// What Read would refuse is not made. An error is a *store.ValidationError, but
+// for one that says that the file would be too large or would hold hidden
+// characters.
 func Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error) {
 	var none model.TemplateFile
 	pages, err := chosen(c, o)
@@ -54,11 +56,14 @@ func Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error) 
 			}
 		}
 	}
+	leftOut := 0
 	for _, p := range pages {
 		page := filePage{ID: b.pages[p.ID], Name: p.Name, Kind: p.Kind, Keys: []fileKey{}}
 		for _, k := range p.Keys {
 			if key, ok := b.key(k); ok {
 				page.Keys = append(page.Keys, key)
+			} else {
+				leftOut++
 			}
 		}
 		b.out.Pages = append(b.out.Pages, page)
@@ -74,7 +79,52 @@ func Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error) 
 	if text.Len() > maxBytes {
 		return none, errTooLarge
 	}
-	return model.TemplateFile{Text: text.String(), Notes: notes(text.String(), shortName(home))}, nil
+	// The finished file is searched as Read searches it, so that what nobody
+	// could open is not made.
+	d, err := open(text.Bytes())
+	if err != nil {
+		return none, err
+	}
+	if at, found := d.firstHidden(); found {
+		return none, b.hiddenIn(at, pages)
+	}
+
+	out := model.TemplateFile{
+		Text: text.String(), Notes: notes(text.String(), shortName(home)), LeftOut: model.List[string]{},
+	}
+	switch {
+	case leftOut == 1:
+		out.LeftOut = append(out.LeftOut, "1 key leads to a page or profile that isn't in this template, and is left out.")
+	case leftOut > 1:
+		out.LeftOut = append(out.LeftOut, fmt.Sprintf("%d keys lead to a page or profile that isn't in this template, and are left out.", leftOut))
+	}
+	return out, nil
+}
+
+// hiddenIn refuses the export of an item with a hidden character, naming it.
+// pages are the chosen ones, in the order of the file.
+func (b *builder) hiddenIn(at where, pages []model.Page) error {
+	var what string
+	switch at.list {
+	case "prompts":
+		what = `The prompt "` + b.out.Prompts[at.i].Name + `"`
+	case "macros":
+		what = `The macro "` + b.out.Macros[at.i].Name + `"`
+	case "keys":
+		label := b.out.Pages[at.i].Keys[at.j].Label
+		what = `The key "` + label + `"`
+		if strings.TrimSpace(label) == "" || hasHidden(label) {
+			what = `A key on the page "` + pages[at.i].Name + `"`
+		}
+	default: // an app is found first where it is used
+		return errHidden
+	}
+	return errors.New(what + " holds hidden characters, so nobody could open this file. Type its text again.")
+}
+
+// lf writes the line ends of Windows as line breaks.
+func lf(s string) string {
+	return strings.ReplaceAll(s, "\r\n", "\n")
 }
 
 // chosen checks o and returns its pages in the order of the profile.
@@ -135,8 +185,8 @@ func (b *builder) key(k model.Key) (fileKey, bool) {
 	out := fileKey{
 		Slot: k.Slot, W: k.W, H: k.H, Label: k.Label, Hold: k.Hold,
 		Action: fileAction{
-			Type: a.Type, App: a.App, URL: a.URL, Op: a.Op, Text: a.Text, Name: a.Name,
-			Mode: a.Mode, Agent: a.Agent, Script: a.Script, Every: a.Every,
+			Type: a.Type, App: a.App, URL: a.URL, Op: a.Op, Text: lf(a.Text), Name: a.Name,
+			Mode: a.Mode, Agent: a.Agent, Script: lf(a.Script), Every: a.Every,
 		},
 	}
 	switch a.Type {
@@ -159,7 +209,7 @@ func (b *builder) key(k model.Key) (fileKey, bool) {
 		}
 		out.Action.Prompt = id
 	default:
-		out.Action.Prompt = a.Prompt // claude.new: the text itself
+		out.Action.Prompt = lf(a.Prompt) // claude.new: the text itself
 	}
 	if a.Project != "" {
 		if !b.hasProject(a.Project) {
@@ -217,7 +267,7 @@ func (b *builder) prompt(id string) (string, bool) {
 	}
 	p := b.c.Prompts[i]
 	b.prompts[id] = fmt.Sprintf("prompt%d", len(b.out.Prompts)+1)
-	b.out.Prompts = append(b.out.Prompts, filePrompt{ID: b.prompts[id], Name: p.Name, Text: p.Text})
+	b.out.Prompts = append(b.out.Prompts, filePrompt{ID: b.prompts[id], Name: p.Name, Text: lf(p.Text)})
 	return b.prompts[id], true
 }
 
@@ -243,9 +293,9 @@ func (b *builder) macro(id string) (string, bool) {
 		out.Steps = append(out.Steps, fileStep{
 			Type: s.Type, Label: s.Label, TimeoutMs: s.TimeoutMs, OnError: s.OnError,
 			App: s.App, Wait: s.Wait, Path: tilde(s.Path, b.home), URL: s.URL,
-			Script: s.Script, Cwd: tilde(s.Cwd, b.home), Detach: s.Detach,
-			UnlessPort: s.UnlessPort, Port: s.Port, Ms: s.Ms, Text: s.Text, Name: s.Name,
-			Op: s.Op, Value: s.Value, Project: b.project(s.Project), Prompt: s.Prompt, Mode: s.Mode,
+			Script: lf(s.Script), Cwd: tilde(s.Cwd, b.home), Detach: s.Detach,
+			UnlessPort: s.UnlessPort, Port: s.Port, Ms: s.Ms, Text: lf(s.Text), Name: s.Name,
+			Op: s.Op, Value: s.Value, Project: b.project(s.Project), Prompt: lf(s.Prompt), Mode: s.Mode,
 		})
 	}
 	b.macros[id] = out.ID

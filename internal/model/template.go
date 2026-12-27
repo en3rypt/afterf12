@@ -14,8 +14,9 @@ type TemplateExport struct {
 // TemplateFile is a template as the text of its file, with what to look at
 // before passing it on.
 type TemplateFile struct {
-	Text  string             `json:"text"`
-	Notes List[TemplateNote] `json:"notes"`
+	Text    string             `json:"text"`
+	Notes   List[TemplateNote] `json:"notes"`
+	LeftOut List[string]       `json:"leftOut"` // sentences
 }
 
 // TemplateNote names a line of a template and what it holds.

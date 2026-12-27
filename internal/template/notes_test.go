@@ -52,10 +52,20 @@ func TestNotes(t *testing.T) {
 
 		{"/Users/other/work", []string{path}},
 		{"cd /opt/homebrew/bin && ls", []string{path}},
-		{"PATH=$PATH:/usr/local/bin", []string{path}},
-		{"a\n/etc/hosts", []string{path}},
-		{`cat "/var/log/x"`, []string{path}},
-		{"make >/tmp/out", []string{path}},
+		{"ls /Volumes/Backup/x", []string{path}},
+		{"/usr/bin:/Users/x/bin", []string{path}},
+		{"export PATH=/Users/x/bin:$PATH", []string{path}},
+		{"make 2>/dev/null >/Users/x/log", []string{path}},
+		{"open /Library/x/y", []string{path}},
+		{`cat "/Applications Support/x/y"; ls /usr.local/x`, []string{path}},
+		// Folders that every Mac has are not named.
+		{"make 2>/dev/null", nil},
+		{"PATH=$PATH:/usr/local/bin:/bin/:/sbin/x", nil},
+		{"a\n/etc/hosts", nil},
+		{`cat "/var/log/x" /tmp/out /System/Library/x /Applications/Safari.app`, nil},
+		// A folder is what a slash follows.
+		{"/help", nil},
+		{"ls /opt /Users", nil},
 		{"~/work, src/main.go, ./x, ../y, ${project.path}/z, $HOME/a", nil},
 		{"https://example.com/a/b and 2 / 3 and s/a/b/ and </div>", nil},
 
@@ -73,7 +83,8 @@ func TestNotes(t *testing.T) {
 		{"127.0.0.1 localhost:3000 8.8.8.8 172.32.0.1 version 10.1.2", nil},
 		{"999.168.1.1 2001:db8::1 ::1 12:30:45", nil},
 		{"~/.local/bin .env.local config.local.json localdomain.localdomain", nil},
-		{"cat /etc/rc.local", []string{path}},
+		{"cat /etc/rc.local", nil},
+		{"cat /opt/rc.local", []string{path}},
 	} {
 		quoted, err := json.Marshal(c.text)
 		if err != nil {

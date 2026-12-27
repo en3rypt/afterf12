@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,8 @@ func TestPacked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Hidden files, such as the Finder's, are in no program.
+		disk = slices.DeleteFunc(disk, func(e fs.DirEntry) bool { return strings.HasPrefix(e.Name(), ".") })
 		held, err := fs.ReadDir(FS, dir)
 		if err != nil {
 			t.Fatal(err)

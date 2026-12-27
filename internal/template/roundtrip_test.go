@@ -327,17 +327,18 @@ func TestExportLeavesOut(t *testing.T) {
 // with.
 func TestAppNames(t *testing.T) {
 	c := config(t, nil, keysPage("p",
-		key("k1", 0, "👨\u200d💻", model.Action{Type: model.ActApp, App: "com.example.a"}),
+		key("k1", 0, "a\u200db", model.Action{Type: model.ActApp, App: "com.example.a"}),
 		key("k2", 1, "", model.Action{Type: model.ActApp, App: "com.example.b"}),
 		key("k3", 2, "Bee", model.Action{Type: model.ActApp, App: "com.example.b"}),
 		key("k4", 3, "Later", model.Action{Type: model.ActApp, App: "com.example.b"}),
+		key("k5", 4, "👨\u200d💻", model.Action{Type: model.ActApp, App: "com.example.c"}),
 	))
 	parts := mustRead(t, mustExport(t, c, "p").Text)
-	want := map[string]string{"com.example.a": "com.example.a", "com.example.b": "Bee"}
+	want := map[string]string{"com.example.a": "com.example.a", "com.example.b": "Bee", "com.example.c": "👨\u200d💻"}
 	if !maps.Equal(parts.Apps, want) {
 		t.Errorf("%v", parts.Apps)
 	}
-	if label := parts.Pages[0].Keys[0].Label; label != "👨\u200d💻" {
+	if label := parts.Pages[0].Keys[0].Label; label != "a\u200db" {
 		t.Errorf("a label is changed: %q", label)
 	}
 }

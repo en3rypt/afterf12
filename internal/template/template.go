@@ -1,10 +1,12 @@
 // Package template writes and reads the file of a template, section 72: some
 // pages and what their keys need. It only calculates. It touches no file, no
-// network and no configuration.
+// network and no configuration. It reads the home folder and the user's short
+// name from the environment.
 package template
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -136,7 +138,14 @@ var (
 		model.StepWaitPort, model.StepWaitHTTP, model.StepWaitApp, model.StepDelay,
 		model.StepClipboard, model.StepShortcut, model.StepSystem, model.StepClaudeNew,
 	)
+	knownOps = set(
+		model.OpVolumeUp, model.OpVolumeDown, model.OpVolumeMute, model.OpMicMute, model.OpLock,
+	)
 )
+
+// The types of icon that this program knows. One with any other, or with a
+// symbol or a field that is not known, is read as the usual one.
+var knownIcons = set(model.IconAuto, model.IconApp, model.IconSymbol, model.IconText)
 
 // noOwnSwitch are the kinds of key that come switched on: they run nothing and
 // open nothing, or what they run or send has the switch (72.3). Every other
@@ -180,12 +189,46 @@ func fieldNames(v any) map[string]bool {
 
 // hidden reports whether r does not show where it stands, or turns around what
 // is shown: a control character but line break and tab, a reversing or a
-// zero-width character.
+// zero-width character, or a variation selector.
 func hidden(r rune) bool {
-	return r != '\n' && r != '\t' &&
-		unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point)
+	return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp,
+		unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
+const (
+	joiner   = 0x200D // joins two emoji into one
+	selector = 0xFE0F // asks for the coloured form of the sign before it
+	keycap   = 0x20E3
+)
+
+// emoji reports whether r is a sign that a joiner or the selector can belong to.
+func emoji(r rune) bool {
+	return r >= 0x1F000 && r <= 0x1FAFF || r > 0x7F && unicode.In(r, unicode.So, unicode.Sm) ||
+		slices.Contains([]rune{0x203C, 0x2049, 0x2139, 0x3030}, r)
+}
+
+// hasHidden reports whether s holds a hidden character. The two that belong to
+// emoji are none in their place: what they do is seen.
 func hasHidden(s string) bool {
-	return strings.ContainsFunc(s, hidden)
+	runes := []rune(s)
+	at := func(i int) rune {
+		if i < 0 || i >= len(runes) {
+			return 0
+		}
+		return runes[i]
+	}
+	for i, r := range runes {
+		if !hidden(r) {
+			continue
+		}
+		before, after := at(i-1), at(i+1)
+		sign := before >= '0' && before <= '9' || before == '#' || before == '*'
+		switch {
+		case r == selector && (emoji(before) || sign && after == keycap):
+		case r == joiner && emoji(after) && (emoji(before) || before == selector && emoji(at(i-2))):
+		default:
+			return true
+		}
+	}
+	return false
 }
