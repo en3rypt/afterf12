@@ -47,6 +47,9 @@ func withVersion(t *testing.T, c model.Config, version int) string {
 		delete(doc["settings"].(map[string]any), "talk")
 		delete(doc["settings"].(map[string]any), "usage")
 	}
+	if version < 7 {
+		delete(doc, "reasons")
+	}
 	data, err = json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +69,7 @@ func TestConfigVersion1(t *testing.T) {
 	write(t, dir, configName, content)
 	s := open(t, dir)
 	c, _ := s.Config()
-	if c.Version != 6 || !c.Settings.Codex.Ask {
+	if c.Version != 7 || !c.Settings.Codex.Ask {
 		t.Fatalf("version %d, ask %v", c.Version, c.Settings.Codex.Ask)
 	}
 	if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -78,7 +81,7 @@ func TestConfigVersion1(t *testing.T) {
 	}
 	save(t, s, c)
 	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 6 {
+	if err != nil || version != 7 {
 		t.Fatalf("saved version %v, %v", version, err)
 	}
 	if read(t, dir, configName+bakSuffix) != content {

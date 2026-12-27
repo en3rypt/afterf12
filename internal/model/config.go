@@ -2,10 +2,11 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 6
+	ConfigVersion = 7
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
+	MaxReasons    = 12
 	MaxSteps      = 30
 	SlotsPerPage  = 24
 	MaxSpan       = 2 // the widest and the highest a key can be, in cells
@@ -119,6 +120,7 @@ type Config struct {
 	Settings Settings      `json:"settings"`
 	Projects List[Project] `json:"projects"`
 	Prompts  List[Prompt]  `json:"prompts"`
+	Reasons  List[Reason]  `json:"reasons"` // at most MaxReasons
 	Profiles List[Profile] `json:"profiles"`
 	Macros   List[Macro]   `json:"macros"`
 }
@@ -183,6 +185,13 @@ type Prompt struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Text string `json:"text"`
+}
+
+// Reason is a stored reason for denying a request. The phone names it by its ID
+// and never sends its text.
+type Reason struct {
+	ID   string `json:"id"`
+	Text string `json:"text"` // 1 to 200 characters, one line
 }
 
 // Profile is a set of pages, optionally tied to apps.

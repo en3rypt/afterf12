@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -30,6 +30,7 @@
   },
   "projects": [],
   "prompts": [],
+  "reasons": [],
   "profiles": [
     {
       "id": "main",

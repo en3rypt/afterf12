@@ -62,6 +62,7 @@ func DefaultConfig(pinned []platform.App, hasAgent bool) model.Config {
 		},
 		Projects: model.List[model.Project]{},
 		Prompts:  model.List[model.Prompt]{},
+		Reasons:  model.List[model.Reason]{},
 		Profiles: model.List[model.Profile]{{ID: "main", Name: "Main", Apps: model.List[string]{}, Pages: pages}},
 		Macros:   model.List[model.Macro]{},
 	}

@@ -171,6 +171,7 @@ type Session struct {
 	StartedAt int64  `json:"startedAt"`
 	Stopping  bool   `json:"stopping"`
 	CanStop   bool   `json:"canStop"`
+	CanFollow bool   `json:"canFollow,omitempty"` // it waits for a stored prompt
 	// What is known about the session's folder and its work. Left out when
 	// there is nothing to say.
 	Repo *RepoView `json:"repo,omitempty"`
@@ -204,6 +205,9 @@ type RunDetail struct {
 type Approvals struct {
 	Rev   int            `json:"rev"`
 	Items List[Approval] `json:"items"`
+	// Reasons are the stored reasons for a denial. Only the event of phones with
+	// the right to approve has them. Left out when there are none.
+	Reasons List[Reason] `json:"reasons,omitempty"`
 }
 
 // Approval is one prompt waiting for an answer.

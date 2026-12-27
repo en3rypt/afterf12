@@ -650,7 +650,7 @@ func TestRule10(t *testing.T) {
 		{model.PairRequest{}, "name pairId"},
 		{model.PressRequest{}, "held keyId rid"},
 		{model.SlideRequest{}, "keyId rid value"},
-		{model.ApprovalRequest{}, "answers decision held id interrupt rid suggestion"},
+		{model.ApprovalRequest{}, "answers decision held id interrupt reasonId rid suggestion"},
 		{model.SessionRequest{}, "held op promptId rid sessionId"},
 		{model.CancelRequest{}, "rid runId"},
 		{model.UnpairRequest{}, "rid"},

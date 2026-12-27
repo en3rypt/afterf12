@@ -61,6 +61,11 @@ var migrations = map[int]func(map[string]any) error{
 		settings["usage"] = map[string]any{"codex": false}
 		return nil
 	},
+	// Version 7 added the reasons for a denial. There are none yet.
+	6: func(doc map[string]any) error {
+		doc["reasons"] = []any{}
+		return nil
+	},
 }
 
 // objects returns the objects in the list v. Anything else is left for the

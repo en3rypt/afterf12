@@ -26,7 +26,7 @@ func TestConfigOlderGetsGit(t *testing.T) {
 		write(t, dir, configName, content)
 		s := open(t, dir)
 		c, _ := s.Config()
-		if c.Version != 6 || c.Settings.Git != defaultGit {
+		if c.Version != 7 || c.Settings.Git != defaultGit {
 			t.Fatalf("from %d: version %d, git %+v", from, c.Version, c.Settings.Git)
 		}
 		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -37,7 +37,7 @@ func TestConfigOlderGetsGit(t *testing.T) {
 		}
 		save(t, s, c)
 		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 6 {
+		if err != nil || version != 7 {
 			t.Fatalf("from %d: saved version %v, %v", from, version, err)
 		}
 		if read(t, dir, configName+bakSuffix) != content {
@@ -49,7 +49,7 @@ func TestConfigOlderGetsGit(t *testing.T) {
 func TestDefaultGit(t *testing.T) {
 	for _, hasAgent := range []bool{false, true} {
 		c := DefaultConfig(nil, hasAgent)
-		if c.Version != 6 || c.Settings.Git != defaultGit {
+		if c.Version != 7 || c.Settings.Git != defaultGit {
 			t.Errorf("hasAgent %v: version %d, git %+v", hasAgent, c.Version, c.Settings.Git)
 		}
 	}

@@ -89,8 +89,9 @@ type AdminCancel struct {
 
 // ClaudeScope chooses which settings file Claude hooks go into.
 type ClaudeScope struct {
-	Scope string `json:"scope"` // user | project
-	Dir   string `json:"dir,omitempty"`
+	Scope  string `json:"scope"` // user | project
+	Dir    string `json:"dir,omitempty"`
+	Follow bool   `json:"follow,omitempty"` // plan: with the waiting hook
 }
 
 // ClaudeStatus describes the Claude installation.
@@ -101,6 +102,7 @@ type ClaudeStatus struct {
 	Foreign   List[string] `json:"foreign"`
 	Policy    string       `json:"policy"`
 	Hold      string       `json:"hold"`
+	Follow    bool         `json:"follow"` // the waiting hook is there
 }
 
 // CodexStatus describes the Codex installation.

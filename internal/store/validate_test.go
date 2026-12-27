@@ -153,8 +153,9 @@ func TestValidateTable(t *testing.T) {
 		{"version 3", func(c *model.Config) { c.Version = 3 }, "version", unknown},
 		{"version 4", func(c *model.Config) { c.Version = 4 }, "version", unknown},
 		{"version 5", func(c *model.Config) { c.Version = 5 }, "version", unknown},
-		{"version 7", func(c *model.Config) { c.Version = 7 }, "version", unknown},
-		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 7, 1 }, "version", unknown},
+		{"version 6", func(c *model.Config) { c.Version = 6 }, "version", unknown},
+		{"version 8", func(c *model.Config) { c.Version = 8 }, "version", unknown},
+		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 8, 1 }, "version", unknown},
 
 		// any id
 		{"bad id", func(c *model.Config) { c.Projects[0].ID = "Web" }, "projects[0].id", "Not a valid ID"},

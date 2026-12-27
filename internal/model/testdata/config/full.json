@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -52,6 +52,7 @@
       "text": "Review the uncommitted changes and report problems."
     }
   ],
+  "reasons": [],
   "profiles": [
     {
       "id": "main",

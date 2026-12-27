@@ -48,6 +48,7 @@ const (
 	msgBadSize            = "Not a valid size"
 	msgNoFit              = "The key doesn't fit there"
 	msgSliderHeight       = "A slider is two keys high"
+	msgOneLine            = "Use one line"
 )
 
 const (
@@ -55,6 +56,7 @@ const (
 	maxShortcut  = 200
 	maxLabel     = 40
 	maxPrompt    = 5000
+	maxReason    = 200
 	maxScript    = 10000
 	maxClipboard = 100000
 	maxHosts     = 10
@@ -101,7 +103,7 @@ func Validate(c model.Config) *ValidationError {
 		v.macros[m.ID] = true
 	}
 	for _, check := range []func(model.Config) *ValidationError{
-		v.settings, v.projectList, v.promptList, v.profileList, v.macroList,
+		v.settings, v.projectList, v.promptList, v.reasonList, v.profileList, v.macroList,
 	} {
 		if err := check(c); err != nil {
 			return err
@@ -326,6 +328,37 @@ func (v *validator) promptList(c model.Config) *ValidationError {
 		}
 	}
 	return nil
+}
+
+func (v *validator) reasonList(c model.Config) *ValidationError {
+	if len(c.Reasons) > model.MaxReasons {
+		return invalid("reasons", msgTooMany)
+	}
+	seen := ids{}
+	for i, r := range c.Reasons {
+		path := fmt.Sprintf("reasons[%d]", i)
+		if err := checkID(path, r.ID, seen); err != nil {
+			return err
+		}
+		if err := at(path+".text", reasonProblem(r.Text)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reasonProblem checks the text of a reason. One of only blanks says nothing and
+// counts as none.
+func reasonProblem(text string) string {
+	switch {
+	case strings.TrimSpace(text) == "":
+		return msgNoText
+	case utf8.RuneCountInString(text) > maxReason:
+		return msgTooLong
+	case strings.ContainsAny(text, "\n\r"):
+		return msgOneLine
+	}
+	return ""
 }
 
 func (v *validator) profileList(c model.Config) *ValidationError {
