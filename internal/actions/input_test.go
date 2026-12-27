@@ -168,8 +168,8 @@ func TestNeed(t *testing.T) {
 }
 
 // The automatic picture of a shortcut is its signs, or the symbol of a keyboard
-// if they are more than four; a text key has that symbol, and a media key its
-// own. No stored form, text or app is in the layout.
+// if it has three modifiers or its signs are more than four; a text key has that
+// symbol, and a media key its own. No stored form, text or app is in the layout.
 func TestLayoutInput(t *testing.T) {
 	signs := func(text string) model.IconView { return model.IconView{Text: text} }
 	symbol := func(name string) model.IconView { return model.IconView{Symbol: name} }
@@ -183,8 +183,11 @@ func TestLayoutInput(t *testing.T) {
 	}{
 		{keys("cmd+shift+p"), signs("⌘⇧P")},
 		{keys("cmd+p"), signs("⌘P")},
-		{keys("shift+alt+ctrl+p"), signs("⇧⌥⌃P")},
+		{keys("shift+alt+ctrl+p"), symbol("keyboard")},
+		{keys("cmd+shift+alt+w"), symbol("keyboard")},
+		{keys("cmd+alt+ctrl+escape"), symbol("keyboard")},
 		{keys("cmd+shift+alt+ctrl+p"), symbol("keyboard")},
+		{keys("cmd+shift+f1"), signs("⌘⇧F1")},
 		{keys("cmd++"), signs("⌘+")},
 		{keys("alt+ä"), signs("⌥Ä")},
 		{keys("cmd+f12"), signs("⌘F12")},

@@ -176,8 +176,9 @@ func iconView(key model.Key, macros map[string]model.Macro, icon func(string) st
 	case model.ActApp:
 		return appIcon(key.Action.App, key.Label, icon)
 	case model.ActInputKeys:
-		// A shortcut shows its signs, unless they are too many for a key.
-		if signs := shortcutSigns(key.Action.Keys); signs != "" && utf8.RuneCountInString(signs) <= maxSigns {
+		// A shortcut shows its signs, unless they are too wide for a key.
+		signs, modifiers := shortcutSigns(key.Action.Keys)
+		if signs != "" && modifiers <= maxModifiers && utf8.RuneCountInString(signs) <= maxSigns {
 			return model.IconView{Text: signs}
 		}
 	case model.ActMacro:
@@ -193,8 +194,12 @@ func iconView(key model.Key, macros map[string]model.Macro, icon func(string) st
 	return model.IconView{Symbol: symbolOf(key.Action)}
 }
 
-// maxSigns is how many signs of a shortcut fit on a key.
-const maxSigns = 4
+// What fits on a key of a phone 360 wide: two modifiers and a key, whose name
+// may have two or three characters, such as F12.
+const (
+	maxModifiers = 2
+	maxSigns     = 4
+)
 
 // The signs of the modifiers, in the order in which a shortcut writes them, and
 // those of the keys with a name. A function key and a character stand for
@@ -207,12 +212,15 @@ var (
 	}
 )
 
-// shortcutSigns is a shortcut such as "cmd+shift+p" as its signs, "⌘⇧P".
-func shortcutSigns(keys string) string {
+// shortcutSigns is a shortcut such as "cmd+shift+p" as its signs, "⌘⇧P", and how
+// many of them are modifiers.
+func shortcutSigns(keys string) (string, int) {
 	var signs strings.Builder
+	modifiers := 0
 	for _, m := range modifierSigns {
 		if rest, ok := strings.CutPrefix(keys, m.name+"+"); ok {
 			signs.WriteString(m.sign)
+			modifiers++
 			keys = rest
 		}
 	}
@@ -221,7 +229,7 @@ func shortcutSigns(keys string) string {
 		sign = strings.ToUpper(keys)
 	}
 	signs.WriteString(sign)
-	return signs.String()
+	return signs.String(), modifiers
 }
 
 // symbolOf is the automatic symbol of an action that is not an app. A macro
