@@ -86,7 +86,7 @@ Add a row or a date whenever something is tried on a real device.
 | A contribution guide | Partial: a section of the README | |
 | Automated checks on every push: `make check` and `make e2e` | Planned | Needs a macOS runner |
 | A signed and notarized download | Planned | Needs a paid Apple developer membership. Today's builds carry only a local signature |
-| Lasting identifiers, settled before the first public release | Planned | The app identifier is still `local.sidekey`, the sender address of notifications is a placeholder, and the repository is still called openDeck. Changing the app identifier later resets the Mac's permissions |
+| Lasting identifiers, settled before the first public release | Partial: the repository is now `en3rypt/afterf12` | The app identifier is still `local.sidekey`, and the sender address of notifications is a placeholder. Changing the app identifier later resets the Mac's permissions |
 | A product page at `afterf12.en3rypt.com` | Planned | |
 | A trademark search for the name | Planned | Before the first public release |
 

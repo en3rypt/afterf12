@@ -53,7 +53,7 @@ From the local demo: a live deck, a command review, and the same layout in the P
 With [Go 1.27](https://go.dev/dl/) or newer, Git, and `make` installed:
 
 ```sh
-git clone https://github.com/en3rypt/openDeck.git afterf12
+git clone https://github.com/en3rypt/afterf12.git
 cd afterf12
 make mock
 ```
@@ -71,7 +71,7 @@ This preview builds from source. You’ll need macOS 13 or later, the [Xcode Com
 If you already cloned the project for the demo, run just the last two commands from that folder.
 
 ```sh
-git clone https://github.com/en3rypt/openDeck.git afterf12
+git clone https://github.com/en3rypt/afterf12.git
 cd afterf12
 make app
 open build/AfterF12.app
@@ -204,4 +204,4 @@ make e2e     # Exercise the program with an isolated home and simulated integrat
 
 For a pull request, keep the change focused, add a regression test for a fix, and describe what you verified. For UI changes, include before-and-after screenshots made with `make mock` and its sample data.
 
-To [report a problem](https://github.com/en3rypt/openDeck/issues/new), include the macOS version, the phone and browser, the connection mode, and steps to reproduce. Keep pairing codes, full URLs, and private session details out of reports.
+To [report a problem](https://github.com/en3rypt/afterf12/issues/new), include the macOS version, the phone and browser, the connection mode, and steps to reproduce. Keep pairing codes, full URLs, and private session details out of reports.

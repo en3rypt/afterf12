@@ -26,7 +26,7 @@ Lead with the task, then the technology. Use **tap** on the phone, **click** on 
 - **Roadmap:** Windows and Linux hosts. Keep the name and mark independent of any OS, streaming tool or particular coding agent.
 - **Local by default:** ordinary Wi-Fi uses unencrypted HTTP. GitHub, Tailscale and Web Push are optional. Don't promise that all data stays on the computer or that every operation works over HTTP.
 - **The name:** AfterF12 refers to the familiar row of function keys. It is not a browser extension, a required keypress or a technical limit. Pair the name with “phone or tablet control deck” on first contact, and write it joined, because “after F12” with a space reads as an ordinary phrase.
-- **Distribution:** use “build from source” until the repository has an open-source license. The planned portfolio address is `afterf12.en3rypt.com`. Keep the existing [GitHub address](https://github.com/en3rypt/openDeck) in working clone and issue links until the repository actually moves.
+- **Distribution:** use “build from source” until the repository has an open-source license. The planned portfolio address is `afterf12.en3rypt.com`. The repository is [github.com/en3rypt/afterf12](https://github.com/en3rypt/afterf12).
 
 ## Visual identity
 
