@@ -167,7 +167,7 @@ func secure(h http.Header, other string) {
 		connect += " " + other
 	}
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
-		"img-src 'self' data:; media-src 'self'; connect-src "+connect+
+		"img-src 'self' data:; media-src 'self'; manifest-src 'self'; connect-src "+connect+
 		"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")

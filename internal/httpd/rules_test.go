@@ -819,7 +819,7 @@ func TestRule12(t *testing.T) {
 func TestRule13(t *testing.T) {
 	policy := func(connect string) string {
 		return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
-			"media-src 'self'; connect-src " + connect + "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			"media-src 'self'; manifest-src 'self'; connect-src " + connect + "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	}
 	check := func(h http.Handler, req *http.Request, connect string) {
 		t.Helper()

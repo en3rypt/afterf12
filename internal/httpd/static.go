@@ -66,13 +66,8 @@ func loadStatic(files fs.FS, page string, log *slog.Logger, folders ...string) s
 		if edit != nil {
 			data = edit(data)
 		}
-		sum := sha256.Sum256(data)
-		a := &asset{data: data, etag: `"` + hex.EncodeToString(sum[:8]) + `"`, kind: kind}
 		// A video is asked for in ranges and is already compressed.
-		if path.Ext(name) != ".mp4" {
-			a.zipped = zip(data)
-		}
-		s[url] = a
+		s[url] = newAsset(data, kind, path.Ext(name) != ".mp4")
 	}
 
 	add("/", page+"/"+indexFile, func(data []byte) []byte {
@@ -93,6 +88,17 @@ func loadStatic(files fs.FS, page string, log *slog.Logger, folders ...string) s
 		}
 	}
 	return s
+}
+
+// newAsset makes a file ready to send. packed is false for one that is sent as
+// it is.
+func newAsset(data []byte, kind string, packed bool) *asset {
+	sum := sha256.Sum256(data)
+	a := &asset{data: data, etag: `"` + hex.EncodeToString(sum[:8]) + `"`, kind: kind}
+	if packed {
+		a.zipped = zip(data)
+	}
+	return a
 }
 
 func zip(data []byte) []byte {

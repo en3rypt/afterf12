@@ -1,4 +1,6 @@
-# Build specification
+# AfterF12 build specification
+
+**Naming note:** The product is now [AfterF12](brand-guidelines.md). Earlier decisions and test records retain the preview names Sidekey and Tapwren. See the README for [current build paths](../README.md#install) and [preview upgrades](../README.md#security-and-privacy). The deck’s orange attention signal is unchanged.
 
 This is the frozen contract for the project: decisions, issue resolutions, architecture, design system, task specifications, milestones and verification. Coding tasks implement it exactly and do not redesign it. If something here looks wrong or is missing, stop and report it; do not improvise.
 
@@ -16527,3 +16529,400 @@ I searched sections 45 to 94 for everything put off, left for later or not ruled
 **Coordinator's notes to section 95.**
 - The comment above `TestRule57` now carries the statement of 53.2; that was the one line left over.
 - 95.3 names the default data folder. This user's copy has been started with `-dev -data /tmp/deck-try` throughout, so the steps handed over name that folder: back it up with `cp -Rp /tmp/deck-try /tmp/deck-try-backup`, and start the app with `open -n build/Sidekey-keys.app --args -dev -data /tmp/deck-try`. Moving the data out of `/tmp` is still on the user's list.
+
+
+---
+
+## 96. The installable page
+
+The user's phone (Chrome, late 2026) offers "Install" and "Create shortcut" in place of "Add to home screen", and "Install" says "This app cannot be installed". This section makes the deck meet Chrome's conditions, and nothing more. **Whether Google's server builds an app for an address in a home network is not known. Only the phone can show it** (96.9, row 3).
+
+### 96.1 Decisions in short
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **A manifest, only for Android and only over HTTPS** | An iPhone would open its start address and lose the credential in the saved icon. That reason of 74.1 stands |
+| 2 | **The Mac writes the link into the page,** not a script | No source confirms that Chrome notices a link added later. The Mac knows both things it needs: the connection, and "Android" in the browser's name. An iPad that calls itself a Mac never gets the link |
+| 3 | `display` is `standalone` | The clock and battery stay. "Full screen" works inside the app as before |
+| 4 | **Two pictures,** 192 and 512 pixels, drawn with a margin, so that one drawing serves every shape of icon | Without a maskable one, Android puts the picture small on a white ground |
+| 5 | They are made by a new script, `brand/icons.swift` | `brand/export.swift` is the user's file and isn't touched. It also writes full-colour PNGs, and at 512 pixels these are too large for `web/extra` |
+| 6 | One sentence about Google in the help sheet. **No switch** | Nothing is sent until the user taps Install in Chrome's own menu |
+| 7 | The service worker, the iPhone and the setup page stay as they are | Chrome needs no worker to install from the menu |
+
+**What changes in earlier sections**
+
+| Section | Now reads |
+|---|---|
+| 74.1, "No manifest file" | "**No manifest for iPhones.** Android gets one over an encrypted connection (96)" |
+| Line 2142, help for Android | The texts of 96.6 |
+| 29.6 and 32.11, "Installable page: deferred" | "Built, see 96. Whether Google's server accepts the address is open" |
+| Rule 13 | The policy gets `manifest-src 'self'` |
+
+**Another point of 74.1 is probably too strict:** "an iPhone needs iOS 26 or newer". By WebKit's article on push, the tag `apple-mobile-web-app-capable`, which the page has, is enough from iOS 16.4. No code depends on it. Not tried.
+
+### 96.2 The manifest
+
+`GET /manifest.webmanifest` on the phone's port:
+```json
+{"id":"/","name":"AfterF12","short_name":"AfterF12","start_url":"/","scope":"/",
+ "display":"standalone","theme_color":"#000000","background_color":"#000000",
+ "icons":[
+  {"src":"/s/extra/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+  {"src":"/s/extra/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+  {"src":"/s/extra/icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
+```
+
+| Point | Ruling |
+|---|---|
+| Name | `brand.Name`, both times. Nothing of this Mac, its user or its settings |
+| Colours | Black, the default look. They show only while the app opens. After that the page sets the bar's colour itself, as today. With "Paper" there is a dark moment at the start: accepted, since the manifest is the same for all |
+| Type and caching | `application/manifest+json`; `no-cache` with an ETag, as all page files |
+| Plain connection | 404 "Not found", like `/sw.js` |
+| Editor and setup ports | They don't have it |
+
+### 96.3 The Mac's side
+
+**`internal/httpd/static.go`:** the part of `add` that makes an asset becomes a function, used there and below:
+```go
+// newAsset makes a file ready to send. packed is false for one that is sent as
+// it is.
+func newAsset(data []byte, kind string, packed bool) *asset {
+	sum := sha256.Sum256(data)
+	a := &asset{data: data, etag: `"` + hex.EncodeToString(sum[:8]) + `"`, kind: kind}
+	if packed {
+		a.zipped = zip(data)
+	}
+	return a
+}
+```
+
+**New `internal/httpd/install.go`:**
+```go
+package httpd
+
+// Installing the deck as an app, spec 96: a manifest, and a page that links it.
+// Only Android over an encrypted connection gets them. An iPhone would open the
+// manifest's start address and lose the credential of the saved icon.
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"deck/internal/brand"
+)
+
+// ManifestPath is where the manifest is.
+const ManifestPath = "/manifest.webmanifest"
+
+type manifestIcon struct {
+	Src     string `json:"src"`
+	Sizes   string `json:"sizes"`
+	Type    string `json:"type"`
+	Purpose string `json:"purpose"`
+}
+
+type manifest struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	ShortName  string         `json:"short_name"`
+	StartURL   string         `json:"start_url"`
+	Scope      string         `json:"scope"`
+	Display    string         `json:"display"`
+	Theme      string         `json:"theme_color"`
+	Background string         `json:"background_color"`
+	Icons      []manifestIcon `json:"icons"`
+}
+
+// Manifest describes the deck to a browser that installs it. It is the same for
+// everyone and holds nothing of this computer.
+func Manifest() []byte {
+	icon := func(size, purpose string) manifestIcon {
+		return manifestIcon{"/s/extra/icon-" + size + ".png", size + "x" + size, "image/png", purpose}
+	}
+	data, err := json.Marshal(manifest{
+		ID: "/", Name: brand.Name, ShortName: brand.Name, StartURL: "/", Scope: "/",
+		Display: "standalone", Theme: "#000000", Background: "#000000",
+		Icons: []manifestIcon{icon("192", "any"), icon("512", "any"), icon("512", "maskable")},
+	})
+	if err != nil {
+		panic(err) // only strings
+	}
+	return data
+}
+
+// Installable returns the phone's page with the link to the manifest.
+func Installable(page []byte) []byte {
+	return bytes.Replace(page, []byte("</head>"),
+		[]byte(`<link rel="manifest" href="`+ManifestPath+`">`+"\n</head>"), 1)
+}
+
+// installFiles are the manifest and the page that links it, by URL path.
+func installFiles(page *asset) static {
+	s := static{ManifestPath: newAsset(Manifest(), "application/manifest+json", true)}
+	if page != nil {
+		s["/"] = newAsset(Installable(page.data), page.kind, true)
+	}
+	return s
+}
+
+// OffersInstall reports whether the page for r links the manifest. secret says
+// that r came over an encrypted connection.
+func OffersInstall(r *http.Request, secret bool) bool {
+	return secret && strings.Contains(r.UserAgent(), "Android")
+}
+```
+
+**`internal/httpd/phone.go`:** `phone` gets `install static`, set in `NewPhone` after the struct is made: `p.install = installFiles(p.files["/"])`. In `ServeHTTP`, before `default`:
+```go
+	case path == ManifestPath && encrypted(r, private),
+		path == "/" && OffersInstall(r, encrypted(r, private)):
+		if !p.install.serve(w, r) {
+			writeError(w, model.ErrNotFound, msgNotFound)
+		}
+```
+All checks before it (network, Host, Origin, limiter) apply as to every file.
+
+**`internal/httpd/middleware.go`:** in `secure`, `media-src 'self'; ` becomes `media-src 'self'; manifest-src 'self'; `. It is the same on all ports; elsewhere there is no manifest to load. The three places that repeat the policy follow: `rules_test.go` (`TestRule13`), `own_test.go` (`rule13Own`), `cmd/mockdeck/phone.go` (`csp`).
+
+**The mock:** `GET /manifest.webmanifest` answers `httpd.Manifest()` while it counts as encrypted, else 404. Its phone page goes through `httpd.Installable` if `httpd.OffersInstall(r, …)` says so.
+
+**`web/phone/index.html` stays as it is.** Its icon links are the user's change and are right, also for the shortcut over plain Wi-Fi.
+
+### 96.4 The pictures
+
+New `brand/icons.swift`, run by hand with `swift brand/icons.swift` from the project's root. The build never runs it; the two files are checked in.
+
+| | |
+|---|---|
+| Drawing | `brand/mark.svg` on a full square of `#141414`, scaled to **0.78** around the middle. All of the mark then lies within 0.396 of the width from the middle; a maskable icon may use 0.4 |
+| Files | `web/extra/icon-192.png`, `web/extra/icon-512.png` |
+| Colours | A palette of 16 steps from `#141414` to `#CAFA47`, 4 bits a pixel, no transparency |
+| Size | At most 1,500 and 4,500 bytes. In full colour the large one would have about 10,750, over the 8,192 for one file |
+
+```swift
+// Run `swift brand/icons.swift` from the repository root on macOS, after a change
+// of mark.svg. It draws the pictures of the installed app. They have 16 colours:
+// AppKit writes only full-colour PNGs, which are too large for web/extra.
+import AppKit
+
+let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+let source = try String(contentsOf: root.appendingPathComponent("brand/mark.svg"), encoding: .utf8)
+guard let start = source.range(of: "</title>"), let end = source.range(of: "</svg>") else {
+    fatalError("Missing title or closing tag in mark.svg")
+}
+let mark = String(source[start.upperBound..<end.lowerBound])
+let ground = [20, 20, 20], ink = [202, 250, 71] // #141414 and #CAFA47
+let scale = 0.78 // keeps the mark in the circle that every shape of icon shows
+
+// How much ink each pixel has, 0 to 15.
+func draw(_ size: Int) -> [[UInt8]] {
+    let edge = 256 * (1 - scale) / 2
+    let svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+    <rect width="256" height="256" fill="#141414"/>
+    <g transform="translate(\(edge) \(edge)) scale(\(scale))">\(mark)</g>
+    </svg>
+    """
+    guard let image = NSImage(data: Data(svg.utf8)),
+          let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
+              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let context = NSGraphicsContext(bitmapImageRep: bitmap), let pixels = bitmap.bitmapData else {
+        fatalError("Cannot draw")
+    }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    image.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
+    context.flushGraphics()
+    NSGraphicsContext.restoreGraphicsState()
+    return (0..<size).map { y in
+        (0..<size).map { x in
+            let green = Double(pixels[y * bitmap.bytesPerRow + x * 4 + 1])
+            return UInt8(max(0, min(15, ((green - 20) / 230 * 15).rounded())))
+        }
+    }
+}
+
+func big(_ n: UInt32) -> [UInt8] { [24, 16, 8, 0].map { UInt8(n >> $0 & 255) } }
+
+func crc(_ bytes: [UInt8]) -> UInt32 {
+    ~bytes.reduce(UInt32.max) { sum, byte in
+        (0..<8).reduce(sum ^ UInt32(byte)) { value, _ in value & 1 == 1 ? value >> 1 ^ 0xEDB8_8320 : value >> 1 }
+    }
+}
+
+func chunk(_ name: String, _ data: [UInt8]) -> [UInt8] {
+    let body = Array(name.utf8) + data
+    return big(UInt32(data.count)) + body + big(crc(body))
+}
+
+func png(_ rows: [[UInt8]]) throws -> Data {
+    // Each row: no filter, then two pixels in a byte.
+    let raw = rows.flatMap { row in
+        [0] + stride(from: 0, to: row.count, by: 2).map { row[$0] << 4 | row[$0 + 1] }
+    }
+    var a: UInt32 = 1, b: UInt32 = 0
+    for byte in raw {
+        a = (a + UInt32(byte)) % 65521
+        b = (b + a) % 65521
+    }
+    let packed = [UInt8](try (Data(raw) as NSData).compressed(using: .zlib) as Data) // without head and sum
+    let palette = (0..<16).flatMap { step in
+        zip(ground, ink).map { UInt8($0 + (($1 - $0) * step + 7) / 15) }
+    }
+    let size = big(UInt32(rows.count))
+    return Data([137, 80, 78, 71, 13, 10, 26, 10]
+        + chunk("IHDR", size + size + [4, 3, 0, 0, 0])
+        + chunk("PLTE", palette)
+        + chunk("IDAT", [0x78, 0xDA] + packed + big(b << 16 | a))
+        + chunk("IEND", []))
+}
+
+for size in [192, 512] {
+    try png(draw(size)).write(to: root.appendingPathComponent("web/extra/icon-\(size).png"))
+}
+```
+If the Swift compiler finds a line too complex or refuses a type, the coder may split or annotate it. The drawing, the scale and the 16 colours stay.
+
+### 96.5 The phone's side
+
+**`web/phone/pair.js`,** after `TAILNET`:
+```js
+// Opened from its icon, without the browser's bars. Read once: later the page may
+// be in full screen, which would hide it.
+export const INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+```
+
+**`web/extra/sheets.js`,** in `mountProfiles`:
+```js
+    !INSTALLED && button('row', !isIOS && SECURE ? 'Install as an app' : 'Add to home screen', { onTap: home }),
+```
+
+| Row | When the deck runs from its icon |
+|---|---|
+| "Add to home screen" or "Install as an app" | Gone, also on an iPhone |
+| "Full screen", also in the top line | **Stays.** It hides the phone's own bars, which the app keeps |
+
+`push.js` stays as it is.
+
+### 96.6 The help sheet
+
+`mountHome` keeps the iPhone's part word for word, with its credential in the address. For all others:
+```js
+  let steps = ['1. Tap Share.', '2. Tap Add to Home Screen.'];
+  if (!ios && SECURE) {
+    steps = [
+      '1. Open the Chrome menu.',
+      '2. Tap Install. An older Chrome calls it Add to home screen.',
+      'To build the app, Chrome sends Google the deck\'s name, its icon and this address. It sends nothing of your work.',
+      'If the app can\'t be installed, tap Create shortcut. It opens the deck in Chrome.',
+      /^[\d.]+$|:/.test(location.hostname)
+        && 'The app belongs to this address. If the computer gets another one, pair and install again.',
+    ].filter(Boolean);
+  } else if (!ios) {
+    steps = [
+      '1. Open the Chrome menu.',
+      '2. Tap Create shortcut. An older Chrome calls it Add to home screen.',
+      'It opens the deck in Chrome. An app needs a private connection: see the Phones page on the computer.',
+    ];
+  }
+```
+**Nothing more is said about Google elsewhere.** Whoever doesn't want it uses the shortcut.
+
+### 96.7 Left out, and why
+
+| Left out | Reason |
+|---|---|
+| Keeping the deck on the phone | Old code could meet a newer program. The page is small |
+| A "not reachable" screen | The worker would have to answer requests, against rule 99. Decide after row 6 of 96.9 |
+| An install button in the page | The menu is enough until it is known that installing works |
+| Pictures for Chrome's larger install dialog | Decoration |
+| Port 443 | Only if every address fails, see 96.9. It would be a section of its own |
+| A manifest for iPhones | Decision 1 |
+| Samsung's browser | Its apps set off a warning on the phone. The sheet names Chrome |
+
+### 96.8 Rules and the task
+
+| Rule | Statement | Test |
+|---|---|---|
+| **106** | The manifest is served only over an encrypted connection. It holds the product's name and fixed values, nothing of this Mac | `TestRule106`, `internal/httpd`: both kinds of private connection, plain, before the certificate is in use, and the editor's and setup's ports; the exact text; not the computer's name, user or address |
+| **107** | Only Android over an encrypted connection gets the link. Every other browser gets the page byte for byte as before | `TestRule107`, `internal/httpd`: browser names of Chrome on Android, iPhone, iPad as a Mac, desktop Chrome, none; plain and encrypted; the two pages differ by exactly the one line and have different ETags |
+| **108** | The pictures fit what the manifest says, are opaque, and the mark stays in the inner circle | `TestRule108`, `web`: size, no transparency, the four corners `#141414`; no pixel that isn't the ground lies more than 0.4 of the width from the middle; at most 1,500 and 4,500 bytes |
+
+**Task PW1, one coder,** in a copy of the working tree with the user's staged changes.
+
+**Owns:** `internal/httpd/{install,static,phone,middleware}.go`, `internal/httpd/{install_test,rules_test,own_test}.go`, `cmd/mockdeck/phone.go` and its test, `brand/icons.swift`, `web/extra/{icon-192.png,icon-512.png,sheets.js}`, `web/phone/pair.js`, `web/web_test.go`.
+**Not touched:** `brand/export.swift`, `brand/mark.svg`, `web/shared/*`, `web/phone/index.html`, `internal/brand`, `README.md`.
+
+| Line | Value |
+|---|---|
+| First load, download | 29,850 (now 29,696) |
+| `web/extra` together | 38,500 of 40,960 (now 33,083) |
+| Binary | 10,116,034 (now 10,083,266) |
+
+| # | Check |
+|---|---|
+| 1 | Rules 13, 106, 107 and 108. **Rule 99 as before:** the worker is unchanged |
+| 2 | **Chrome on this Mac, headless, against the mock on localhost,** with the browser name of Chrome on Android: the DevTools calls `Page.getAppManifest` and `Page.getInstallabilityErrors` report no error. Once more with `manifest-src` taken out of a copy: the error appears, so the check can fail. **Nothing is installed** |
+| 3 | The help sheet: iPhone, Android encrypted with a number and with a name, Android plain. The address of the page holds the credential on the iPhone only, and only while the sheet is open |
+| 4 | With `display-mode: standalone` set by DevTools: the row is gone, "Full screen" is there. Full screen from a tab, then the profile sheet for the first time: the row is there |
+| 5 | The texts at 360×640, 360×740 and 740×360, normal and Arial: nothing cut, the sheet scrolls if it must |
+| 6 | The pictures in a circle, a rounded square and a drop: nothing of the mark is cut. One screenshot of the three |
+| 7 | Both files are served with the type `image/png` from the packed program too. `make check`, `make e2e`, `make app` in the copy |
+
+As in 61.5: misses go into the report. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply: no trust setting, no certificate on this Mac, no contact with Google's install server, nothing under the user's agents' folders.
+
+**The coordinator** copies the owned files over and doesn't commit, since the user's rename is staged. The user's README has two sentences that no longer fit. Only the user or the coordinator on their word changes them:
+
+| Now | Proposed |
+|---|---|
+| "On the phone, tap the profile name and choose **Add to home screen**. Follow the instructions there, especially on iOS, so the saved icon keeps its pairing." | "On the phone, tap the profile name and choose **Add to home screen**, or **Install as an app** on Android over a private connection. Follow the instructions there, especially on iOS, so the saved icon keeps its pairing." |
+| "**A web page, not an installed app.** …" | "**A web page that can be installed.** On Android this needs a private connection and Chrome, and is new: it isn't confirmed on every network. On iPhone, **Add to home screen** gives a full-screen window." |
+
+### 96.9 Hand check by the user
+
+First quit the running copy and start the new build. **Open the deck in Chrome on the phone and look at the address.**
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Look at the start of the address | **`https://`**. With `http://` Chrome never installs an app. Then turn on a private connection first (Phones page, "Make it private…"). **Please note which it was when "This app cannot be installed" appeared** |
+| 2 | Reload the page once. Profile name, "Install as an app" | The steps, and the sentence about Google |
+| **3** | **The deciding test:** Chrome menu, "Install" | "Install AfterF12?" with the green F, then the icon after some seconds. **If it fails: note the exact words, and whether they came at once or after a wait** |
+| 4 | Phone's Settings, Apps | AfterF12 is listed. Without that it is only a shortcut |
+| 5 | Open it from the icon | No address bar, already paired. "Install as an app" is gone from the profile sheet. Screen stays on |
+| 6 | Let the Mac sleep, open the app, then wake the Mac | **Note what you see, and whether it comes back by itself.** This decides about a "not reachable" screen |
+| 7 | "Notify when locked", if you use it: a test, then tap it | It carries the app's name and opens the app. Chrome may ask for the permission again |
+| 8 | Restart the phone, open the app | The same |
+
+**If row 3 fails**
+
+| Step | Try | Tells |
+|---|---|---|
+| 1 | Did the words come **at once**? Reload the page, wait half a minute, tap something, try again | The page doesn't meet Chrome's conditions, or an old copy of it is open. Tell me the words |
+| 2 | Did they come **after a wait**? Then Google's server refused. Is the address a number? Open the Phones page and pair again: the phone moves to the Mac's `.local` name if that answers. Install from there | Whether a number is the trouble |
+| 3 | Tailscale instead of the own certificate, **only if you use it anyway** | Whether a name with a public certificate is accepted |
+| 4 | Nothing works | **"Create shortcut" stays the way,** now with the right icon. Alerts, the lit screen and "Full screen" all work without the app. Port 443 would be the last thing to build, and a newer Android may do without Google's server: try again then |
+
+**On this company Mac:** installing tells Google the Mac's address in your home network or its Tailscale name. If the company would object, use the shortcut.
+
+### 96.10 What was checked
+
+- **Read:** the report and its notes on Android and iPhone; the page, `pair.js`, `sheets.js`, `feel.js`; how the phone's port serves files and tells connections apart; the three places that pin the policy; the mock's pages; `brand/export.swift` and `mark.svg`; the size limits.
+- **Read today:** Chromium's code that prepares an install (it asks for a maskable picture first, needs HTTPS, and makes a shortcut when something is missing); web.dev on maskable icons (circle of 40 %, white ground without one, and advice against one entry with both purposes, hence two entries); MDN on `manifest-src` (without it, `default-src` decides).
+- **Measured on this Mac, in memory only:** the drawing at 0.78 reaches 0.395 of the width from the middle, at full size about 0.5; in full colour the 512-pixel picture has about 10,750 bytes.
+- **Worth knowing:** newer Chrome can also try to install a page **without** a manifest. So the "Install" the user saw doesn't mean that the page met the conditions, and "cannot be installed" may already have been Google's refusal, if the address was `https`. Row 1 asks for that.
+- **Not checked:** none of this code has run, neither Go nor Swift. That Chrome sends "Android" in its name also in "Desktop site" mode isn't so; then there is no link, and no install. The size of the pictures with 16 colours is taken from the report's trial with an older drawing.
+- **Not known:** whether Google's server accepts a private address, port 47803 or a `.local` name.
+- I changed no file, started no agent, and installed nothing.
+
+### 96.11 Coordinator's note: PW1 is done and not committed
+
+- **Built** by one coder in a copy of the working tree, then copied over: the fifteen files of 96.8. The coder's report had no miss. Its points for the planner: one line of `brand/icons.swift` needed explicit types for the Swift compiler; check 4 used a real app window, because Chrome 159 ignores `display-mode` in DevTools emulation; checks 2 and 3 ran against the mock on `127.0.0.1`, without real TLS.
+- **Checked by the coordinator** on a fresh copy of the project with those files in place: `make check` (exit 0), `make e2e` (ok, 107 s), `make app` (signature verifies), and rules 13, 99, 106, 107 and 108 once more by name.
+- **Sizes:** the pictures 813 and 2,224 bytes; first load 29,830 of 32,768; `web/extra` 36,035 of 40,960; binary 10,099,794.
+- **README:** the two sentences of 96.8 were changed, on the user's word to update it where needed.
+- **Not committed,** because the user's rename is staged and theirs to commit. The new and changed files are unstaged in the working tree.
+- **Trial build for the user:** `build/AfterF12-install.app` and `bin/deck-install`, separately named. The user's own `build/AfterF12.app` was not touched.
+- **Open, as in 96.9:** nothing was installed on any phone. Whether Google's server builds the app for a private address is still unknown.

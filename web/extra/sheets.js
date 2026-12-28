@@ -2,7 +2,9 @@
 // certificate setup.
 
 import { button, holdButton, panel, say } from '/s/phone/panels.js';
-import { isIOS, SECURE, store } from '/s/phone/pair.js';
+import {
+  INSTALLED, isIOS, SECURE, store,
+} from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
 import { b64uEncode } from '/s/shared/sign.js';
 import { symbol } from '/s/shared/symbols.js';
@@ -52,7 +54,7 @@ export function mountProfiles(root, {
     switched,
     el('p', { class: 'note' }, 'Alerts work while the deck is open.'),
     fullScreen && button('row', 'Full screen', { onTap: fullScreen }),
-    button('row', 'Add to home screen', { onTap: home }),
+    !INSTALLED && button('row', !isIOS && SECURE ? 'Install as an app' : 'Add to home screen', { onTap: home }),
     leave,
     note && el('p', { class: 'note' }, note),
     el('p', { class: 'note' }, SECURE ? 'Private connection: encrypted' : 'Wi-Fi connection: not encrypted'));
@@ -128,9 +130,23 @@ export function mountHome(root, { ios, device }) {
   const clean = location.pathname + location.search;
   // The saved icon has its own storage, so it takes the credential along.
   if (ios) history.replaceState(history.state, '', `${clean}#d=${device.id}.${b64uEncode(device.key)}`);
-  const steps = ios
-    ? ['1. Tap Share.', '2. Tap Add to Home Screen.']
-    : ['1. Open the Chrome menu.', '2. Tap Add to home screen.'];
+  let steps = ['1. Tap Share.', '2. Tap Add to Home Screen.'];
+  if (!ios && SECURE) {
+    steps = [
+      '1. Open the Chrome menu.',
+      '2. Tap Install. An older Chrome calls it Add to home screen.',
+      'To build the app, Chrome sends Google the deck\'s name, its icon and this address. It sends nothing of your work.',
+      'If the app can\'t be installed, tap Create shortcut. It opens the deck in Chrome.',
+      /^[\d.]+$|:/.test(location.hostname)
+        && 'The app belongs to this address. If the computer gets another one, pair and install again.',
+    ].filter(Boolean);
+  } else if (!ios) {
+    steps = [
+      '1. Open the Chrome menu.',
+      '2. Tap Create shortcut. An older Chrome calls it Add to home screen.',
+      'It opens the deck in Chrome. An app needs a private connection: see the Phones page on the computer.',
+    ];
+  }
   const own = panel(root, steps.map((step) => el('p', { class: 'note' }, step)));
   return {
     destroy() {

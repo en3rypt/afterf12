@@ -37,6 +37,7 @@ type phone struct {
 	log     *slog.Logger
 	hosts   hosts
 	files   static
+	install static // the manifest and the page that links it
 	limiter *auth.Limiter
 	devices *auth.Verifier // signed with a device key
 	offers  *auth.Verifier // signed with a pairing secret
@@ -59,6 +60,7 @@ func NewPhone(d Deps) http.Handler {
 		devices: auth.NewVerifier(d.Store.DeviceKey, nil),
 		offers:  auth.NewVerifier(d.Pairing.Secret, nil),
 	}
+	p.install = installFiles(p.files["/"])
 	// The stored reasons come with the requests, so a stream looks at them
 	// after each save.
 	d.Store.OnConfig(func(model.Config, int) { p.saves.saved() })
@@ -127,6 +129,11 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.worker(w, r, encrypted(r, private))
 	case strings.HasPrefix(path, iconPrefix):
 		p.d.Icons.ServeHTTP(w, r)
+	case path == ManifestPath && encrypted(r, private),
+		path == "/" && OffersInstall(r, encrypted(r, private)):
+		if !p.install.serve(w, r) {
+			writeError(w, model.ErrNotFound, msgNotFound)
+		}
 	default:
 		if !p.files.serve(w, r) {
 			writeError(w, model.ErrNotFound, msgNotFound)

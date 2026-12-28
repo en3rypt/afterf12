@@ -1,6 +1,9 @@
 package web
 
 import (
+	"bytes"
+	"image/color"
+	"image/png"
 	"io/fs"
 	"math"
 	"path"
@@ -586,5 +589,55 @@ func TestRule99(t *testing.T) {
 	}
 	if want := []string{"extra/push.js"}; !slices.Equal(names, want) {
 		t.Errorf("/sw.js is named in %v, want %v", names, want)
+	}
+}
+
+// The pictures of the installed app fit what the manifest says, are opaque, and
+// the mark stays in the circle that every shape of icon shows.
+func TestRule108(t *testing.T) {
+	ground := color.NRGBA{0x14, 0x14, 0x14, 0xFF}
+	for _, icon := range []struct{ size, most int }{{192, 1500}, {512, 4500}} {
+		name := "extra/icon-" + strconv.Itoa(icon.size) + ".png"
+		data := []byte(readFile(t, name))
+		if len(data) > icon.most {
+			t.Errorf("%s has %d bytes, over %d", name, len(data), icon.most)
+		}
+		picture, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		bounds := picture.Bounds()
+		if bounds.Min.X != 0 || bounds.Min.Y != 0 || bounds.Dx() != icon.size || bounds.Dy() != icon.size {
+			t.Fatalf("%s is %v, want %d square", name, bounds, icon.size)
+		}
+		at := func(x, y int) color.NRGBA { return color.NRGBAModel.Convert(picture.At(x, y)).(color.NRGBA) }
+		last := icon.size - 1
+		for _, corner := range [][2]int{{0, 0}, {last, 0}, {0, last}, {last, last}} {
+			if got := at(corner[0], corner[1]); got != ground {
+				t.Errorf("%s: the corner %v is %v, want #141414", name, corner, got)
+			}
+		}
+		middle, width := float64(icon.size)/2, float64(icon.size)
+		clear, marked, far := 0, 0, 0.0
+		for y := range icon.size {
+			for x := range icon.size {
+				got := at(x, y)
+				if got.A != 0xFF {
+					clear++
+				}
+				if got != ground {
+					marked++
+					far = max(far, math.Hypot(float64(x)+0.5-middle, float64(y)+0.5-middle)/width)
+				}
+			}
+		}
+		if clear > 0 {
+			t.Errorf("%s: %d pixels are not opaque", name, clear)
+		}
+		if marked == 0 || far > 0.4 {
+			t.Errorf("%s: %d pixels of the mark, the farthest %.3f of the width from the middle, over 0.4",
+				name, marked, far)
+		}
+		t.Logf("%s: %d bytes, the mark reaches %.4f", name, len(data), far)
 	}
 }

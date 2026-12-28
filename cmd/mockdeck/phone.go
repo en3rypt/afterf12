@@ -15,6 +15,7 @@ import (
 
 	"deck/internal/actions"
 	"deck/internal/brand"
+	"deck/internal/httpd"
 	"deck/internal/macro"
 	"deck/internal/model"
 	"deck/internal/platform"
@@ -28,7 +29,7 @@ const (
 
 	// The mock has no .local name, so connect-src is only 'self'.
 	csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; " +
-		"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		"manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 var contentTypes = map[string]string{
@@ -37,6 +38,8 @@ var contentTypes = map[string]string{
 	".js":   "text/javascript; charset=utf-8",
 	".mp4":  "video/mp4",
 	".png":  "image/png",
+
+	".webmanifest": "application/manifest+json",
 }
 
 func (m *mock) phoneHandler() http.Handler {
@@ -58,6 +61,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("POST /api/push/off", phoneAction(m, m.signOff))
 	mux.HandleFunc("POST /api/push/test", phoneAction(m, m.phoneTest))
 	mux.HandleFunc("GET /sw.js", m.serviceWorker)
+	mux.HandleFunc("GET "+httpd.ManifestPath, m.manifest)
 	return withHeaders(m.phoneGate(mux))
 }
 
@@ -89,6 +93,15 @@ func deviceOf(r *http.Request) string {
 		return fields[1]
 	}
 	return ""
+}
+
+// manifest is GET /manifest.webmanifest: only over an encrypted connection.
+func (m *mock) manifest(w http.ResponseWriter, r *http.Request) {
+	if !m.isEncrypted() {
+		write(w, fail(model.ErrNotFound, "Not found"))
+		return
+	}
+	serveBytes(w, r, ".webmanifest", httpd.Manifest())
 }
 
 func (m *mock) ping(w http.ResponseWriter, _ *http.Request) {
@@ -449,7 +462,11 @@ func (m *mock) promptOff(id string) bool {
 // pageRoutes adds the pages, files, icons and triggers of one port.
 func (m *mock) pageRoutes(mux *http.ServeMux, page string) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		serveFile(w, r, filepath.Join(m.web, page, "index.html"))
+		var edits []func([]byte) []byte
+		if page == "phone" && httpd.OffersInstall(r, m.isEncrypted()) {
+			edits = append(edits, httpd.Installable)
+		}
+		serveFile(w, r, filepath.Join(m.web, page, "index.html"), edits...)
 	})
 	mux.HandleFunc("GET /s/shared/{file}", m.static("shared"))
 	mux.HandleFunc("GET /s/extra/{file}", m.static("extra"))
@@ -476,7 +493,7 @@ func (m *mock) static(folder string) http.HandlerFunc {
 }
 
 // serveFile reads the file on every request, so that edits show at once.
-func serveFile(w http.ResponseWriter, r *http.Request, path string) {
+func serveFile(w http.ResponseWriter, r *http.Request, path string, edits ...func([]byte) []byte) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		http.NotFound(w, r)
@@ -484,6 +501,9 @@ func serveFile(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	if filepath.Base(path) == "index.html" {
 		data = bytes.ReplaceAll(data, []byte("%NAME%"), []byte(brand.Name))
+	}
+	for _, edit := range edits {
+		data = edit(data)
 	}
 	serveBytes(w, r, filepath.Ext(path), data)
 }

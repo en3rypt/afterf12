@@ -23,6 +23,10 @@ export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
 export const SECURE = location.protocol === 'https:';
 export const TAILNET = /\.ts\.net$/.test(location.hostname);
 
+// Opened from its icon, without the browser's bars. Read once: later the page may
+// be in full screen, which would hide it.
+export const INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
 const NETWORK = `Can't reach the computer. Check that ${
   TAILNET ? 'Tailscale is on, on both.' : 'both are on the same Wi-Fi.'}`;
 const EXPIRED = 'This code has expired. Click New code on the computer and scan again.';
