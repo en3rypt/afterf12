@@ -139,7 +139,34 @@ func folders(data string) (dataDir, cacheDir string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	return filepath.Join(config, brand.Name), filepath.Join(cache, brand.Name), nil
+	dataDir = filepath.Join(config, brand.Name)
+	// Installed hooks contain the absolute path to hook.hdr. Reuse an existing
+	// installation in place rather than moving it or copying pairing secrets.
+	if _, err := os.Lstat(dataDir); errors.Is(err, os.ErrNotExist) {
+		for _, name := range []string{brand.PreviewName, brand.LegacyName} {
+			legacy := filepath.Join(config, name)
+			if oldInstall(legacy) {
+				dataDir = legacy
+				break
+			}
+		}
+	}
+	return dataDir, filepath.Join(cache, brand.Name), nil
+}
+
+// Another app with the old name may own this directory.
+func oldInstall(dir string) bool {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	for _, name := range []string{"hook.hdr", "control.token"} {
+		file, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil || !file.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
 }
 
 // maxLog is the size at which the log file is cut to its newest half.

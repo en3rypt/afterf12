@@ -228,7 +228,8 @@ export function createOwn({
     onRender();
   }
 
-  const listed = (tag) => (tag ? [`${product} `, el('code', {}, tag)] : [product]);
+  // Existing certificates can bear the previous product name.
+  const listed = (tag) => (tag ? ['the certificate marked ', el('code', {}, tag)] : [product]);
 
   // The texts and buttons of the plan: nothing has been made yet.
   function plan() {

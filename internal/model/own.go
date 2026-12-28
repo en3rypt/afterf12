@@ -34,7 +34,7 @@ type OwnSetup struct {
 	EndsAt int64 `json:"endsAt"`
 	// Seen says that a device has accepted the certificate in this setup.
 	Seen bool `json:"seen"`
-	// File is the certificate's file name, such as "sidekey-K7QF.crt".
+	// File is the certificate's file name, such as "afterf12-K7QF.crt".
 	File string `json:"file"`
 	// Phone is "" until the page was opened by a phone, then "android" or "iphone".
 	Phone string `json:"phone"`

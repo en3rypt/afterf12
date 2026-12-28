@@ -1,13 +1,16 @@
 // Package brand is the only place that names the product.
 package brand
 
-// The names of the product.
 const (
-	Name        = "Sidekey"             // shown to users; also the config and cache folder name
-	ID          = "sidekey"             // file names, log prefix
-	BundleID    = "local.sidekey"       // app bundle
-	LaunchAgent = "local.sidekey.agent" // LaunchAgent label
-	Version     = "0.1.0"
+	Name    = "AfterF12"
+	ID      = "afterf12"
+	Version = "0.1.0"
+
+	// Keep the installed app's identity and login item stable across the rename.
+	BundleID    = "local.sidekey"
+	LaunchAgent = BundleID + ".agent"
+	PreviewName = "Tapwren"
+	LegacyName  = "Sidekey"
 )
 
 // PushSubject is the "sub" of the token that goes with a notification: the

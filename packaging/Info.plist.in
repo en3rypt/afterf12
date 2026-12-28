@@ -6,6 +6,8 @@
 	<string>@NAME@</string>
 	<key>CFBundleDisplayName</key>
 	<string>@NAME@</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon.icns</string>
 	<key>CFBundleExecutable</key>
 	<string>@ID@</string>
 	<key>CFBundleIdentifier</key>

@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"deck/internal/brand"
 	"deck/internal/httpd"
+	"deck/internal/store"
 )
 
 func TestParseFlags(t *testing.T) {
@@ -37,9 +39,45 @@ func TestParseFlags(t *testing.T) {
 	}
 
 	out := &syncBuffer{}
-	if code := run(t.Context(), []string{"-version"}, out, io.Discard); code != 0 || out.String() != "Sidekey 0.1.0\n" {
+	if code := run(t.Context(), []string{"-version"}, out, io.Discard); code != 0 || out.String() != brand.Name+" "+brand.Version+"\n" {
 		t.Errorf("-version: %d %q", code, out.String())
 	}
+}
+
+func TestRenameKeepsInstalledHooks(t *testing.T) {
+	ownHome(t)
+	root, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := filepath.Join(root, brand.Name)
+	check := func(want string) {
+		t.Helper()
+		if got, _, err := folders(""); err != nil || got != want {
+			t.Fatalf("data folder = %q, %v; want %q", got, err, want)
+		}
+	}
+	want := current
+	for _, name := range []string{brand.LegacyName, brand.PreviewName} {
+		old := filepath.Join(root, name)
+		if err := os.MkdirAll(old, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		check(want) // a directory with the same name isn't enough
+		s, err := store.Open(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		want = old
+		check(want) // the newest recognized preview wins
+	}
+	if err := os.Mkdir(current, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	check(current)
 }
 
 func TestFolders(t *testing.T) {

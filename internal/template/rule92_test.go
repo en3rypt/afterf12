@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"deck/internal/brand"
 	"deck/internal/model"
 	"deck/internal/store"
 )
@@ -16,7 +17,7 @@ import (
 const (
 	tooLarge = "This file is too large for a template."
 	notOne   = "This isn't a template."
-	newer    = "This template needs a newer version of Sidekey."
+	newer    = "This template needs a newer version of " + brand.Name + "."
 	damaged  = "This template is damaged."
 	hiddenIn = "This template holds hidden characters, so it isn't opened."
 	at       = "This template is damaged: "

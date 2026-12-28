@@ -55,7 +55,7 @@ code {
   min-height: 56px;
   margin-top: var(--s3);
   border-radius: var(--radius);
-  background: var(--accent);
+  background: var(--brand);
   color: var(--bg);
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;

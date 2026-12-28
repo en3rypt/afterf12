@@ -159,7 +159,11 @@ function build() {
   view = el('section', { class: 'view' });
   clear(root).append(
     el('div', { class: 'shell' },
-      el('nav', { class: 'rail' }, buttons),
+      el('nav', { class: 'rail' },
+        el('div', { class: 'brand' },
+          el('img', { src: '/s/shared/icon.png', width: 32, height: 32, alt: '' }),
+          document.documentElement.dataset.name),
+        buttons),
       el('header', { class: 'bar' }, title, saved, reload),
       view),
     el('p', { class: 'narrow' }, 'Make this window wider to edit.'),

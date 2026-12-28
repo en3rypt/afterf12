@@ -278,7 +278,7 @@ $('download').addEventListener('click', () => {
   const file = new Blob(['This is a test file, not a certificate.'], { type: 'application/x-x509-ca-cert' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(file);
-  link.download = 'sidekey-test.crt';
+  link.download = 'afterf12-test.crt';
   document.body.append(link);
   link.click();
   link.remove();
