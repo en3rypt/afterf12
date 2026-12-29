@@ -3,8 +3,9 @@
 </h1>
 
 <p align="center">
-  <strong>Turn a spare phone or tablet into a live control deck for your Mac.</strong><br>
-  Scan a QR code. Your deck opens in the browser. No extra hardware, mobile app, account, or subscription required.
+  <strong>Turn your phone or tablet into a live control deck for your Mac.</strong><br>
+  Run tests, check a build, or mute your mic without switching windows.<br>
+  Scan a QR code to open the deck in your browser. No extra hardware, mobile app, account, or subscription required.
 </p>
 
 <p align="center">
@@ -93,7 +94,7 @@ open build/AfterF12.app
 
 ## Platform support
 
-**The Mac runs AfterF12. The phone is the controller.** Pair several phones to one Mac and give each different permissions. One deck controls one computer today.
+**The Mac runs AfterF12. Your phone or tablet is the controller.** Pair several devices to one Mac and give each different permissions. One deck controls one computer today.
 
 | Device | Status today |
 |---|---|

@@ -44,7 +44,7 @@ Three tracks, in this order. Nothing from [Next](#next-in-this-order) starts bef
 
 ### Now 1. Make it dependable
 
-A spare phone should be dependable enough to leave on a desk all day. After a meeting you should be able to tell whether the computer is reachable, which readings are current, which actions succeeded and what still needs you.
+The deck should be dependable whether you switch back to it on your everyday phone or leave a tablet on your desk all day. After a meeting you should be able to tell whether the computer is reachable, which readings are current, which actions succeeded and what still needs you.
 
 | Work | Status | Done when |
 |---|---|---|
@@ -94,7 +94,7 @@ Add a row or a date whenever something is tried on a real device.
 
 ### Now 3. A system monitor, the first new feature
 
-Readings of the computer on a spare phone that has no permission to run anything.
+See how your computer is doing on a phone or tablet without giving that device permission to run anything.
 
 **First version:** processor activity, memory pressure, power source and battery, free disk space, and the age of each sample. As single tiles and as one full-screen dashboard.
 
