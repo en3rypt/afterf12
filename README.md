@@ -161,6 +161,8 @@ make dmg     # Apple silicon: build a local disk image, checksum and Homebrew ca
 
 See [macOS distribution](docs/macos-distribution.md) for the release dry run, tag workflow and verification steps. Local builds aren't notarized by Apple.
 
+Open a pull request against `main` from a branch or fork. Keep it up to date with `main`, resolve review conversations, and wait for `app-check` and `site-check` to pass. This applies to maintainers too.
+
 Keep pull requests focused, add a regression test for a fix, and describe what you verified. For UI changes, include before-and-after screenshots using `make mock` and its sample data.
 
 </details>

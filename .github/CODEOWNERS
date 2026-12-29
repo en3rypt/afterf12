@@ -1,0 +1,10 @@
+# Route changes to CI, release inputs and publishing code to the maintainer.
+/.github/         @en3rypt
+/Makefile         @en3rypt
+/go.mod           @en3rypt
+/go.sum           @en3rypt
+/packaging/       @en3rypt
+/scripts/         @en3rypt
+/internal/brand/  @en3rypt
+/cmd/brandinfo/   @en3rypt
+/site/            @en3rypt

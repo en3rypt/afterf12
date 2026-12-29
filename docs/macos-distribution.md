@@ -8,13 +8,16 @@ Apple-notarized. Gatekeeper may block it, including through Homebrew.
 ## One-time setup for the owner
 
 In [Settings → Environments](https://github.com/en3rypt/afterf12/settings/environments),
-restrict `release` to **tags** matching `v*.*.*` (no branches). Keep the
-release tag ruleset restricted to administrators. Set the environment variable
+restrict `release` to **tags** matching `v*.*.*` (no branches). Require
+`en3rypt` to approve deployments, allow self-review for the solo maintainer
+and disable administrator bypass. Keep the release tag ruleset restricted to
+administrators and immutable releases enabled. Set the environment variable
 `CLOUDFLARE_ACCOUNT_ID` for `afterf12-site`, then add two **environment secrets**:
 
 - `HOMEBREW_TAP_TOKEN`: an expiring [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
-  for **only** `en3rypt/homebrew-tap`, with repository **Contents: Read and write**.
-  The workflow's built-in GitHub token cannot write to another repository.
+  for **only** `en3rypt/homebrew-tap`, with **Contents: Read and write** and
+  **Pull requests: Read and write**. The tap requires PRs even for automation.
+  Do not grant administration, workflow or branch bypass permissions.
 - `CLOUDFLARE_API_TOKEN`: a [custom Cloudflare token](https://dash.cloudflare.com/profile/api-tokens)
   with **Account → Workers Scripts → Edit** for the one account hosting the site.
   No DNS, zone or token-management permissions. This permission covers other
@@ -32,7 +35,7 @@ gh secret set CLOUDFLARE_API_TOKEN --repo en3rypt/afterf12 --env release
 
 1. Run `python3 scripts/release.py prepare 0.2.0` with the next numeric
    version. It updates `internal/brand/brand.go` and the website together.
-   Review both files, commit and merge them into `main`. Keep the bundle ID
+   Review both files and merge them into `main` through a PR. Keep the bundle ID
    `com.en3rypt.afterf12` stable. The README links to the live install page
    so it never advertises an unpublished asset.
 2. Use [Mac preview → Run workflow](https://github.com/en3rypt/afterf12/actions/workflows/release.yml)
@@ -47,16 +50,25 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
+4. After the Mac build passes, open the run in Actions and select **Review
+   deployments**. Check the tag, commit and release-related changes before
+   approving `release`. Reject unexpected requests. Only the owner should
+   initiate or retry a release.
+
 The [workflow](../.github/workflows/release.yml) checks the tag against the
 version and current `main` commit. A read-only Mac job runs `make check`,
-`make e2e` and `make dmg`. A separate Linux job checks the transferred
+`make e2e` and `make dmg`. After approval, a separate Linux job checks the transferred
 package, reads the tap and checks the Worker before any public writes.
 Preflight cannot prove write access. It then:
 
 1. Creates a **prerelease** with generated notes, DMG, SHA-256 and MIT license
    in [AfterF12 Releases](https://github.com/en3rypt/afterf12/releases).
-2. Downloads all three files and compares them byte for byte before updating
-   [the shared tap](https://github.com/en3rypt/homebrew-tap).
+   GitHub locks the tag and assets on publication. This is not retroactive
+   for the original `v0.1.0` preview.
+2. Downloads all three files and compares them byte for byte. It opens a
+   [tap](https://github.com/en3rypt/homebrew-tap) PR from a fresh branch,
+   merges only the generated cask commit by SHA and verifies the published
+   cask. The tap requires a PR, with no bypass for the release token.
 3. Publishes only the checked `site/` inventory to Cloudflare and compares the
    live homepage against the release. No Apple signing credentials are used.
 
@@ -68,7 +80,8 @@ updated atomically. Fix missing permissions or expired secrets, then choose
 This reuses the original build. Do not rebuild an already published version:
 disk images can have different hashes. A matching release or cask is safe
 to retry; a different published image or a newer version stops the rollout.
-Inspect any incomplete GitHub draft before retrying. If `main` has advanced
+Inspect any incomplete GitHub draft or open tap PR before retrying. Close
+superseded automation PRs; a retry creates a fresh branch if needed. If `main` has advanced
 or the build expired, reconcile the original verified assets manually or
 prepare a higher version. Never move a tag or overwrite a public download.
 
