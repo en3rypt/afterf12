@@ -22,13 +22,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"deck/internal/brand"
 )
 
 // Every file these tests edit lives in t.TempDir.
 
 const (
 	testPort = 47801
-	testHdr  = "/Users/me/Library/Application Support/Sidekey/hook.hdr"
+	testHdr  = "/Users/me/Library/Application Support/" + brand.Name + "/hook.hdr"
 )
 
 func tempFile(t *testing.T, content string) string {
@@ -451,7 +453,7 @@ func TestReinstallOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(p.After, []byte("Sidekey")) || bytes.Count(p.After, []byte("/elsewhere/")) != 11 {
+		if bytes.Contains(p.After, []byte("AfterF12")) || bytes.Count(p.After, []byte("/elsewhere/")) != 11 {
 			t.Errorf("old handlers were kept:\n%s", p.After)
 		}
 	}
@@ -703,8 +705,7 @@ func TestForeignNames(t *testing.T) {
 	}
 }
 
-// hooksToday is what PlanInstall wrote into an empty file before there was a
-// waiting hook, byte for byte.
+// hooksToday is the exact output for an empty file without the waiting hook.
 const hooksToday = `{
   "hooks": {
     "PermissionRequest": [
@@ -713,7 +714,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 590 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PermissionRequest'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 590 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PermissionRequest'; exit 0",
             "timeout": 600
           }
         ]
@@ -725,7 +726,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PreToolUse'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PreToolUse'; exit 0",
             "timeout": 5
           }
         ]
@@ -737,7 +738,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PostToolUse'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PostToolUse'; exit 0",
             "timeout": 5
           }
         ]
@@ -749,7 +750,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PostToolUseFailure'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/PostToolUseFailure'; exit 0",
             "timeout": 5
           }
         ]
@@ -760,7 +761,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/UserPromptSubmit'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/UserPromptSubmit'; exit 0",
             "timeout": 5
           }
         ]
@@ -771,7 +772,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Stop'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Stop'; exit 0",
             "timeout": 5
           }
         ]
@@ -782,7 +783,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/StopFailure'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/StopFailure'; exit 0",
             "timeout": 5
           }
         ]
@@ -793,7 +794,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Interrupt'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Interrupt'; exit 0",
             "timeout": 5
           }
         ]
@@ -804,7 +805,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/SessionStart'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/SessionStart'; exit 0",
             "timeout": 5
           }
         ]
@@ -816,7 +817,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Notification'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 3 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/Notification'; exit 0",
             "timeout": 5
           }
         ]
@@ -827,7 +828,7 @@ const hooksToday = `{
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 1 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/Sidekey/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/SessionEnd'; exit 0",
+            "command": "/usr/bin/curl -sf --noproxy '*' --connect-timeout 0.5 -m 1 -H 'Content-Type: application/json' -H @'/Users/me/Library/Application Support/AfterF12/hook.hdr' -H \"X-Deck-Ppid: $PPID\" -H \"X-Deck-Entry: $CLAUDE_CODE_ENTRYPOINT\" --data-binary @- 'http://127.0.0.1:47801/hook/v1/SessionEnd'; exit 0",
             "timeout": 2
           }
         ]
@@ -837,23 +838,22 @@ const hooksToday = `{
 }
 `
 
-// layouts are files of the forms of TestRoundTripBytes, each with the SHA-256
-// of what was then planned for it.
+// Each layout pins the exact hook output for the AfterF12 test path.
 func layouts() []struct{ name, content, today string } {
 	two := "{\n  \"a\": [1, 2],\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n" +
 		"            \"type\": \"command\",\n            \"command\": \"say done\"\n          }\n        ]\n      }\n    ]\n  },\n  \"z\": null\n}\n"
 	return []struct{ name, content, today string }{
-		{"empty file", "", "9bf808b284867071282b28b936fdcbf8657ddef2850449263e9bd07bedea5d17"},
-		{"two spaces", two, "3568135c3b1568cbd8796347a18c2d1ce6c31c37c112d8c2c8fc0405111f63ff"},
-		{"four spaces", strings.ReplaceAll(two, "  ", "    "), "6b22cb6150ab6995a2e0a8ca016b662abd17869e7dadc5f80583f34c66b6021b"},
-		{"tabs", strings.ReplaceAll(two, "  ", "\t"), "5174d82f7b97dbc3d520d1897bb4f90db58fb2f061ec400e61c071bf7c103bec"},
-		{"one line", `{"a":1,"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}` + "\n", "8de45239d996422a319e3fe75298d0672e2277352dc4e267f2ff9857befcc5ba"},
-		{"one line spaced", `{ "a": 1 }` + "\n", "8d84ebc7a878d7a5ae3a432d3424430de436dd6faae3adecb4c8ddf0e810f16a"},
-		{"no final newline", strings.TrimSuffix(two, "\n"), "572fac31ba1b995533252cd2ea342d44c1a64c9cf9d56f89e04cf9b6dcf0a859"},
-		{"no hooks", "{\n    \"a\": {}\n}\n", "7eff3d0929f6557e1b9044e0879b47f348468481e7eac3e7e3cc199e0ae9d324"},
-		{"bare braces", "{}", "cdda6a6a8c58ddfac75f7e4a56c048a579b8c946a5e85af33d5f8fdd14fa5309"},
-		{"Windows lines", strings.ReplaceAll(two, "\n", "\r\n"), "e6d3e438b227b66f2cfe007d40c5ae41f636045e7e0c1aaa686915adb4f417f8"},
-		{"ten foreign", logiFile(), "572215dd9b33ccd8e106675c7e5744f3263b180911f96dd1a8c487c603106c3e"},
+		{"empty file", "", "d6ba5feac6e4a678c9444962c15b7593a5d91f5034456ae3dd6d2c100d5fd6e7"},
+		{"two spaces", two, "47ab79af23a73adb7a7f493317f36838c946badece00792ab46753d811958617"},
+		{"four spaces", strings.ReplaceAll(two, "  ", "    "), "5008d27b7285d2e2d6de9c7d3b6298bc9e331c526cc6cc2759cebcdec595bc0b"},
+		{"tabs", strings.ReplaceAll(two, "  ", "\t"), "7e7ea6fb69e4d3fa2b4c1194c3f51667318d9df4d9e4b30707bb741ded7fbcd4"},
+		{"one line", `{"a":1,"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}` + "\n", "cffc41201aede41037ede8e348073e6648e6c1df08fb57fb83bfa5669dca0cb1"},
+		{"one line spaced", `{ "a": 1 }` + "\n", "3ce740a7997e06c9c306a4d90cbe0979210de2d22544d5bee3a5c3bc2ed60c59"},
+		{"no final newline", strings.TrimSuffix(two, "\n"), "a02298deca89d8a7d3dc3d49669c73e9ed316589bd0ea8ae4e249c22f04dc63f"},
+		{"no hooks", "{\n    \"a\": {}\n}\n", "9a61f8e0b9a2286809e577b432a36a46b9c8b1ec844c56e8335be35322da8b2d"},
+		{"bare braces", "{}", "da8a209befaccd8847b740f65a084b8a263e1da4ad4d60f74a394a6097f17486"},
+		{"Windows lines", strings.ReplaceAll(two, "\n", "\r\n"), "648d29b7b9f979dc7745d7dfceff450675269c8405166137bb60ad82b19e0f32"},
+		{"ten foreign", logiFile(), "df46662385420bfda28b0fe60771c279fd9e545a00edae5e543a4aa709389c90"},
 	}
 }
 
@@ -865,7 +865,7 @@ func TestWithoutFollowAsBefore(t *testing.T) {
 		path := tempFile(t, c.content)
 		for name, p := range map[string]Plan{"PlanInstall": plan(t, path), "PlanHooks": planHooks(t, path, false)} {
 			if got := fmt.Sprintf("%x", sha256.Sum256(p.After)); got != c.today {
-				t.Errorf("%s, %s:\n%s", c.name, name, p.After)
+				t.Errorf("%s, %s: got %s, want %s", c.name, name, got, c.today)
 			}
 			if !slices.Equal(p.Added, Events()) {
 				t.Errorf("%s, %s: Added = %v", c.name, name, p.Added)

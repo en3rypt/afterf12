@@ -60,8 +60,8 @@ func TestLoginItemFolder(t *testing.T) {
 }
 
 func TestLoginItemFile(t *testing.T) {
-	dir := tempLaunchAgents(t, "/usr/local/bin/deck")
-	path := filepath.Join(dir, "local.sidekey.agent.plist")
+	dir := tempLaunchAgents(t, "/usr/local/bin/afterf12")
+	path := filepath.Join(dir, "com.en3rypt.afterf12.agent.plist")
 	if LoginItem() {
 		t.Fatal("on before it was set")
 	}
@@ -99,10 +99,10 @@ func TestLoginItemFile(t *testing.T) {
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>local.sidekey.agent</string>
+	<string>com.en3rypt.afterf12.agent</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/deck</string>
+		<string>/usr/local/bin/afterf12</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -116,7 +116,7 @@ func TestLoginItemFile(t *testing.T) {
 	}
 	a := readAgent(t, path)
 	if a.Label != brand.LaunchAgent || !a.RunAtLoad || a.ProcessType != "Interactive" ||
-		!slices.Equal(a.ProgramArguments, []string{"/usr/local/bin/deck"}) {
+		!slices.Equal(a.ProgramArguments, []string{"/usr/local/bin/afterf12"}) {
 		t.Errorf("read as %+v", a)
 	}
 
@@ -131,8 +131,8 @@ func TestLoginItemFile(t *testing.T) {
 }
 
 func TestLoginItemEscapes(t *testing.T) {
-	bundle := `/Users/x/A & <B> "c" 'd' é/Side key.app`
-	dir := tempLaunchAgents(t, bundle+"/Contents/MacOS/deck")
+	bundle := `/Users/x/A & <B> "c" 'd' é/AfterF12 Test.app`
+	dir := tempLaunchAgents(t, bundle+"/Contents/MacOS/afterf12")
 	if err := SetLoginItem(true); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestLoginItemEscapes(t *testing.T) {
 }
 
 func TestLoginItemWithoutHome(t *testing.T) {
-	tempLaunchAgents(t, "/usr/local/bin/deck")
+	tempLaunchAgents(t, "/usr/local/bin/afterf12")
 	launchAgentsDir = ""
 	for _, on := range []bool{true, false} {
 		if err := SetLoginItem(on); !errors.Is(err, errNoHome) {
@@ -190,13 +190,13 @@ func repairKeeps(t *testing.T, path string, want []byte) {
 
 func TestRepairMovedApp(t *testing.T) {
 	root := t.TempDir() // nothing is in it, so every path below is gone
-	bundle := filepath.Join(root, "new", "Side & key.app")
+	bundle := filepath.Join(root, "new", "AfterF12 & Test.app")
 	for name, old := range map[string]string{
-		"app":    filepath.Join(root, "old", "Sidekey.app", "Contents", "MacOS", "deck"),
+		"app":    filepath.Join(root, "old", "AfterF12.app", "Contents", "MacOS", "afterf12"),
 		"binary": filepath.Join(root, "old", "deck"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			path, _ := loginItemFor(t, old, bundle+"/Contents/MacOS/deck")
+			path, _ := loginItemFor(t, old, bundle+"/Contents/MacOS/afterf12")
 			if err := RepairLoginItem(); err != nil {
 				t.Fatal(err)
 			}
@@ -220,11 +220,11 @@ func TestRepairKeepsWorkingEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, old := range map[string]string{
-		"app":    bundle + "/Contents/MacOS/deck",
+		"app":    bundle + "/Contents/MacOS/afterf12",
 		"binary": binary,
 	} {
 		t.Run(name, func(t *testing.T) {
-			path, data := loginItemFor(t, old, filepath.Join(root, "dev", "Sidekey.app", "Contents", "MacOS", "deck"))
+			path, data := loginItemFor(t, old, filepath.Join(root, "dev", "AfterF12.app", "Contents", "MacOS", "afterf12"))
 			repairKeeps(t, path, data)
 		})
 	}
@@ -239,12 +239,12 @@ func TestRepairOutsideBundle(t *testing.T) {
 func TestRepairTranslocated(t *testing.T) {
 	root := t.TempDir()
 	path, data := loginItemFor(t, filepath.Join(root, "old", "deck"),
-		filepath.Join(root, "AppTranslocation", "1234", "d", "Sidekey.app", "Contents", "MacOS", "deck"))
+		filepath.Join(root, "AppTranslocation", "1234", "d", "AfterF12.app", "Contents", "MacOS", "afterf12"))
 	repairKeeps(t, path, data)
 }
 
 func TestRepairWithoutLoginItem(t *testing.T) {
-	dir := tempLaunchAgents(t, "/Applications/Sidekey.app/Contents/MacOS/deck")
+	dir := tempLaunchAgents(t, "/Applications/AfterF12.app/Contents/MacOS/afterf12")
 	if err := RepairLoginItem(); err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestRepairWithoutLoginItem(t *testing.T) {
 }
 
 func TestRepairUnreadableEntry(t *testing.T) {
-	dir := tempLaunchAgents(t, "/Applications/Sidekey.app/Contents/MacOS/deck")
+	dir := tempLaunchAgents(t, "/Applications/AfterF12.app/Contents/MacOS/afterf12")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestRepairUnreadableEntry(t *testing.T) {
 }
 
 func TestSetLoginItemUnchanged(t *testing.T) {
-	dir := tempLaunchAgents(t, "/usr/local/bin/deck")
+	dir := tempLaunchAgents(t, "/usr/local/bin/afterf12")
 	path := filepath.Join(dir, brand.LaunchAgent+".plist")
 	if err := SetLoginItem(true); err != nil {
 		t.Fatal(err)
@@ -317,9 +317,9 @@ func TestProgramArguments(t *testing.T) {
 		exe  string
 		want []string
 	}{
-		{"/Applications/Sidekey.app/Contents/MacOS/sidekey", open("/Applications/Sidekey.app")},
+		{"/Applications/AfterF12.app/Contents/MacOS/afterf12", open("/Applications/AfterF12.app")},
 		{"/a/Outer.app/Contents/Inner.app/Contents/MacOS/x", open("/a/Outer.app/Contents/Inner.app")},
-		{"/usr/local/bin/deck", []string{"/usr/local/bin/deck"}},
+		{"/usr/local/bin/afterf12", []string{"/usr/local/bin/afterf12"}},
 		{"/a/deck.app", []string{"/a/deck.app"}},
 		{"/a/x.application/deck", []string{"/a/x.application/deck"}},
 		{"/a/.app/deck", []string{"/a/.app/deck"}},

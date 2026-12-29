@@ -50,12 +50,12 @@ func TestPaneName(t *testing.T) {
 
 func TestInBundle(t *testing.T) {
 	for program, want := range map[string]bool{
-		"/Applications/Sidekey.app/Contents/MacOS/sidekey":     true,
-		"/Users/me/My Apps/Sidekey.app/Contents/MacOS/sidekey": true,
-		"/Users/me/bin/sidekey":                                false,
-		"/Applications/Sidekey.app/Contents/MacOS/x/sidekey":   false,
-		"/Applications/Sidekey.app/Contents/Resources/sidekey": false,
-		"/Applications/Sidekey/Contents/MacOS/sidekey":         false,
+		"/Applications/AfterF12.app/Contents/MacOS/afterf12":     true,
+		"/Users/me/My Apps/AfterF12.app/Contents/MacOS/afterf12": true,
+		"/Users/me/bin/afterf12":                                 false,
+		"/Applications/AfterF12.app/Contents/MacOS/x/afterf12":   false,
+		"/Applications/AfterF12.app/Contents/Resources/afterf12": false,
+		"/Applications/AfterF12/Contents/MacOS/afterf12":         false,
 		"": false,
 	} {
 		if got := inBundle(program); got != want {

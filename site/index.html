@@ -14,6 +14,7 @@
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
     <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
   </svg>
   <a class="skip" href="#main">Skip to content</a>
   <header class="wrap">
@@ -30,10 +31,12 @@
       <h1 id="headline">What comes <span>after <b>F12</b>?</span> <em>You decide.</em></h1>
       <p>Turn your phone or tablet into a live control deck for your Mac. Run tests, check a build, or mute your mic without switching windows.</p>
       <div class="actions">
-        <a class="primary" href="#day"><svg aria-hidden="true"><use href="#play"/></svg>Try the keys</a>
-        <a href="#setup">Build for Mac <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        <a class="primary" href="https://github.com/en3rypt/afterf12/releases/download/v0.1.0/AfterF12-0.1.0-arm64.dmg" aria-describedby="preview"><svg aria-hidden="true"><use href="#download"/></svg>Download for Mac</a>
+        <a href="#day"><svg aria-hidden="true"><use href="#play"/></svg>Try the keys</a>
       </div>
-      <div class="meta">macOS 13+ · Early preview · Build from source</div>
+      <div class="meta" id="preview">Apple silicon · macOS 13+ · v0.1.0 · 4.7 MB<br>
+        Not notarized by Apple. macOS may block this preview. <a href="#setup">Install options</a>
+      </div>
 
       <figure id="tour" data-view="deck">
         <div class="switch" role="group" aria-label="Product views" hidden>
@@ -111,17 +114,33 @@
         </div>
         <div class="meta">Simulation only · Nothing runs on your Mac</div>
       </div>
-      <noscript><p>Enable JavaScript to try the simulated keys, or <a href="https://github.com/en3rypt/afterf12#try-the-demo">explore the local demo</a>.</p></noscript>
+      <noscript><p>Enable JavaScript to try the simulated keys, or <a href="#setup">install AfterF12 on your Mac</a>.</p></noscript>
     </section>
 
     <section class="wrap setup" id="setup" aria-labelledby="setup-title">
       <h2 id="setup-title">Use the device <em>you already have.</em></h2>
       <p>No extra hardware, mobile app, account, or subscription required.</p>
+      <div class="install">
+        <div>
+          <span class="label">Mac preview · v0.1.0</span>
+          <div class="actions">
+            <a class="primary" href="https://github.com/en3rypt/afterf12/releases/download/v0.1.0/AfterF12-0.1.0-arm64.dmg" aria-describedby="install-note"><svg aria-hidden="true"><use href="#download"/></svg>Download DMG</a>
+            <a href="https://github.com/en3rypt/afterf12/releases/download/v0.1.0/AfterF12-0.1.0-arm64.dmg.sha256">SHA-256 <svg aria-hidden="true"><use href="#external"/></svg></a>
+          </div>
+        </div>
+        <div>
+          <span class="label">Or use Homebrew</span>
+          <pre><code>brew tap en3rypt/tap
+brew trust --cask en3rypt/tap/afterf12
+brew install --cask afterf12</code></pre>
+        </div>
+      </div>
+      <p class="network" id="install-note"><strong>Apple silicon · macOS 13+</strong> — Both options install the same preview. It isn’t notarized by Apple, so macOS may block it. Keep Gatekeeper enabled. <a href="https://github.com/en3rypt/homebrew-tap/blob/main/Casks/afterf12.rb">Review the cask</a> before trusting it.</p>
       <ol>
         <li>
           <span class="label">01 / On your Mac</span>
-          <h3>Build AfterF12.</h3>
-          <p>The Mac runs the app. This source preview requires macOS 13+, Go 1.27+ and the Xcode Command Line Tools.</p>
+          <h3>Open AfterF12.</h3>
+          <p>Using the DMG? Drag AfterF12 to Applications and eject the disk image. Open AfterF12 from Applications and choose <strong>Connect a phone…</strong> in the menu bar.</p>
         </li>
         <li>
           <span class="label">02 / In your browser</span>
@@ -134,23 +153,23 @@
           <p>Enable <strong>Press keys</strong> for that device on the Mac. Tap <strong>Quieter</strong> in the browser and watch the Mac’s volume change.</p>
         </li>
       </ol>
-      <p class="network"><strong>Before pairing:</strong> Default Wi-Fi uses unencrypted HTTP. Use a trusted network, <a href="https://github.com/en3rypt/afterf12/blob/main/docs/guide.md#choose-a-connection">choose HTTPS for sensitive work</a> and never expose the ports to the internet.</p>
+      <p class="network"><strong>Before pairing:</strong> Default Wi-Fi uses unencrypted HTTP. Only use a trusted network. For sensitive work, choose <strong>Make it private…</strong> and set up HTTPS first. Never expose the ports to the internet.</p>
     </section>
 
     <div class="closing">
       <div class="wrap finish">
         <section>
           <h2>What goes <em>on yours?</em></h2>
-          <p>Build a deck on your Mac, or try the editor and phone view side by side in two browser windows with sample data.</p>
+          <p>Start with a key for something you do every day. Try the demo here or set up your own deck on your Mac.</p>
           <div class="actions">
-            <a class="primary" href="https://github.com/en3rypt/afterf12#install">Build for Mac <svg aria-hidden="true"><use href="#external"/></svg></a>
-            <a href="https://github.com/en3rypt/afterf12#try-the-demo">Run the local demo <svg aria-hidden="true"><use href="#external"/></svg></a>
+            <a class="primary" href="#setup">Get AfterF12 <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            <a href="#day">Try the keys <svg aria-hidden="true"><use href="#play"/></svg></a>
           </div>
         </section>
         <section id="devices" aria-label="Compatibility and privacy">
           <details open>
             <summary><span>Which devices work today?</span></summary>
-            <p>The Mac app runs on Apple silicon. Intel Macs are unverified. Pairing and deck use have been tested in Chrome on an Android phone. Android tablets, iPhone and iPad still need hands-on testing. Windows and Linux hosts aren’t ready. <a href="https://github.com/en3rypt/afterf12#platform-support">Device support</a></p>
+            <p>The download requires an Apple silicon Mac running macOS 13 or later. Pairing and deck use have been tested in Chrome on an Android phone. Android tablets, iPhone and iPad still need hands-on testing. Windows and Linux hosts aren’t ready.</p>
           </details>
           <details>
             <summary><span>Can I use my everyday phone?</span></summary>
@@ -158,19 +177,20 @@
           </details>
           <details>
             <summary><span>What can a paired device do?</span></summary>
-            <p>Your Mac serves the deck directly, without a cloud relay. View only still shows running apps and session names. Grant access to macros and agent requests only on devices you trust. <a href="https://github.com/en3rypt/afterf12/blob/main/docs/guide.md#security-and-privacy">Review permissions</a></p>
+            <p>Your Mac serves the deck directly, without a cloud relay. View only still shows running apps and session names. Grant access to macros and agent requests only on devices you trust.</p>
           </details>
           <details>
             <summary><span>How much can I customize?</span></summary>
-            <p>Each page has 24 slots. Resize keys, add widgets, or make another page. Profiles can follow the active app or stay pinned. <a href="https://github.com/en3rypt/afterf12/blob/main/docs/guide.md#make-a-deck">Design a layout</a></p>
+            <p>Each page has 24 slots. Resize keys, add widgets, or make another page. Profiles can follow the active app or stay pinned. Choose <strong>Open editor → Layout</strong> on your Mac to get started.</p>
           </details>
         </section>
       </div>
       <footer class="wrap">
         <span>AfterF12 by <a href="https://github.com/en3rypt">en3rypt</a></span>
-        <a href="https://github.com/en3rypt/afterf12/blob/main/docs/guide.md">Guide</a>
-        <a href="https://github.com/en3rypt/afterf12/blob/main/docs/roadmap.md">Roadmap</a>
-        <a href="https://github.com/en3rypt/afterf12">GitHub</a>
+        <a href="#setup">Install</a>
+        <a href="https://github.com/en3rypt/afterf12/releases/tag/v0.1.0">Release notes</a>
+        <a href="https://github.com/en3rypt/afterf12/blob/main/LICENSE">MIT License</a>
+        <a href="https://github.com/en3rypt/homebrew-tap">Homebrew tap</a>
       </footer>
     </div>
   </main>

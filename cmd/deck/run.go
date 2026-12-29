@@ -180,7 +180,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	var sink io.Writer = stderr
-	if file, err := openLog(filepath.Join(logs, "deck.log"), stderr); err != nil {
+	if file, err := openLog(filepath.Join(logs, brand.ID+".log"), stderr); err != nil {
 		fmt.Fprintf(stderr, "%s: no log file: %v\n", brand.ID, err)
 	} else {
 		defer file.Close()

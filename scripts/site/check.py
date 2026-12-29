@@ -16,10 +16,13 @@ MAX_TOTAL = 4 * MAX_FILE
 RELEASE_PATH = re.compile(r"(?:[a-z0-9][a-z0-9_-]*/)*[a-z0-9][a-z0-9_-]*\.(html|css|js|png|svg)")
 OWNER = "https://github.com/en3rypt"
 REPO = OWNER + "/afterf12"
-DOCUMENTS = {
-    REPO: "README.md",
-    REPO + "/blob/main/docs/guide.md": "docs/guide.md",
-    REPO + "/blob/main/docs/roadmap.md": "docs/roadmap.md",
+TAP = OWNER + "/homebrew-tap"
+VERSION = "0.1.0"
+DMG = f"{REPO}/releases/download/v{VERSION}/AfterF12-{VERSION}-arm64.dmg"
+PUBLIC_LINKS = {
+    OWNER, REPO, REPO + "/blob/main/LICENSE", TAP, DMG, DMG + ".sha256",
+    TAP + "/blob/main/Casks/afterf12.rb",
+    f"{REPO}/releases/tag/v{VERSION}",
 }
 
 
@@ -75,14 +78,8 @@ def image_size(path):
 
 def check_link(link, ids):
     target, _, fragment = link.partition("#")
-    if (not target and fragment in ids) or link == OWNER:
+    if (not target and fragment in ids) or link in PUBLIC_LINKS:
         return
-    if target in DOCUMENTS:
-        markdown = (ROOT / DOCUMENTS[target]).read_text(encoding="utf-8")
-        # The site links only to simple, unique GitHub Markdown headings.
-        headings = re.findall(r"^#+ (.+)$", markdown, re.MULTILINE)
-        if not fragment or fragment in {h.lower().replace(" ", "-") for h in headings}:
-            return
     raise ValueError(f"Broken or unapproved link: {link!r}")
 
 
@@ -128,6 +125,8 @@ def check(site):
     page.close()
     for link in page.links:
         check_link(link, page.ids)
+    if not {DMG, DMG + ".sha256"} <= set(page.links):
+        raise ValueError("Missing public DMG or checksum link")
     css = (site / "style.css").read_text(encoding="utf-8")
     if re.search(r"@import\b|url\s*\(", css, re.I):
         raise ValueError("Keep all site asset references in index.html, not CSS")

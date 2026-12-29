@@ -17,6 +17,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/$ID"
 cp "$(dirname "$0")/AppIcon.icns" "$app/Contents/Resources/"
+cp LICENSE "$app/Contents/Resources/"
 
 sed -e "s|@NAME@|$NAME|g" \
 	-e "s|@ID@|$ID|g" \

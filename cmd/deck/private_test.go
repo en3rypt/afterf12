@@ -1084,7 +1084,7 @@ func TestRule22(t *testing.T) {
 		t.Errorf("the name after turning off: %d", status)
 	}
 
-	log, err := os.ReadFile(filepath.Join(g.data, "logs", "deck.log"))
+	log, err := os.ReadFile(filepath.Join(g.data, "logs", "afterf12.log"))
 	if err != nil {
 		t.Fatal(err)
 	}

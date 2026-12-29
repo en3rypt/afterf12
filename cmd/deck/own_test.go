@@ -437,7 +437,7 @@ func (g *ownAgent) devices() int {
 
 func (g *ownAgent) logged() string {
 	g.t.Helper()
-	log, err := os.ReadFile(filepath.Join(g.data, "logs", "deck.log"))
+	log, err := os.ReadFile(filepath.Join(g.data, "logs", "afterf12.log"))
 	if err != nil {
 		g.t.Fatal(err)
 	}

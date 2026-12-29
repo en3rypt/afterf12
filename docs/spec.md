@@ -1,7 +1,5 @@
 # AfterF12 build specification
 
-**Naming note:** The product is now [AfterF12](brand-guidelines.md). Earlier decisions and test records retain the preview names Sidekey and Tapwren. See the README for [current build paths](../README.md#install) and [preview upgrades](../README.md#security-and-privacy). The deck’s orange attention signal is unchanged.
-
 This is the frozen contract for the project: decisions, issue resolutions, architecture, design system, task specifications, milestones and verification. Coding tasks implement it exactly and do not redesign it. If something here looks wrong or is missing, stop and report it; do not improvise.
 
 Section numbers are stable and are referenced from task prompts.
@@ -11,7 +9,7 @@ Section numbers are stable and are referenced from task prompts.
 | # | Choice | Decision | Reason |
 |---|---|---|---|
 | D1 | Dependencies | Zero third-party modules. Go stdlib plus cgo to AppKit, CoreAudio, AudioToolbox, CoreImage | Everything needed exists there |
-| D2 | Name | Working name **Sidekey**, only in `internal/brand/brand.go`. Go module is `deck`, binary folder `cmd/deck` | "Stream Deck" is Elgato's mark; neutral internals make renaming a one-line change |
+| D2 | Name | **AfterF12**. `internal/brand/brand.go` defines the app identity. `cmd/deck` builds `bin/afterf12` | The Go module `deck` and existing protocol names stay stable across upgrades |
 | D3 | Menu bar | Own NSStatusItem glue in Objective-C (about 120 lines) | A tray library adds a dependency for one menu |
 | D4 | QR | CoreImage `CIQRCodeGenerator` to a boolean matrix, drawn as SVG on the localhost page | About 20 lines instead of a 300-line encoder |
 | D5 | Phone credential | HMAC-signed requests. The secret travels only inside the QR image and never over the network | A Wi-Fi sniffer cannot steal it or forge approvals; costs about 2 KB of JS |
@@ -306,7 +304,7 @@ Errors are `{"error":"<code>","message":"<sentence>"}`. Codes: `auth`, `clock` (
 **SSE events** (`event: <name>`, one `data:` line of JSON):
 
 ```json
-hello     {"inst":"i_1","name":"Sidekey","os":"macos","version":"0.1.0","now":1798200000000,"device":{"id":"d_1","name":"iPhone"},"keepAwake":true}
+hello     {"inst":"i_1","name":"AfterF12","os":"macos","version":"0.1.0","now":1798200000000,"device":{"id":"d_1","name":"iPhone"},"keepAwake":true}
 layout    {"rev":12,"profiles":[{"id":"main","name":"Main","apps":[],"pages":[{"id":"apps","name":"Apps","kind":"keys","keys":[KeyView]}]}],"prompts":[{"id":"pr1","name":"Run tests"}]}
 state     {"rev":90,"front":"com.apple.Notes","running":["com.apple.Notes"],"audio":{"volume":38,"muted":false,"micMuted":false,"hasMic":true},"claude":{"installed":true,"roster":"ok"},"sessions":[Session],"runs":[Run]}
 approvals {"rev":7,"items":[Approval]}
@@ -550,7 +548,7 @@ Top to bottom:
 
 ### 4.6 Pairing on the phone
 
-Black page. "Connecting to MacBook", then the deck. On failure one sentence and one action: "This code has expired. Click New code on the computer and scan again." Unpaired visit: "Open Sidekey on your computer and choose Connect a phone." After first pairing, one dismissible line: "Add to your home screen for full screen", opening a two-step help sheet.
+Black page. "Connecting to MacBook", then the deck. On failure one sentence and one action: "This code has expired. Click New code on the computer and scan again." Unpaired visit: "Open AfterF12 on your computer and choose Connect a phone." After first pairing, one dismissible line: "Add to your home screen for full screen", opening a two-step help sheet.
 
 ### 4.7 Motion
 
@@ -671,7 +669,7 @@ Module entry points, fixed so files join without edits:
 
 **H1. HTTP servers and actions.** *Owns* `internal/httpd`, `internal/actions`. *Depends on* A1, A2, A3, M1, C1, C2. Implements 3.5, 3.6 and all rules in 3.10 with one named test per rule (`TestRule01…TestRule16`). Static files are gzipped once at start; the name replaces `%NAME%` in the HTML. Must not hold business logic belonging to other packages. *Accept:* `go test -race ./internal/httpd ./internal/actions`.
 
-**I1. Assembly.** *Owns* `cmd/deck`, `internal/platform/darwin.go`. *Depends on* H1, D1–D3. Flags: `-dev`, `-data`, `-lan=on|off`, `-fake`, `-version`. Wires events to the hub, PATH resolution, single instance, session building (roster plus hooks), KeepResponsive, wake handling. Under `-dev`, any settings path under `~/.claude` is refused. *Accept:* `make build && ./bin/deck -dev -fake -lan=off` serves both pages; a second launch opens the editor and exits; Ctrl-C releases held approvals within 1 s.
+**I1. Assembly.** *Owns* `cmd/deck`, `internal/platform/darwin.go`. *Depends on* H1, D1–D3. Flags: `-dev`, `-data`, `-lan=on|off`, `-fake`, `-version`. Wires events to the hub, PATH resolution, single instance, session building (roster plus hooks), KeepResponsive, wake handling. Under `-dev`, any settings path under `~/.claude` is refused. *Accept:* `make build && ./bin/afterf12 -dev -fake -lan=off` serves both pages; a second launch opens the editor and exits; Ctrl-C releases held approvals within 1 s.
 
 **B1. Packaging.** *Owns* `packaging`. Parallel with I1. `make app` produces an ad-hoc signed `.app` with `LSUIElement`. *Accept:* opens from Finder, menu shows, `codesign --verify` passes.
 
@@ -743,10 +741,11 @@ Where this section conflicts with sections 1–9, this section wins.
 package brand
 
 const (
-	Name        = "Sidekey"             // shown to users; also the config and cache folder name
-	ID          = "sidekey"             // file names, log prefix
-	BundleID    = "local.sidekey"       // app bundle
-	LaunchAgent = "local.sidekey.agent" // LaunchAgent label
+	Name        = "AfterF12"                  // display name and new installation folders
+	ID          = "afterf12"                  // executable, file names, log prefix
+	BundleID    = "com.en3rypt." + ID         // app bundle
+	LaunchAgent = BundleID + ".agent"         // login item label
+	PushSubject = "https://afterf12.en3rypt.com/"
 	Version     = "0.1.0"
 )
 ```
@@ -754,10 +753,10 @@ const (
 `cmd/brandinfo/main.go` prints exactly these lines, for shell `eval`:
 
 ```
-NAME='Sidekey'
-ID='sidekey'
-BUNDLE_ID='local.sidekey'
-LAUNCH_AGENT='local.sidekey.agent'
+NAME='AfterF12'
+ID='afterf12'
+BUNDLE_ID='com.en3rypt.afterf12'
+LAUNCH_AGENT='com.en3rypt.afterf12.agent'
 VERSION='0.1.0'
 ```
 
@@ -1124,7 +1123,7 @@ Validation path syntax everywhere: `profiles[0].pages[1].keys[3].label`.
 The shapes below are complete. The coder does **not** read the online hooks reference. All JSON is 2-space indented. Fixed base time: `1798200000000`.
 
 **`events/`**
-- `hello.json`: inst `i_mock`, name `Sidekey`, host `MacBook`, os `macos`, version `0.1.0`, now base time, device `d_0123456789abcdef` / `iPhone`, keepAwake true.
+- `hello.json`: inst `i_mock`, name `AfterF12`, host `MacBook`, os `macos`, version `0.1.0`, now base time, device `d_0123456789abcdef` / `iPhone`, keepAwake true.
 - `layout.json`: rev 1, followApp true, prompts `pr_test` "Run tests" and `pr_review` "Review changes", and two profiles:
   - `main` "Main", apps `[]`, pages:
     - `apps` "Apps", kind `keys`. Slots 0–19 are app keys `k_app0`…`k_app19` in the order of the fake's app list (10.5), icon `{"app":"/icon/<slug>.png"}`. Slots 20–23: `k_mic` "Mic" `mic` ref `mic.mute`; `k_voldn` "Quieter" `vol-down` ref `volume.down`; `k_volup` "Louder" `vol-up` ref `volume.up`; `k_lock` "Lock" `lock` ref `lock`; all kind `system`, hold false.
@@ -1472,7 +1471,7 @@ Injected approvals get a fresh ID, `createdAt` now and `expiresAt` now+45 s; on 
 ### 10.11 `Makefile` (must work with GNU Make 3.81)
 
 ```make
-BIN       := bin/deck
+BIN       := bin/afterf12
 MAX_BIN   := 10485760
 MAX_PHONE := 51200
 SRC       := cmd internal web test
@@ -1592,7 +1591,7 @@ Where this section conflicts with sections 1–10, this section wins.
 **Blocked calls.** If any tool call is denied by a policy or permission, **stop and report the exact message**. Do not rephrase, encode, split, rename or reroute it, and do not use another tool for the same effect. Write Claude settings paths as one plain literal, such as `filepath.Join(home, ".claude/settings.json")`; never break the text up. No agent may press **Turn on** or **Turn off** in the real product, including through browser automation. In mockdeck it is fine, because no file is written.
 
 **Hand checks by the user (replaces S1 and "Claude, real" in section 7).** Only after IT agrees. Possible once I1 is done:
-1. Make an empty folder, for example `~/deck-sandbox`. Run `make build`, then `./bin/deck -dev -data /tmp/deck-try -lan=off`.
+1. Make an empty folder, for example `~/deck-sandbox`. Run `make build`, then `./bin/afterf12 -dev -data /tmp/deck-try -lan=off`.
 2. In the editor's Claude page choose "One project", enter the folder, press "Show what will be added", then "Turn on". If that fails, press "Copy" and paste the JSON by hand.
 3. In a terminal: `cd ~/deck-sandbox && claude --permission-mode manual --model haiku`. Ask: "Run `touch a.txt`".
 4. With the deck open on the phone or at the printed address, note: (a) is the terminal question visible and answerable while the phone shows it; (b) after answering in the terminal, does the phone item vanish; (c) after approving on the phone, does the terminal continue at once.
@@ -2077,7 +2076,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost })
 2. `#p=<pairId>.<secret>`: GET `/ping`; if `local` is set and the page is not already on it, test `http://<local>:<port>/ping` twice (1.5 s each); if both return the same `inst`, `location.replace` there with the fragment. Else pair, derive the key, store, strip.
 3. Else read `localStorage['deck.device']` = `{id, key, inst, name}`.
 
-Device name sent: "Android phone", "iPhone", "iPad", else "Phone". Texts: "Connecting to MacBook" (host from `local`, else "your computer"); 410 "This code has expired. Click New code on the computer and scan again."; network "Can't reach the computer. Check that both are on the same Wi-Fi."; unpaired "Open Sidekey on your computer and choose Connect a phone."; removed "This phone was removed. Choose Connect a phone on the computer."
+Device name sent: "Android phone", "iPhone", "iPad", else "Phone". Texts: "Connecting to MacBook" (host from `local`, else "your computer"); 410 "This code has expired. Click New code on the computer and scan again."; network "Can't reach the computer. Check that both are on the same Wi-Fi."; unpaired "Open AfterF12 on your computer and choose Connect a phone."; removed "This phone was removed. Choose Connect a phone on the computer."
 
 **Local storage:** `deck.device`, `deck.pin` (profile ID or absent), `deck.page.<profileId>` (page ID), `deck.buzz` (`0` = off), `deck.tip` (`1` = dismissed). Wrap access in try/catch.
 
@@ -2138,7 +2137,7 @@ export function createDeck(root, { press, cancel, openApproval, openSession, ope
 **`panels.js`:** `mountProfiles`, `mountChooser`, `mountOutput`, `mountHelp`, `mountHome`, each `(root, opts) → {destroy()}`.
 - Profiles: rows "Follow the front app", each profile, then "Vibration" on/off (only if supported), "Full screen" (if supported), "Add to home screen", "Disconnect this phone" (hold). The current choice shows `check`.
 - Output: macro name, "Exit code 1", the lines in `--well`, buttons "Run again" (hold if the key needs it) and "Close".
-- Help: "Check that the computer is awake, Sidekey is running, and both are on the same Wi-Fi." with "Try again". If the page is on an IP: "If your network changed, scan a new code."
+- Help: "Check that the computer is awake, AfterF12 is running, and both are on the same Wi-Fi." with "Try again". If the page is on an IP: "If your network changed, scan a new code."
 - Home, Android: "1. Open the Chrome menu. 2. Tap Add to home screen." iOS: "1. Tap Share. 2. Tap Add to Home Screen." with `#d=` in the URL only while open. The tip line of 4.6 appears on iOS only.
 
 **`awake.js`:** `export function startAwake(video)`: on the first `pointerup`, if `keepAwake`: use `navigator.wakeLock` when present and re-request on visible; else set `src="/s/phone/awake.mp4"` and `play()`; replay on visible. On rejection return `false`, and the profile panel shows "Set the screen timeout to its longest while using the deck."
@@ -2324,11 +2323,11 @@ func NewServer(h http.Handler) *http.Server
 - **Wiring:** broker `OnChange` → hub approvals, `sessions.SetApprovals`, menu attention; broker `OnEvent` → `sessions.Apply`, roster soon; hub `OnPhones` → `Broker.PhonesChanged`, `KeepResponsive`, start or stop polling; platform events → hub state; `Woke` → refresh addresses and roster; config saved → `BuildLayout`, hub layout; macros → hub runs. One goroutine owns roster polling with the timing of 3.9.
 - **Menu:** status line (disabled): "No phone connected", "1 phone connected" or "2 approvals waiting"; "Connect a phone…" (editor at `#phones`), "Open editor", separator, "Answer Claude at the computer" (enabled only with pending items), "Start at login", separator, "Quit <Name>".
 - **Stop:** on Quit, SIGINT or SIGTERM: `ReleaseAll`, `Macros.Stop`, servers `Shutdown` with 1 s, hub and store `Close`.
-- Log to stderr and `logs/deck.log`, cut to the newest half at 2 MB.
+- Log to stderr and `logs/afterf12.log`, cut to the newest half at 2 MB.
 - `-fake` uses `fake.New()` and never touches the system.
 
 **Tests:** `TestDevRefusesUserSettings`, `TestSettingsPathInsideClaude` (also through a symlink), `TestPathResolve` (parser), `TestSingleInstance`, `TestMenuText`.
-**Accept:** `make build`; the I1 checks of section 5; then `./bin/deck -dev -data "$(mktemp -d)" -lan=off`: Dock apps shown in the editor, a phone page paired in Chrome, launching Notes works. Do not use Turn on.
+**Accept:** `make build`; the I1 checks of section 5; then `./bin/afterf12 -dev -data "$(mktemp -d)" -lan=off`: Dock apps shown in the editor, a phone page paired in Chrome, launching Notes works. Do not use Turn on.
 
 ### 11.19 B1 Packaging
 
@@ -2342,7 +2341,7 @@ func NewServer(h http.Handler) *http.Server
 
 **Files:** `test/e2e/e2e_test.go`, `client_test.go` (phone client: pairing, signing, stream), `claude_test.go`, `helpers_test.go`, all `//go:build e2e`.
 
-- Start `bin/deck -dev -fake -lan=off -no-open -port <free> -admin-port <free> -data <temp> -claude <temp script> -claude-settings <temp file>`; read the `Editor:` line; stop with SIGINT and fail if it lives 3 s later. The script prints roster JSON from a file the test edits.
+- Start `bin/afterf12 -dev -fake -lan=off -no-open -port <free> -admin-port <free> -data <temp> -claude <temp script> -claude-settings <temp file>`; read the `Editor:` line; stop with SIGINT and fail if it lives 3 s later. The script prints roster JSON from a file the test edits.
 - The settings file is in the test's temp folder and no Claude session ever reads it. If a tool call for this is blocked, stop and report.
 - Hook calls go through `go run ./cmd/fakehook -settings <temp file> -event <E> -payload <fixture>`, so the exact installed text is executed.
 
@@ -2638,7 +2637,7 @@ Confirmed. Keep the guard.
 
 - **409 "Reload" reloads the page:** confirmed. The sign-in and the current page survive it.
 - **Device list not live:** confirmed. Refreshing it on a timer would disturb a name being edited.
-- **"Can't reach Sidekey":** confirmed.
+- **"Can't reach AfterF12":** confirmed.
 - **Managed text only while off:** confirmed.
 - **Blocked text on or off:** confirmed.
 - **Show and Copy while blocked: change.** The editor must not help add hooks where policy forbids them.
@@ -3500,7 +3499,7 @@ if [ "$have" != "$want" ]; then
 fi
 ```
 
-*Check once I1 links the packages:* `make build && otool -l bin/deck | grep -A4 LC_BUILD_VERSION` shows `minos 13.0`, and the linker prints no "built for newer macOS version" warning. If `minos` is still higher, stop and report; do not raise the plist value.
+*Check once I1 links the packages:* `make build && otool -l bin/afterf12 | grep -A4 LC_BUILD_VERSION` shows `minos 13.0`, and the linker prints no "built for newer macOS version" warning. If `minos` is still higher, stop and report; do not raise the plist value.
 
 What may be claimed: "built for macOS 13 or later, tested on macOS 26.7 only".
 
@@ -3518,7 +3517,7 @@ A login item that silently stops working is hard to notice, and the fix is small
 // gone, as after moving it. Otherwise it changes nothing.
 func RepairLoginItem() error
 ```
-It rewrites the file through `SetLoginItem(true)` only if **all** of these hold:
+For a moved app it rewrites the file through `SetLoginItem(true)` only if **all** of these hold:
 1. The login item file exists and can be read.
 2. The path it starts no longer exists. The path is the last string of `ProgramArguments`, read with `encoding/xml`.
 3. This program runs from inside an `.app` bundle, and its path does not contain `/AppTranslocation/`, a temporary location macOS uses for downloaded apps.
@@ -3529,7 +3528,7 @@ Also, `SetLoginItem(true)` writes nothing if the file already has the same conte
 
 *Tests* (temp folder and replaced `executable`, as today): `TestRepairMovedApp`; `TestRepairKeepsWorkingEntry`; `TestRepairOutsideBundle`; `TestRepairTranslocated`; `TestRepairWithoutLoginItem`; `TestSetLoginItemUnchanged` (modification time stays the same).
 
-*Text for the user's hand check:* "Move Sidekey to its final folder, then turn on Start at login. If you move it later, open it once from the new place and the login item is corrected. A normal start keeps its data in `~/Library/Application Support/Sidekey`; delete that folder to start over."
+*Text for the user's hand check:* "Move AfterF12 to its final folder, then turn on Start at login. If you move it later, open it once from the new place and the login item is corrected. A normal start keeps its data in `~/Library/Application Support/AfterF12`; delete that folder to start over."
 
 **Accept:** `go test -race ./internal/osx/shell && make lint-web && make app`. Until I1 is done, `make app` packages the placeholder, whose `minos` is already 13.0.
 
@@ -3851,7 +3850,7 @@ It hardly matters, since the product never makes such links, but the code should
 | Exit after SIGINT | 20 s | a held approval would otherwise keep it for 45 s |
 
 5. **Real times** are measured once, not asserted: each of these tests logs its duration. The coordinator reads them from one run on an idle machine and reports any above the 1 s, 2 s or 3 s of 11.20.
-6. On failure, print the agent's stderr, `deck.log` and the duration.
+6. On failure, print the agent's stderr, `afterf12.log` and the duration.
 
 **Accept for I1-fix:** `make check` five times, then `make build`, and the I1 checks of section 5 once more.
 
@@ -4216,7 +4215,7 @@ Checked:
 |---|---|---|
 | Permission | none | a macOS prompt per app, asked again for another build |
 | Info.plist | nothing | `NSAppleEventsUsageDescription` |
-| `./bin/deck` from a terminal | same behaviour | macOS holds the terminal responsible, not our app |
+| `./bin/afterf12` from a terminal | same behaviour | macOS holds the terminal responsible, not our app |
 | Finds split panes | yes | yes |
 
 **Decision: the link. No Apple Events in the product.**
@@ -5074,7 +5073,7 @@ This section wins over sections 1–32. It settles four details of the own-certi
 ```go
 type SetupInfo struct {
 	Tag   string `json:"tag"`   // "K7QF"
-	File  string `json:"file"`  // "sidekey-K7QF.crt", without a slash
+	File  string `json:"file"`  // "afterf12-K7QF.crt", without a slash
 	Check string `json:"check"` // "https://192.168.1.20:47803/ping?setup=<id>"
 }
 ```
@@ -5341,7 +5340,7 @@ This section wins over sections 1–36. It closes the round for the own-certific
 - **Company Mac:** the app takes connections from your network on two more ports. **47803** stays open while the mode is on, and **47804** is open for up to 15 minutes during a setup. Company software may block this. If so, stop at step 4 and ask IT; don't work around it. Nothing on the Mac needs to be trusted or changed in its settings.
 - **Phone:** if your employer manages it, it may refuse the certificate.
 - **Where:** do steps 1 to 14 at home, with Mac and phone on your own Wi-Fi. Guest networks often keep devices apart. Steps 15 to 17 work anywhere, except the last check in step 16.
-- Quit Sidekey from its menu, then start the new build. If macOS asks about incoming connections, choose Allow.
+- Quit AfterF12 from its menu, then start the new build. If macOS asks about incoming connections, choose Allow.
 
 **Set it up**
 
@@ -5351,9 +5350,9 @@ This section wins over sections 1–36. It closes the round for the own-certific
 | 2 | On the Mac: Phones page, "Make it private…", "Own certificate…". Read the list, then "Make the certificate" | A QR code, a countdown from 15 minutes, and a fingerprint |
 | 3 | Press a key on the phone's deck | It still works: nothing has changed yet |
 | 4 | Scan the QR code with the phone | "Let this phone trust your Mac". **If nothing loads,** the network or company software blocks the port: click "Cancel" and stop here |
-| 5 | Tap "Download certificate". Chrome warns that the file can't be downloaded securely. Tap **Keep** | A file named like `sidekey-K7QF.crt` |
+| 5 | Tap "Download certificate". Chrome warns that the file can't be downloaded securely. Tap **Keep** | A file named like `afterf12-K7QF.crt` |
 | 6 | Open the phone's Settings, search for "CA certificate", tap it, then "Install anyway". Enter your screen lock and choose the file | "CA certificate installed". Android also warns that your data won't be private; that is expected |
-| 7 | In Settings, search for "Trusted credentials", open User, tap Sidekey with the same four characters. Compare **all** pairs of the SHA-256 fingerprint with the Mac | They are the same |
+| 7 | In Settings, search for "Trusted credentials", open User, tap AfterF12 with the same four characters. Compare **all** pairs of the SHA-256 fingerprint with the Mac | They are the same |
 | 8 | Go back to the setup page in Chrome | Page: "This phone trusts the certificate. Continue on your Mac." Mac: "A phone trusts the certificate." |
 
 - **Numbers not the same?** Tap Uninstall on the phone at once, then click "Numbers differ" on the Mac. That ends the setup, and Wi-Fi mode stays as it was. Don't try again on that network until you know why.
@@ -5368,7 +5367,7 @@ This section wins over sections 1–36. It closes the round for the own-certific
 | 11 | Tap the line at the top of the deck | The last line says "Private connection: encrypted" |
 | 12 | On the phone, open `http://<Mac's address>:47800`, then `http://<Mac's address>:47804`, then `https://<Mac's address>:47801` | None of them loads |
 | 13 | Leave the deck open for 10 minutes without touching it | The screen stays on |
-| 14 | Quit Sidekey and open it again. Then restart the phone and open the deck | The deck comes back both times without a new code. Note which warnings Android shows after the restart, and whether you can live with them |
+| 14 | Quit AfterF12 and open it again. Then restart the phone and open the deck | The deck comes back both times without a new code. Note which warnings Android shows after the restart, and whether you can live with them |
 
 An old home-screen shortcut still points to the old address. Delete it and add it again from the deck. If the Mac can't open its port, the first line of the menu says "Port 47803 is in use" or "Can't open port 47803".
 
@@ -5378,7 +5377,7 @@ An old home-screen shortcut still points to the old address. Delete it and add i
 |---|---|---|
 | 15 | On the Mac: "Go back to Wi-Fi", then click again to confirm | The Wi-Fi text, a reminder to remove the certificate, and no paired phone |
 | 16 | "Show code" and pair the phone again (at home) | The deck works. Its last line says "Wi-Fi connection: not encrypted" |
-| 17 | On the phone: Settings, search for "Trusted credentials", User, Sidekey, **Uninstall**. Then click "Done" on the Mac | Sidekey is no longer in the list, and the notice about a monitored network is gone, unless you have other certificates of your own |
+| 17 | On the phone: Settings, search for "Trusted credentials", User, AfterF12, **Uninstall**. Then click "Done" on the Mac | AfterF12 is no longer in the list, and the notice about a monitored network is gone, unless you have other certificates of your own |
 
 To keep the mode, stop after step 14, or do steps 15 to 17 and then set it up again.
 
@@ -5536,7 +5535,7 @@ The intro and step 1 stay. All other steps:
 
 ```go
 // model/own.go, OwnSetup:
-	File  string `json:"file"`  // "sidekey-K7QF.crt"
+	File  string `json:"file"`  // "afterf12-K7QF.crt"
 	Phone string `json:"phone"` // "" until the page was opened by a phone, then "android" or "iphone"
 
 // model/wire.go, State:
@@ -5617,7 +5616,7 @@ One HTML file, below 20 KB, with inline style and script. It is not part of the 
 - The answer also holds the Mac's name and an install ID. The page checks only `ok` and never shows or stores the rest.
 - If Chrome sent an extra preflight request, `/ping` would refuse it, and the page would report a failure. That is a result to report, not a reason to change the product.
 
-**The certificate test uses no certificate.** The page offers a file `sidekey-test.crt` with the certificate file type, containing only "This is a test file, not a certificate." That is enough to see Chrome's warning and whether Android's file chooser offers the file. Android should refuse to install it, so there is nothing to trust or remove. An authority made in the browser would be far more code and leave something to clean up.
+**The certificate test uses no certificate.** The page offers a file `afterf12-test.crt` with the certificate file type, containing only "This is a test file, not a certificate." That is enough to see Chrome's warning and whether Android's file chooser offers the file. Android should refuse to install it, so there is nothing to trust or remove. An authority made in the browser would be far more code and leave something to clean up.
 
 **Page head:** `Content-Security-Policy` in a `meta` tag: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src http:; base-uri 'none'; form-action 'none'`. Referrer policy `no-referrer`. No analytics, no external file.
 
@@ -5656,17 +5655,17 @@ One HTML file, below 20 KB, with inline style and script. It is not part of the 
 |---|---|---|
 | 1 | Phones page: "Make it private…", "Own certificate…", "Make the certificate" | A QR code and the fingerprint. The phone shows "Your Mac wants to encrypt this connection" |
 | 2 | On the phone, tap "Open the steps" | The setup page in a new tab. The Mac says "The phone has opened the setup page." and lists the Android steps |
-| 3 | Tap "Download certificate", then Keep | A file like `sidekey-K7QF.crt` |
+| 3 | Tap "Download certificate", then Keep | A file like `afterf12-K7QF.crt` |
 | 4 | Tap "Copy" beside "CA certificate", open Settings, paste it into the search | Note whether "Copied" appeared and pasting worked. If not, press and hold the words |
 | 5 | Tap the result, "Install anyway", screen lock, choose the file | "CA certificate installed" |
-| 6 | Search for "Trusted credentials", open User, tap Sidekey with the same four characters, compare **all 32 pairs** | The same numbers. If not: Uninstall, then "Numbers differ" on the Mac |
+| 6 | Search for "Trusted credentials", open User, tap AfterF12 with the same four characters, compare **all 32 pairs** | The same numbers. If not: Uninstall, then "Numbers differ" on the Mac |
 | 7 | Click "Numbers match, switch now" | The pairing code appears by itself |
 | 8 | Scan it | The deck opens without a warning. The profile sheet says "Private connection: encrypted" |
 | 9 | Remove the phone on the Phones page, then "Show code" and scan again | It connects without installing anything |
 
 Then continue with steps 12 to 17 of section 37. The first of these is opening the closed ports.
 
-**B. The test page** (Sidekey in **Wi-Fi mode** with a phone connected; the page published by you)
+**B. The test page** (AfterF12 in **Wi-Fi mode** with a phone connected; the page published by you)
 
 | # | Do this | You should see |
 |---|---|---|
@@ -5675,7 +5674,7 @@ Then continue with steps 12 to 17 of section 37. The first of these is opening t
 | 3 | Close Chrome completely, open the page, choose "After closing Chrome", repeat step 2 | Note whether it asks again |
 | 4 | Restart the phone, choose "After restarting the phone", repeat step 2 | The same |
 | 5 | Tap "Download the test file" | Note whether Chrome warns |
-| 6 | Settings, "CA certificate", "Install anyway", choose `sidekey-test.crt` | Note whether it can be chosen. Android should refuse it. Check that Trusted credentials, User has no new entry |
+| 6 | Settings, "CA certificate", "Install anyway", choose `afterf12-test.crt` | Note whether it can be chosen. Android should refuse it. Check that Trusted credentials, User has no new entry |
 | 7 | Tap both links in part 4 | Note which page opens |
 | 8 | "Copy results" and paste them here. Then delete the test file and the published page | |
 
@@ -5930,17 +5929,17 @@ Encrypted means own certificate or Tailscale. It is checked per request.
 
 | # | Decision | My recommendation | Blocks |
 |---|---|---|---|
-| 1 | May Sidekey get the Accessibility permission on this company Mac, and may you create a signing identity? It would be able to type into any app | Yes if IT agrees; do T1 first | Phase 2 |
+| 1 | May AfterF12 get the Accessibility permission on this company Mac, and may you create a signing identity? It would be able to type into any app | Yes if IT agrees; do T1 first | Phase 2 |
 | 2 | Should a phone be able to type any text, not only stored text? | Not now | Part of phase 2 |
-| 3 | Do you use Codex, and may Sidekey add its hooks to Codex's settings? | Only if you use it. Otherwise phase 3 shrinks to the boundary | Phase 3 |
-| 4 | May Sidekey ask GitHub about your branches, with your `gh` login? | Yes, as a switch that is off at first | Part of phase 4 |
+| 3 | Do you use Codex, and may AfterF12 add its hooks to Codex's settings? | Only if you use it. Otherwise phase 3 shrinks to the boundary | Phase 3 |
+| 4 | May AfterF12 ask GitHub about your branches, with your `gh` login? | Yes, as a switch that is off at first | Part of phase 4 |
 | 5 | Does company policy allow agents' conversations on your personal phone? | Ask first | Phase 5 |
-| 6 | May Sidekey wrap your present Claude status line? | Yes; it shows the change first and can undo it | Limits in phase 5 |
+| 6 | May AfterF12 wrap your present Claude status line? | Yes; it shows the change first and can undo it | Limits in phase 5 |
 | 7 | Typing and conversations only over an encrypted connection? | Yes | Phases 2 and 5 |
 
 **None of them blocks phase 1.**
 
-**T1, now, two minutes.** System Settings, Privacy & Security, Accessibility. Click +, choose Sidekey, and switch it on.
+**T1, now, two minutes.** System Settings, Privacy & Security, Accessibility. Click +, choose AfterF12, and switch it on.
 - Note whether it is refused, wants an administrator's password, or just works. Then remove the entry again. Nothing uses the permission yet.
 - Whether a self-made signing identity then keeps the permission across new builds is unconfirmed. It is tested at the start of phase 2.
 
@@ -6149,11 +6148,11 @@ Order: G0; then G1, G4 and G5 together; then G2; then G3 and G0b; then G6. `make
 
 ### 41.7 Hand check by the user
 
-Before starting: older copies of Sidekey will refuse to start on this data folder afterwards. That is intended.
+Before starting: older copies of AfterF12 will refuse to start on this data folder afterwards. That is intended.
 
 | # | Do this | You should see |
 |---|---|---|
-| 1 | Quit Sidekey, start the new copy, open the Phones page | Your phone is still there, with "Full control" |
+| 1 | Quit AfterF12, start the new copy, open the Phones page | Your phone is still there, with "Full control" |
 | 2 | Press a few keys and answer one Claude request on the phone | Works as before |
 | 3 | "Change…", untick "Run macros and shortcuts", "Save" | The phone reconnects by itself. Macro keys look unavailable, the others work |
 | 4 | "Change…", "Untick all", "Save" | The list says "View only". All keys that do something on the Mac look unavailable; changing pages still works |
@@ -6446,7 +6445,7 @@ type CodexStatus struct {
 | PostToolUse | `*` | curl 3 s, hook 5 s | `async` |
 | Interrupt, SessionEnd | | curl 2 s, hook 3 s | Codex waits |
 
-The command is Claude's with the address `/hook/v1/codex/<event>` and without the `X-Deck-Entry` header. Its text depends only on the port and the token file, so the user's trust lasts across updates of Sidekey unless we change the text.
+The command is Claude's with the address `/hook/v1/codex/<event>` and without the `X-Deck-Entry` header. Its text depends only on the port and the token file, so the user's trust lasts across updates of AfterF12 unless we change the text.
 
 **Sessions**
 - ID: `codex/` + `session_id`, so it can never meet a Claude session.
@@ -6592,7 +6591,7 @@ Order: K0, K1, gate, K2; then K3, K6 and K7 together; then K4, K5, K8.
 | 2 | Let Claude ask for a command and for a file change. Allow one, hold to deny the other | As before, "Deny and stop" included |
 | 3 | Bring a Claude session to the front, then stop a running one | As before |
 
-**B. Codex, with T2.** Only if you use Codex and company rules allow added hooks. **Your own steps in Codex** are 3 and 4; Sidekey can't do them for you.
+**B. Codex, with T2.** Only if you use Codex and company rules allow added hooks. **Your own steps in Codex** are 3 and 4; AfterF12 can't do them for you.
 
 | # | Do this | You should see |
 |---|---|---|
@@ -7260,7 +7259,7 @@ Rules 45 to 50 each have their numbered test, and rule 48's recording was renewe
 **Notes of K5, K8 and K9, not ruled on.** They go to the planner with the next round.
 
 1. (K5) The developer-mode guard now also keeps a developer run out of `~/.codex` for the data folder and Claude's settings paths.
-2. (K5) Outside developer mode a custom `CODEX_HOME` comes from the program's own environment. A start from Finder or at login does not see one set in shell start-up files, so Sidekey would look in `~/.codex`.
+2. (K5) Outside developer mode a custom `CODEX_HOME` comes from the program's own environment. A start from Finder or at login does not see one set in shell start-up files, so AfterF12 would look in `~/.codex`.
 3. (K5) The stand-in's `-login` uses `sh -lc`; Codex uses the user's own login shell, which may be another one.
 4. (K8) `GET /admin/codex` also reads this Mac's own two system-wide Codex policy paths, and developer mode has no flag to point elsewhere. The tests do not assert `policy`.
 5. (K9) Whether real Codex sends `sandbox_permissions: use_default` on ordinary commands is not known. If it does, those commands show as JSON on the phone. To be seen in the hand check with real Codex.
@@ -7367,7 +7366,7 @@ gh pr view --json number,title,url,state,isDraft,reviewDecision,mergeable,status
 
 **How often,** per branch: once when it is first seen; 10 s after the agent ran `git push` or `gh pr …`; every 60 s while checks are running; otherwise every 10 minutes. Never two within 10 s, and at most 60 an hour in all. After "not signed in": every 10 minutes.
 
-**What leaves the computer:** `gh` tells GitHub which repository and branch are asked about, with the user's own sign-in. So GitHub learns when someone works there. Nothing else is sent. Sidekey never sees or stores the sign-in.
+**What leaves the computer:** `gh` tells GitHub which repository and branch are asked about, with the user's own sign-in. So GitHub learns when someone works there. Nothing else is sent. AfterF12 never sees or stores the sign-in.
 
 ### 48.4 The last test run (Claude only)
 
@@ -7533,7 +7532,7 @@ func (w *Watcher) Status() model.GitStatus
 | A very large repository | Accepted: 5 s, then 5 minutes of rest |
 | Git reads a prepared repository and crashes, or is taken over through a bug | Accepted, contained by the sandbox. It can still read files, but can't write, send or start anything |
 | `gh` reads the repository's remotes and contacts a server | Accepted, only with the switch on. It talks to hosts it knows |
-| macOS asks whether Sidekey may read Documents, Desktop or Downloads | Accepted: once, if a project lies there. "Don't Allow" means no Git status for it |
+| macOS asks whether AfterF12 may read Documents, Desktop or Downloads | Accepted: once, if a project lies there. "Don't Allow" means no Git status for it |
 | `sandbox-exec` is marked as deprecated by Apple | Accepted. If it is missing or fails, there is no Git status. **Never without the sandbox** |
 
 ### 48.8 Rules
@@ -9285,7 +9284,7 @@ Item 5 of 45.2. Nothing here is built yet. All parts are off until the user swit
 
 | Decision | Why |
 |---|---|
-| **Claude's limits come from its status line,** the only documented source. Our command is put **around** the user's own, inside the same setting | Claude Code allows one status line. The old one keeps running, also when Sidekey is closed or gone |
+| **Claude's limits come from its status line,** the only documented source. Our command is put **around** the user's own, inside the same setting | Claude Code allows one status line. The old one keeps running, also when AfterF12 is closed or gone |
 | **Codex's limits come from the end of its session file,** after a click | Codex's hooks name that file. Its format is unpublished, so anything unexpected means "Unknown" |
 | **Shown as "used", for both** | Codex itself shows what is **left**. Mixing both would be read wrongly |
 | **Conversations come only from the hooks we already get** | Documented, and no agent file is opened |
@@ -9493,8 +9492,8 @@ func WrapState(path, member string, w Wrap) (state string, exists bool, err erro
 | The user or `/statusline` replaces the whole command | State `off`. Nothing to undo |
 | Someone cut into our part | State `edited`. **We change nothing** and say what to remove |
 | Claude Code is updated | The setting stays. If the fields change, the limits become "Unknown"; the old status line still works |
-| Sidekey is updated | The command stays valid. A changed prefix is a new version; `Ours` must match all former ones |
-| Sidekey isn't running, or is removed without turning off | Sending fails unseen. The old status line works as before |
+| AfterF12 is updated | The command stays valid. A changed prefix is a new version; `Ours` must match all former ones |
+| AfterF12 isn't running, or is removed without turning off | Sending fails unseen. The old status line works as before |
 | The user's shell for this isn't `sh`-like (fish) | Not tested; the status line would be blank. "Turn off" restores it |
 
 ### 55.5 Texts
@@ -9751,7 +9750,7 @@ Rules 1–70 are unchanged. Rule 38's table gets `/api/talk` and `widget.usage`.
 
 | Rule | Statement | Test |
 |---|---|---|
-| **71** | Around the user's status line nothing changes: same input, environment, output and exit code, also without Sidekey and without the token file. It isn't held up by us | `TestRule71`, `internal/claudecli`: the 11 commands of 55.10 in `sh`, `bash` and `zsh`; a receiver that never answers |
+| **71** | Around the user's status line nothing changes: same input, environment, output and exit code, also without AfterF12 and without the token file. It isn't held up by us | `TestRule71`, `internal/claudecli`: the 11 commands of 55.10 in `sh`, `bash` and `zsh`; a receiver that never answers |
 | **72** | Turning off gives back the file byte for byte. Changes made meanwhile stay. Without a clear match nothing is written | `TestRule72`, `internal/hookfile`: at least 20 files (indentation, one line, escapes, line breaks, other members, twice the same member) |
 | **73** | The status line changes only after the change was shown, and only if the file is still the same | `TestRule73`, `internal/httpd` |
 | **74** | Of the status line's input and of Codex's file only the fields of 55.2 are used. Codex's file is opened only with the switch on, only inside its sessions folder, and only its end is read | `TestRule74`, `internal/usage` |
@@ -9805,7 +9804,7 @@ On demand with all items: about 17,100 of 32,768.
 | 2 | "Turn on", then use Claude in a terminal | The status line looks as before |
 | 3 | After Claude's next answer | A reading in the editor. **If none comes within a few answers, note your plan** |
 | 4 | Add the widget "Usage limits"; type `/usage` in Claude | The same percentages. **Note differences of more than 1** |
-| 5 | Quit Sidekey, use Claude | Status line as before |
+| 5 | Quit AfterF12, use Claude | Status line as before |
 | 6 | "Turn off" | Status line as before. If you like, compare settings.json with the backup |
 | 7 | Codex page: tick "Show Codex's usage limits", send a prompt; then `/status` in Codex | Codex shows what is **left**: its number and ours make 100 |
 | 8 | **Only if your company allows it:** Settings, "Keep conversations for your phones"; Phones page, allow reading for one phone; open a session, "Conversation" | Prompt, tools and answer, a few seconds after they happen |
@@ -9991,7 +9990,7 @@ func statusPrefix(token, port string) string {
 Whatever follows the prefix is the user's. Text added there is kept when turning off.
 
 **Rules**
-- **71** now reads: "Around the user's status line nothing changes: same input but for line breaks at its end, same environment, output and exit code, also without Sidekey and without the token file. It isn't held up by us, and its own `wait` isn't either."
+- **71** now reads: "Around the user's status line nothing changes: same input but for line breaks at its end, same environment, output and exit code, also without AfterF12 and without the token file. It isn't held up by us, and its own `wait` isn't either."
 - **72** now reads: "Turning off gives back the file byte for byte; only blanks in an otherwise empty object may go. Changes made meanwhile stay. Without a clear match nothing is written."
 
 **`TestRule71`:** the plain command gets the input with one line break at its end. The wrapped one gets it with none, one and two. Compared are stdout and exit code. The 12 commands of now, and these:
@@ -10021,7 +10020,7 @@ In `cmd/deck/repo.go`, `repoOptions` always returns options and no longer `ok`. 
 - `Makefile`, below the `export` line: `export GOFLAGS += -buildvcs=false`. It covers `build`, `windows`, `mock` and all else.
 - `test/e2e/helpers_test.go`, `build`: `"-buildvcs=false"` after `"-trimpath"`.
 
-**Checks:** `go version -m bin/deck` names no `vcs` line, also in a folder with `.git`. `make check` and `make e2e` pass. No agent needs its own `GOFLAGS` any more.
+**Checks:** `go version -m bin/afterf12` names no `vcs` line, also in a folder with `.git`. `make check` and `make e2e` pass. No agent needs its own `GOFLAGS` any more.
 
 ### 57.6 Tasks
 
@@ -11399,7 +11398,7 @@ deck_out=$(<the curl command of all hooks, with -m 28790, address …/hook/v1/fo
 
 | Case | What happens |
 |---|---|
-| Sidekey isn't running, or quits | `curl` ends, exit 0, Claude notices nothing. The session waits again after its next turn |
+| AfterF12 isn't running, or quits | `curl` ends, exit 0, Claude notices nothing. The session waits again after its next turn |
 | The user types a prompt | The wait is released, the next `Stop` starts a new one |
 | The user presses Esc during a turn | Claude sends no `Stop`, so nothing waits until the next finished turn |
 | 8 hours without a turn | No longer waits |
@@ -11488,7 +11487,7 @@ Rules 1–78 are unchanged but for rule 10's list.
 |---|---|---|
 | **79** | No text that a phone sends reaches an agent. Reasons and prompts are looked up on the Mac; answers to questions must be among those offered | `TestRule79`, `internal/httpd`: every field of every request filled with a marked text; it is in no reply to a hook |
 | **80** | A follow-up is sent only by a hold, with `sessions`, to a session that waits, once, and as stored | `TestRule80`, `internal/httpd` and `internal/follow` |
-| **81** | The wait never holds up Claude or the end of Sidekey | `TestRule81`: `internal/claudecli` runs the command in three shells without a receiver, with an empty and with a full answer; `internal/follow` checks each release; `cmd/deck` quits with ten waits within the usual time |
+| **81** | The wait never holds up Claude or the end of AfterF12 | `TestRule81`: `internal/claudecli` runs the command in three shells without a receiver, with an empty and with a full answer; `internal/follow` checks each release; `cmd/deck` quits with ten waits within the usual time |
 | **82** | The waiting hook is written only after it was shown, and only for a version that knows it. Turning it off gives back the file as it was with the hooks alone | `TestRule82`, `internal/httpd` |
 | **83** | Neither reasons nor prompts are in the log or in the stream of a phone without the right | `TestRule83`, `cmd/deck` |
 
@@ -11540,7 +11539,7 @@ Rules 1–78 are unchanged but for rule 10's list.
 | 3 | Type a prompt yourself while it waits | Works as ever; afterwards it waits again |
 | 4 | Press Esc while Claude works on a follow-up | It stops. **Note whether a further follow-up still wakes it** |
 | 5 | Two follow-ups one after the other | Both are done |
-| 6 | Quit Sidekey while a session waits | Claude notices nothing |
+| 6 | Quit AfterF12 while a session waits | Claude notices nothing |
 | 7 | Editor, Macros, "Reasons": "Add examples". Let Claude ask for a command, "Deny with a reason" | Claude takes the reason up and goes on |
 | 8 | The same with Codex, if you use it | The same |
 | 9 | "Turn off" | The hook is gone, the others are still there |
@@ -11953,7 +11952,7 @@ function script(key, data, { now }, may) {
 | Its output pretends to be something else | Text only, on its own key, no orange, no buttons |
 | It reads secrets of the program | It runs as the user, like any macro. Variables of Claude are left out, as for macros |
 | Someone else's configuration brings a script | Not possible yet. Templates (item 8) must import such keys switched off |
-| macOS asks for a permission because of a script | It asks for Sidekey. Accepted, as for macros |
+| macOS asks for a permission because of a script | It asks for AfterF12. Accepted, as for macros |
 
 ### 68.7 Rules
 
@@ -12286,7 +12285,7 @@ Item 8 of 45.2. Nothing here is built yet.
 | Decision | Why |
 |---|---|
 | **A template is one readable text file** with some pages and what their keys need | It can be read before it is used, by eye or in a pull request |
-| **Export and import by hand, in the editor.** Sidekey sends nothing and fetches nothing | No server, no link that someone else could change |
+| **Export and import by hand, in the editor.** AfterF12 sends nothing and fetches nothing | No server, no link that someone else could change |
 | **Importing only adds.** New pages, new IDs, nothing of the user's is changed or replaced | So a bad file can't destroy anything, and undo removes all of it |
 | **What can run or reach out comes switched off** and stays so until the user has seen it and turned it on, on the Mac | This is the protection. A warning alone is clicked away |
 | **The switch is on the content:** a key, a macro, a prompt | One look, one switch, also if five keys use a macro |
@@ -12353,7 +12352,7 @@ Name: `<name>.deck.json`. JSON with two blanks of indentation. IDs are given ane
 | Names of the apps used, so that a missing one can be named | The list of apps a profile follows |
 | Projects as "Project 1", "Project 2" | **Their names and folders** |
 | Paths in macro steps; the home folder becomes `~/` | Phones, rights, keys, certificates, tokens, sessions, conversations, limits |
-| | The name of this Mac, its user, the date, the version of Sidekey |
+| | The name of this Mac, its user, the date, the version of AfterF12 |
 
 - A key that leads to a page or profile that isn't exported is left out. The preview says so.
 - **Switched-off items** are exported like others. On import everything is switched off anyway.
@@ -12660,7 +12659,7 @@ Only the order of the bytes is ours. **It is tested with the worked example of R
 
 - Content: `{"kind":"need","n":2}`, the byte 2, zeros up to 256 bytes. The body is then always 358 bytes.
 - Headers: `TTL` 600 for `need` and `test`, 3600 else; `Urgency` `high` for `need` and `test`, else `normal`; `Topic` always `deck`.
-- Token: valid for 12 hours, kept for each push service. `sub` is `https://example.com/`, one constant in `internal/brand`. **Whether Apple takes it is not known;** if not, the editor shows Apple's reason.
+- Token: valid for 12 hours, kept for each push service. `sub` is `https://afterf12.en3rypt.com/`, one constant in `internal/brand`. **Whether Apple takes it is not known;** if not, the editor shows Apple's reason.
 
 ### 74.5 Contracts
 
@@ -12885,7 +12884,7 @@ First ask your company, if this is a work computer. A private connection must be
 - **From the research notes, not read again:** Chrome's rules, iOS 26 without a manifest, reports that Apple refuses a made-up `sub` such as `.local`.
 - **On this Mac:** that Go 1.27.3 has `crypto/hkdf`, `crypto/ecdh` and `crypto/ecdsa` with the functions named.
 - **In our code:** that a page which is hidden ends its stream, so that "connected" means "visible"; how requests are released without a phone; how private files are kept; that the page's policy allows a worker of its own.
-- **Not checked, only a real phone can show it:** whether a page with our own certificate can sign up at all; whether Google, Apple or Mozilla accept our messages; whether Apple accepts `https://example.com/`; how late messages come on a locked phone.
+- **Not checked, only a real phone can show it:** whether a page with our own certificate can sign up at all; whether Google, Apple or Mozilla accept our messages; whether Apple accepts `https://afterf12.en3rypt.com/`; how late messages come on a locked phone.
 - **Not tried:** any contact with a push service.
 - **Uncertain:** the host `jmt17.google.com` comes only from the public list, not from Google. If Chrome uses another one, signing up is refused with "invalid", and the list must grow.
 
@@ -12933,7 +12932,7 @@ Item 10 of 45.2, the last design of this list. Nothing here is built yet. It may
 **Signing.** macOS ties the permission to the signature.
 - **Today's builds are signed "ad hoc".** I read it from the present app: its requirement is a checksum of exactly this build. So **every new build loses the permission.** The entry in System Settings still looks switched on; it has to be removed and added again.
 - With a signing certificate of the user's own, made once, the requirement names the certificate, and the permission should last over new builds. Several projects report this; it isn't tried here.
-- **Only the app counts, not the loose files in `bin`.** Started from a terminal, macOS may ask about the terminal instead. This item is used with `build/Sidekey.app`.
+- **Only the app counts, not the loose files in `bin`.** Started from a terminal, macOS may ask about the terminal instead. This item is used with `build/AfterF12.app`.
 
 ### 75.3 Contracts
 
@@ -13074,10 +13073,10 @@ Rules 38 and 79 get the new kinds. Rule 90's test asks for the decision above.
 ### 75.9 Building with a certificate of one's own
 
 **`packaging/build.sh`:** `codesign --sign "${SIGN:--}"` in place of `--sign -`. Without `SIGN` nothing changes. With it, the script then reads the requirement and stops if it still is a checksum: "Signed, but not with a lasting identity".
-- Use: `make app SIGN="Sidekey Local"`.
+- Use: `make app SIGN="AfterF12 Local"`.
 - **Only the user does this,** and macOS will ask for the keychain. No agent sets `SIGN`, and none runs `security` or opens a keychain. The coder tests only the way without it and reads the other.
 
-**Making the certificate,** by the user, once: Keychain Access, menu Keychain Access, Certificate Assistant, "Create a Certificate…"; name "Sidekey Local", "Self-Signed Root", type "Code Signing". Nothing else is changed; it needs no trust setting. **On a work computer, ask first.**
+**Making the certificate,** by the user, once: Keychain Access, menu Keychain Access, Certificate Assistant, "Create a Certificate…"; name "AfterF12 Local", "Self-Signed Root", type "Code Signing". Nothing else is changed; it needs no trust setting. **On a work computer, ask first.**
 
 ### 75.10 Tasks
 
@@ -13108,7 +13107,7 @@ As in 61.5: misses go into the report. Stop only if the given code can't work, a
 
 | # | Do this | You should see |
 |---|---|---|
-| **T1** | On a work computer ask IT first. Then System Settings, Privacy & Security, Accessibility: +, choose `build/Sidekey.app`, switch it on | **Note: refused, asks for an administrator, or just works** |
+| **T1** | On a work computer ask IT first. Then System Settings, Privacy & Security, Accessibility: +, choose `build/AfterF12.app`, switch it on | **Note: refused, asks for an administrator, or just works** |
 | 2 | Start the app. Editor, Settings, "Keyboard": tick | "On. This lasts until the next version …" If not: quit and open again |
 | 3 | A key "Play or pause", with music playing | It pauses. **Note which app reacts** |
 | 4 | Phones page: give `type` to a phone with an encrypted connection. A key "Shortcut" ⌘⇧P only in your editor | The palette opens there; with another app in front "Only in …" |
@@ -14184,7 +14183,7 @@ The coders decide nothing. As in 61.5, whatever misses a measure goes into the r
 | # | Check, in a copy of `1d508b7` with this change |
 |---|---|
 | 1 | `make check`, `make e2e`, `make app`; `git status` names no packed file |
-| 2 | The size of `bin/deck`. **Report it as B.** Line 9,767,714 |
+| 2 | The size of `bin/afterf12`. **Report it as B.** Line 9,767,714 |
 | 3 | From a program built with and one without the tag, both started with `-fake` in temporary folders and on free ports: each file of the phone, the editor and the setup page has the same bytes and the same ETag, with and without gzip |
 | 4 | `go build ./...` and `go test ./web` work after `make clean` |
 | 5 | A page file is deleted from the copy, then `make build`: it is no longer in the program |
@@ -16434,7 +16433,7 @@ Rules 100 to 105 each have their numbered test (`internal/httpd` for 100; `inter
 
 **Checks that the coders ran and I did not repeat:** the six states of "Keyboard" with the count of requests (nothing but the button asks); the sixteen combinations of modifiers and all named keys; the editor and the Mac deciding alike on a shortcut's picture in 656 combinations; every refusal's text on keys of four sizes in eleven views and two fonts (9,504 measurements); `TestInput` ten times and broken in four ways; `TestRule86`, `TestPush` and the broker's order as recorded in sections 82, 89 and 90.
 
-The copies for the user's hand check (75.11 with the rows of 93.7) are `bin/deck-keys` and the same build as an app, `build/Sidekey-keys.app`. Only the app can get the permission (75.2). Its configuration is version 11.
+The hand check (75.11 with the rows of 93.7) used a standalone binary and the same build as an app. Only the app can get the permission (75.2). Its configuration was version 11.
 
 **With this, all ten items of 45.2 are built and accepted.**
 
@@ -16491,9 +16490,9 @@ I searched sections 45 to 94 for everything put off, left for later or not ruled
 
 ### 95.3 The hand checks, in order
 
-**One build for everything: `build/Sidekey-keys.app`.** It holds all items, and only as an app can it get the permission for keys. The older copies in `bin` aren't needed any more. Those before `deck-usage` have a gap (66.2), `deck-templates` has another (85.1), and all of them refuse the data folder once the new one has saved.
+**One build for everything: `build/AfterF12.app`.** It holds all items, and only as an app can it get the permission for keys. The older copies in `bin` aren't needed any more. Those before `deck-usage` have a gap (66.2), `deck-templates` has another (85.1), and all of them refuse the data folder once the new one has saved.
 
-**Before the first start:** quit the running copy from its menu. Copy the folder `~/Library/Application Support/Sidekey` to a safe place. Then the old copy can be used again with it, if need be. The copy holds the phones' keys and the certificate's, so keep it on this Mac and delete it afterwards.
+**Before the first start:** quit the running copy from its menu. Copy the folder `~/Library/Application Support/AfterF12` to a safe place. Then the old copy can be used again with it, if need be. The copy holds the phones' keys and the certificate's, so keep it on this Mac and delete it afterwards.
 
 **What you have already done and seen working can be skipped.**
 
@@ -16528,7 +16527,7 @@ I searched sections 45 to 94 for everything put off, left for later or not ruled
 
 **Coordinator's notes to section 95.**
 - The comment above `TestRule57` now carries the statement of 53.2; that was the one line left over.
-- 95.3 names the default data folder. This user's copy has been started with `-dev -data /tmp/deck-try` throughout, so the steps handed over name that folder: back it up with `cp -Rp /tmp/deck-try /tmp/deck-try-backup`, and start the app with `open -n build/Sidekey-keys.app --args -dev -data /tmp/deck-try`. Moving the data out of `/tmp` is still on the user's list.
+- 95.3 names the default data folder. This user's copy has been started with `-dev -data /tmp/deck-try` throughout, so the steps handed over name that folder: back it up with `cp -Rp /tmp/deck-try /tmp/deck-try-backup`, and start the app with `open -n build/AfterF12.app --args -dev -data /tmp/deck-try`. Moving the data out of `/tmp` is still on the user's list.
 
 
 ---

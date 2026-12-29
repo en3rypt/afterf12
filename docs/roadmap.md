@@ -36,7 +36,7 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 | All files loaded on demand together | 40,960 bytes | 36,035 | 4,925 |
 | The program | 10,485,760 bytes | 10,099,794 | 385,966 |
 
-The numbers are from the build of 28 December 2026. Most planned features don't fit in what is left of the last two limits, so [open decision 2](#open-decisions) comes before any of them.
+The numbers are from the build of 28 December 2026. Most planned features don't fit in what is left of the last two limits, so the [size decision](#open-decisions) comes before any of them.
 
 ## Now: the next three months
 
@@ -81,13 +81,13 @@ Add a row or a date whenever something is tried on a real device.
 
 | Work | Status | Note |
 |---|---|---|
-| An open-source license | Planned | [Open decision 1](#open-decisions). Until then the source is public but nobody may reuse it |
+| An open-source license | Implemented | [MIT](../LICENSE) for code and documentation. [Brand use](brand-guidelines.md#brand-use) is separate. |
 | A security policy and a private way to report a problem | Planned | |
 | A contribution guide | Partial: a section of the README | |
 | Automated checks on every push: `make check` and `make e2e` | Planned | Needs a macOS runner |
-| A signed and notarized download | Planned | Needs a paid Apple developer membership. Today's builds carry only a local signature |
-| Lasting identifiers, settled before the first public release | Partial: the repository is now `en3rypt/afterf12` | The app identifier is still `local.sidekey`, and the sender address of notifications is a placeholder. Changing the app identifier later resets the Mac's permissions |
-| A product page at `afterf12.en3rypt.com` | Planned | |
+| A signed and notarized download | Partial | [DMG and Homebrew preview](../README.md#install) available for Apple silicon. Developer ID signing and notarization are still pending. |
+| Lasting identifiers, settled before the first public release | Implemented | `com.en3rypt.afterf12` for the app, `com.en3rypt.afterf12.agent` for login, and `https://afterf12.en3rypt.com/` as the Web Push subject. |
+| A product page at `afterf12.en3rypt.com` | Live | [AfterF12](https://afterf12.en3rypt.com/) |
 | A trademark search for the name | Planned | Before the first public release |
 
 **Done when** someone who has never seen the project can download it, start it, pair a phone and press a key within three minutes, without building anything.
@@ -109,7 +109,7 @@ See how your computer is doing on a phone or tablet without giving that device p
 
 **Not in it:** temperatures and graphics load, because macOS has no public way to read them (to be confirmed), and lists of the busiest apps, which a health-only phone may not see.
 
-**Depends on:** track 1's release test, and [open decision 2](#open-decisions).
+**Depends on:** track 1's release test, and the [size decision](#open-decisions).
 
 **Release test.** Connect two phones, hide the deck on one, then disconnect both. Sampling is shared and stops without viewers. The health-only phone sees no project names, scripts or agent activity. Missing data never appears as a valid zero.
 
@@ -175,7 +175,7 @@ None of these is scheduled. Each one names what would move it up.
 | OBS and Discord voice status | The same |
 | Visual automation, "when, if, then": conditions, schedules, triggers from apps, readings and webhooks, delays, reusable flows, a history, a test run | The monitor and audio state exist to trigger from, and the size rule allows a second editor |
 | Several computers from one phone | Start with the cheap form, a list of saved decks. Each computer is a separate web address with its own certificate, so one page can't simply switch between them |
-| A gallery of templates, icon packs, themes, recipes and dashboards | A license, and a template format that has stopped changing |
+| A gallery of templates, icon packs, themes, recipes and dashboards | A template format that has stopped changing |
 | A documented local API and a command line | After Next 4 |
 | A widget format, an integration kit with a simulator, declared permissions | After the local API |
 | Other languages | After the texts settle |
@@ -305,7 +305,8 @@ None of these is scheduled. Each one names what would move it up.
 | Feature | Status | When |
 |---|---|---|
 | Name, logo and README | Built | |
-| License, security policy, automated checks, signed download, product page | Planned | Now 2 |
+| MIT license, product page, DMG and Homebrew preview | Built | Now 2 |
+| Security policy, automated app checks, Developer ID signing and notarization | Planned | Now 2 |
 | Contribution guide | Partial | Now 2 |
 | Automated releases | Planned | After the first signed download |
 
@@ -325,10 +326,8 @@ These are targets, not measured results.
 
 ## Open decisions
 
-1. **The license.** It decides whether anyone else may use or change the code, and the gallery and outside contributions wait for it.
-2. **The size rule for features loaded on demand.** One total of 40,960 bytes can't hold a monitor, audio and a calendar. A proposal: keep the first load at 32,768 bytes and each file at 8,192, and replace the single total with a limit for each feature, loaded only when a key or page uses it.
-3. **When to port.** This roadmap defines the monitor's interface for all three systems first and ports the host at Next 4. Porting before the monitor is the other defensible order.
-4. **The lasting identifiers** of Now 2, which need the `en3rypt.com` domain.
+1. **The size rule for features loaded on demand.** One total of 40,960 bytes can't hold a monitor, audio and a calendar. A proposal: keep the first load at 32,768 bytes and each file at 8,192, and replace the single total with a limit for each feature, loaded only when a key or page uses it.
+2. **When to port.** This roadmap defines the monitor's interface for all three systems first and ports the host at Next 4. Porting before the monitor is the other defensible order.
 
 ## See also
 

@@ -196,7 +196,7 @@ func TestRule75(t *testing.T) {
 		"the answers": strings.Join(answers, "\n"),
 	}
 	maps.Copy(said, files(t, g.data))
-	if _, logged := said[filepath.Join(g.data, "logs", "deck.log")]; !logged || !strings.Contains(said["stderr"], claudes) {
+	if _, logged := said[filepath.Join(g.data, "logs", "afterf12.log")]; !logged || !strings.Contains(said["stderr"], claudes) {
 		t.Fatal("the log was not looked at")
 	}
 	for where, text := range said {

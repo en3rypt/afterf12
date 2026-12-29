@@ -1,0 +1,20 @@
+cask "afterf12" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/en3rypt/afterf12/releases/download/v#{version}/AfterF12-#{version}-arm64.dmg"
+  name "AfterF12"
+  desc "Control your Mac from a phone or tablet browser"
+  homepage "https://afterf12.en3rypt.com/"
+
+  depends_on arch: :arm64
+  depends_on macos: :ventura
+
+  app "AfterF12.app"
+
+  uninstall quit: "@BUNDLE_ID@"
+
+  caveats <<~EOS
+    This preview is not notarized by Apple. macOS may prevent it from opening.
+  EOS
+end

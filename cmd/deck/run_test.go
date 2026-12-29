@@ -119,7 +119,7 @@ func TestAssembled(t *testing.T) {
 		l.Close()
 	}
 
-	log, err := os.ReadFile(filepath.Join(g.data, "logs", "deck.log"))
+	log, err := os.ReadFile(filepath.Join(g.data, "logs", "afterf12.log"))
 	if err != nil {
 		t.Fatal(err)
 	}

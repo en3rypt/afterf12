@@ -227,7 +227,7 @@ echo '{"number":7,"title":"`+title+`","url":"`+url+`","state":"OPEN","statusChec
 	}
 
 	g.end()
-	file, err := os.ReadFile(filepath.Join(g.data, "logs", "deck.log"))
+	file, err := os.ReadFile(filepath.Join(g.data, "logs", "afterf12.log"))
 	if err != nil {
 		t.Fatal(err)
 	}

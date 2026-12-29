@@ -133,7 +133,7 @@ func TestRule84(t *testing.T) {
 		}
 	}
 
-	log, err := os.ReadFile(filepath.Join(g.data, "logs", "deck.log"))
+	log, err := os.ReadFile(filepath.Join(g.data, "logs", "afterf12.log"))
 	if err != nil || !strings.Contains(string(log), "script key failed") {
 		t.Fatalf("the log was not looked at: %v", err)
 	}

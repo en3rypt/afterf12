@@ -21,8 +21,10 @@ don't check browser rendering.
 - Add or remove assets in `scripts/site/files.json` in the same change as the
   page. Keep all asset references in `index.html`. The inventory rejects
   unlisted files, symlinks, empty files, files over 1 MiB and totals over 4 MiB.
-- Keep GitHub links in sync with the README and guide. Checks resolve headings
-  locally; they can't tell whether a visitor has access to a private repository.
+- Link to the project repository for source, release notes and downloads.
+  Checks require a versioned DMG and matching checksum from AfterF12 Releases.
+  Use the shared Homebrew tap only for the tap and cask links.
+  Verify actual downloads separately; the checks make no network requests.
 - Review new assets for private data and scripts for unintended behavior.
   Passing CI is not approval to publish a change.
 

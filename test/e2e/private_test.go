@@ -252,14 +252,14 @@ func TestPrivatePairAndPress(t *testing.T) {
 
 	// The tailnet's details are in no log.
 	d.stop(t)
-	file, err := os.ReadFile(filepath.Join(d.data, "logs", "deck.log"))
+	file, err := os.ReadFile(filepath.Join(d.data, "logs", "afterf12.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(file), "private connection on") {
-		t.Fatal("deck.log does not record turning on")
+		t.Fatal("afterf12.log does not record turning on")
 	}
-	for name, text := range map[string]string{"deck.log": string(file), "stderr": d.errOut.String()} {
+	for name, text := range map[string]string{"afterf12.log": string(file), "stderr": d.errOut.String()} {
 		for what, secret := range map[string]string{
 			"the Mac's name": "deck-e2e", "the tailnet's name": "tail0000", "the user's login": tailLogin,
 			"the user's name": tailUser, "the phone's tailnet address": tailPeer, "the pairing secret": p.secret,

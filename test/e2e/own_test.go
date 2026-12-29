@@ -1010,8 +1010,8 @@ func TestOwnNoSecrets(t *testing.T) {
 		`msg="phone paired"`,
 		`msg="own certificate off"`,
 	} {
-		if !strings.Contains(logs["logs/deck.log"], line) {
-			t.Errorf("deck.log has no line with %s", line)
+		if !strings.Contains(logs["logs/afterf12.log"], line) {
+			t.Errorf("afterf12.log has no line with %s", line)
 		}
 	}
 	_, setupID, ok := strings.Cut(info.Check, "?setup=")

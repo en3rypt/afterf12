@@ -3,7 +3,7 @@ CGO_CFLAGS  := -O2 -g -mmacosx-version-min=$(MACOS_MIN)
 CGO_LDFLAGS := -O2 -g -mmacosx-version-min=$(MACOS_MIN)
 export CGO_CFLAGS CGO_LDFLAGS
 export GOFLAGS += -buildvcs=false
-BIN       := bin/deck
+BIN       := bin/afterf12
 MAX_BIN   := 10485760
 MAX_PHONE     := 32768
 MAX_PHONE_SRC := 83968
@@ -15,7 +15,7 @@ MAX_EXTRA_SRC := 24576
 SRC       := cmd internal web test
 WEB_DIRS  := shared phone extra admin setup
 
-.PHONY: build pack test-packed test check fmt vet windows lint-web size-web mock app e2e clean
+.PHONY: build pack test-packed test check fmt vet windows lint-web size-web mock app dmg e2e clean
 
 build: pack
 	mkdir -p bin
@@ -82,6 +82,9 @@ mock:
 app: build
 	@test -f packaging/build.sh || { echo "packaging/build.sh is missing (task B1)"; exit 1; }
 	sh packaging/build.sh $(BIN) build
+
+dmg: app
+	sh packaging/dmg.sh
 
 e2e: build
 	go test -count=1 -p 1 -tags e2e ./test/e2e/...

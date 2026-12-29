@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from check import MAX_FILE, ROOT, check, inventory
+from check import DMG, MAX_FILE, REPO, ROOT, TAP, check, inventory
 
 
 class SiteTests(unittest.TestCase):
@@ -59,7 +59,9 @@ class SiteTests(unittest.TestCase):
         original = path.read_text(encoding="utf-8")
         for old, new, error in [
             ('href="#tour"', 'href="#missing"', "link"),
-            ("#install", "#missing", "link"),
+            (DMG, DMG.replace(REPO, TAP), "link"),
+            (DMG, DMG.replace("arm64", "intel"), "link"),
+            (DMG + ".sha256", TAP, "checksum link"),
             ("https://github.com/", "https://example.org/", "link"),
             ('id="tour"', 'id="main"', "duplicate ID"),
             ('src="demo.js" defer', 'src="demo.js"', "deferred"),

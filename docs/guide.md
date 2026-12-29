@@ -6,16 +6,9 @@ If you want to explore the editor before granting any permissions, [run the loca
 
 ## Install
 
-You’ll need macOS 13 or later, the [Xcode Command Line Tools](https://developer.apple.com/xcode/resources/), and [Go 1.27+](https://go.dev/dl/). Use Chrome on Android or Safari on iPhone or iPad. [Check device support](../README.md#platform-support) before you start.
+On Apple silicon with macOS 13 or later, [download the DMG or install with Homebrew](https://afterf12.en3rypt.com/#setup). Both options use the same preview. It isn't notarized by Apple, so macOS may block it. Keep Gatekeeper enabled.
 
-If you already cloned the project for the demo, run just the last two commands from that folder.
-
-```sh
-git clone https://github.com/en3rypt/afterf12.git
-cd afterf12
-make app
-open build/AfterF12.app
-```
+For the DMG, drag AfterF12 to Applications and eject the disk image. Open AfterF12 from Applications. See the [source build instructions](../README.md#install) if you're developing the app. [Check device support](../README.md#platform-support) before pairing.
 
 The first launch opens **Phones** in your Mac’s browser. To get back there later, choose **AfterF12 → Connect a phone…** in the menu bar. To start automatically, choose **Start at login**.
 
@@ -109,13 +102,7 @@ Two permissions are separate even from **Full control** and require HTTPS:
 - **Read titles, names and conversations** unlocks pull request titles, check names, and optional conversation history. History is off by default. When it’s enabled, AfterF12 keeps the last 50 entries per session in memory until it quits.
 - **Press shortcuts and type stored text** allows only shortcuts and text configured on the Mac. Launch `AfterF12.app`, enable **Settings → Keyboard** in the editor, then choose **Ask macOS**. Media keys also need that Mac permission, but use the phone’s ordinary **Press keys** permission.
 
-New installs store settings, device keys, and certificates in `~/Library/Application Support/AfterF12`. Keep that folder private. Back it up with AfterF12 closed before you upgrade, because older builds may reject newer settings.
-
-### Upgrading from Tapwren or Sidekey
-
-If you used **Start at login**, switch it off in the previous app before quitting it. Back up your data, then start AfterF12 and re-enable the login item.
-
-If you used `-data`, keep using the same folder. Otherwise, AfterF12 uses its own folder if present, then looks for a recognized `Tapwren` installation, then `Sidekey`, under `~/Library/Application Support`. It reuses the folder in place so pairings and absolute hook paths stay valid. Previously installed certificates can still show the old name; check the tag and full fingerprint.
+AfterF12 stores settings, device keys, and certificates in `~/Library/Application Support/AfterF12` unless you specify a folder with `-data`. Keep that folder private. Back it up with AfterF12 closed before you upgrade, because older builds may reject newer settings.
 
 ## Troubleshooting
 

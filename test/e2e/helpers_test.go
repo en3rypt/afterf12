@@ -340,9 +340,9 @@ func (d *deck) cleanup(t *testing.T) {
 		t.Errorf("the program ended by itself: %v", d.err)
 	}
 	if t.Failed() && !d.quiet {
-		log, err := os.ReadFile(filepath.Join(d.data, "logs", "deck.log"))
+		log, err := os.ReadFile(filepath.Join(d.data, "logs", "afterf12.log"))
 		t.Logf("stderr of the program:\n%s", d.errOut.String())
-		t.Logf("deck.log (read error: %v):\n%s", err, log)
+		t.Logf("afterf12.log (read error: %v):\n%s", err, log)
 	}
 }
 

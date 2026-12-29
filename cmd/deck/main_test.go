@@ -17,7 +17,6 @@ import (
 
 	"deck/internal/brand"
 	"deck/internal/httpd"
-	"deck/internal/store"
 )
 
 func TestParseFlags(t *testing.T) {
@@ -44,47 +43,14 @@ func TestParseFlags(t *testing.T) {
 	}
 }
 
-func TestRenameKeepsInstalledHooks(t *testing.T) {
-	ownHome(t)
-	root, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	current := filepath.Join(root, brand.Name)
-	check := func(want string) {
-		t.Helper()
-		if got, _, err := folders(""); err != nil || got != want {
-			t.Fatalf("data folder = %q, %v; want %q", got, err, want)
-		}
-	}
-	want := current
-	for _, name := range []string{brand.LegacyName, brand.PreviewName} {
-		old := filepath.Join(root, name)
-		if err := os.MkdirAll(old, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		check(want) // a directory with the same name isn't enough
-		s, err := store.Open(old)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-		want = old
-		check(want) // the newest recognized preview wins
-	}
-	if err := os.Mkdir(current, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	check(current)
-}
-
 func TestFolders(t *testing.T) {
 	home := ownHome(t)
 	data, cache, err := folders("")
 	if err != nil || !strings.HasPrefix(data, home) || !strings.HasPrefix(cache, home) || data == cache {
 		t.Errorf("default folders: %q %q %v", data, cache, err)
+	}
+	if filepath.Base(data) != "AfterF12" || filepath.Base(cache) != "AfterF12" {
+		t.Errorf("unexpected application folders: %q %q", data, cache)
 	}
 	dir := t.TempDir()
 	data, cache, err = folders(dir)
@@ -278,7 +244,7 @@ func TestPhoneURL(t *testing.T) {
 }
 
 func TestLogCut(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "deck.log")
+	path := filepath.Join(t.TempDir(), "afterf12.log")
 	also := &syncBuffer{}
 	l, err := openLog(path, also)
 	if err != nil {

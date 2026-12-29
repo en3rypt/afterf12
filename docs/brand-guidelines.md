@@ -22,11 +22,17 @@ Lead with the task, then the technology. Use **tap** on the phone, **click** on 
 
 ### Claims to keep precise
 
-- **Today:** a source-built macOS preview with a browser deck. Target browsers are Safari on iPhone and iPad and Chrome on Android. Don't imply native mobile apps, verified support for every device, or a published installer.
+- **Today:** an Apple silicon Mac preview with a browser deck. Target browsers are Safari on iPhone and iPad and Chrome on Android. Don't imply native mobile apps or verified support for every device.
 - **Roadmap:** Windows and Linux hosts. Keep the name and mark independent of any OS, streaming tool or particular coding agent.
 - **Local by default:** ordinary Wi-Fi uses unencrypted HTTP. GitHub, Tailscale and Web Push are optional. Don't promise that all data stays on the computer or that every operation works over HTTP.
 - **The name:** AfterF12 refers to the familiar row of function keys. It is not a browser extension, a required keypress or a technical limit. Pair the name with “phone or tablet control deck” on first contact, and write it joined, because “after F12” with a space reads as an ordinary phrase.
-- **Distribution:** use “build from source” until the repository has an open-source license. The planned portfolio address is `afterf12.en3rypt.com`. The repository is [github.com/en3rypt/afterf12](https://github.com/en3rypt/afterf12).
+- **Distribution:** link to [AfterF12 Releases](https://github.com/en3rypt/afterf12/releases) or the [Homebrew tap](https://github.com/en3rypt/homebrew-tap). State that the preview isn't notarized and macOS may block it.
+
+## Brand use
+
+The [MIT License](../LICENSE) covers the code and documentation. It does not grant trademark rights in the AfterF12 name. The official logo, wordmark and app icons are not licensed under MIT.
+
+You may use the name and artwork to identify the original project, show screenshots, and redistribute unmodified official builds. Use distinct branding for a modified distribution. You can credit AfterF12 without implying that your version is official or endorsed.
 
 ## Visual identity
 

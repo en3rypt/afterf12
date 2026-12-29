@@ -75,7 +75,7 @@ static dispatch_queue_t listenerQueue(void) {
 	static dispatch_queue_t queue;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{
-		queue = dispatch_queue_create("deck.audio", DISPATCH_QUEUE_SERIAL);
+		queue = dispatch_queue_create("com.en3rypt.afterf12.audio", DISPATCH_QUEUE_SERIAL);
 	});
 	return queue;
 }

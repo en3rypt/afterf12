@@ -459,8 +459,8 @@ func TestNoSecretsInLog(t *testing.T) {
 	}
 	// The search means something only if the log did record these actions.
 	for _, line := range []string{"phone paired", "event=PermissionRequest", "action failed", "macro step failed"} {
-		if !strings.Contains(logs["logs/deck.log"], line) {
-			t.Errorf("deck.log has no line with %q", line)
+		if !strings.Contains(logs["logs/afterf12.log"], line) {
+			t.Errorf("afterf12.log has no line with %q", line)
 		}
 	}
 	for name, text := range logs {

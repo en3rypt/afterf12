@@ -10,11 +10,11 @@
 
 <p align="center">
   <a href="#try-the-demo"><img alt="Try the demo" src="docs/images/try-demo.svg" width="146"></a>
-  <a href="#install"><img alt="Build for Mac" src="docs/images/build-mac.svg" width="146"></a>
+  <a href="#install"><img alt="Get for Mac" src="docs/images/build-mac.svg" width="146"></a>
 </p>
 
 <p align="center">
-  <sub>macOS 13+ · Early preview · Build from source</sub><br>
+  <sub>Apple silicon · macOS 13+ · Preview 0.1.0 · DMG or Homebrew</sub><br>
   <a href="#platform-support">Device support</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">Setup guide</a> &nbsp;·&nbsp;
   <a href="#security-and-privacy">Privacy</a> &nbsp;·&nbsp;
@@ -74,7 +74,25 @@ Open the full **Admin** and **Phone** links from the terminal on the same comput
 
 ## Install
 
-On macOS 13+ with [Go 1.27+](https://go.dev/dl/) and the [Xcode Command Line Tools](https://developer.apple.com/xcode/resources/), run the following. Already in the demo checkout? Start at `make app`.
+**[Download for Mac](https://github.com/en3rypt/afterf12/releases/download/v0.1.0/AfterF12-0.1.0-arm64.dmg)** · [Checksum and release notes](https://github.com/en3rypt/afterf12/releases/tag/v0.1.0)
+
+On an Apple silicon Mac running macOS 13+, open the DMG, drag AfterF12 to Applications, and eject the disk image. No development tools required.
+
+> [!IMPORTANT]
+> Both installation options use the same preview. It isn't notarized by Apple. macOS may block it. Keep Gatekeeper enabled.
+
+**Prefer Homebrew?** Review the [public cask](https://github.com/en3rypt/homebrew-tap/blob/main/Casks/afterf12.rb) before trusting it.
+
+```sh
+brew tap en3rypt/tap
+brew trust --cask en3rypt/tap/afterf12
+brew install --cask afterf12
+```
+
+<details>
+<summary>Build from source instead</summary>
+
+With [Go 1.27+](https://go.dev/dl/) and the [Xcode Command Line Tools](https://developer.apple.com/xcode/resources/), run the following. Already in the demo checkout? Start at `make app`.
 
 ```sh
 git clone https://github.com/en3rypt/afterf12.git
@@ -82,6 +100,10 @@ cd afterf12
 make app
 open build/AfterF12.app
 ```
+
+</details>
+
+Open AfterF12 on your Mac and choose **Connect a phone…** from its menu bar icon.
 
 > [!IMPORTANT]
 > The default Wi-Fi connection uses **unencrypted HTTP**. Only use it on a network you trust. For sensitive work, [choose HTTPS](docs/guide.md#choose-a-connection) before pairing. Switching modes removes existing pairings. Never expose the ports to the public internet.
@@ -98,7 +120,7 @@ open build/AfterF12.app
 
 | Device | Status today |
 |---|---|
-| **Mac · macOS 13+** | Source preview. Developed and run on Apple silicon. Intel Macs are unverified. |
+| **Mac · macOS 13+** | DMG and Homebrew preview for Apple silicon only. Intel Macs are unverified. |
 | **Android phone · Chrome** | QR pairing, deck use, and creating a shortcut tested on a phone. Standalone installation over HTTPS is unverified. |
 | **Android tablet · Chrome** | Browser preview. Not yet tested on a tablet. |
 | **iPhone and iPad · Safari** | Browser deck and Home Screen flow implemented. Real-device testing pending. |
@@ -112,7 +134,7 @@ The [device test log](docs/roadmap.md#real-device-checks) tracks hands-on result
 
 Each phone gets its own signing key and six configurable permissions. **View only** still reveals running apps and session names. Macros can run commands as your Mac user. Reading conversations and typing require HTTPS and separate permission, even with **Full control**.
 
-[Review permissions](docs/guide.md#security-and-privacy) · [Upgrade from an earlier preview](docs/guide.md#upgrading-from-tapwren-or-sidekey)
+[Review permissions](docs/guide.md#security-and-privacy)
 
 ## Contributing
 
@@ -132,11 +154,18 @@ Run from the repository root on macOS:
 ```sh
 make check   # Formatting, vet, race tests, Windows compilation, web limits and packed assets
 make e2e     # Real program with simulated phones, agents and services
+make dmg     # Apple silicon: build a local disk image, checksum and Homebrew cask
 ```
+
+See [macOS preview packaging](docs/macos-distribution.md) for verification and release steps. Local builds aren't notarized by Apple.
 
 Keep pull requests focused, add a regression test for a fix, and describe what you verified. For UI changes, include before-and-after screenshots using `make mock` and its sample data.
 
 </details>
+
+## License
+
+The code and documentation are available under the [MIT License](LICENSE). The AfterF12 name, logos and icons are covered separately by the [brand guidelines](docs/brand-guidelines.md#brand-use).
 
 ---
 
