@@ -17,7 +17,8 @@ RELEASE_PATH = re.compile(r"(?:[a-z0-9][a-z0-9_-]*/)*[a-z0-9][a-z0-9_-]*\.(html|
 OWNER = "https://github.com/en3rypt"
 REPO = OWNER + "/afterf12"
 TAP = OWNER + "/homebrew-tap"
-VERSION = "0.1.0"
+BRAND = ROOT / "internal/brand/brand.go"
+VERSION = re.search(r'^\s*Version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"$', BRAND.read_text(), re.M)[1]
 DMG = f"{REPO}/releases/download/v{VERSION}/AfterF12-{VERSION}-arm64.dmg"
 PUBLIC_LINKS = {
     OWNER, REPO, REPO + "/blob/main/LICENSE", TAP, DMG, DMG + ".sha256",
@@ -127,6 +128,8 @@ def check(site):
         check_link(link, page.ids)
     if not {DMG, DMG + ".sha256"} <= set(page.links):
         raise ValueError("Missing public DMG or checksum link")
+    if page.links.count(DMG) != 2 or f"{REPO}/releases/tag/v{VERSION}" not in page.links:
+        raise ValueError("Both download buttons and release notes must match the app version")
     css = (site / "style.css").read_text(encoding="utf-8")
     if re.search(r"@import\b|url\s*\(", css, re.I):
         raise ValueError("Keep all site asset references in index.html, not CSS")

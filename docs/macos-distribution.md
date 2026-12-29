@@ -1,9 +1,81 @@
 # macOS preview packaging
 
-The direct download and the Homebrew cask use **one disk image**. Packaging
-is local: it does not create a GitHub release, register a tap, or update the
-website. The default build is ad-hoc signed, not Apple-notarized. Gatekeeper
-may block a downloaded copy, including one installed by Homebrew.
+The direct download and the Homebrew cask use **one disk image**. Only a
+new version tag triggers publication. A push to `main`, a manual workflow
+run or local `make dmg` will not publish. The preview is ad-hoc signed, not
+Apple-notarized. Gatekeeper may block it, including through Homebrew.
+
+## One-time setup for the owner
+
+In [Settings → Environments](https://github.com/en3rypt/afterf12/settings/environments),
+restrict `release` to **tags** matching `v*.*.*` (no branches). Keep the
+release tag ruleset restricted to administrators. Set the environment variable
+`CLOUDFLARE_ACCOUNT_ID` for `afterf12-site`, then add two **environment secrets**:
+
+- `HOMEBREW_TAP_TOKEN`: an expiring [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
+  for **only** `en3rypt/homebrew-tap`, with repository **Contents: Read and write**.
+  The workflow's built-in GitHub token cannot write to another repository.
+- `CLOUDFLARE_API_TOKEN`: a [custom Cloudflare token](https://dash.cloudflare.com/profile/api-tokens)
+  with **Account → Workers Scripts → Edit** for the one account hosting the site.
+  No DNS, zone or token-management permissions. This permission covers other
+  Workers on the account too; keep it out of repository-wide secrets.
+
+Use GitHub's environment UI or run these commands and enter the tokens at
+the hidden prompts. Never put them in the command line, chat or a commit.
+
+```sh
+gh secret set HOMEBREW_TAP_TOKEN --repo en3rypt/afterf12 --env release
+gh secret set CLOUDFLARE_API_TOKEN --repo en3rypt/afterf12 --env release
+```
+
+## Release a new preview
+
+1. Run `python3 scripts/release.py prepare 0.2.0` with the next numeric
+   version. It updates `internal/brand/brand.go` and the website together.
+   Review both files, commit and merge them into `main`. Keep the bundle ID
+   `com.en3rypt.afterf12` stable. The README links to the live install page
+   so it never advertises an unpublished asset.
+2. Use [Mac preview → Run workflow](https://github.com/en3rypt/afterf12/actions/workflows/release.yml)
+   on `main` for a rehearsal, or run `gh workflow run release.yml --ref main`.
+   This runs the app tests, site checks and packaging on Apple silicon without
+   deployment credentials, artifact uploads or publication.
+3. From an up-to-date `main`, the repository owner tags the reviewed commit.
+   Push **one tag at a time** and let publication finish before advancing `main`.
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The [workflow](../.github/workflows/release.yml) checks the tag against the
+version and current `main` commit. A read-only Mac job runs `make check`,
+`make e2e` and `make dmg`. A separate Linux job checks the transferred
+package, reads the tap and checks the Worker before any public writes.
+Preflight cannot prove write access. It then:
+
+1. Creates a **prerelease** with generated notes, DMG, SHA-256 and MIT license
+   in [AfterF12 Releases](https://github.com/en3rypt/afterf12/releases).
+2. Downloads all three files and compares them byte for byte before updating
+   [the shared tap](https://github.com/en3rypt/homebrew-tap).
+3. Publishes only the checked `site/` inventory to Cloudflare and compares the
+   live homepage against the release. No Apple signing credentials are used.
+
+## If publishing stops
+
+Check the failed step before retrying. These three services cannot be
+updated atomically. Fix missing permissions or expired secrets, then choose
+**Re-run failed jobs** within seven days while the tag still matches `main`.
+This reuses the original build. Do not rebuild an already published version:
+disk images can have different hashes. A matching release or cask is safe
+to retry; a different published image or a newer version stops the rollout.
+Inspect any incomplete GitHub draft before retrying. If `main` has advanced
+or the build expired, reconcile the original verified assets manually or
+prepare a higher version. Never move a tag or overwrite a public download.
+
+If production verification fails, inspect the Worker deployment and roll
+back to the previous version ID logged by the Cloudflare step if necessary.
+Keep the original `v0.1.0` tap release for older links. Its image predates
+the bundled license; redistribute it with the license from AfterF12 Releases.
 
 ## Build and verify
 
@@ -31,28 +103,7 @@ and launch the copied app. Before public distribution, test a downloaded
 copy on a clean Mac without development tools. Verify first launch, pairing,
 one control, and an upgrade. Don't disable macOS security checks.
 
-## Publishing a preview
-
-[AfterF12 Releases](https://github.com/en3rypt/afterf12/releases) hosts the
-downloads. The shared [en3rypt tap](https://github.com/en3rypt/homebrew-tap)
-hosts the cask. For each new version:
-
-1. Confirm the version in `internal/brand/brand.go`. Keep the bundle ID
-   `com.en3rypt.afterf12` stable across releases. Both the app signature
-   and the cask's uninstall action use this ID.
-   Decide on signing and notarization before distributing the build.
-2. In `en3rypt/afterf12`, attach the DMG, `.sha256` file and `LICENSE` to a
-   release tagged `v<version>` at the reviewed commit. State the macOS and Apple silicon requirements
-   and whether the build is notarized. Verify the public download against
-   the checksum before publishing its cask.
-3. Commit the matching `Casks/afterf12.rb` to the tap. Use the generated
-   file, not the `.in` template. Never replace an already-published image:
-   rebuilding can change its digest even at the same version. Keep the original
-   `v0.1.0` tap release available for older links. That preview predates the
-   bundled license; distribute it with the license from AfterF12 Releases.
-4. Update the download, checksum and release links in `site/index.html` and
-   `README.md`, and the allowed release version in `scripts/site/check.py`.
-   Follow [the website checks](site-ci.md) before publishing the page.
+## Verify the published cask
 
 On current Homebrew, add the tap and review the cask before trusting it:
 

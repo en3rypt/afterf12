@@ -1,0 +1,126 @@
+name: Mac preview
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: {} # Rehearse on main. Never publish a manual run.
+
+permissions: {}
+
+concurrency:
+  group: mac-preview-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'en3rypt/afterf12' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && github.event.created && !github.event.deleted &&
+        github.actor == github.repository_owner))
+    runs-on: macos-26
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that a new version tag points at main
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release.py guard
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Validate the site and release tooling
+        run: |
+          python3 scripts/site/check.py
+          python3 -B scripts/site/test_check.py
+          python3 -B scripts/test_release.py
+          node --test scripts/site/*.test.mjs
+          node scripts/site/deploy.mjs preview
+      - name: Test the app
+        run: |
+          make check
+          make e2e
+      - name: Build and verify the disk image and cask
+        run: |
+          make dmg
+          cmp LICENSE build/AfterF12.app/Contents/Resources/LICENSE
+          codesign --verify --strict build/AfterF12.app
+          python3 scripts/release.py verify
+          version=$(python3 scripts/release.py version)
+          ruby -c "build/dist/$version/Casks/afterf12.rb"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+        id: package
+      - name: Transfer only the verified release files
+        if: github.event_name == 'push'
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-preview-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            build/dist/${{ steps.package.outputs.version }}/*.dmg
+            build/dist/${{ steps.package.outputs.version }}/*.dmg.sha256
+            build/dist/${{ steps.package.outputs.version }}/Casks/afterf12.rb
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate the tag again on a fresh runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        id: source
+        run: |
+          python3 scripts/release.py guard
+          python3 scripts/site/check.py
+          echo "version=$(python3 scripts/release.py version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: build/dist/${{ steps.source.outputs.version }}
+      - name: Verify the package and check the current tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          : "${GH_TOKEN:?Set HOMEBREW_TAP_TOKEN in the release environment}"
+          python3 scripts/release.py check-tap
+      - name: Check Cloudflare before publishing
+        id: cloudflare
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/site/deploy.mjs check
+      - name: Publish the GitHub preview and verify the downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release.py publish
+      - name: Update the shared Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: python3 scripts/release.py update-tap
+      - name: Deploy and verify the production website
+        env:
+          PREVIOUS_VERSION: ${{ steps.cloudflare.outputs.previous }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/site/deploy.mjs publish

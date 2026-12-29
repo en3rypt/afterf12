@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <sub>Apple silicon · macOS 13+ · Preview 0.1.0 · DMG or Homebrew</sub><br>
+  <sub>Apple silicon · macOS 13+ · Mac preview · DMG or Homebrew</sub><br>
   <a href="#platform-support">Device support</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">Setup guide</a> &nbsp;·&nbsp;
   <a href="#security-and-privacy">Privacy</a> &nbsp;·&nbsp;
@@ -74,7 +74,7 @@ Open the full **Admin** and **Phone** links from the terminal on the same comput
 
 ## Install
 
-**[Download for Mac](https://github.com/en3rypt/afterf12/releases/download/v0.1.0/AfterF12-0.1.0-arm64.dmg)** · [Checksum and release notes](https://github.com/en3rypt/afterf12/releases/tag/v0.1.0)
+**[Download for Mac](https://afterf12.en3rypt.com/#setup)** · [Checksums and release notes](https://github.com/en3rypt/afterf12/releases)
 
 On an Apple silicon Mac running macOS 13+, open the DMG, drag AfterF12 to Applications, and eject the disk image. No development tools required.
 
@@ -88,6 +88,8 @@ brew tap en3rypt/tap
 brew trust --cask en3rypt/tap/afterf12
 brew install --cask afterf12
 ```
+
+**Updating?** Quit AfterF12 first. For Homebrew, run `brew update` followed by `brew upgrade --cask afterf12`. For a direct download, replace the app in Applications with the new copy from the DMG.
 
 <details>
 <summary>Build from source instead</summary>
@@ -157,7 +159,7 @@ make e2e     # Real program with simulated phones, agents and services
 make dmg     # Apple silicon: build a local disk image, checksum and Homebrew cask
 ```
 
-See [macOS preview packaging](docs/macos-distribution.md) for verification and release steps. Local builds aren't notarized by Apple.
+See [macOS distribution](docs/macos-distribution.md) for the release dry run, tag workflow and verification steps. Local builds aren't notarized by Apple.
 
 Keep pull requests focused, add a regression test for a fix, and describe what you verified. For UI changes, include before-and-after screenshots using `make mock` and its sample data.
 

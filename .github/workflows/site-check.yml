@@ -29,10 +29,12 @@ jobs:
       - name: Validate the static site and documentation links
         run: python3 scripts/site/check.py
 
-      - name: Test release checks against invalid site fixtures
-        run: python3 -B scripts/site/test_check.py -v
+      - name: Test release guards and invalid site fixtures offline
+        run: |
+          python3 -B scripts/site/test_check.py -v
+          python3 -B scripts/test_release.py -v
 
-      - name: Check demo syntax and interactions
+      - name: Check demo interactions and simulated Cloudflare deployments
         run: |
           node --check site/demo.js
-          node --test scripts/site/demo.test.mjs
+          node --test scripts/site/*.test.mjs

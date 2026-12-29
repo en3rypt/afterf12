@@ -308,7 +308,7 @@ None of these is scheduled. Each one names what would move it up.
 | MIT license, product page, DMG and Homebrew preview | Built | Now 2 |
 | Security policy, automated app checks, Developer ID signing and notarization | Planned | Now 2 |
 | Contribution guide | Partial | Now 2 |
-| Automated releases | Planned | After the first signed download |
+| Automated releases | [Tag workflow](macos-distribution.md#release-a-new-preview) | Mac previews; production requires release environment credentials |
 
 ## How progress is measured
 
