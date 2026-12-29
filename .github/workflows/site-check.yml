@@ -1,0 +1,38 @@
+name: Website
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+# Supersede stale PR checks, but validate each push to main separately.
+concurrency:
+  group: site-check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  site-check:
+    name: site-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the proposed revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the static site and documentation links
+        run: python3 scripts/site/check.py
+
+      - name: Test release checks against invalid site fixtures
+        run: python3 -B scripts/site/test_check.py -v
+
+      - name: Check demo syntax and interactions
+        run: |
+          node --check site/demo.js
+          node --test scripts/site/demo.test.mjs
