@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">AfterF12 — an F with a key lifting out of the top row</title>
+  <g fill="#CAFA47">
+    <path d="M58 44H136Q146 44 146 54V82Q146 92 136 92H92V112H152Q162 112 162 122V150Q162 160 152 160H92V218Q92 228 82 228H50Q40 228 40 218V62Q40 44 58 44Z"/>
+    <rect x="166" y="28" width="50" height="50" rx="10" transform="rotate(12 191 53)"/>
+  </g>
+</svg>

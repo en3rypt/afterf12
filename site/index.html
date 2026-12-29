@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AfterF12 — A control deck for your Mac, on your phone or tablet</title>
+  <meta name="description" content="Run tests, review coding agent requests and mute your mic from your browser. AfterF12 turns your phone or tablet into a live control deck for your Mac.">
+  <link rel="icon" href="images/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="#main"><img src="images/lockup.svg" alt="AfterF12" width="680" height="192"></a>
+    <nav aria-label="Main">
+      <a href="#tour">The deck</a>
+      <a href="#day">Try it</a>
+      <a href="#setup">Setup</a>
+      <a href="https://github.com/en3rypt/afterf12">GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="studio wrap" aria-labelledby="headline">
+      <h1 id="headline">What comes <span>after <b>F12</b>?</span> <em>You decide.</em></h1>
+      <p>Turn your phone or tablet into a live control deck for your Mac. Run tests, check a build, or mute your mic without switching windows.</p>
+      <div class="actions">
+        <a class="primary" href="#day"><svg aria-hidden="true"><use href="#play"/></svg>Try the keys</a>
+        <a href="#setup">Build for Mac <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+      <div class="meta">macOS 13+ · Early preview · Build from source</div>
+
+      <figure id="tour" data-view="deck">
+        <div class="switch" role="group" aria-label="Product views" hidden>
+          <button data-view="deck" aria-pressed="true">Phone deck</button>
+          <button data-view="editor" aria-pressed="false">Mac editor</button>
+          <button data-view="request" aria-pressed="false">Requests</button>
+        </div>
+        <div class="pair">
+          <div class="mac">
+            <img src="images/layout.png" width="1177" height="782" alt="AfterF12 layout editor on the Mac, with the available actions beside a grid of keys.">
+            <img hidden src="images/looks.png" width="1050" height="685" alt="Choose a key style and theme in the Mac editor.">
+            <img hidden src="images/wait.png" width="520" height="363" alt="The Sessions widget shows one waiting request next to Git status.">
+          </div>
+          <div class="phone">
+            <img src="images/paper.png" width="583" height="1232" alt="The matching browser deck in Paper, including Git status, a Run tests key and mic controls.">
+            <img hidden src="images/graphite.png" width="583" height="1232" alt="The same phone layout in the Graphite theme.">
+            <img hidden src="images/approval.png" width="583" height="1232" alt="A request to run npm test with options to deny, approve or answer on the computer.">
+          </div>
+        </div>
+        <figcaption aria-live="polite">
+          <span>Arrange keys on your Mac. Watch them appear in the browser on your phone or tablet.</span>
+          <span hidden>Mix four key styles with four themes. Preview the new look before you apply it.</span>
+          <span hidden>Open a waiting session to read the command before you decide whether it runs.</span>
+          <small>Product screenshots · Sample data</small>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="workday wrap" id="day" aria-labelledby="day-title">
+      <div class="story">
+        <h2 id="day-title">Your day, <em>in keys.</em></h2>
+        <p>From the first test to the last call, keep the controls you need beside your keyboard.</p>
+        <div class="moments" role="group" aria-label="Choose a moment in the workday">
+          <button data-moment="project" aria-pressed="true" disabled>
+            <time>09:10</time>Start a project<svg aria-hidden="true"><use href="#arrow"/></svg>
+          </button>
+          <div class="moment-copy"><p>One key opens your editor and terminal, starts the dev server, waits for its port, then opens the site. Try <strong>Run tests</strong> and watch the result appear on the key.</p></div>
+          <button data-moment="session" aria-pressed="false" disabled>
+            <time>11:25</time>Review a request<svg aria-hidden="true"><use href="#arrow"/></svg>
+          </button>
+          <div class="moment-copy"><p>You’re halfway through a change when a session needs you. Tap <strong>Sessions</strong> to read the command without hunting through terminal tabs. Claude Code and Codex are optional.</p></div>
+          <button data-moment="meeting" aria-pressed="false" disabled>
+            <time>14:00</time>Give a presentation<svg aria-hidden="true"><use href="#arrow"/></svg>
+          </button>
+          <div class="moment-copy"><p>Your slides fill the screen. A profile that follows Zoom can put the meeting controls on your phone. Tap <strong>Mic</strong> to mute, then <strong>Quieter</strong> to turn down the volume.</p></div>
+        </div>
+      </div>
+      <div class="lab" data-scene="project" hidden>
+        <div class="lab-top"><span class="label">Interactive demo</span><button id="reset">Reset demo</button></div>
+        <div class="board" role="group" aria-label="Simulated keys">
+          <button data-key="start" data-scene="project">
+            <svg aria-hidden="true"><use href="#play"/></svg>Start project
+          </button>
+          <button data-key="tests" data-scene="project" aria-label="Run tests">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6m-5 0v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/></svg>
+            <span id="test-label">Run tests</span>
+          </button>
+          <button data-key="git" data-scene="project">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 8v8m0-2q12 0 12-6"/></svg>Git status
+          </button>
+          <button data-key="sessions" data-scene="session">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>Sessions
+          </button>
+          <button data-key="mic" data-scene="meeting" aria-pressed="false" aria-label="Mic mute">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/><path class="slash" d="M3 3l18 18"/></svg>
+            <span id="mic-label">Mic on</span>
+          </button>
+          <button data-key="quieter" data-scene="meeting">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 5q6 7 0 14"/></svg>Quieter
+          </button>
+        </div>
+        <div class="result" role="status" aria-atomic="true">
+          <h3 id="result-title">Try “Run tests”.</h3>
+          <p id="result-body">Tap a key to see what it does.</p>
+        </div>
+        <div class="meta">Simulation only · Nothing runs on your Mac</div>
+      </div>
+      <noscript><p>Enable JavaScript to try the simulated keys, or <a href="https://github.com/en3rypt/afterf12#try-the-demo">explore the local demo</a>.</p></noscript>
+    </section>
+
+    <section class="wrap setup" id="setup" aria-labelledby="setup-title">
+      <h2 id="setup-title">Use the device <em>you already have.</em></h2>
+      <p>No extra hardware, mobile app, account, or subscription required.</p>
+      <ol>
+        <li>
+          <span class="label">01 / On your Mac</span>
+          <h3>Build AfterF12.</h3>
+          <p>The Mac runs the app. This source preview requires macOS 13+, Go 1.27+ and the Xcode Command Line Tools.</p>
+        </li>
+        <li>
+          <span class="label">02 / In your browser</span>
+          <h3>Scan the code.</h3>
+          <p>Start with <strong>View only</strong> and select <strong>Show code</strong> on the Mac. Scan the QR code with your phone or tablet to open the deck.</p>
+        </li>
+        <li>
+          <span class="label">03 / Your first key</span>
+          <h3>Turn it down.</h3>
+          <p>Enable <strong>Press keys</strong> for that device on the Mac. Tap <strong>Quieter</strong> in the browser and watch the Mac’s volume change.</p>
+        </li>
+      </ol>
+      <p class="network"><strong>Before pairing:</strong> Default Wi-Fi uses unencrypted HTTP. Use a trusted network, <a href="https://github.com/en3rypt/afterf12/blob/main/docs/guide.md#choose-a-connection">choose HTTPS for sensitive work</a> and never expose the ports to the internet.</p>
+    </section>
+
+    <div class="closing">
+      <div class="wrap finish">
+        <section>
+          <h2>What goes <em>on yours?</em></h2>
+          <p>Build a deck on your Mac, or try the editor and phone view side by side in two browser windows with sample data.</p>
+          <div class="actions">
+            <a class="primary" href="https://github.com/en3rypt/afterf12#install">Build for Mac <svg aria-hidden="true"><use href="#external"/></svg></a>
+            <a href="https://github.com/en3rypt/afterf12#try-the-demo">Run the local demo <svg aria-hidden="true"><use href="#external"/></svg></a>
+          </div>
+        </section>
+        <section id="devices" aria-label="Compatibility and privacy">
+          <details open>
+            <summary><span>Which devices work today?</span></summary>
+            <p>The Mac app runs on Apple silicon. Intel Macs are unverified. Pairing and deck use have been tested in Chrome on an Android phone. Android tablets, iPhone and iPad still need hands-on testing. Windows and Linux hosts aren’t ready. <a href="https://github.com/en3rypt/afterf12#platform-support">Device support</a></p>
+          </details>
+          <details>
+            <summary><span>Can I use my everyday phone?</span></summary>
+            <p>Yes. The deck is a browser page. Pair the device you use every day, or keep a tablet at your desk. You can pair several devices to one Mac and give each different permissions.</p>
+          </details>
+          <details>
+            <summary><span>What can a paired device do?</span></summary>
+            <p>Your Mac serves the deck directly, without a cloud relay. View only still shows running apps and session names. Grant access to macros and agent requests only on devices you trust. <a href="https://github.com/en3rypt/afterf12/blob/main/docs/guide.md#security-and-privacy">Review permissions</a></p>
+          </details>
+          <details>
+            <summary><span>How much can I customize?</span></summary>
+            <p>Each page has 24 slots. Resize keys, add widgets, or make another page. Profiles can follow the active app or stay pinned. <a href="https://github.com/en3rypt/afterf12/blob/main/docs/guide.md#make-a-deck">Design a layout</a></p>
+          </details>
+        </section>
+      </div>
+      <footer class="wrap">
+        <span>AfterF12 by <a href="https://github.com/en3rypt">en3rypt</a></span>
+        <a href="https://github.com/en3rypt/afterf12/blob/main/docs/guide.md">Guide</a>
+        <a href="https://github.com/en3rypt/afterf12/blob/main/docs/roadmap.md">Roadmap</a>
+        <a href="https://github.com/en3rypt/afterf12">GitHub</a>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>
