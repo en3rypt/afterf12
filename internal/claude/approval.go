@@ -137,9 +137,9 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 	var questionTexts []asked
 	var rules map[int]model.PermissionUpdate
 	a.Kind = model.KindTool
-	a.Tool = s.Show(in.ToolName)
-	a.Cwd = s.Show(in.Cwd)
-	a.Agent = s.Show(in.AgentType)
+	a.Tool = s.ShowLine(in.ToolName)
+	a.Cwd = s.ShowLine(in.Cwd)
+	a.Agent = s.ShowLine(in.AgentType)
 
 	var fields toolInput
 	if json.Unmarshal(in.ToolInput, &fields) != nil {
@@ -242,13 +242,16 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 			header := addedLines(shownPath(in.Cwd, path), "")
 			added := strings.TrimPrefix(addedLines(shownPath(in.Cwd, path), source), header)
 			if id, ok := fields.str("cell_id"); ok && id != "" {
-				header += "\n cell " + id
+				header += "\n cell " + agent.OneLine(id)
 			}
 			body, bodyKind = header+added, model.BodyDiff
 		case "Read":
 			title = "Read a file"
 			field("file_path", model.BodyText)
-			path, _ := fields.str("file_path")
+			path, ok := fields.str("file_path")
+			if ok {
+				body = agent.OneLine(body)
+			}
 			tap = safePath(in.Cwd, path)
 		case "Glob", "Grep":
 			title, body, bodyKind = "Search files", indentJSON(in.ToolInput), model.BodyJSON
@@ -256,6 +259,9 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 		case "WebFetch":
 			title = "Open a web page"
 			field("url", model.BodyText)
+			if _, ok := fields.str("url"); ok {
+				body = agent.OneLine(body)
+			}
 		case "WebSearch":
 			title, tap = "Search the web", true
 			field("query", model.BodyText)
@@ -274,12 +280,12 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 		whole()
 	}
 
-	a.Title = s.Show(title)
+	a.Title = s.ShowLine(title)
 	a.Body = s.ShowBody(body)
 	a.BodyKind = bodyKind
 	a.Reason = s.Show(reason)
 	if a.Kind == model.KindTool {
-		a.Always, rules = alwaysChoices(in.Suggestions, &s)
+		a.Always, rules = alwaysChoices(in, command, &s)
 	}
 
 	a.Truncated = s.Cut
@@ -415,34 +421,38 @@ func splitChoices(labels []string, value string, from int) ([]int, bool) {
 }
 
 // alwaysChoices returns the suggestions that may be offered, and for each the
-// rule that is sent back.
-func alwaysChoices(suggestions []model.PermissionUpdate, s *agent.Shower) (model.List[model.AlwaysChoice], map[int]model.PermissionUpdate) {
+// rule that is sent back. command is that of the request, if it has one.
+func alwaysChoices(in model.HookInput, command string, s *agent.Shower) (model.List[model.AlwaysChoice], map[int]model.PermissionUpdate) {
 	var choices model.List[model.AlwaysChoice]
 	rules := map[int]model.PermissionUpdate{}
-	for i, u := range suggestions {
+suggestions:
+	for i, u := range in.Suggestions {
 		var label string
 		var rule model.PermissionUpdate
 		switch {
-		case u.Type == "addRules" && u.Behavior == "allow" && len(u.Rules) > 0 &&
-			!slices.ContainsFunc(u.Rules, broadRule):
+		case u.Type == "addRules" && u.Behavior == "allow" && len(u.Rules) > 0:
+			offered := make([]model.PermissionRule, len(u.Rules))
 			names := make([]string, len(u.Rules))
 			for n, r := range u.Rules {
-				names[n] = r.RuleContent
-				if r.RuleContent == "" {
-					names[n] = "every " + r.ToolName + " call"
+				var ok bool
+				if offered[n], ok = offeredRule(r, in.ToolName, command); !ok {
+					continue suggestions
 				}
+				names[n] = ruleLabel(offered[n], in.ToolName)
 			}
 			label = strings.Join(names, ", ")
-			rule = model.PermissionUpdate{Type: u.Type, Rules: u.Rules, Behavior: u.Behavior}
+			rule = model.PermissionUpdate{Type: u.Type, Rules: offered, Behavior: u.Behavior}
 		case u.Type == "setMode" && u.Mode == "acceptEdits":
 			label = "file edits, and commands such as mv and cp"
 			rule = model.PermissionUpdate{Type: u.Type, Mode: u.Mode}
 		default:
 			continue
 		}
-		// A rule too long to read on the phone is not offered.
-		label = s.Show(label)
-		if utf8.RuneCountInString(label) > maxLabel || len(choices) == maxChoices {
+		// A rule too long to read on the phone is not offered, and neither is a
+		// second one that reads the same.
+		label = s.ShowLine(label)
+		if utf8.RuneCountInString(label) > maxLabel || len(choices) == maxChoices ||
+			slices.ContainsFunc(choices, func(c model.AlwaysChoice) bool { return c.Label == label }) {
 			continue
 		}
 		rule.Destination = "session"
@@ -452,43 +462,77 @@ func alwaysChoices(suggestions []model.PermissionUpdate, s *agent.Shower) (model
 	return choices, rules
 }
 
-// Commands whose arguments say what really runs, so a rule that leaves those
-// open allows nearly anything.
-var openCommands = strings.Fields(`bash sh zsh fish dash pwsh powershell cmd python python3 node deno ruby perl php
-	osascript sudo doas env xargs eval exec command nohup time ssh npx bunx uvx pipx find awk sed curl wget docker kubectl`)
-
-// broadRule reports whether a rule allows too much to be offered.
-func broadRule(r model.PermissionRule) bool {
-	content := r.RuleContent
-	if commandTool(r.ToolName) {
-		content = strings.TrimSpace(content)
-		if content == "" {
-			return true
-		}
-		if !strings.Contains(content, "*") {
-			return false
-		}
-		// Only one "*", at the end, after at least two words.
-		prefix, ok := strings.CutSuffix(content, " *")
-		if !ok {
-			prefix, ok = strings.CutSuffix(content, ":*")
-		}
-		words := strings.Split(prefix, " ")
-		return !ok || len(words) < 2 || slices.Contains(openCommands, words[0]) ||
-			!all(words, plainToken.MatchString)
+// offeredRule returns the rule that may be offered for r, or false. A rule for
+// commands allows exactly one command: with an open end it would allow options
+// that nobody has read, such as "make test -f other.mk". So a rule that ends in
+// "*" is replaced by the command of this request, if that is a plain one.
+func offeredRule(r model.PermissionRule, tool, command string) (model.PermissionRule, bool) {
+	if !commandTool(r.ToolName) {
+		return r, !broadRule(r)
 	}
-	switch content {
-	case "":
+	content := strings.TrimSpace(r.RuleContent)
+	if content == "" {
+		return r, false
+	}
+	if !strings.Contains(content, "*") {
+		return r, true
+	}
+	prefix, ok := strings.CutSuffix(content, " *")
+	if !ok {
+		prefix, ok = strings.CutSuffix(content, ":*")
+	}
+	if !ok || r.ToolName != tool || !all(strings.Split(command, " "), plainToken.MatchString) ||
+		command != prefix && !strings.HasPrefix(command, prefix+" ") {
+		return r, false
+	}
+	r.RuleContent = command
+	return r, true
+}
+
+// ruleLabel is how a rule is shown. tool is the tool of the request: a rule for
+// another one names it.
+func ruleLabel(r model.PermissionRule, tool string) string {
+	switch {
+	case r.RuleContent == "":
+		return "every " + r.ToolName + " call"
+	case r.ToolName == tool:
+		return r.RuleContent
+	}
+	return r.ToolName + " " + r.RuleContent
+}
+
+// broadRule reports whether a rule for a tool that runs no commands allows too
+// much to be offered.
+func broadRule(r model.PermissionRule) bool {
+	if r.RuleContent == "" {
 		if r.ToolName == "WebSearch" {
 			return false
 		}
 		rest, ok := strings.CutPrefix(r.ToolName, "mcp__")
 		server, tool, cut := strings.Cut(rest, "__")
 		return !ok || !cut || server == "" || tool == "" || strings.Contains(r.ToolName, "*")
-	case "*", "**", "/**", "//**", "~/**", "domain:*":
-		return true
 	}
-	return false
+	return strings.Contains(r.RuleContent, "*") && !folderRule(r.RuleContent)
+}
+
+// folderRule reports whether content names all of one folder, as "src/**", and
+// that folder is neither the home folder nor above it.
+func folderRule(content string) bool {
+	folder, ok := strings.CutSuffix(content, "/**")
+	if !ok || strings.ContainsAny(folder, "*?[") || slices.Contains(strings.Split(folder, "/"), "..") {
+		return false
+	}
+	if absolute, ok := strings.CutPrefix(folder, "//"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return false
+		}
+		// The disk makes no difference between upper and lower case.
+		_, above := relInside(strings.ToLower(filepath.Clean("/"+absolute)), strings.ToLower(home))
+		return !above
+	}
+	folder = filepath.Clean(folder)
+	return folder != "." && folder != "/" && folder != "~"
 }
 
 // shownPath is path relative to cwd if it is inside cwd, else path itself.
@@ -517,7 +561,7 @@ func lines(s string) []string {
 }
 
 func addedLines(path, content string) string {
-	out := []string{"@ " + path}
+	out := []string{"@ " + agent.OneLine(path)}
 	for _, l := range lines(content) {
 		out = append(out, "+"+l)
 	}
@@ -540,7 +584,7 @@ func editDiff(path, before, after string) string {
 	for tail < len(a)-head && tail < len(b)-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
 		tail++
 	}
-	out := []string{"@ " + path}
+	out := []string{"@ " + agent.OneLine(path)}
 	add := func(prefix string, ls []string) {
 		for _, l := range ls {
 			out = append(out, prefix+l)

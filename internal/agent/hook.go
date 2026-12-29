@@ -14,6 +14,10 @@ import (
 // MaxBody is the size of the largest hook call that is read.
 const MaxBody = 8 << 20
 
+// MaxSessionID is the length of the longest session ID that is taken. Those of
+// the agents have under 50 characters.
+const MaxSessionID = 256
+
 // The names of Event.Name that the Broker acts on. An adapter whose agent has
 // other words translates them into these.
 const (
@@ -66,9 +70,12 @@ func (b *Broker) HandleHook(w http.ResponseWriter, r *http.Request, source, even
 }
 
 // fits reports whether a session ID is one that the agent source may name:
-// Claude's hold no "/", and those of any other agent start with "<source>/". So
-// the IDs of two agents are never equal.
+// none is longer than MaxSessionID, Claude's hold no "/", and those of any other
+// agent start with "<source>/". So the IDs of two agents are never equal.
 func fits(source, sessionID string) bool {
+	if len(sessionID) > MaxSessionID {
+		return false
+	}
 	if source == model.SourceClaude {
 		return !strings.Contains(sessionID, "/")
 	}
@@ -187,8 +194,8 @@ func newPending(c Call, can Can, name, project string) (*pending, bool) {
 	a.Source = c.Event.Source
 	a.Stop = can.Stop
 	var s Shower
-	a.Session = s.Show(name)
-	a.Project = s.Show(project)
+	a.Session = s.ShowLine(name)
+	a.Project = s.ShowLine(project)
 	// What is not shown whole can't be allowed, whichever part was cut.
 	if s.Cut {
 		a.Truncated, a.Always, a.Tier = true, nil, model.TierHold

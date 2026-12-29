@@ -7,6 +7,7 @@ package httpd
 import (
 	"context"
 	"crypto/tls"
+	"io"
 	"io/fs"
 	"log"
 	"log/slog"
@@ -29,6 +30,43 @@ const (
 	idleLimit       = 120 * time.Second
 	headerLimit     = 16 << 10
 )
+
+// bodyLimit is how long a request may take to send its body. The server itself
+// has no limit for reading, because that would end streams and held hooks.
+const bodyLimit = 10 * time.Second
+
+// timedBody calls ended when the body has been read to its end.
+type timedBody struct {
+	io.ReadCloser
+	ended func()
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.ended()
+	}
+	return n, err
+}
+
+// timeBodies gives each request with a body bodyLimit to send it. The deadline
+// goes once the body is there: from then on the server reads only to notice that
+// the other side has gone. It stays for a body that nobody reads to its end; the
+// server sets its own for the next request.
+func timeBodies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || r.Body == http.NoBody {
+			next.ServeHTTP(w, r)
+			return
+		}
+		control := http.NewResponseController(w)
+		// A writer without deadlines, as in tests, answers ErrNotSupported.
+		_ = control.SetReadDeadline(time.Now().Add(bodyLimit))
+		timed := *r
+		timed.Body = &timedBody{r.Body, func() { _ = control.SetReadDeadline(time.Time{}) }}
+		next.ServeHTTP(w, &timed)
+	})
+}
 
 // Deps is what the servers work with.
 type Deps struct {
@@ -95,7 +133,7 @@ func NewServer(h http.Handler) *http.Server {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	s := &http.Server{
-		Handler:           h,
+		Handler:           timeBodies(h),
 		ReadHeaderTimeout: readHeaderLimit,
 		IdleTimeout:       idleLimit,
 		MaxHeaderBytes:    headerLimit,
@@ -104,7 +142,8 @@ func NewServer(h http.Handler) *http.Server {
 		// "OPTIONS *" goes to the handler too, so that only it decides.
 		DisableGeneralOptionsHandler: true,
 	}
-	s.ErrorLog = log.New(errorLog{s}, "", 0)
+	_, setup := h.(*setupPage)
+	s.ErrorLog = log.New(errorLog{s, setup}, "", 0)
 	return s
 }
 
@@ -113,13 +152,15 @@ func NewServer(h http.Handler) *http.Server {
 // handshake would write a phone's address. Only a crash in a handler is still
 // told, without what precedes its stack. The others write to the standard log,
 // as a server without an ErrorLog does.
-type errorLog struct{ s *http.Server }
+type errorLog struct {
+	s     *http.Server
+	setup bool // of the setup page
+}
 
 func (e errorLog) Write(line []byte) (int, error) {
-	_, setup := e.s.Handler.(*setupPage)
 	c := e.s.TLSConfig
 	certified := c != nil && (len(c.Certificates) > 0 || c.GetCertificate != nil || c.GetConfigForClient != nil)
-	if !setup && !certified {
+	if !e.setup && !certified {
 		log.Print(string(line))
 	} else if text := string(line); strings.HasPrefix(text, "http: panic serving") {
 		// Before the stack are the phone's address and perhaps content.

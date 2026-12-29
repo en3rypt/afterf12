@@ -2436,11 +2436,7 @@ The Grep `pattern` is a search text and is not checked.
 
 **4. Broad "always" rules: change.** Replace `allowsAnyCommand` with a check on every rule. If **any** rule in a suggestion fails, drop the whole suggestion.
 
-*Bash, PowerShell, Monitor:*
-- Trim spaces. Empty → fail.
-- No `*` → pass.
-- Otherwise exactly one `*`, at the end, written as ` *` or `:*`. The text before it must have at least two words, all matching `plainToken`. The first word must not be one of: `bash sh zsh fish dash pwsh powershell cmd python python3 node deno ruby perl php osascript sudo doas env xargs eval exec command nohup time ssh npx bunx uvx pipx find awk sed curl wget docker kubectl`.
-- So `:*`, `ls *` and `npx foo *` fail; `npm test` and `git status *` pass.
+*Bash, PowerShell, Monitor:* see 97.2: exact commands only.
 
 *Other tools:*
 - No content passes only for `WebSearch` and for names of the form `mcp__<server>__<tool>` without `*`.
@@ -3283,7 +3279,7 @@ This section wins over sections 1–18. The planner read the three files and fiv
 
 | Suggestion | Label |
 |---|---|
-| Rules with content | the contents, joined by ", " (as today) |
+| Rules with content | The contents, joined by ", ". For another tool than the request's, its name first (97.2) |
 | Rule without content | `every <tool> call` |
 | `setMode` `acceptEdits` | `file edits, and commands such as mv and cp` |
 
@@ -6461,7 +6457,7 @@ The command is Claude's with the address `/hook/v1/codex/<event>` and without th
 |---|---|---|
 | `Bash` | "Run a command" | Command |
 | `Bash`, `sandbox_permissions` = `require_escalated` | "Run a command outside the sandbox" | Command |
-| `Bash`, description starts with `network-access ` | "Allow network access" | Command |
+| `Bash`, description starts with `network-access ` | "Run a command with network access" | Command |
 | `apply_patch` | "Change files" | Diff |
 | `request_permissions` | "Give more permissions" | JSON |
 | `write_stdin` | "Type into a running command" | JSON |
@@ -16925,3 +16921,329 @@ First quit the running copy and start the new build. **Open the deck in Chrome o
 - **Not committed,** because the user's rename is staged and theirs to commit. The new and changed files are unstaged in the working tree.
 - **Trial build for the user:** `build/AfterF12-install.app` and `bin/deck-install`, separately named. The user's own `build/AfterF12.app` was not touched.
 - **Open, as in 96.9:** nothing was installed on any phone. Whether Google's server builds the app for a private address is still unknown.
+
+---
+
+## 97. Seven findings of a code scan
+
+A code scan of the repository named seven places. All seven were checked against the code and are real. None can be used from outside without help: 1 to 5 need an agent that asks for something misleading, 6 a device in the same network, 7 the hook token. **1 and 2 matter most:** there a tap on the phone could allow more than the user had read.
+
+### 97.1 Decisions in short
+
+| Finding | Decision |
+|---|---|
+| **1, 2** "Always allow" with a wildcard | **No wildcard rule for commands any more, whatever the command.** In its place stands the exact command that the user has just read |
+| **3, 4** Forged lines in a diff | A new function writes line breaks out as `\u000A`. It is used for every value that must stay on its line |
+| **5** Codex's title | "Run a command with network access". It always says that a command runs |
+| **6** Slow request bodies | 10 s for a body, set in one place for all servers. No limit on connections |
+| **7** The conversation store | At most 256 sessions. Session IDs of more than 256 characters are refused at the door |
+| Found while looking | Wide folder rules such as `//Users/**` and `domain:*.com`; rules whose label didn't say which tool they are for; handlers that never read a body; the length of a session ID (97.7) |
+
+No page file changes. The mock doesn't follow: its requests are prepared, none has a wildcard rule or a network title, and it listens only on this Mac.
+
+### 97.2 "Always allow" (1, 2)
+
+**Why not a longer list,** and why not a list of safe commands: nearly every tool has an option that runs or writes something. `npm test --prefix /elsewhere`, `go test -exec`, `git log --output=file`, `cargo test --config` all begin like harmless commands. `tier.go` can judge a finished command, but a wildcard is a promise about commands nobody has seen yet.
+
+**What is offered for `Bash`, `PowerShell` and `Monitor`**
+
+| Suggested rule | Offered |
+|---|---|
+| No `*`: `npm test` | As it is, as today. Claude matches it exactly, and the label shows it whole |
+| `npm test *` or `npm test:*`, and the command of this request is `npm test --watch` | **`npm test --watch`**, exactly |
+| The same, but the command has operators, quotes, `$`, `*` or double blanks, or doesn't begin with the rule's text | Not offered |
+| Any other `*`; empty | Not offered |
+
+- **May a word begin with "-"?** Yes, since the rule is then the finished command that the user reads. The question arises only for open rules, and there are none left.
+- The list `openCommands` goes. An exact `bash deploy.sh` may be allowed like any other command without `*`, as today.
+- **What is lost:** `git commit *` can't be allowed from the phone. At the computer it still can.
+
+**For all other tools,** a `*` is allowed only as `folder/**`, and not for the home folder or anything above it:
+
+| Offered | Not offered |
+|---|---|
+| `src/**`, `~/notes/**`, `//Users/me/work/**`, `domain:example.com` | `**/*.ts`, `*/x/**`, `../x/**`, `~/**`, `//Users/me/**`, `//Users/**`, `domain:*.com` |
+
+Rules without content stay as they are: only for `WebSearch` and for one named MCP tool.
+
+**`internal/claude/approval.go`:** `openCommands` and the part for commands in `broadRule` go. `alwaysChoices` is called with `(in, command, &s)`.
+```go
+// offeredRule returns the rule that may be offered for r, or false. A rule for
+// commands allows exactly one command: with an open end it would allow options
+// that nobody has read, such as "make test -f other.mk". So a rule that ends in
+// "*" is replaced by the command of this request, if that is a plain one.
+func offeredRule(r model.PermissionRule, tool, command string) (model.PermissionRule, bool) {
+	if !commandTool(r.ToolName) {
+		return r, !broadRule(r)
+	}
+	content := strings.TrimSpace(r.RuleContent)
+	if content == "" {
+		return r, false
+	}
+	if !strings.Contains(content, "*") {
+		return r, true
+	}
+	prefix, ok := strings.CutSuffix(content, " *")
+	if !ok {
+		prefix, ok = strings.CutSuffix(content, ":*")
+	}
+	if !ok || r.ToolName != tool || !all(strings.Split(command, " "), plainToken.MatchString) ||
+		command != prefix && !strings.HasPrefix(command, prefix+" ") {
+		return r, false
+	}
+	r.RuleContent = command
+	return r, true
+}
+
+// ruleLabel is how a rule is shown. tool is the tool of the request: a rule for
+// another one names it.
+func ruleLabel(r model.PermissionRule, tool string) string {
+	switch {
+	case r.RuleContent == "":
+		return "every " + r.ToolName + " call"
+	case r.ToolName == tool:
+		return r.RuleContent
+	}
+	return r.ToolName + " " + r.RuleContent
+}
+
+// broadRule reports whether a rule for a tool that runs no commands allows too
+// much to be offered.
+func broadRule(r model.PermissionRule) bool {
+	if r.RuleContent == "" {
+		// as today: WebSearch, and one named MCP tool
+	}
+	return strings.Contains(r.RuleContent, "*") && !folderRule(r.RuleContent)
+}
+
+// folderRule reports whether content names all of one folder, as "src/**", and
+// that folder is neither the home folder nor above it.
+func folderRule(content string) bool {
+	folder, ok := strings.CutSuffix(content, "/**")
+	if !ok || strings.ContainsAny(folder, "*?[") || slices.Contains(strings.Split(folder, "/"), "..") {
+		return false
+	}
+	if absolute, ok := strings.CutPrefix(folder, "//"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return false
+		}
+		// The disk makes no difference between upper and lower case.
+		_, above := relInside(strings.ToLower(filepath.Clean("/"+absolute)), strings.ToLower(home))
+		return !above
+	}
+	folder = filepath.Clean(folder)
+	return folder != "." && folder != "/" && folder != "~"
+}
+```
+- In `alwaysChoices`, a suggestion is offered only if every one of its rules passes `offeredRule`. The reply is made from the returned rules, in a new slice; the input isn't changed.
+- A choice whose label is already there is left out.
+- The content of `//**` is `/` before the suffix, so it isn't cut as an absolute path: the last line refuses it.
+
+### 97.3 Values that stay on their line (3, 4)
+
+**`internal/agent/visible.go`:**
+```go
+var lineMarks = strings.NewReplacer("\n", `\u000A`, "\t", `\u0009`)
+
+// OneLine is Visible for a value that must stay on its line, such as a path in
+// a diff: a line break and a tab are written out too.
+func OneLine(s string) string { return lineMarks.Replace(Visible(s)) }
+```
+**`internal/agent/shower.go`:**
+```go
+// ShowLine is Show for a value that must stay on its line.
+func (s *Shower) ShowLine(v string) string { return s.Show(OneLine(v)) }
+```
+A second pass changes nothing, so a path may go through `OneLine` first and through `ShowBody` with the rest.
+
+| Value | Now | Where |
+|---|---|---|
+| Path in the header of Edit, Write, NotebookEdit | **`OneLine`** | in `addedLines` and `editDiff`, at `"@ " +` |
+| `cell_id` | **`OneLine`** | at `"\n cell " +` |
+| File names of a Codex patch, all four marks | **`OneLine`** | `patchLine`. A name can't hold a line break there, but a tab |
+| Body of `Read` (path) and `WebFetch` (address) | **`OneLine`** | after `field(…)`, only if it was a string |
+| `Title`, `Tool`, `Cwd`, `Agent`, both agents | **`ShowLine`** | `newRequest` |
+| Labels of "Always" | **`ShowLine`** | `alwaysChoices` |
+| Name of the session and the project | **`ShowLine`** | `newPending` in `internal/agent/hook.go` |
+| Reason ("Claude says: …") | Stays | The page shows it as one running text after its fixed start. Line breaks become blanks there |
+| Questions and their options | Stay | Same page rule, and the answers are compared with the shown text |
+| Commands, plans, contents of files, `WebSearch` | Stay | Several lines are right there. Each line of a diff has its own mark in front |
+| JSON | Stays | It writes line breaks out by itself |
+
+### 97.4 Codex's title (5)
+
+In `internal/codex/approval.go`, "Allow network access" becomes **"Run a command with network access"**. The description comes from the request, so the title may add to "Run a command" but never replace it. The reason below still says `network-access …`. "Run a command outside the sandbox" still goes first.
+
+The row of the table in 43:
+
+| Request | Title | Body |
+|---|---|---|
+| `Bash`, description starts with `network-access ` | "Run a command with network access" | Command |
+
+### 97.5 Slow bodies (6)
+
+**One place, for all servers.** `NewServer` puts a small handler around every other. That also covers bodies that no handler reads: Go's server reads their rest itself after the answer, and without a deadline it would wait there too.
+
+**`internal/httpd/server.go`:**
+```go
+// bodyLimit is how long a request may take to send its body. The server itself
+// has no limit for reading, because that would end streams and held hooks.
+const bodyLimit = 10 * time.Second
+
+// timedBody calls ended when the body has been read to its end.
+type timedBody struct {
+	io.ReadCloser
+	ended func()
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.ended()
+	}
+	return n, err
+}
+
+// timeBodies gives each request with a body bodyLimit to send it. The deadline
+// goes once the body is there: from then on the server reads only to notice that
+// the other side has gone. It stays for a body that nobody reads to its end; the
+// server sets its own for the next request.
+func timeBodies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || r.Body == http.NoBody {
+			next.ServeHTTP(w, r)
+			return
+		}
+		control := http.NewResponseController(w)
+		// A writer without deadlines, as in tests, answers ErrNotSupported.
+		_ = control.SetReadDeadline(time.Now().Add(bodyLimit))
+		timed := *r
+		timed.Body = &timedBody{r.Body, func() { _ = control.SetReadDeadline(time.Time{}) }}
+		next.ServeHTTP(w, &timed)
+	})
+}
+```
+- `NewServer` uses `Handler: timeBodies(h)`. `errorLog` can then no longer look at the handler's type, so it gets a field: `errorLog{s, setup}` with `_, setup := h.(*setupPage)`.
+- `ReadTimeout` stays 0.
+
+| Question | Ruling |
+|---|---|
+| **Why 10 s** | The phone gives up on a request after 10 s anyway. Hooks and editor send over this Mac's own loopback |
+| **What the client gets** | The handlers' usual answer to a bad body, then the connection closes |
+| **A hook after a deadline** | An empty answer or 400: the agent asks at the computer, as today with a broken body |
+| **A limit on connections from one address?** | **No.** Each connection now ends by itself: 5 s for the header, 10 s for the body, 2 minutes idle. Such a limit would have to leave out this Mac, where up to 84 hooks and Tailscale's connections are held rightly, and anyone in the network with ill will has more than one address |
+| **Count such requests as failed attempts?** | No. A bad Wi-Fi looks the same, and would lock out the user's own phone |
+
+### 97.6 The conversation store (7)
+
+**`internal/talk/talk.go`:**
+```go
+	maxSessions = 256 // of which the quietest goes
+```
+In `Event`, the last loop becomes:
+```go
+	for l.bytes > maxAll || len(l.sessions) > maxSessions {
+		l.remove(l.quietest(e.SessionID))
+	}
+```
+`quietest(except string)` never names the session that has just spoken. `maxAll` is more than one full session, so another one is always there.
+
+- **No counted cost for entries:** with 256 sessions of 50 entries, everything beside the texts is at most a few megabytes.
+- **`expire` stays on every event.** It now walks 256 sessions at most.
+
+**The length of a session ID** (new): it is the key of every store and was limited only by the size of a hook, 8 MB. In `internal/agent/hook.go`:
+```go
+// MaxSessionID is the length of the longest session ID that is taken. Those of
+// the agents have under 50 characters.
+const MaxSessionID = 256
+```
+`fits` also asks for `len(sessionID) <= MaxSessionID`, so the answer is 400 and nothing is stored. `followWait` in `internal/httpd/follow.go` asks for the same and otherwise answers with nothing, as for any payload it can't use.
+
+### 97.7 The same kinds of fault elsewhere
+
+| Place | |
+|---|---|
+| Folder and domain rules; label without the tool; unread bodies; session IDs; body of `Read` and `WebFetch`; names of sessions | **Fixed above** |
+| `internal/sessions`: the table has no limit on sessions known from hooks alone. They go after 10 silent minutes | **Left, for later.** Needs the hook token, and the package isn't part of this task. The new limit on the ID takes the worst away |
+| `internal/usage`: 512 sessions, but their IDs aren't limited in length (the status line's own input, at most 1 MB) | **Left, for later.** Same reason |
+| A phone that doesn't read its answer: no time limit but for the stream | Accepted. The files are small enough for the system's buffers, and everything larger needs a signature |
+| "Always: file edits, and commands such as mv and cp" | Accepted. It is a mode of Claude's own, and the label says it |
+| "Every … call" of one MCP tool | Accepted. The label says it |
+
+### 97.8 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **109** | A rule for commands that is offered on the phone allows exactly one command, and the label shows it. Other rules allow at most one folder, never the home folder or above | `TestRule109`, `internal/claude`: all rules of the scan's list, for three tools, each with `*` and `:*`; **no reply to Claude holds a `*` for a command tool.** The tables of 97.2, with a made-up home folder |
+| **110** | A value of one line can't make a second one | `TestRule110`, `internal/agent`, `internal/claude`, `internal/codex`: `\n@ other.sh\n+x` in each value of 97.3 that says `OneLine` or `ShowLine`. The diff has as many lines that begin with `@ ` as files, and each field none |
+| **111** | The title of a request that runs a command says so, whatever its description is | `TestRule111`, `internal/codex` and `internal/claude`: 20 descriptions, among them the exact titles of other requests |
+| **112** | A body has 10 s. After it, streams and held hooks aren't touched | `TestRule112`, `internal/httpd`, see below |
+| **113** | The conversations of at most 256 sessions are held, and no session ID of more than 256 characters gets in | `TestRule113`, `internal/talk` and `internal/agent` |
+
+**`TestRule112` runs with a changed clock:** the server of `NewServer` on a listener that hands out `net.Pipe` connections, in a `synctest` bubble. So the times are exact and no machine is too slow.
+
+| Case | Expected |
+|---|---|
+| Header, then one byte every 3 s | The handler's read ends at 10 s, not before, with a timeout |
+| The handler answers 404 and never reads | The connection ends at 10 s |
+| Body complete at 9 s, then the handler waits 10 minutes | The request's context is alive until the client closes, and ends then |
+| No body, a stream of 10 minutes | The same |
+| Three requests on one connection, 60 s apart | All answered |
+| Body too large | 413 or 400 as today, at once |
+
+`TestServerLimits` still asks for `ReadTimeout` 0.
+
+### 97.9 The task
+
+**CS1, one coder,** in a copy made from HEAD.
+
+**Owns:** `internal/claude/*`, `internal/codex/*`, `internal/agent/*`, `internal/httpd/{server,follow}.go` with their tests, `internal/talk/*`. **No other file.** If a test outside breaks, the coder stops and reports it.
+
+| # | Check |
+|---|---|
+| 1 | Rules 109 to 113. **Each test is run once against the old code and must fail there** |
+| 2 | Tests that change: "git log:*" and "git status *" in the tests of the "Always" choices; the label of a rule for another tool; three titles of Codex. The coder lists each changed expectation |
+| 3 | **The recording of rule 48:** only the title of the request with network access differs. All else is byte for byte the same |
+| 4 | Request "npm test --watch" with the suggestion "npm test *": the label is "npm test --watch", and the reply holds exactly that rule with `session` |
+| 5 | A diff of a path with a line break on the phone's page with the mock, given by a changed copy of its data: one header, `\u000A` readable, nothing cut. One screenshot |
+| 6 | `internal/talk`: 20,000 new sessions with nothing but "stop" leave 256; the one that spoke last is among them |
+| 7 | `httpd.NewServer` makes every server of the program (searched in `cmd/deck`) |
+| 8 | `make check`, `make e2e`, `make app`; `-race`. Binary at most 10,116,178, one step more than now |
+
+As in 61.5: misses go into the report. **Stop only if** the given code can't work, a check needs another file, or a tool call is blocked. The standing rules for agents apply. In code, comments and commit it is called "a code scan".
+
+**The coordinator** also changes these earlier lines of this document:
+
+| Place | Becomes |
+|---|---|
+| The rules for "always" under "Broad 'always' rules" (Bash, PowerShell, Monitor) | "See 97.2: exact commands only" |
+| Table of labels, "Rules with content" | "The contents, joined by ', '. For another tool than the request's, its name first" |
+| Table of Codex's titles in 43 | The row of 97.4 |
+
+### 97.10 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Let Claude run a test command that it has to ask for. On the phone hold "Always allow in this session: …" | The label is the whole command, without `*` |
+| 2 | Let Claude run exactly the same command again | It isn't asked. **If it is asked, note your Claude version** |
+| 3 | Let it run the same command with one more option | It is asked again |
+
+Rules that were allowed earlier with `*` hold only for their session. Whoever wants to be sure starts a new one.
+
+### 97.11 What was checked
+
+- **Read at HEAD:** the approvals, tiers and tests of `internal/claude`; approvals and patches of `internal/codex`; the broker's intake, `Visible` and `Shower`; `NewServer` and all places that read a body; `internal/talk`; how the phone's page shows a request; which other stores have session IDs as keys.
+- **Claude Code's documentation, read today:** a rule without `*` allows one exact command; `*` stands for any text, also options; for a command of several parts each part needs its own rule; Claude suggests rules with a blank and `*`. A hook may return entries of the documented form. The page names no limit to the suggested ones, and doesn't promise it either: rows 1 and 2 of the hand check show it.
+- **Go's own source on this Mac (1.27.3):** the server takes its read deadline off before the handler, reads the rest of an unread body after it, and sets a new deadline before the next request. The way 97.5 gives a request another body is the library's own.
+- **Not checked:** none of this code has run. That the scan's probes give the results reported is taken from the coordinator.
+- I changed no file, started no agent, and sent nothing about this project to any service.
+
+### 97.12 Coordinator's note: CS1 is done
+
+- **Built** by one coder in a copy of the last commit: nine source files and nine test files in `internal/claude`, `internal/codex`, `internal/agent`, `internal/httpd` and `internal/talk`. No other file changed.
+- **Each of rules 109 to 113 fails against the old code,** except the half of rule 111 for Claude, whose titles never depended on the description.
+- **Checked by the coordinator:** the same probes that showed each finding now show each fix. A wildcard rule becomes the exact command of the request; a path with a line break stays one line with `\u000A`; the Codex title says that a command runs; a slow body ends with a timeout at 10 s; 20,000 new sessions leave 256. Then `make check` and `make e2e` on a copy of the tree with the fix on the newest commit, and `make app` on the one before.
+- **Misses:** the binary is 10,116,322 bytes, 144 over the line of 97.9 and under the limit of 10,485,760.
+- **The coder's notes, accepted as they are:** the rule 48 recording holds no network request, so nothing in it changed; the list of rules for rule 109 is the coder's own, from 97.2 and the old list of commands; rule 112 asks for the answer at exactly 10 s and the close half a second later, as Go's server does it; one suggestion that holds the same rule twice shows its label twice.
+- **Still open:** the hand check of 97.10, and the two stores named in 97.7 as left for later.

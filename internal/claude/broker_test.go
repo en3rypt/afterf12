@@ -872,12 +872,14 @@ func TestAlwaysRewrite(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
-		body := with(t, "permission-bash", map[string]any{"permission_suggestions": suggestions})
+		body := with(t, "permission-bash", map[string]any{
+			"tool_input": map[string]any{"command": "git log -p"}, "permission_suggestions": suggestions,
+		})
 		_, a := h.holdRequest(body)
 		want := model.List[model.AlwaysChoice]{
-			{Index: 1, Label: "git log:*, every WebSearch call"},
+			{Index: 1, Label: "git log -p, every WebSearch call"},
 			{Index: 4, Label: "file edits, and commands such as mv and cp"},
-			{Index: 6, Label: `x\u202Ey`},
+			{Index: 6, Label: `Read x\u202Ey`},
 		}
 		if !reflect.DeepEqual(a.Always, want) {
 			t.Fatalf("always %+v", a.Always)
@@ -885,7 +887,7 @@ func TestAlwaysRewrite(t *testing.T) {
 		h.b.ReleaseAll()
 
 		for index, rule := range map[int]string{
-			1: `{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git log:*"},{"toolName":"WebSearch"}],"behavior":"allow","destination":"session"}`,
+			1: `{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"git log -p"},{"toolName":"WebSearch"}],"behavior":"allow","destination":"session"}`,
 			4: `{"type":"setMode","mode":"acceptEdits","destination":"session"}`,
 			6: `{"type":"addRules","rules":[{"toolName":"Read","ruleContent":"x` + "\u202E" + `y"}],"behavior":"allow","destination":"session"}`,
 		} {
@@ -913,13 +915,22 @@ func TestAlwaysDropsWholeBash(t *testing.T) {
 			add(rule(tool, ":*")), add(rule(tool, "ls *")), add(rule(tool, "npx foo *")), add(rule(tool, "  ")))
 	}
 	for _, r := range []model.PermissionRule{
-		{ToolName: "Bash", RuleContent: "npm test"}, {ToolName: "Bash", RuleContent: "git status *"},
-		{ToolName: "Bash", RuleContent: "git log:*"}, {ToolName: "Monitor", RuleContent: " npm run test:unit * "},
+		{ToolName: "Bash", RuleContent: "npm test"},
 		{ToolName: "WebSearch"}, {ToolName: "mcp__github__create_issue"},
 		{ToolName: "Read", RuleContent: "src/**"}, {ToolName: "WebFetch", RuleContent: "domain:example.com"},
 	} {
 		if broadRule(r) {
 			t.Errorf("refused %+v", r)
+		}
+	}
+	// An open rule for commands is offered only as the command of the request.
+	for command, r := range map[string]model.PermissionRule{
+		"git status -s":       {ToolName: "Bash", RuleContent: "git status *"},
+		"git log -p":          {ToolName: "Bash", RuleContent: "git log:*"},
+		"npm run test:unit x": {ToolName: "Monitor", RuleContent: " npm run test:unit * "},
+	} {
+		if got, ok := offeredRule(r, r.ToolName, command); !ok || got.RuleContent != command {
+			t.Errorf("%+v for %q: %+v %v", r, command, got, ok)
 		}
 	}
 	for _, r := range []model.PermissionRule{
@@ -994,7 +1005,7 @@ func TestAlwaysLabels(t *testing.T) {
 		suggestion map[string]any
 		label      string
 	}{
-		{"rules with content", addRead("src/**", "docs/**"), "src/**, docs/**"},
+		{"rules with content", addRead("src/**", "docs/**"), "Read src/**, Read docs/**"},
 		{"rule without content", map[string]any{"type": "addRules", "behavior": "allow",
 			"rules": []any{map[string]any{"toolName": "WebSearch"}}}, "every WebSearch call"},
 		{"setMode acceptEdits", map[string]any{"type": "setMode", "mode": "acceptEdits"},
@@ -1035,8 +1046,10 @@ func TestAlwaysLongDropped(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h := newHarness(t)
-				c, a := h.holdRequest(with(t, "permission-bash",
-					map[string]any{"permission_suggestions": []any{addRead(tc.rules...)}}))
+				c, a := h.holdRequest(with(t, "permission-bash", map[string]any{
+					"tool_name": "Read", "tool_input": map[string]any{"file_path": "/Users/me/Work/web/a"},
+					"permission_suggestions": []any{addRead(tc.rules...)},
+				}))
 				if got := len(a.Always) == 1; got != tc.offered || a.Truncated {
 					t.Errorf("offered %v, truncated %v", got, a.Truncated)
 				}
@@ -1064,7 +1077,7 @@ func TestAlwaysAtMostThree(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		c, a := h.holdRequest(with(t, "permission-bash", map[string]any{"permission_suggestions": suggestions}))
-		want := model.List[model.AlwaysChoice]{{Index: 1, Label: "a"}, {Index: 3, Label: "b"}, {Index: 4, Label: "c"}}
+		want := model.List[model.AlwaysChoice]{{Index: 1, Label: "Read a"}, {Index: 3, Label: "Read b"}, {Index: 4, Label: "Read c"}}
 		if !reflect.DeepEqual(a.Always, want) {
 			t.Fatalf("always %+v", a.Always)
 		}

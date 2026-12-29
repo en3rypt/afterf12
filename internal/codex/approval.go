@@ -96,7 +96,7 @@ func newRequest(in hookInput) (agent.Request, bool) {
 		if escalated {
 			title = "Run a command outside the sandbox"
 		} else if strings.HasPrefix(description, "network-access ") {
-			title = "Allow network access"
+			title = "Run a command with network access"
 		}
 		command, ok := fields.str("command")
 		// Any other sandbox_permissions asks for something no title names.
@@ -134,10 +134,10 @@ func newRequest(in hookInput) (agent.Request, bool) {
 	var s agent.Shower
 	a := model.Approval{
 		Kind:     model.KindTool,
-		Tool:     s.Show(in.ToolName),
-		Cwd:      s.Show(in.Cwd),
-		Agent:    s.Show(in.AgentType),
-		Title:    s.Show(title),
+		Tool:     s.ShowLine(in.ToolName),
+		Cwd:      s.ShowLine(in.Cwd),
+		Agent:    s.ShowLine(in.AgentType),
+		Title:    s.ShowLine(title),
 		Body:     s.ShowBody(body),
 		BodyKind: bodyKind,
 		Reason:   s.Show(reason),

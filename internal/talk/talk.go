@@ -15,13 +15,14 @@ import (
 )
 
 const (
-	maxText    = 8192      // bytes of a prompt, an answer or an error
-	maxLine    = 512       // bytes of a tool's line
-	maxEntries = 50        // of a session
-	keptTools  = 25        // with more of them in a full session, a tool goes first
-	maxSession = 256 << 10 // bytes of the texts of a session
-	maxAll     = 8 << 20   // bytes of the texts of all of them
-	silence    = 12 * time.Hour
+	maxText     = 8192      // bytes of a prompt, an answer or an error
+	maxLine     = 512       // bytes of a tool's line
+	maxEntries  = 50        // of a session
+	keptTools   = 25        // with more of them in a full session, a tool goes first
+	maxSession  = 256 << 10 // bytes of the texts of a session
+	maxAll      = 8 << 20   // bytes of the texts of all of them
+	maxSessions = 256       // of which the quietest goes
+	silence     = 12 * time.Hour
 )
 
 // The kinds of model.TalkEntry.
@@ -130,8 +131,8 @@ func (l *Log) Event(e agent.Event) {
 	for len(s.entries) > maxEntries || s.bytes > maxSession {
 		l.drop(s)
 	}
-	for l.bytes > maxAll {
-		l.remove(l.quietest())
+	for l.bytes > maxAll || len(l.sessions) > maxSessions {
+		l.remove(l.quietest(e.SessionID))
 	}
 }
 
@@ -170,12 +171,12 @@ func (l *Log) remove(id string) {
 	}
 }
 
-// quietest returns the session silent for longest.
-func (l *Log) quietest() string {
+// quietest returns the session silent for longest, which is never except.
+func (l *Log) quietest(except string) string {
 	var id string
 	var oldest time.Time
 	for k, s := range l.sessions {
-		if oldest.IsZero() || s.last.Before(oldest) {
+		if k != except && (oldest.IsZero() || s.last.Before(oldest)) {
 			id, oldest = k, s.last
 		}
 	}

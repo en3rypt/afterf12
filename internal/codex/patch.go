@@ -3,6 +3,8 @@ package codex
 import (
 	"strings"
 	"unicode"
+
+	"deck/internal/agent"
 )
 
 // The marks around a patch of apply_patch.
@@ -70,7 +72,7 @@ func patchLine(line string) (string, bool) {
 	}
 	for _, h := range patchHeaders {
 		if name, ok := strings.CutPrefix(line, h.mark); ok && name != "" {
-			return h.before + name + h.after, true
+			return h.before + agent.OneLine(name) + h.after, true
 		}
 	}
 	return "", false

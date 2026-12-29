@@ -43,7 +43,7 @@ func (a *admin) followWait(w http.ResponseWriter, r *http.Request) {
 	text := ""
 	// Only Claude waits, and its session IDs hold no "/".
 	if err == nil && json.Unmarshal(body, &in) == nil && a.d.Follow != nil &&
-		in.SessionID != "" && !strings.Contains(in.SessionID, "/") {
+		in.SessionID != "" && len(in.SessionID) <= agent.MaxSessionID && !strings.Contains(in.SessionID, "/") {
 		a.log.Info("hook", "event", followEvent, "session", in.SessionID)
 		text = a.d.Follow.Wait(r.Context(), in.SessionID)
 	}

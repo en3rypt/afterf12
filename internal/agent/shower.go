@@ -27,6 +27,9 @@ func (s *Shower) Show(v string) string {
 	return v[:n]
 }
 
+// ShowLine is Show for a value that must stay on its line.
+func (s *Shower) ShowLine(v string) string { return s.Show(OneLine(v)) }
+
 // ShowBody is Show for a body, which is also cut after MaxLines lines.
 func (s *Shower) ShowBody(v string) string {
 	v = s.Show(v)

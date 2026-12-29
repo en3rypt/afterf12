@@ -24,3 +24,21 @@ func TestVisible(t *testing.T) {
 		}
 	}
 }
+
+func TestOneLine(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"plain text é 日本", "plain text é 日本"},
+		{"a\nb\tc d", `a\u000Ab\u0009c d`},
+		{"a\r\n\u2028b\u202E", `a\u000D\u000A\u2028b\u202E`},
+	}
+	for _, tc := range cases {
+		got := OneLine(tc.in)
+		if got != tc.want {
+			t.Errorf("OneLine(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+		// A second pass changes nothing.
+		if OneLine(got) != got || Visible(got) != got {
+			t.Errorf("OneLine(%q) changes %q again", tc.in, got)
+		}
+	}
+}
