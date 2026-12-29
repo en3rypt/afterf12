@@ -17,7 +17,7 @@ jobs:
       github.repository == 'en3rypt/afterf12' &&
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'push' && github.event.created && !github.event.deleted &&
-        github.actor == github.repository_owner))
+        github.actor == github.repository_owner && github.triggering_actor == github.repository_owner))
     runs-on: macos-26
     timeout-minutes: 35
     permissions:
@@ -74,7 +74,10 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    # A retry of only the failed publish job must also come from the owner.
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -114,7 +117,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release.py publish
-      - name: Update the shared Homebrew tap
+      - name: Merge the verified cask through a Homebrew tap pull request
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: python3 scripts/release.py update-tap

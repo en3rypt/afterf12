@@ -73,9 +73,40 @@ class ReleaseTests(unittest.TestCase):
             gh.return_value = remote(changed)
             with self.assertRaises(ValueError):
                 r.tap(self.digest, True)
-        gh.side_effect = [remote('  version "0.0.0"'), "", self.cask.read_text().strip()]
-        r.tap(self.digest, True)
-        self.assertIn("sha=old", gh.call_args_list[-2].args)
+        gh.side_effect = [remote('  version "0.0.0"'), self.cask.read_text().strip()]
+        with patch("release.merge_cask") as merge:
+            r.tap(self.digest, True)
+            merge.assert_called_once_with("old", self.digest)
+
+    @patch("release.gh")
+    def test_tap_merge_is_pinned_to_one_generated_commit(self, gh):
+        change = {"commit": {"parents": [{"sha": "base"}], "sha": "generated"}}
+        pr = {"number": 7, "base": {"sha": "base"}, "head": {"sha": "generated"},
+              "html_url": "https://example.org/pull/7"}
+        gh.side_effect = ["base", "", json.dumps(change), json.dumps(pr), ""]
+        r.merge_cask("old", self.digest)
+        _, create, update, open_pr, merge = [call.args for call in gh.call_args_list]
+        branch = next(arg.removeprefix("ref=refs/heads/") for arg in create if arg.startswith("ref="))
+        self.assertTrue(branch.startswith("release/afterf12-"))
+        self.assertIn(f"branch={branch}", update)
+        self.assertIn("sha=old", update)
+        self.assertIn(f"head={branch}", open_pr)
+        self.assertIn("base=main", open_pr)
+        self.assertEqual(merge[:3], ("pr", "merge", "7"))
+        self.assertEqual(merge[merge.index("--match-head-commit") + 1], "generated")
+        self.assertNotIn("--admin", merge)
+
+    @patch("release.gh")
+    def test_changed_tap_branch_or_pr_never_merges(self, gh):
+        for parent, base, head in (("other", "base", "generated"), ("base", "other", "generated"),
+                                   ("base", "base", "other")):
+            gh.reset_mock()
+            change = {"commit": {"parents": [{"sha": parent}], "sha": "generated"}}
+            pr = {"base": {"sha": base}, "head": {"sha": head}}
+            gh.side_effect = ["base", "", json.dumps(change), json.dumps(pr)]
+            with self.assertRaisesRegex(ValueError, "changed"):
+                r.merge_cask("old", self.digest)
+            self.assertFalse(any(call.args[:2] == ("pr", "merge") for call in gh.call_args_list))
 
     @patch("release.check_ref")
     @patch("release.gh")

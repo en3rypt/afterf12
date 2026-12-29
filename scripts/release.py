@@ -8,11 +8,13 @@ import os
 import re
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "en3rypt/afterf12"
-TAP = "repos/en3rypt/homebrew-tap/contents/Casks/afterf12.rb"
+TAP_REPO = "en3rypt/homebrew-tap"
+TAP = f"repos/{TAP_REPO}/contents/Casks/afterf12.rb"
 BRAND = ROOT / "internal/brand/brand.go"
 INDEX = ROOT / "site/index.html"
 TEMPLATE = ROOT / "packaging/afterf12.rb.in"
@@ -73,6 +75,29 @@ def verify(directory):
     return digest
 
 
+def merge_cask(blob_sha, digest):
+    # Start from a fresh ref; do not merge a contributor's existing branch or PR.
+    repo = f"repos/{TAP_REPO}"
+    base = gh("api", f"{repo}/git/ref/heads/main", "--jq", ".object.sha")
+    branch = f"release/afterf12-{VERSION}-{uuid.uuid4().hex[:12]}"
+    title = f"Update AfterF12 to {VERSION}"
+    gh("api", "--method", "POST", f"{repo}/git/refs",
+       "-f", f"ref=refs/heads/{branch}", "-f", f"sha={base}")
+    change = json.loads(gh("api", "--method", "PUT", TAP, "-f", f"branch={branch}",
+                           "-f", f"sha={blob_sha}", "-f", f"message={title}",
+                           "-f", "content=" + base64.b64encode(cask(digest).encode()).decode()))
+    commit = change["commit"]
+    require([parent["sha"] for parent in commit["parents"]] == [base], "Tap branch changed")
+    pr = json.loads(gh("api", "--method", "POST", f"{repo}/pulls", "-f", f"title={title}",
+                       "-f", f"head={branch}", "-f", "base=main",
+                       "-f", f"body=https://github.com/{REPO}/releases/tag/{TAG}\n\nSHA-256: `{digest}`"))
+    require(pr["base"]["sha"] == base and pr["head"]["sha"] == commit["sha"],
+            "Tap PR changed; inspect the pull request before retrying")
+    print(pr["html_url"])
+    gh("pr", "merge", str(pr["number"]), "--repo", TAP_REPO, "--squash",
+       "--match-head-commit", commit["sha"], "--delete-branch")
+
+
 def tap(digest, write):
     remote = json.loads(gh("api", TAP))
     old = base64.b64decode(remote["content"]).decode()
@@ -81,9 +106,7 @@ def tap(digest, write):
     match = re.search(r'^  version "([^"]+)"$', old, re.M)
     require(match and version(match[1]) < version(VERSION), "Refusing to replace or downgrade the cask")
     if write:
-        gh("api", "--method", "PUT", TAP, "-f", f"sha={remote['sha']}",
-           "-f", f"message=Update AfterF12 to {VERSION}",
-           "-f", "content=" + base64.b64encode(cask(digest).encode()).decode())
+        merge_cask(remote["sha"], digest)
         require(gh("api", TAP, "--jq", ".content | @base64d") == cask(digest).strip(),
                 "Published cask verification failed")
 

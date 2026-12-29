@@ -84,7 +84,7 @@ Add a row or a date whenever something is tried on a real device.
 | An open-source license | Implemented | [MIT](../LICENSE) for code and documentation. [Brand use](brand-guidelines.md#brand-use) is separate. |
 | A security policy and a private way to report a problem | Planned | |
 | A contribution guide | Partial: a section of the README | |
-| Automated checks on every push: `make check` and `make e2e` | Planned | Needs a macOS runner |
+| Automated app checks | Implemented | [macOS CI](../.github/workflows/app-check.yml) runs `make check` and `make e2e` on PRs targeting `main` and pushes to `main` |
 | A signed and notarized download | Partial | [DMG and Homebrew preview](../README.md#install) available for Apple silicon. Developer ID signing and notarization are still pending. |
 | Lasting identifiers, settled before the first public release | Implemented | `com.en3rypt.afterf12` for the app, `com.en3rypt.afterf12.agent` for login, and `https://afterf12.en3rypt.com/` as the Web Push subject. |
 | A product page at `afterf12.en3rypt.com` | Live | [AfterF12](https://afterf12.en3rypt.com/) |
@@ -306,7 +306,8 @@ None of these is scheduled. Each one names what would move it up.
 |---|---|---|
 | Name, logo and README | Built | |
 | MIT license, product page, DMG and Homebrew preview | Built | Now 2 |
-| Security policy, automated app checks, Developer ID signing and notarization | Planned | Now 2 |
+| Security policy, Developer ID signing and notarization | Planned | Now 2 |
+| Required app and website checks | Built | Now 2 |
 | Contribution guide | Partial | Now 2 |
 | Automated releases | [Tag workflow](macos-distribution.md#release-a-new-preview) | Mac previews; production requires release environment credentials |
 
