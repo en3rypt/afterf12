@@ -12,7 +12,8 @@ MAX_SETUP_SRC := 16384
 MAX_EXTRA     := 40960
 MAX_EXTRA_ONE := 8192
 MAX_EXTRA_SRC := 24576
-SRC       := cmd internal web test
+MAX_ADMIN     := 114688
+SRC      := cmd internal web test
 WEB_DIRS  := shared phone extra admin setup
 
 .PHONY: build pack test-packed test check fmt vet windows lint-web size-web mock app dmg e2e clean
@@ -49,8 +50,9 @@ windows:
 lint-web:
 	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
 	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
-	@! grep -rnE 'https?://|@import|gradient\(|backdrop-filter|box-shadow' web --include='*.html' --include='*.css' --exclude=look.css
-	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' --exclude=look.css
+	@! grep -rnE 'https?://|@import|backdrop-filter' web --include='*.html' --include='*.css' | grep -v '^web/extra/look\.css:'
+	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -v '^web/extra/look\.css:'
+	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' | grep -vE '^web/(extra/look|admin/theme)\.css:'
 	@! grep -nE 'https?://|@import|url\(' web/extra/look.css
 
 size-web:
@@ -73,6 +75,9 @@ size-web:
 	  n=$$((n+s)); done; \
 	echo "web/extra: $$n bytes to download"; \
 	test $$n -le $(MAX_EXTRA)
+	@n=0; for f in web/admin/*; do s=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); done; \
+	echo "web/admin: $$n bytes packed"; \
+	test $$n -le $(MAX_ADMIN)
 
 check: fmt vet test windows lint-web size-web test-packed
 

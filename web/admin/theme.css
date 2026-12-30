@@ -1,0 +1,93 @@
+/* Every colour of the editor. Its other stylesheets name no colour. The names
+   begin with --e-, because the keys that the editor draws take the deck's own
+   colours from shared/tokens.css, which has names such as --bg and --line too.
+   The version follows the computer's setting. */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, from the back to the front */
+  --e-bg: #0A0A0B;
+  --e-panel: #101012;
+  --e-raise: #18181B;
+  --e-raise-2: #212125;
+  --e-press: #2E2E33;
+  --e-field: #0A0A0B;
+  --e-line: #FFFFFF13;
+  --e-line-2: #FFFFFF24;
+
+  /* Text */
+  --e-ink: #F5F5F3;
+  --e-ink-2: #F5F5F3B3;
+  --e-ink-3: #F5F5F38A;
+
+  /* Colours with a job. Red as text is --e-bad-ink, never --e-bad. */
+  --e-lit: #CAFA47;
+  --e-lit-ink: #CAFA47;
+  --e-lit-edge: #00000000;
+  --e-ok: #3CCB7F;
+  --e-bad: #FF6257;
+  --e-bad-ink: #FF938B;
+  --e-busy: #6FB1FF;
+  --e-warn-ink: #F2C66D;
+  --e-warn-line: #F2C66D59;
+
+  /* Light and shade on a control */
+  --e-edge: #FFFFFF13;
+  --e-gloss: #FFFFFF0D;
+  --e-shade: #00000066;
+  --e-shade-2: #00000099;
+  --e-dots: #FFFFFF0E;
+  --e-tint: #FFFFFF21;
+  --e-trough: #18181B;
+  --e-device-shade: #000000;
+  --e-mark: #CAFA47;
+  --e-mark-tile: #00000000;
+}
+
+/* The same in both versions: what lies on lime, on paper and on the phone. */
+:root {
+  --e-on-lit: #141A02;
+  --e-paper: #FFFFFF;
+  --e-device: #050506;
+  --e-device-line: #FFFFFF24;
+  --e-pick: #CAFA47;
+  --e-pick-soft: #CAFA4729;
+  --e-pick-bad: #FF6257;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --e-bg: #F2F2EF;
+    --e-panel: #F9F9F7;
+    --e-raise: #FFFFFF;
+    --e-raise-2: #E8E8E4;
+    --e-press: #FFFFFF;
+    --e-field: #FFFFFF;
+    --e-line: #16161A1A;
+    --e-line-2: #16161A33;
+    --e-ink: #16161A;
+    --e-ink-2: #16161AC7;
+    --e-ink-3: #16161AAD;
+    --e-lit: #C5F53F;
+    --e-lit-ink: #44700A;
+    --e-lit-edge: #44700A80;
+    --e-ok: #126B37;
+    --e-bad: #D63A2F;
+    --e-bad-ink: #B3261C;
+    --e-busy: #2460C6;
+    --e-warn-ink: #7D4E00;
+    --e-warn-line: #96620080;
+    --e-edge: #16161A33;
+    --e-gloss: #FFFFFF00;
+    --e-shade: #16161A38;
+    --e-shade-2: #16161A4D;
+    --e-dots: #16161A12;
+    --e-tint: #77777C42;
+    --e-trough: #E8E8E4;
+    --e-device-shade: #16161A4D;
+    --e-mark: #C5F53F;
+    --e-mark-tile: #111113;
+  }
+}
