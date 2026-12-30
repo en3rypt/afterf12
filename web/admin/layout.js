@@ -2,6 +2,8 @@
 
 import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
+import { icon } from './icons.js';
+import { iconButton, sect, toggle } from './parts.js';
 import { STARTERS } from './starters.js';
 import { scriptTest } from './script.js';
 import { isOff, offCount, offText, offBlock, offList, templatesView, takeWanted } from './templates.js';
@@ -161,7 +163,7 @@ let last = {};
 // Whether macOS let keys be sent when it was last asked about; undefined at first.
 let allowed;
 
-export function mount(root, { api, config: given, save, whenSaved }) {
+export function mount(root, { api, config: given, save, whenSaved, tools }) {
   let config = given;
   let alive = true;
   let apps = null; // null until /admin/apps has answered
@@ -191,6 +193,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let fields = []; // {name, error} of the panel on screen
   let other = null; // where a message without a field goes
   let shown = ''; // which panel is on screen
+  let listed = ''; // what the groups of the shelf were built from
   let options = ''; // what the profile list was built from
   let inView = ''; // the page whose tab was last scrolled into view
   let tester = null; // the test of the script key in the panel
@@ -201,8 +204,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
   const newProfile = el('button', { type: 'button', class: 'btn', onClick: addProfile }, 'New profile');
   const templates = el('button', { type: 'button', class: 'btn', onClick: openTemplates }, 'Templates');
-  const tabs = el('div', { class: 'l-tabs' });
-  const newPage = el('button', { type: 'button', class: 'btn', 'aria-label': 'New page', onClick: addPage }, '+');
+  const tabs = el('div', { class: 'tabs l-tabs' });
+  const newPage = iconButton('plus', 'New page', addPage);
+  const undo = iconButton('undo', 'Undo', () => travel(past, future));
+  const redo = iconButton('redo', 'Redo', () => travel(future, past));
   const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
   const frame = el('div', { class: 'l-drop', hidden: true }); // where a key would be
   const corner = makeCorner(); // of the selected key
@@ -218,12 +223,19 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const offCounted = el('span', { role: 'status' });
   const offLine = el('div', { class: 'l-off', hidden: true }, offCounted,
     el('button', { type: 'button', class: 'btn', onClick: () => showOff() }, 'Look at them'));
-  const panel = el('aside', { class: 'panel', 'data-scroll': true });
+  // The panel at the right: what is chosen, or else the page.
+  const kind = el('span', { class: 'tag' });
+  const heading = el('h2');
+  const close = iconButton('close', 'Close', () => select(null));
+  const inner = el('div', { class: 'scroll', 'data-scroll': true });
+  const foot = el('div', { class: 'foot' });
+  const panel = el('aside', { class: 'panel l-side' },
+    el('header', {}, kind, heading, el('div', { class: 'right' }, close)), inner, foot);
   let gates = []; // each looks whether what is above its "Turn on" has been in view
   const lookAtGates = () => gates.forEach((look) => look());
-  panel.addEventListener('scroll', lookAtGates, { passive: true });
+  inner.addEventListener('scroll', lookAtGates, { passive: true });
   const panelSize = new ResizeObserver(lookAtGates);
-  panelSize.observe(panel);
+  panelSize.observe(inner);
   // A file can be dropped on the panel "Templates".
   const takesFile = (e) => selection?.type === 'templates' && !drag && e.dataTransfer.types.includes('Files');
   panel.addEventListener('dragover', (e) => {
@@ -238,13 +250,40 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   });
   // The preview of a test follows what is typed or chosen.
   for (const type of ['input', 'change']) panel.addEventListener(type, () => tester?.paint());
-  const box = el('div', { class: 'layout' },
-    el('div', { class: 'l-main' },
-      el('div', { class: 'l-bar' }, pick, newProfile, templates),
-      el('div', { class: 'l-bar' }, tabs, newPage),
-      board,
-      full,
-      offLine),
+  // What can be added. The search field stays while the groups below are built anew.
+  const search = el('input', {
+    type: 'search', placeholder: 'Search apps', 'aria-label': 'Search apps', 'data-focus': 'search', 'data-local': true,
+  });
+  search.value = query;
+  const found = el('ul');
+  const foundCount = el('span');
+  const fill = () => {
+    const wanted = query.trim().toLowerCase();
+    const matches = (apps ?? []).filter((a) => a.name.toLowerCase().includes(wanted));
+    clear(found).append(...matches.map((a) => entry({ kind: 'app', id: a.id }, a.name,
+      a.icon && el('img', { src: a.icon, alt: '', draggable: 'false' }))));
+    foundCount.textContent = matches.length;
+  };
+  search.addEventListener('input', () => {
+    query = search.value;
+    fill();
+  });
+  const groups = el('div', { class: 'scroll' });
+  const shelf = el('aside', { class: 'panel l-shelf', 'aria-label': 'Add a key' },
+    el('header', {}, el('h2', {}, 'Add a key')),
+    el('div', { class: 'sect l-search' }, el('div', { class: 'search' }, icon('search'), search)),
+    groups,
+    el('div', { class: 'foot' },
+      el('p', { class: 'hint' }, 'Drag onto the deck, or press Enter to add it to the first free place.')));
+
+  const box = el('div', { class: 'work layout' },
+    shelf,
+    el('section', { class: 'stage', 'aria-label': 'Page' },
+      el('div', { class: 'bar l-bar' }, tabs, newPage, el('div', { class: 'end l-undo' }, undo, redo)),
+      el('div', { class: 'canvas' },
+        el('div', { class: 'device' }, el('div', { class: 'screen deck' }, board)),
+        full,
+        offLine)),
     panel);
 
   // --- The configuration ---
@@ -270,6 +309,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const appById = (id) => apps?.find((a) => a.id === id);
   const macroById = (id) => config.macros.find((m) => m.id === id);
   const keyName = (key) => key.label || TYPES[key.action.type]?.[0] || key.action.type;
+  // What the right panel shows. With nothing chosen that is the page, and
+  // selection stays null, so that Escape, Delete and the arrows do as before.
+  const chosen = () => selection ?? { type: 'page', id: page().id };
 
   // True where there is no room for one more script key. but is a key that
   // would go or change.
@@ -318,7 +360,16 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return past.length > MAX_UNDO ? past.shift() : null;
   }
 
+  // Not disabled, so that the focus of the keyboard stays.
+  function paintHistory() {
+    for (const [node, none] of [[undo, !draft && !past.length], [redo, !future.length]]) {
+      if (none) node.setAttribute('aria-disabled', 'true');
+      else node.removeAttribute('aria-disabled');
+    }
+  }
+
   function commit() {
+    paintHistory();
     notice = '';
     inUse = '';
     clearTimeout(waiting);
@@ -360,6 +411,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       lost = null;
       future = redo;
       if (!first) save(config); // earlier letters of this edit may have been saved
+      paintHistory();
       return;
     }
     commit();
@@ -399,9 +451,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // In the list. No button gets the focus, so that a key held down turns on
   // nothing more, and a row whose start was passed is shown from its start.
   function turnOnListed(items, row) {
-    const rows = () => [...panel.querySelectorAll('.off-item')];
+    const rows = () => [...inner.querySelectorAll('.off-item')];
     const at = rows().indexOf(row);
-    const passed = row.getBoundingClientRect().top < panel.getBoundingClientRect().top;
+    const passed = row.getBoundingClientRect().top < inner.getBoundingClientRect().top;
     turnOn(items);
     if (selection?.type !== 'off') {
       templates.focus();
@@ -446,10 +498,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function showOff(id) {
     select({ type: 'off' });
-    panel.scrollTop = 0;
-    const row = id && panel.querySelector(`[data-focus="${CSS.escape(`off:${id}`)}"]`);
+    inner.scrollTop = 0;
+    const row = id && inner.querySelector(`[data-focus="${CSS.escape(`off:${id}`)}"]`);
     row?.scrollIntoView({ block: 'start' });
-    (row || panel.querySelector('.off-item'))?.focus({ preventScroll: true });
+    (row || inner.querySelector('.off-item'))?.focus({ preventScroll: true });
   }
 
   const offPanel = () => offList({
@@ -736,8 +788,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // --- The toolbar and the grid ---
 
   function makeTab() {
-    const tab = el('button', { type: 'button', class: 'btn l-tab' });
+    const tab = el('button', { type: 'button', class: 'l-tab' }, el('span'));
     tab.addEventListener('click', () => showPage(tab.dataset.id));
+    // The browser leaves a tab that is partly in view where it is, and the
+    // keyboard's line would be cut. Not for a click, which would miss the tab.
+    tab.addEventListener('focus', () => {
+      if (tab.matches(':focus-visible')) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
     tab.addEventListener('dragover', () => enterTab(tab.dataset.id));
     tab.addEventListener('dragleave', (e) => {
       if (!tab.contains(e.relatedTarget)) leaveTab();
@@ -762,17 +819,29 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     pages.forEach((p, i) => {
       const tab = tabs.children[i];
       tab.dataset.id = p.id;
-      if (tab.textContent !== p.name) tab.textContent = p.name;
-      tab.toggleAttribute('data-on', p.id === current);
+      if (tab.firstChild.textContent !== p.name) tab.firstChild.textContent = p.name;
+      if (tab.title !== p.name) tab.title = p.name;
       if (p.id === current) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
     newPage.disabled = pages.length >= MAX_PAGES;
+    paintHistory();
+    writeHeading();
     markLamps();
     if (current !== inView && !drag) {
       inView = current;
-      tabs.querySelector('[data-on]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      tabs.querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
+  }
+
+  // The title of the panel on screen follows what is typed into it.
+  function writeHeading() {
+    const { type, id } = chosen();
+    if (shown !== `${type} ${id}`) return;
+    const key = type === 'key' && selectedKey();
+    if (key) heading.textContent = keyName(key);
+    else if (type === 'page') heading.textContent = page().name;
+    else if (type === 'profile') heading.textContent = profile().name;
   }
 
   // The red lamps: where a refused field is, also when it is off screen.
@@ -984,7 +1053,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       ? el('textarea', { rows: 4, maxlength: max })
       : el('input', { type: 'text', maxlength: max, autocomplete: 'off' });
     input.value = value;
-    const step = `${selection.id} ${name}`;
+    const step = `${chosen().id} ${name}`;
     input.addEventListener('input', () => {
       if (chars && Array.from(input.value).length > chars) input.value = short(input.value, chars);
       change(() => apply(input.value), step);
@@ -1032,8 +1101,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     say();
     for (const { error } of fields) error.textContent = '';
     if (other) other.textContent = inUse;
+    sayRefused();
+    if (other) other.parentElement.hidden = !other.textContent; // its section
+  }
+
+  // What the server refused, under its field in the panel.
+  function sayRefused() {
     if (!invalid || invalid.message === TOO_MANY) return; // that one stands under the grid
-    if (invalid.type !== selection?.type || invalid.id !== selection.id) return;
+    if (invalid.type !== chosen().type || invalid.id !== chosen().id) return;
     const match = fields.find((f) => f.name === invalid.field)
       ?? fields.find((f) => covers(f.name, invalid.field) || covers(invalid.field, f.name));
     const node = match?.error ?? other;
@@ -1041,7 +1116,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function clearInvalid(name) {
-    if (invalid && invalid.type === selection?.type && invalid.id === selection.id
+    if (invalid && invalid.type === chosen().type && invalid.id === chosen().id
       && (covers(name, invalid.field) || covers(invalid.field, name))) invalid = null;
     markInvalid();
   }
@@ -1081,7 +1156,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         render();
       },
     }, symbol(name, 24)));
-    return field('icon.value', 'Symbol', el('div', { class: 'l-symbols' }, buttons));
+    return field('icon.value', 'Symbol',
+      el('div', { class: 'l-symbols', role: 'group', 'aria-label': 'Symbol' }, buttons));
   }
 
   function iconFields(key) {
@@ -1178,13 +1254,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       input.value = '';
       shown();
     });
-    const chosen = field('action.keys', 'Key', input);
-    chosen.firstChild.id = 'l-key-label';
+    const keyField = field('action.keys', 'Key', input);
+    keyField.firstChild.id = 'l-key-label';
     list.setAttribute('aria-labelledby', 'l-key-label');
     const both = el('div', { class: 'l-key' });
     input.replaceWith(both);
     both.append(input, list);
-    return [el('div', { class: 'l-symbols', role: 'group' }, buttons), chosen];
+    return [el('div', { class: 'l-symbols', role: 'group', 'aria-label': 'Modifiers' }, buttons), keyField];
   }
 
   function enterField(key) {
@@ -1328,35 +1404,43 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function holdField(key) {
-    const input = el('input', { type: 'checkbox', checked: key.hold, 'data-focus': 'hold' });
+    const input = toggle({ id: 'l-hold', checked: key.hold, 'data-focus': 'hold' });
     input.addEventListener('change', () => {
       change(() => { key.hold = input.checked; });
       clearInvalid('hold');
     });
     const error = el('p', { class: 'error', role: 'alert' });
     fields.push({ name: 'hold', error });
-    return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, 'Hold to run')), error);
+    return el('div', {}, el('div', { class: 'line' }, input, el('label', { for: input.id }, 'Hold to run')), error);
   }
 
+  // Four buttons, each with a picture of the size. The section's title names them.
   function sizeField(key) {
     const list = key.action.type === 'slider.volume' ? SIZES.filter(([v]) => v.endsWith('2')) : SIZES;
-    const control = el('select', {}, list.map(([v, text]) => el('option', { value: v }, text)));
-    control.value = `${key.w}x${key.h}`;
-    const node = field('size', 'Size', control);
-    const { error } = fields.at(-1);
-    control.addEventListener('change', () => {
-      const [w, h] = control.value.split('x').map(Number);
-      const why = unfit(key, w, h);
-      if (why) {
-        control.value = `${key.w}x${key.h}`;
-        error.textContent = why;
-        return;
-      }
-      change(() => Object.assign(key, { w, h }));
-      clearInvalid('size');
-      render();
+    const error = el('p', { class: 'error', role: 'alert' });
+    fields.push({ name: 'size', error });
+    const buttons = list.map(([v, text]) => {
+      const [w, h] = v.split('x').map(Number);
+      const sign = `${w} × ${h}`;
+      return el('button', {
+        type: 'button',
+        'aria-label': `${sign}, ${text}`,
+        'aria-pressed': String(key.w === w && key.h === h),
+        'data-focus': `size:${v}`,
+        onClick: () => {
+          if (w === key.w && h === key.h) return;
+          const why = unfit(key, w, h);
+          if (why) {
+            error.textContent = why;
+            return;
+          }
+          change(() => Object.assign(key, { w, h }));
+          clearInvalid('size');
+          render();
+        },
+      }, el('i', { 'data-w': w, 'data-h': h }), sign);
     });
-    return node;
+    return [el('div', { class: 'sizes', role: 'group', 'aria-labelledby': 'l-size-title' }, buttons), error];
   }
 
   // False for an action that has nothing to choose from yet.
@@ -1369,13 +1453,20 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return true;
   }
 
+  // A section of the panel, if anything is in it.
+  const part = (title, ...kids) => {
+    const made = kids.flat().filter(Boolean);
+    return made.length ? sect(title, made) : null;
+  };
+
   function keyPanel(key) {
     const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
     const labelled = !['widget.git', 'widget.clock', 'widget.usage'].includes(key.action.type);
-    return [
-      ...offBlocks(key),
-      ...(labelled ? [textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 })] : []),
-      ...(widget ? [] : iconFields(key)),
+    const off = part(null, offBlocks(key));
+    const looks = part(null,
+      labelled && textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 }),
+      !widget && iconFields(key));
+    const does = part('What it does',
       selectField('action.type', 'Action', key.action.type,
         Object.entries(TYPES).filter(([type]) => type === key.action.type || hasChoice(type, key))
           .map(([type, [name]]) => [type, name]),
@@ -1391,12 +1482,16 @@ export function mount(root, { api, config: given, save, whenSaved }) {
           cleared: 'action',
           refuse: (type) => type === 'widget.script' && noScript(key) && TOO_MANY,
         }),
-      ...actionFields(key),
-      sizeField(key),
-      // A tap on a script key runs a command, so it can ask for a hold.
-      ...(widget && key.action.type !== 'widget.script' ? [] : [holdField(key)]),
-      button('remove', 'Remove key', () => removeKey(page(), key.id), { 'data-danger': true }),
-    ];
+      actionFields(key));
+    // A tap on a script key runs a command, so it can ask for a hold.
+    const held = part('How it is pressed', (!widget || key.action.type === 'widget.script') && holdField(key));
+    const size = part('Size', sizeField(key));
+    size.firstChild.id = 'l-size-title';
+    return {
+      title: keyName(key),
+      body: [off, looks, does, held, size],
+      foot: [button('remove', 'Remove key', () => removeKey(page(), key.id), { class: 'btn end', 'data-danger': true })],
+    };
   }
 
   // --- The panels of a page and of a profile ---
@@ -1405,13 +1500,18 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const { pages } = profile();
     const current = page();
     const at = pages.indexOf(current);
-    return [
-      textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 }),
-      el('div', { class: 'row' },
-        button('left', 'Move left', () => movePage(-1), { disabled: at === 0 }),
-        button('right', 'Move right', () => movePage(1), { disabled: at === pages.length - 1 })),
-      button('delete', 'Delete page', deletePage, { 'data-danger': true, disabled: pages.length === 1 }),
-    ];
+    return {
+      title: current.name,
+      kind: 'page',
+      body: [
+        part(null, textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 })),
+        part('Where it sits', el('div', { class: 'row' },
+          button('left', 'Move left', () => movePage(-1), { disabled: at === 0 }),
+          button('right', 'Move right', () => movePage(1), { disabled: at === pages.length - 1 }))),
+      ],
+      foot: [button('delete', 'Delete page', deletePage,
+        { class: 'btn end', 'data-danger': true, disabled: pages.length === 1 })],
+    };
   }
 
   function profilePanel() {
@@ -1432,68 +1532,66 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     });
     const error = el('p', { class: 'error', role: 'alert' });
     fields.push({ name: 'apps', error });
-    return [
-      textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 }),
-      el('div', { class: 'field' },
-        el('label', {}, 'When these apps are in front'),
-        el('ul', { class: 'list l-apps' }, rows),
-        el('p', { class: 'error', role: 'alert' }, appsError),
-        error),
-      button('delete', 'Delete profile', deleteProfile,
-        { 'data-danger': true, disabled: config.profiles.length === 1 }),
-    ];
+    return {
+      title: current.name,
+      kind: 'profile',
+      body: [
+        part(null, textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 })),
+        part('When these apps are in front',
+          el('ul', { class: 'list l-apps' }, rows),
+          el('p', { class: 'error', role: 'alert' }, appsError),
+          error),
+      ],
+      foot: [button('delete', 'Delete profile', deleteProfile,
+        { class: 'btn end', 'data-danger': true, disabled: config.profiles.length === 1 })],
+    };
   }
 
   // --- The library ---
 
-  function entry(item, name, { icon, note } = {}) {
+  function entry(item, name, picture, note) {
     return el('li', {}, el('button', {
       type: 'button',
-      class: 'l-item',
+      class: 'item l-item',
       draggable: 'true',
       title: note || undefined,
-      'data-app': !!icon,
       'data-focus': `${item.kind}:${item.id ?? item.name}`,
       onClick: () => place(item, null),
       onDragstart: (e) => startDrag(e, { type: 'item', item }),
-    }, icon ? [el('img', { src: icon, alt: '', draggable: 'false' }), el('span', {}, name)] : name));
+    }, el('span', { class: 'glyph' }, picture), el('span', {}, name)));
   }
 
-  const group = (title, ...rest) => el('section', {}, el('h2', {}, title), ...rest);
+  const group = (title, count, ...rest) => el('div', { class: 'group' }, el('h3', {}, title, count), ...rest);
+  // A group whose entries have a symbol before their name.
+  const listOf = (title, entries) => group(title, el('span', {}, entries.length), el('ul', {}, entries));
+  const mini = (name) => symbol(name, 13);
+  const actionEntry = (item) => entry(item, item.name,
+    mini(item.type === 'system' ? SYSTEM[item.op][1] : TYPES[item.type][1]));
 
-  function library() {
-    const search = el('input', {
-      type: 'search', placeholder: 'Search apps', 'aria-label': 'Search apps', 'data-focus': 'search', 'data-local': true,
-    });
-    search.value = query;
-    const found = el('ul', { class: 'list' });
-    const fill = () => {
-      const wanted = query.trim().toLowerCase();
-      clear(found).append(...(apps ?? [])
-        .filter((a) => a.name.toLowerCase().includes(wanted))
-        .map((a) => entry({ kind: 'app', id: a.id }, a.name, { icon: a.icon })));
-    };
-    search.addEventListener('input', () => {
-      query = search.value;
-      fill();
-    });
+  // Only when what they list has changed, so that the scroll place and the focus stay.
+  function renderShelf() {
+    const mark = JSON.stringify([apps, appsError, config.macros.map((m) => [m.id, m.name])]);
+    if (mark === listed) return;
+    listed = mark;
+    const top = groups.scrollTop;
+    const focused = groups.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     fill();
-    return [
-      search,
-      group('Apps', found, el('p', { class: 'error', role: 'alert' }, appsError)),
-      group('Actions', el('ul', { class: 'list' }, ACTIONS.map((item) => entry(item, item.name)))),
-      group('Widgets', el('ul', { class: 'list' }, WIDGET_ITEMS.map((item) => entry(item, item.name)))),
-      group('Macros', el('ul', { class: 'list' },
-        config.macros.map((m) => entry({ kind: 'macro', id: m.id }, m.name)))),
-      group('Starters', el('ul', { class: 'list' },
-        STARTERS.map((s) => entry({ kind: 'starter', id: s.id }, s.name, { note: s.note })))),
-    ];
+    groups.replaceChildren(
+      group('Apps', foundCount, found, el('p', { class: 'error', role: 'alert' }, appsError)),
+      listOf('Actions', ACTIONS.map(actionEntry)),
+      listOf('Widgets', WIDGET_ITEMS.map(actionEntry)),
+      listOf('Macros', config.macros.map((m) => entry({ kind: 'macro', id: m.id }, m.name, mini('run')))),
+      listOf('Starters', STARTERS.map((s) => entry({ kind: 'starter', id: s.id }, s.name,
+        mini(s.icon ?? 'terminal'), s.note))));
+    groups.scrollTop = top;
+    if (focused) groups.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 
   // Asks which project a starter works in, or for the folder of the first one.
   function projectForm() {
     const asked = selection;
     const starter = STARTERS.find((s) => s.id === asked.starter);
+    const panelOf = (form) => ({ title: starter.name, kind: 'starter', body: [part(null, form)] });
     const add = el('button', { type: 'submit', class: 'btn', 'data-main': true, 'data-focus': 'add' }, 'Add');
     const buttons = el('div', { class: 'row' }, add, button('cancel', 'Cancel', () => select(null)));
     const formOf = (...kids) => el('form', { class: 'l-form', novalidate: true }, ...kids, buttons);
@@ -1507,7 +1605,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         e.preventDefault();
         addStarter(starter, asked.slot, asked.project);
       });
-      return [form];
+      return panelOf(form);
     }
     const input = (name) => {
       const node = el('input', { type: 'text', autocomplete: 'off', 'data-local': true });
@@ -1549,7 +1647,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       }
       addStarter(starter, asked.slot, project.id, project);
     });
-    return [form];
+    return panelOf(form);
   }
 
   // The test of a key that is left goes, and a run under way with it.
@@ -1563,13 +1661,17 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function renderPanel() {
     normalize();
     dropTest();
-    const view = selection ? `${selection.type} ${selection.id ?? selection.starter}` : 'library';
-    const scroll = view === shown ? [panel.scrollTop, panel.querySelector('.l-apps')?.scrollTop ?? 0] : [0, 0];
-    const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+    const { type, id, starter } = chosen();
+    const view = `${type} ${id ?? starter}`;
+    const same = view === shown;
+    const scroll = same ? [inner.scrollTop, inner.querySelector('.l-apps')?.scrollTop ?? 0] : [0, 0];
+    // Only within one panel: after "Delete page" the button of the next page
+    // must not have the focus.
+    const focused = same && panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     fields = [];
     gates = [];
     usableLine = null;
-    if (view !== shown) looked = false;
+    if (!same) looked = false;
     other = el('p', { class: 'error', role: 'alert' });
     const build = {
       key: () => keyPanel(selectedKey()),
@@ -1578,16 +1680,24 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       project: projectForm,
       templates: () => {
         selection.view.refresh();
-        return [selection.view.node];
+        return { title: 'Templates', body: [selection.view.node] };
       },
-      off: offPanel,
+      off: () => ({ title: 'Switched off', body: offPanel() }),
     };
-    panel.replaceChildren(...(selection ? build[selection.type]() : library()), other);
+    const made = build[type]();
+    heading.textContent = made.title;
+    kind.textContent = made.kind ?? '';
+    kind.hidden = !made.kind;
+    close.hidden = !selection;
+    box.toggleAttribute('data-chosen', !!selection);
+    inner.replaceChildren(...made.body.filter(Boolean), el('div', { class: 'sect' }, other));
+    foot.replaceChildren(...made.foot ?? []);
+    foot.hidden = !made.foot;
     shown = view;
     tester?.paint();
     paintUsable();
-    panel.scrollTop = scroll[0];
-    const list = panel.querySelector('.l-apps');
+    inner.scrollTop = scroll[0];
+    const list = inner.querySelector('.l-apps');
     if (list) list.scrollTop = scroll[1];
     const node = focused && panel.querySelector(`[data-focus="${CSS.escape(focused)}"]`);
     if (node) {
@@ -1606,6 +1716,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const onGrid = cells.includes(document.activeElement);
     renderBar();
     renderGrid();
+    renderShelf();
     renderPanel();
     // The focus ring follows the selected key.
     const key = selectedKey();
@@ -1826,7 +1937,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     } else if (e.key === 'Enter' && cell) {
       e.preventDefault();
       select(key ? { type: 'key', id: key.id } : null);
-      panel.querySelector('input, select, textarea')?.focus();
+      // Into the key's first field; from an empty place to what can be added.
+      (key ? inner.querySelector('input, select, textarea') : search)?.focus();
     }
   }
 
@@ -1865,6 +1977,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   };
   for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
 
+  tools.append(pick, newProfile, templates);
   root.append(box);
   render();
   const asked = takeWanted();

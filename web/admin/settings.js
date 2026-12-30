@@ -1,6 +1,7 @@
 // The Settings page.
 
 import { el, clear } from '/s/shared/dom.js';
+import { card, option, toggle } from './parts.js';
 
 const SENT_FOR = 1500; // ms the button says that it has worked
 const GIT_POLL = 5000; // ms between two questions about Git and GitHub
@@ -65,29 +66,30 @@ export function mount(root, { api, config, save, whenSaved }) {
   let inputTaken = 0; // the newest reading that has been answered
   let asking = false; // "Ask macOS" is under way
 
-  const check = (label, onChange) => {
-    const input = el('input', { type: 'checkbox' });
+  // A switch with its name, and under it what it means.
+  const check = (label, onChange, id, ...about) => {
+    const input = toggle();
     input.addEventListener('change', () => onChange(input.checked));
-    return { input, row: el('label', { class: 'row' }, input, el('span', {}, label)) };
+    return { input, row: option(id, input, label, ...about.map((text) => el('p', {}, text))) };
   };
   const setting = (name) => (on) => {
     current.settings[name] = on;
     save(current);
   };
 
-  const login = check('Start at login', setLogin);
-  const follow = check('Follow the front app', setting('followApp'));
-  const awake = check('Keep the phone awake', setting('keepAwake'));
+  const login = check('Start at login', setLogin, 'set-login');
+  const follow = check('Follow the front app', setting('followApp'), 'set-follow');
+  const awake = check('Keep the phone awake', setting('keepAwake'), 'set-awake');
   const gitSetting = (name) => (on) => {
     current.settings.git[name] = on;
     save(current);
   };
-  const gitShow = check('Show the Git status of sessions\' folders', gitSetting('show'));
-  const gitHub = check('Ask GitHub about pull requests', gitSetting('github'));
+  const gitShow = check('Show the Git status of sessions\' folders', gitSetting('show'), 'set-git');
+  const gitHub = check('Ask GitHub about pull requests', gitSetting('github'), 'set-github', gitHubAsks(name));
   const gitState = el('p', { role: 'status' });
-  const talk = check('Keep conversations for your phones', setTalk);
+  const talk = check('Keep conversations for your phones', setTalk, 'set-talk', keeps(name), AT_WORK);
   const readers = el('p', { role: 'status' });
-  const typing = check(TYPE_AND_PRESS, setTyping);
+  const typing = check(TYPE_AND_PRESS, setTyping, 'set-typing', canPress(name));
   const inputState = el('p', { role: 'status' });
   const askRow = el('div', { class: 'row' },
     el('button', { type: 'button', class: 'btn', onClick: askMac }, 'Ask macOS'));
@@ -101,36 +103,26 @@ export function mount(root, { api, config, save, whenSaved }) {
   const answer = el('button', { type: 'button', class: 'btn', onClick: release }, 'Answer at the computer');
   const quit = el('button', { type: 'button', class: 'btn', 'data-danger': true, onClick: quitApp }, `Quit ${name}`);
 
-  const box = el('div', { class: 'settings stack' },
-    el('div', {}, login.row, follow.row, awake.row),
-    el('div', { class: 'field' },
-      el('label', {}, 'Git'),
-      el('div', {}, gitShow.row, gitHub.row),
-      el('p', { class: 'dim' }, gitHubAsks(name)),
-      gitState),
-    el('div', { class: 'field' },
-      el('label', {}, 'Conversations'),
-      el('div', {}, talk.row), // a label right under the field would be dim
-      el('p', { class: 'dim' }, keeps(name)),
-      el('p', { class: 'dim' }, AT_WORK),
-      readers),
-    el('div', { class: 'field keys' },
-      el('label', {}, 'Keyboard'),
-      el('div', {}, typing.row), // as above
-      el('p', { class: 'dim' }, canPress(name)),
-      inputState,
-      askRow,
-      addIt,
-      again,
-      inputError),
-    el('div', { class: 'field' }, el('label', {}, 'Addresses'), addresses),
-    el('div', { class: 'field' }, el('label', {}, 'Version'), version),
-    el('div', { class: 'field' },
-      el('label', {}, 'Menu bar'),
-      el('p', {}, `If you can't see the icon in the menu bar, there is no room for it. Open ${name} again `
-        + 'to get back here, or hold Command and drag the icon to the right to keep it visible.'),
-      el('div', { class: 'row' }, answer, quit)),
-    error);
+  // The error stands above both columns, whichever card it comes from.
+  const box = el('div', { class: 'page settings' },
+    error,
+    el('div', { class: 'set-columns' },
+      el('div', { class: 'column' },
+        card('This computer', {},
+          login.row,
+          follow.row,
+          awake.row,
+          el('h3', {}, 'Addresses'),
+          addresses),
+        card('Git', {}, gitShow.row, gitHub.row, gitState),
+        card('Conversations', {}, talk.row, readers)),
+      el('div', { class: 'column' },
+        card('Keyboard', {}, typing.row, inputState, askRow, addIt, again, inputError),
+        card('Menu bar', {},
+          el('p', {}, `If you can't see the icon in the menu bar, there is no room for it. Open ${name} again `
+            + 'to get back here, or hold Command and drag the icon to the right to keep it visible.'),
+          el('div', { class: 'row' }, answer, quit)),
+        card('Version', {}, version))));
   root.append(box);
 
   function fill() {

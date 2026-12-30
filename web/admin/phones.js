@@ -3,6 +3,8 @@
 
 import { el, clear } from '/s/shared/dom.js';
 import { button, createOwn, goBack } from './own.js';
+import { icon } from './icons.js';
+import { card, note, option, toggle } from './parts.js';
 import { ago } from './settings.js';
 
 const POLL = 1000;
@@ -105,7 +107,7 @@ function lastSeen(ms) {
   return `Last seen ${relative.format(-Math.floor(s / size), unit)}`;
 }
 
-// The part "Notifications": the switch, and the phones that have signed up.
+// The card "Notifications": the switch, and the phones that have signed up.
 // The rows are updated in place, so that reading the list again keeps the focus.
 function createNotify({ api, product, config: first, save, whenSaved }) {
   let config = first;
@@ -125,16 +127,14 @@ function createNotify({ api, product, config: first, save, whenSaved }) {
   const silent = new Set(); // no result in time, until the next reading
   const refused = new Map(); // by device: {why, timer}
 
-  const tick = el('input', { type: 'checkbox' });
+  const tick = toggle();
   const state = el('p', { role: 'status' });
   const phoneFirst = el('p', {}, PHONE_FIRST);
   const nobody = el('p', {}, NOBODY);
   const list = el('ul', { class: 'list' });
   const error = el('p', { class: 'error', role: 'alert' });
-  const node = el('div', { class: 'notify field fill' },
-    el('label', {}, 'Notifications'),
-    el('div', {}, el('label', { class: 'row' }, tick, el('span', {}, NOTIFY))), // right under it would be dim
-    [SERVERS, COMPANY, ASLEEP].map((text) => el('p', { class: 'dim' }, text)),
+  const node = card('Notifications', { class: 'notify' },
+    option('ph-notify', tick, NOTIFY, [SERVERS, COMPANY, ASLEEP].map((text) => el('p', {}, text))),
     state,
     phoneFirst,
     nobody,
@@ -375,13 +375,18 @@ export function mount(root, { api, config, save, whenSaved }) {
   let askTimer = 0; // asks again while the connection is being switched
 
   const qr = el('img', { alt: 'Pairing code', width: 240, height: 240 });
-  const address = el('p', { class: 'address fill' });
+  const address = el('p', { class: 'address' });
   const countdown = el('p', { class: 'dim' });
   const encrypted = el('p', { hidden: true }, ENCRYPTED);
   const noWarning = el('p', { class: 'dim', hidden: true }, NO_WARNING);
-  const code = el('div', { class: 'stack fill', hidden: true }, encrypted, qr, address, countdown, noWarning);
+  const code = el('div', { class: 'ph-scan', hidden: true },
+    qr,
+    el('div', {}, encrypted, address, countdown, noWarning));
   const connectionText = el('div', { role: 'status' });
-  const exposed = el('p', { class: 'error', role: 'alert' });
+  const exposedText = el('span', {});
+  const exposed = note('warn', exposedText);
+  exposed.setAttribute('role', 'alert');
+  exposed.hidden = true;
   const message = el('p', { class: 'error', role: 'alert' });
   const actions = el('div', { class: 'row' });
   const connectionError = el('p', { class: 'error', role: 'alert' });
@@ -408,18 +413,18 @@ export function mount(root, { api, config, save, whenSaved }) {
     },
     onConnect: newCode,
   });
-  const connection = el('div', { class: 'connection field fill' },
-    el('label', {}, 'Connection'),
+  const notes = [
+    'The first time, macOS asks whether to accept incoming connections. Choose Allow.',
+    'Use this only on a Wi-Fi network you trust. Commands are sent unencrypted.',
+  ].map((text) => el('p', { class: 'dim', hidden: true }, text));
+  const connection = card('Connection', { class: 'connection' },
     connectionText,
     exposed,
     message,
     actions,
     own.node,
-    connectionError);
-  const notes = [
-    'The first time, macOS asks whether to accept incoming connections. Choose Allow.',
-    'Use this only on a Wi-Fi network you trust. Commands are sent unencrypted.',
-  ].map((text) => el('p', { class: 'dim', hidden: true }, text));
+    connectionError,
+    notes);
   const connected = el('p', {});
   const paired = el('div', { role: 'status', hidden: true },
     connected,
@@ -440,22 +445,14 @@ export function mount(root, { api, config, save, whenSaved }) {
   const listError = el('p', { class: 'error', role: 'alert' });
 
   // Pairing and the phones, hidden while the connection is being chosen or set up.
-  const pairing = el('div', { class: 'stack fill' },
-    gets,
-    again,
-    code,
-    paired,
-    codeError,
-    list,
-    listError,
-  );
-  const box = el('div', { class: 'phones stack' },
-    connection,
-    notes,
-    pairing,
-    notify.node,
-  );
-  root.append(box);
+  const add = card('Add a phone', { class: 'ph-add' }, gets, again, code, paired, codeError);
+  const phones = card('Paired phones', { class: 'ph-list' }, list, listError);
+  const page = el('div', { class: 'page' },
+    el('div', { class: 'phones column' },
+      el('div', { class: 'ph-pair' }, connection, add),
+      phones,
+      notify.node));
+  root.append(page);
 
   // The text and the buttons of the connection's state.
   function connectionParts() {
@@ -487,7 +484,8 @@ export function mount(root, { api, config, save, whenSaved }) {
     const theirs = own.shown; // the own-certificate views take this place
     const wifi = !theirs && (view === null || view?.state === 'wifi');
     for (const note of notes) note.hidden = !wifi;
-    pairing.hidden = own.guided;
+    add.hidden = own.guided;
+    phones.hidden = own.guided;
     notify.node.hidden = own.guided;
     encrypted.hidden = !own.on;
     noWarning.hidden = !own.on;
@@ -503,7 +501,8 @@ export function mount(root, { api, config, save, whenSaved }) {
       working: view?.state === 'working',
     });
     if (view === undefined) return;
-    exposed.textContent = view?.exposed ? EXPOSED : '';
+    exposedText.textContent = view?.exposed ? EXPOSED : '';
+    exposed.hidden = !view?.exposed;
     if (theirs) return;
     const [text, buttons] = connectionParts();
     // A rule that is left shows on the Wi-Fi view and not on the plan.
@@ -750,8 +749,8 @@ export function mount(root, { api, config, save, whenSaved }) {
       el('div', { class: 'row' },
         save,
         button('Cancel', closeBox),
-        button('Tick all', tickAll(true, ticks.slice(0, FULL.length)), { class: 'plain' }),
-        button('Untick all', tickAll(false), { class: 'plain' })),
+        button('Tick all', tickAll(true, ticks.slice(0, FULL.length)), { class: 'btn quiet' }),
+        button('Untick all', tickAll(false), { class: 'btn quiet' })),
       error);
     return node;
   }
@@ -794,12 +793,16 @@ export function mount(root, { api, config, save, whenSaved }) {
       editing = { id: device.id, node: rightsBox(device, path) };
       item.insertBefore(editing.node, error);
     });
-    const item = el('li', {},
-      el('div', { class: 'row' },
-        name,
-        el('span', { class: 'dim' }, device.online ? 'Online' : lastSeen(device.lastSeen)),
-        remove),
-      el('div', { class: 'row' }, el('span', { class: 'dim' }, summary(device.may)), change),
+    const state = device.online
+      ? [el('span', { class: 'dot', 'aria-hidden': 'true' }), 'Online']
+      : lastSeen(device.lastSeen);
+    const item = el('li', { class: 'ph-row' },
+      el('span', { class: 'glyph' }, icon('phones')),
+      name,
+      el('span', { class: 'dim ph-state' }, state),
+      el('span', { class: 'dim ph-sum' }, summary(device.may)),
+      change,
+      remove,
       editing?.id === device.id ? editing.node : null,
       error);
     return item;
@@ -830,7 +833,7 @@ export function mount(root, { api, config, save, whenSaved }) {
       clearTimeout(askTimer);
       own.destroy();
       notify.destroy();
-      box.remove();
+      page.remove();
     },
   };
 }

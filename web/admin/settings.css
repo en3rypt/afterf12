@@ -1,17 +1,24 @@
-/* The Settings page. */
+/* The Settings view: cards in two columns, one below 1,200 px. */
 
-.settings.stack {
-  max-width: 640px;
-}
+/* A control that the page scrolls to keeps the line around it in sight. */
+.settings { scroll-padding-block: var(--s4); }
 
-/* This page is higher than a low window: room below its last button. */
-.settings {
-  padding-bottom: var(--s4);
+.set-columns {
+  display: grid;
+  gap: var(--s4);
+  max-width: 1120px;
+  margin: 0 auto;
+  align-items: start;
 }
+@media (min-width: 1200px) {
+  .set-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* .column centres itself, which would shrink it to its text here. */
+.set-columns > .column { max-width: none; margin: 0; }
 
-/* The keyboard's field has many parts: a column. */
-.settings .keys {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-}
+.settings > .error { max-width: 1120px; margin: 0 auto var(--s4); }
+
+/* A card that begins with a setting has that setting's own room above. */
+.settings .card > .body:has(> .opt:first-child) { padding-top: 0; }
+.settings .body > :where(:not(.opt, :first-child)) { margin-top: var(--s2); }
+.settings .body > h3 { margin: var(--s4) 0 var(--s1); font: 500 12px/16px var(--font); color: var(--e-ink-3); }

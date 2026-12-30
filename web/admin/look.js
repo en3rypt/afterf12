@@ -1,9 +1,11 @@
-// The Look page: a preview of the deck beside the styles and the themes.
+// The Look page: a preview of the deck in the frame of a phone, and at its side
+// the styles and the themes.
 // The keys are real ones, dressed by shared/keys.css and extra/look.css.
 
 import { el } from '/s/shared/dom.js';
 import { attachPress } from '/s/shared/press.js';
 import { symbol } from '/s/shared/symbols.js';
+import { note } from './parts.js';
 
 // word, name, dim line
 const STYLES = [
@@ -92,7 +94,7 @@ export function mount(root, { config, save }) {
   }, keys);
 
   const boxes = []; // {box, set, word} of every choice
-  const glass = el('p', { class: 'dim' }, 'Phones that ask for less transparency show solid keys.');
+  const glass = note('', 'Phones that ask for less transparency show solid keys.');
 
   // Dresses the preview and every choice in what is chosen.
   function show() {
@@ -126,18 +128,23 @@ export function mount(root, { config, save }) {
         el('span', { class: 'look-frame' }, input, box),
         el('span', { class: 'dim', id: about }, line));
     });
-    return el('div', { class: 'field', role: 'radiogroup', 'aria-labelledby': `look-${set}` },
-      el('label', { id: `look-${set}` }, title),
-      el('div', { class: 'look-choices' }, radios));
+    return el('div', { class: 'sect' },
+      el('h3', { id: `look-${set}` }, title),
+      el('div', { class: 'look-choices', role: 'radiogroup', 'aria-labelledby': `look-${set}` }, radios));
   }
 
-  const page = el('div', { class: 'look' },
-    preview,
-    el('div', { class: 'look-side' },
-      group('style', 'Style', STYLES),
-      group('theme', 'Theme', THEMES),
-      el('p', { class: 'dim' }, 'Orange means that something needs you, in every look.'),
-      glass));
+  const page = el('div', { class: 'work look' },
+    el('section', { class: 'stage' },
+      el('div', { class: 'canvas' },
+        el('div', { class: 'device' }, preview),
+        el('div', { class: 'look-notes' },
+          note('', 'Orange means that something needs you, in every look.'),
+          glass))),
+    el('aside', { class: 'panel look-side', 'aria-label': 'Look' },
+      el('header', {}, el('h2', {}, 'Style and theme')),
+      el('div', { class: 'scroll' },
+        group('style', 'Style', STYLES),
+        group('theme', 'Theme', THEMES))));
   show();
   root.append(page);
 

@@ -3,6 +3,7 @@
 // shown, added and removed with their requests.
 
 import { el } from '/s/shared/dom.js';
+import { note } from './parts.js';
 
 const WHAT = 'Send a stored prompt from the phone to a Claude session that has finished. '
   + 'Claude then works on it with the permissions that session has, perhaps without asking.';
@@ -34,14 +35,15 @@ export function followPart({ api, policies, reload }) {
 
   const hooksOff = el('p', {}, HOOKS_OFF);
   const tooOld = el('p', {}, TOO_OLD);
-  const policy = el('p', {});
+  const policyText = el('span');
+  const policy = note('warn', policyText);
   const show = el('button', { type: 'button', class: 'btn', onClick: showPlan }, 'Show what will be added');
 
   const path = el('p', { class: 'path' });
   const events = el('p', { class: 'dim' });
   const code = el('pre', { class: 'code fill', tabindex: '0' });
   const turnOn = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: install }, 'Turn on');
-  const planBox = el('div', { class: 'plan fill' },
+  const planBox = el('div', { class: 'plan stack fill' },
     path,
     events,
     code,
@@ -57,9 +59,7 @@ export function followPart({ api, policies, reload }) {
   const turnOff = el('button', { type: 'button', class: 'btn', onClick: uninstall }, 'Turn off');
 
   const node = el('div', { class: 'claude follow stack' },
-    el('div', { class: 'field' },
-      el('label', {}, 'Follow-ups'),
-      el('p', {}, WHAT)),
+    el('p', {}, WHAT),
     hooksOff, tooOld, policy, show, planBox, message, on, error, turnOff);
 
   function fail(text) {
@@ -78,8 +78,8 @@ export function followPart({ api, policies, reload }) {
     hooksOff.hidden = !(status?.found && !installed);
     tooOld.textContent = waits ? TOO_OLD_ON : TOO_OLD;
     tooOld.hidden = !status || known || !hooksOff.hidden;
-    policy.textContent = policies[status?.policy] ?? '';
-    policy.hidden = !(off && policy.textContent);
+    policyText.textContent = policies[status?.policy] ?? '';
+    policy.hidden = !(off && policyText.textContent);
     show.hidden = !off || plan !== null || blocked;
     planBox.hidden = !off || plan === null || blocked;
     if (plan) {

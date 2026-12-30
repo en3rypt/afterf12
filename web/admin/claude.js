@@ -2,6 +2,7 @@
 
 import { el, clear } from '/s/shared/dom.js';
 import { followPart } from './follow.js';
+import { card, note } from './parts.js';
 import { usagePart } from './usage.js';
 
 const OFF = "Claude isn't connected. Sessions are listed, but you can't approve from the phone.";
@@ -41,16 +42,19 @@ export function mount(root, { api, config, save }) {
     dropPlan();
   });
   dir.addEventListener('change', load);
-  const scopes = el('div', { class: 'fill' }, allProjects.row, oneProject.row, dir);
+  const scopes = el('div', { class: 'fill' },
+    el('div', { role: 'radiogroup', 'aria-label': 'Where' }, allProjects.row, oneProject.row),
+    dir);
 
-  const policy = el('p', {});
+  const policyText = el('span');
+  const policy = note('warn', policyText);
   const show = el('button', { type: 'button', class: 'btn', onClick: showPlan }, 'Show what will be added');
 
   const planPath = el('p', { class: 'path' });
   const planEvents = el('p', { class: 'dim' });
   const planCode = el('pre', { class: 'code fill', tabindex: '0' });
   const turnOn = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: install }, 'Turn on');
-  const planBox = el('div', { class: 'plan fill' },
+  const planBox = el('div', { class: 'plan stack fill' },
     planPath,
     planEvents,
     planCode,
@@ -59,13 +63,14 @@ export function mount(root, { api, config, save }) {
       el('button', { type: 'button', class: 'btn', onClick: () => { error.textContent = ''; dropPlan(); } }, 'Cancel'),
       turnOn));
 
-  const message = el('p', { role: 'status' });
+  // The backup's path can be longer than the column.
+  const message = el('p', { class: 'path', role: 'status' });
   const error = el('p', { class: 'error', role: 'alert' });
   const turnOff = el('button', { type: 'button', class: 'btn', onClick: uninstall }, 'Turn off');
 
   const handoff = radio('hold', 'handoff', 'Phone first: the phone has 45 seconds, then the computer asks', setHold);
   const race = radio('hold', 'race', 'Both at once: the first answer counts', setHold);
-  const holds = el('div', {}, handoff.row, race.row);
+  const holds = el('div', { role: 'radiogroup', 'aria-label': 'Who is asked first' }, handoff.row, race.row);
 
   const box = el('div', { class: 'claude stack' });
   // The status line is another matter than the hooks, so it has its own part,
@@ -73,7 +78,10 @@ export function mount(root, { api, config, save }) {
   const policies = { blocked: BLOCKED, managed: MANAGED };
   const usage = usagePart({ api, policies });
   const follow = followPart({ api, policies, reload: () => load() });
-  root.append(box, usage.node, follow.node);
+  root.append(el('div', { class: 'page' }, el('div', { class: 'column' },
+    card('Claude Code', {}, box),
+    card('Usage limits', {}, usage.node),
+    card('Follow-ups', {}, follow.node))));
 
   function render() {
     // While another scope is being asked about, the part's buttons would act on it.
@@ -91,7 +99,7 @@ export function mount(root, { api, config, save }) {
       clear(box).append(sentence, foreign, scopes, policy, show, planBox, message, error, turnOff, holds);
     }
     sentence.textContent = status.installed ? ON : OFF;
-    clear(foreign).append(...status.foreign.map((name) => el('p', {},
+    clear(foreign).append(...status.foreign.map((name) => note('',
       name === 'Logi Options+' ? LOGI : `${name} also answers permission prompts.`)));
     foreign.hidden = status.foreign.length === 0;
 
@@ -100,7 +108,7 @@ export function mount(root, { api, config, save }) {
     dir.hidden = chosen.scope !== 'project';
 
     const blocked = status.policy === 'blocked';
-    policy.textContent = blocked ? BLOCKED : MANAGED;
+    policyText.textContent = blocked ? BLOCKED : MANAGED;
     policy.hidden = !(blocked || (status.policy === 'managed' && !status.installed));
 
     show.hidden = status.installed || plan !== null || blocked;

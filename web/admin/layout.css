@@ -1,74 +1,31 @@
 /* Styles of the layout editor. */
 
-.layout {
-  display: flex;
-  gap: var(--s4);
-  height: 100%;
+/* One panel at the right, as long as there is no room for two: the things to add,
+   or what is chosen. */
+.layout { grid-template-columns: minmax(0, 1fr) 320px; }
+.layout > .stage { grid-area: 1 / 1; }
+.layout > .panel { grid-area: 1 / 2; border-left: 1px solid var(--e-line); }
+.layout:not([data-chosen]) > .l-side, .layout[data-chosen] > .l-shelf { display: none; }
+
+/* With room, what can be added never goes away. */
+@media (min-width: 1370px) {
+  .layout { grid-template-columns: 272px minmax(0, 1fr) 320px; }
+  .layout > .l-shelf { grid-area: 1 / 1; border-right: 1px solid var(--e-line); border-left: 0; }
+  .layout > .stage { grid-area: 1 / 2; }
+  .layout > .l-side { grid-area: 1 / 3; }
+  .layout:not([data-chosen]) > .l-side, .layout[data-chosen] > .l-shelf { display: flex; }
 }
 
-.layout .l-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s3);
-  min-width: 0;
-  overflow: auto;
-}
+.l-pick { display: flex; position: relative; }
+.l-profile { width: auto; max-width: 200px; }
 
-.layout :is(.l-bar, .l-tabs) {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s2);
-}
+/* A tab that is scrolled into view stays clear of the fade at the end of the tabs. */
+.l-tabs { scroll-padding-right: 24px; }
+.l-tab:focus-visible { outline-offset: -2px; }
 
-.layout .l-bar {
-  flex: none;
-}
-
-.layout .l-pick {
-  display: flex;
-  position: relative;
-}
-
-.layout .l-profile {
-  max-width: 200px;
-}
-
-.layout .l-tab {
-  display: block;
-  position: relative;
-  max-width: 160px;
-  overflow: hidden;
-  line-height: 32px;
-  text-overflow: ellipsis;
-}
-
-/* g: the page tabs stay on one row */
-.layout .l-bar { max-width: 100%; }
-.layout .l-bar:has(.l-tabs) { flex-wrap: nowrap; }
-.layout .l-tabs {
-  flex-wrap: nowrap; justify-content: safe center;
-  min-width: 0; overflow-x: auto; scrollbar-width: thin;
-  gap: 6px;
-}
-.layout .l-tab { flex: none; max-width: 120px; }
-.layout .l-tab { padding: 0 var(--s2); }
-
-/* The lamp of the current page and of the chosen symbol, and the red one of a
-   refused field. z-index keeps it above the outline of a selected key. */
-.layout :is(.l-tab, .l-symbols button)[data-on]::before,
-.layout :is(.l-tab, .l-pick)[data-bad]::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  right: 8px;
-  left: 8px;
-  height: var(--lamp);
-  background: var(--e-ink);
-}
+/* The red lamps of a refused field */
+.l-tabs .l-tab[data-bad] { box-shadow: inset 0 -2px 0 var(--e-bad); }
+.l-pick[data-bad] { border-radius: var(--e-r); box-shadow: 0 2px 0 var(--e-bad); }
 .layout .deck .cell[data-bad]::before {
   content: "";
   position: absolute;
@@ -77,25 +34,25 @@
   right: 8px;
   left: 8px;
   height: var(--lamp);
-  background: var(--text);
+  background: var(--e-pick-bad);
 }
 
-.layout .l-main :is(.l-tab, .l-pick)[data-bad]::before {
-  background: var(--e-bad);
-}
-.layout .l-main .deck .cell[data-bad]::before {
-  background: var(--bad);
-}
+/* What can be added */
+.l-search { flex: none; padding-bottom: var(--s3); }
+.l-item { cursor: grab; }
+.l-item .glyph img { width: 20px; height: 20px; pointer-events: none; }
+.l-item .glyph:has(img) { background: none; }
+.l-item > * { pointer-events: none; }
+.l-shelf .group:last-child { padding-bottom: var(--s3); }
+.layout .group > .error { padding: 0 var(--s2) var(--s2); }
 
-/* The page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart. Rows get lower in a
-   low window, down to 62 px. */
-.layout .l-board {
-  container-type: size;
-  flex: 1 1 0;
-  width: 370px;
-  min-height: 402px;
-  max-height: 582px;
-}
+/* The phone with the page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart. Rows get
+   lower in a low window, down to 62 px. */
+.layout .canvas { gap: var(--s2); overflow: auto; padding: var(--s3); justify-content: safe center; }
+.layout .canvas > * { flex: none; }
+.layout .device { display: flex; flex: 1 1 0; min-height: 444px; max-height: 624px; }
+.layout .device .screen { display: flex; width: auto; height: auto; padding: 12px; }
+.layout .l-board { container-type: size; width: 370px; }
 .layout .l-grid {
   display: grid;
   grid-template-columns: repeat(4, 88px);
@@ -103,7 +60,7 @@
   gap: 6px;
 }
 /* A page that has no keys of its own */
-.layout .empty { padding: var(--s4) 0; color: var(--e-ink-2); }
+.layout .deck .empty { display: grid; height: 100%; place-content: center; text-align: center; color: var(--dim); }
 /* display: the line keeps its space while it is empty, unlike other .error lines */
 .layout .l-say { display: block; flex: none; min-height: 22px; }
 
@@ -157,10 +114,9 @@
   line-height: 28px;
 }
 
-/* The selected key */
-.layout .deck .cell[data-selected] {
-  box-shadow: 0 0 0 2px var(--e-pick);
-}
+/* The chosen key, and where the keyboard is: a second line around it. */
+.layout .deck .cell[data-selected] { box-shadow: 0 0 0 2px var(--e-pick), 0 0 0 5px var(--e-pick-soft); }
+.layout .deck .cell:focus-visible { outline-offset: 3px; }
 
 /* While something is dragged or resized, only the frame is outlined. */
 .layout[data-dragging] .deck .cell {
@@ -211,93 +167,64 @@
 .layout .deck .cell[data-w="2"][data-h="2"] b { font-size: 32px; line-height: 44px; }
 .layout .deck .cell[data-w="2"][data-h="2"] .label { font: var(--t-button); -webkit-line-clamp: 2; }
 
-/* Panel */
-.layout .panel {
+/* A switched-off key is pale, as the unavailable surface of the phone. */
+.layout .deck .cell[data-off] { background: var(--well); color: var(--faint); }
+.layout .deck .cell[data-off] img { opacity: 0.35; filter: grayscale(1); }
+
+/* The line under the grid */
+.layout .l-off {
   display: flex;
   flex: none;
-  flex-direction: column;
-  gap: var(--s4);
-  width: 320px;
-  overflow: auto;
-  padding-left: var(--s4);
-  border-left: 1px solid var(--e-line);
-}
-
-.layout .panel > * {
-  flex: none;
-}
-
-.layout .panel > .btn {
-  align-self: flex-start;
-}
-
-.layout .panel textarea {
-  resize: vertical;
-}
-
-.layout .panel h2 {
-  padding: 0 var(--s2) var(--s1);
-  color: var(--e-ink-2);
-  font: var(--e-t-l);
-}
-
-.layout .l-item {
-  display: block;
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--s2);
-  overflow: hidden;
-  cursor: grab;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Apps: the icon before the name */
-.layout .l-item[data-app] {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s2);
+  justify-content: center;
+  gap: var(--s3);
 }
 
-.layout .l-item img {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  pointer-events: none;
-}
+/* The keyboard scrolls a control to the edge of its box, and its line needs room
+   there. */
+.layout :is(.l-side, .l-off) :is(button, input, select, textarea, pre) { scroll-margin-block: var(--s1); }
 
-.layout .l-item span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
+/* The panel of what is chosen: the four sizes, each with a picture of it */
+.layout .sizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: var(--s2); }
+.layout .sizes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 56px;
+  padding-bottom: 6px;
+  border-radius: var(--e-r);
+  font: var(--e-t-tag);
+  color: var(--e-ink-3);
+  box-shadow: inset 0 0 0 1px var(--e-line);
 }
+.layout .sizes i { display: block; width: 12px; height: 12px; border-radius: 3px; background: var(--e-ink-3); }
+.layout .sizes i[data-w="2"] { width: 26px; }
+.layout .sizes i[data-h="2"] { height: 26px; }
+.layout .sizes button[aria-pressed="true"] { color: var(--e-ink); background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.layout .sizes button[aria-pressed="true"] i { background: var(--e-lit); }
 
 .layout .l-symbols {
   display: grid;
   grid-template-columns: repeat(auto-fill, 32px);
   gap: var(--s1);
 }
-
-.layout .l-symbols button {
-  display: grid;
-  position: relative;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: var(--e-r);
-  background: var(--e-raise);
-}
+.layout .l-symbols button { display: grid; width: 32px; height: 32px; place-items: center; border-radius: var(--e-r); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-edge); }
+.layout .l-symbols button[data-on] { background: var(--e-press); box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
 
 /* A shortcut's key: one character, or a name from the list */
 .layout .l-key { display: flex; gap: var(--s2); }
 .layout .l-key input { flex: none; width: 48px; text-align: center; }
 .layout .l-key select { flex: 1; }
 
+/* The padding leaves room for the line around a tick, which the list would cut. */
 .layout .l-apps {
   max-height: 320px;
   overflow: auto;
+  margin-inline: calc(-1 * var(--s1));
+  padding-inline: var(--s1);
 }
 
 .layout .l-apps span {
@@ -341,32 +268,4 @@
 .layout .l-preview.deck .key[data-w="2"] { width: 165px; }
 .layout .l-preview.deck .key[data-h="2"] { height: 190px; }
 
-.layout .l-test pre {
-  max-height: 240px;
-  margin: 0;
-  overflow: auto;
-  padding: var(--s3);
-  border-radius: var(--e-r);
-  background: var(--e-field);
-  font: var(--e-t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* A switched-off key is pale, as the unavailable surface of the phone. */
-.layout .deck .cell[data-off] { background: var(--well); color: var(--faint); }
-.layout .deck .cell[data-off] img { opacity: 0.35; filter: grayscale(1); }
-
-/* The line under the grid */
-.layout .l-off {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s3);
-}
-
-/* The panel's h3: the kinds in the list "Switched off" */
-.layout .panel h3 { padding: 0 var(--s2) var(--s1); font: var(--e-t-l); }
-
+.layout .l-test pre { max-height: 240px; }

@@ -40,8 +40,8 @@ export function scriptTest({ api, key, look }) {
   const refused = el('p', { class: 'error', role: 'alert' });
   const slow = el('p', { class: 'dim', role: 'status', hidden: true });
   const preview = el('div', { class: 'l-preview deck wall', inert: true, hidden: true });
-  const out = el('pre', { tabindex: '0' });
-  const err = el('pre', { class: 'error', tabindex: '0' });
+  const out = el('pre', { class: 'code wrap', tabindex: '0' });
+  const err = el('pre', { class: 'code wrap error', tabindex: '0' });
   const why = el('p', { class: 'error' }); // "Exit code 1", "Timed out"
   const output = el('div', { class: 'field', 'aria-live': 'polite', hidden: true },
     el('label', {}, 'Output'), out, err, why);

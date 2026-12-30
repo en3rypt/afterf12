@@ -2,6 +2,7 @@
 // status line.
 
 import { el } from '/s/shared/dom.js';
+import { note } from './parts.js';
 import { ago } from './settings.js';
 
 const POLL = 5000; // ms between two questions while the page is open
@@ -40,9 +41,10 @@ export function usagePart({ api, policies }) {
   let timer = 0;
   let unread = false; // the error shown is why the last asking failed
 
-  const code = () => el('pre', { class: 'code', tabindex: '0' });
+  const code = () => el('pre', { class: 'code wrap', tabindex: '0' });
 
-  const policy = el('p', {});
+  const policyText = el('span');
+  const policy = note('warn', policyText);
   const noLine = el('p', {}, NO_LINE);
   const show = el('button', { type: 'button', class: 'btn', onClick: showPlan }, 'Show the change');
 
@@ -51,7 +53,7 @@ export function usagePart({ api, policies }) {
   const none = el('p', {}, 'None');
   const after = code();
   const turnOn = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: install }, 'Turn on');
-  const planBox = el('div', { class: 'plan fill' },
+  const planBox = el('div', { class: 'plan stack fill' },
     path,
     el('div', { class: 'field fill' }, el('label', {}, 'Now'), before, none),
     el('div', { class: 'field fill' }, el('label', {}, 'After'), after),
@@ -68,7 +70,6 @@ export function usagePart({ api, policies }) {
 
   const node = el('div', { class: 'claude usage stack' },
     el('div', { class: 'field' },
-      el('label', {}, 'Usage limits'),
       el('p', {}, tells(document.documentElement.dataset.name)),
       el('p', { class: 'dim' }, PLANS)),
     policy, noLine, show, planBox, message, state, error, turnOff);
@@ -81,7 +82,7 @@ export function usagePart({ api, policies }) {
   function render() {
     const wrap = status?.wrap;
     const blocked = status?.policy === 'blocked';
-    policy.textContent = policies[status?.policy] ?? '';
+    policyText.textContent = policies[status?.policy] ?? '';
     policy.hidden = !(blocked || (status?.policy === 'managed' && wrap !== 'on'));
 
     // It says what turning on does, so it goes where that can't be done.

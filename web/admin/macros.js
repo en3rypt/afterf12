@@ -4,6 +4,8 @@
 import { el, clamp, newId } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
 import { STARTERS } from './starters.js';
+import { icon } from './icons.js';
+import { iconButton } from './parts.js';
 import { offBlock, wantOff } from './templates.js';
 
 const MAX_MACROS = 64;
@@ -26,6 +28,22 @@ const TYPES = {
   'shortcut.run': ['Run shortcut', 'name'],
   system: ['System', 'op'],
   'claude.new': ['New Claude session', 'prompt'],
+};
+
+// step type: the picture on its row
+const PICTURES = {
+  'app.open': 'app',
+  'path.open': 'file',
+  'url.open': 'globe',
+  shell: 'agents',
+  'wait.port': 'port',
+  'wait.http': 'globe',
+  'wait.app': 'app',
+  delay: 'pause',
+  'clipboard.set': 'copy',
+  'shortcut.run': 'play',
+  system: 'settings',
+  'claude.new': 'agents',
 };
 
 const SYSTEM = {
@@ -147,9 +165,34 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const fresh = new Set(); // numbers of items added since the page was opened
   let sent; // the items of the last save, in its order
 
-  const side = el('aside', { class: 'm-side' });
-  const editor = el('div', { class: 'm-editor' });
-  const box = el('div', { class: 'macros' }, side, editor);
+  // The three parts are built once; render() fills them.
+  const macroList = el('ul', { class: 'm-list' });
+  const macroScroll = el('div', { class: 'scroll' }, macroList);
+  const fullLine = el('p', { class: 'error', role: 'alert' });
+  const asks = el('div', { class: 'sect', hidden: true });
+  const macroFoot = el('div', { class: 'foot' });
+  const tabs = el('div', { class: 'seg wide', role: 'group' });
+  const sharedScroll = el('div', { class: 'scroll' });
+  const sharedFoot = el('div', { class: 'foot' });
+  // The two panels at the sides are one element to search in, and none to lay out.
+  const side = el('div', { class: 'm-side' },
+    el('aside', { class: 'panel m-macros', 'aria-label': 'Macros' },
+      el('header', {}, el('h2', {}, 'Macros')), macroScroll, fullLine, asks, macroFoot),
+    el('aside', { class: 'panel m-shared', 'aria-label': 'Projects, prompts and reasons' },
+      el('header', {}, tabs), sharedScroll, sharedFoot));
+  const bar = el('div', { class: 'bar' });
+  const flow = el('div', { class: 'm-flow' });
+  const flowScroll = el('div', { class: 'm-scroll' }, flow);
+  const editor = el('section', { class: 'm-editor' }, bar, flowScroll);
+  const box = el('div', { class: 'work macros' }, side, editor);
+  const undo = iconButton('undo', 'Undo', () => travel(past, future), { 'data-focus': 'undo' });
+  const redo = iconButton('redo', 'Redo', () => travel(future, past), { 'data-focus': 'redo' });
+
+  // Not disabled, so that the focus stays on them.
+  function paintUndo() {
+    undo.setAttribute('aria-disabled', String(!past.length));
+    redo.setAttribute('aria-disabled', String(!future.length));
+  }
 
   // --- The configuration ---
 
@@ -218,6 +261,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     refused = null;
     full = '';
     publish();
+    paintUndo();
   }
 
   function travel(from, to) {
@@ -236,6 +280,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     full = '';
     publish();
     render();
+    paintUndo();
   }
 
   // --- Refused saves ---
@@ -375,7 +420,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     typing = null;
     refused = null;
     render();
-    editor.scrollTop = 0;
+    flowScroll.scrollTop = 0;
   }
 
   function addMacro() {
@@ -607,17 +652,18 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // What stands below the list of the current tab.
   function tabButtons() {
     if (tab === 'projects') {
-      return el('div', {}, button('new-project', 'New project',
-        () => addItem('projects', { id: newId('pj'), name: 'New project', path: '' })));
+      return [button('new-project', 'New project',
+        () => addItem('projects', { id: newId('pj'), name: 'New project', path: '' }))];
     }
     if (tab === 'prompts') {
-      return el('div', {}, button('new-prompt', 'New prompt',
-        () => addItem('prompts', { id: newId('pr'), name: 'New prompt', text: '' })));
+      return [button('new-prompt', 'New prompt',
+        () => addItem('prompts', { id: newId('pr'), name: 'New prompt', text: '' }))];
     }
-    return el('div', { class: 'm-new' },
-      config.reasons.length === 0 && button('examples', 'Add examples', addExamples),
+    return [
+      ...(config.reasons.length === 0 ? [button('examples', 'Add examples', addExamples)] : []),
       button('new-reason', 'New reason', () => addItem('reasons', { id: newId('rs'), text: '' }, 'text'),
-        { disabled: config.reasons.length >= MAX_REASONS }));
+        { disabled: config.reasons.length >= MAX_REASONS }),
+    ];
   }
 
   function renderSide() {
@@ -626,35 +672,35 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       tab = id;
       refused = null;
       render();
-    }, { 'data-on': tab === id, 'aria-pressed': String(tab === id) });
+    }, { class: null, 'aria-pressed': String(tab === id) });
     // A starter is listed if it leaves something here; the others only make a key.
     const starters = STARTERS.filter((s) => {
       const made = s.build({ apps: [], newId });
       return made.macro || made.prompt;
     });
-    side.replaceChildren(
-      el('ul', { class: 'm-list' }, config.macros.map((m) => el('li', {}, el('button', {
-        type: 'button',
-        'data-focus': `macro-${m.id}`,
-        'data-id': m.id,
-        'data-on': m === shown,
-        'aria-current': m === shown ? 'true' : null,
-        onClick: () => pick(m.id),
-      }, m.name)))),
-      el('div', { class: 'm-new' },
-        button('new-macro', 'New macro', addMacro, { disabled: config.macros.length >= MAX_MACROS }),
-        menu('starters', 'New from starter', starters.map((s) => [s.name, () => useStarter(s), s.note]),
-          { disabled: apps === null })),
-      el('p', { class: 'error', role: 'alert' }, full),
-      ...(asking ? [projectForm()] : []),
-      el('div', { class: 'm-tabs' }, tabButton('projects', 'Projects'), tabButton('prompts', 'Prompts'),
-        tabButton('reasons', 'Reasons')),
+    macroList.replaceChildren(...config.macros.map((m) => el('li', {}, el('button', {
+      type: 'button',
+      class: 'item',
+      'data-focus': `macro-${m.id}`,
+      'data-id': m.id,
+      'aria-current': m === shown ? 'true' : null,
+      onClick: () => pick(m.id),
+    }, el('span', {}, m.name), m.off && el('span', { class: 'tag' }, 'off')))));
+    macroFoot.replaceChildren(
+      button('new-macro', 'New macro', addMacro, { disabled: config.macros.length >= MAX_MACROS }),
+      menu('starters', 'New from starter', starters.map((s) => [s.name, () => useStarter(s), s.note]),
+        { disabled: apps === null }));
+    if (fullLine.textContent !== full) fullLine.textContent = full;
+    asks.hidden = !asking;
+    asks.replaceChildren(...(asking ? [projectForm()] : []));
+    tabs.replaceChildren(tabButton('projects', 'Projects'), tabButton('prompts', 'Prompts'),
+      tabButton('reasons', 'Reasons'));
+    sharedScroll.replaceChildren(
       ...(tab === 'reasons' ? [el('p', { class: 'dim' }, OFFERED)] : []),
       el('ul', { class: 'list m-items' },
         config[tab].map({ projects: projectItem, prompts: promptItem, reasons: reasonItem }[tab])),
-      ...(tab === 'reasons' ? [el('p', { class: 'error', role: 'alert', 'data-mark': 'list:*' })] : []),
-      tabButtons(),
-    );
+      ...(tab === 'reasons' ? [el('p', { class: 'error', role: 'alert', 'data-mark': 'list:*' })] : []));
+    sharedFoot.replaceChildren(...tabButtons());
   }
 
   // --- Steps ---
@@ -671,7 +717,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function showSummary(step) {
     const node = editor.querySelector(`.m-step[data-uid="${uid(step)}"] .m-summary`);
-    if (node) node.textContent = summary(step);
+    if (!node) return;
+    node.textContent = summary(step);
+    node.title = node.textContent; // the row cuts a long one
   }
 
   function newStep(macro, type) {
@@ -806,15 +854,18 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       if (!open.delete(id)) open.add(id);
       render();
     };
-    const num = el('span', { class: 'm-num', draggable: 'true', onClick: toggle }, String(index + 1));
+    const num = el('span', { class: 'm-num', draggable: 'true', onClick: toggle }, icon('grip'), String(index + 1));
+    const picture = el('span', { class: 'glyph' }, PICTURES[step.type] && icon(PICTURES[step.type]));
+    const text = summary(step);
     const head = el('button', {
       type: 'button',
       class: 'm-head',
       'aria-expanded': String(open.has(id)),
       'data-focus': `step-${id}`,
       onClick: toggle,
-    }, el('span', { class: 'm-type' }, TYPES[step.type]?.[0] ?? step.type), el('span', { class: 'm-summary' }, summary(step)));
-    const row = el('div', { class: 'm-row' }, num, head);
+    }, el('span', { class: 'm-type' }, TYPES[step.type]?.[0] ?? step.type),
+    el('span', { class: 'm-summary', title: text || null }, text));
+    const row = el('div', { class: 'm-row' }, num, picture, head, el('span', { class: 'm-lamp' }));
     const item = el('li', { class: 'm-step', 'data-uid': id },
       row,
       open.has(id) && el('div', { class: 'm-body' }, stepFields(step), moreFields(step), errorFor(step, '*')));
@@ -873,8 +924,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const held = 'held' in nodes.dataset && !test?.pending && document.activeElement === document.body;
     if (hadFocus || held) (stop.hidden ? start : stop).focus({ preventScroll: true });
     if (!test?.pending) delete nodes.dataset.held;
-    nodes.querySelector('.m-result').textContent = test?.message ?? '';
-    const output = nodes.querySelector('.m-output');
+    editor.querySelector('.m-result').textContent = test?.message ?? '';
+    const output = editor.querySelector('.m-output');
     const tail = (test?.tail ?? []).join('\n');
     output.hidden = !tail;
     if (output.textContent !== tail) {
@@ -883,8 +934,16 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
     for (const item of editor.querySelectorAll('.m-step')) {
       const lamp = lampOf(test, Number(item.dataset.uid));
-      if (lamp) item.dataset.lamp = lamp;
-      else delete item.dataset.lamp;
+      if (lamp === (item.dataset.lamp ?? '')) continue; // a word is written only when it changes
+      const node = item.querySelector('.m-lamp');
+      if (lamp) {
+        item.dataset.lamp = lamp;
+        node.replaceChildren(lamp === 'busy' ? el('i', { class: 'dot' }) : icon(lamp === 'ok' ? 'check' : 'warn'),
+          { ok: 'Passed', bad: 'Failed', busy: 'Running' }[lamp]);
+      } else {
+        delete item.dataset.lamp;
+        node.replaceChildren();
+      }
     }
   }
 
@@ -962,32 +1021,32 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function iconValue(macro) {
-    const { icon } = macro;
-    if (icon.type === 'app') {
-      return choice(macro, 'icon.value', 'App', icon.value, (apps ?? []).map((a) => [a.id, a.name]),
+    const { icon: own } = macro;
+    if (own.type === 'app') {
+      return choice(macro, 'icon.value', 'App', own.value, (apps ?? []).map((a) => [a.id, a.name]),
         (value) => { macro.icon = { type: 'app', value }; });
     }
-    if (icon.type === 'symbol') {
+    if (own.type === 'symbol') {
       const grid = el('div', { class: 'm-symbols' }, Object.keys(SYMBOLS).map((name) => el('button', {
         type: 'button',
         'aria-label': name,
-        'aria-pressed': String(icon.value === name),
-        'data-on': icon.value === name,
+        'aria-pressed': String(own.value === name),
+        'data-on': own.value === name,
         'data-focus': `symbol-${name}`,
         onClick: () => {
-          if (icon.value === name) return;
+          if (own.value === name) return;
           change(() => { macro.icon = { type: 'symbol', value: name }; });
           render();
         },
       }, symbol(name, 24))));
       return el('div', { class: 'field' }, el('label', {}, 'Symbol'), grid);
     }
-    if (icon.type === 'text') {
+    if (own.type === 'text') {
       const input = line();
       input.addEventListener('input', () => {
         if (Array.from(input.value).length > 3) input.value = short(input.value, 3);
       });
-      return typed(macro, 'icon.value', 'Text', input, icon.value,
+      return typed(macro, 'icon.value', 'Text', input, own.value,
         (value) => { macro.icon = { type: 'text', value }; });
     }
     return null;
@@ -996,51 +1055,58 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function renderEditor() {
     const macro = current();
     if (!macro) {
-      editor.replaceChildren();
+      bar.replaceChildren(el('div', { class: 'end m-test' }, undo, redo));
+      flow.replaceChildren(el('div', { class: 'e-empty' }, el('b', {}, 'No macros yet'),
+        el('p', {}, 'A macro runs several steps from one key.')));
       return;
     }
     const name = typed(macro, 'name', 'Name', line({ maxlength: 40 }), macro.name,
       (value) => { macro.name = value; },
-      () => { side.querySelector(`[data-id="${CSS.escape(macro.id)}"]`).textContent = macro.name; });
+      () => {
+        side.querySelector(`[data-id="${CSS.escape(macro.id)}"] > span`).textContent = macro.name;
+        bar.querySelector('h2').textContent = macro.name;
+      });
     const project = choice(macro, 'project', 'Project', macro.project ?? '',
       [['', 'None'], ...listed().map((p) => [p.id, p.name])],
       (value) => set(macro, 'project', value));
-    const icon = choice(macro, 'icon', 'Icon', macro.icon.type,
+    const picture = choice(macro, 'icon', 'Icon', macro.icon.type,
       [['auto', 'Automatic'], ['app', 'App'], ['symbol', 'Symbol'], ['text', 'Text']],
       (type) => { macro.icon = newIcon(type, macro); });
-    const value = iconValue(macro);
-    const add = menu('add-step', 'Add step',
+    const add = menu('add-step', [icon('plus'), 'Add step'],
       Object.entries(TYPES).map(([type, [text]]) => [text, () => addStep(macro, type)]),
-      { disabled: macro.steps.length >= MAX_STEPS });
+      { class: 'btn m-plus', disabled: macro.steps.length >= MAX_STEPS });
 
-    const off = switchedOff(macro);
-    editor.replaceChildren(
-      ...(off ? [off] : []),
-      el('div', { class: 'm-head-fields' }, name, project, icon),
-      ...(value ? [value] : []),
+    const sep = () => el('div', { class: 'sep' });
+    bar.replaceChildren(
+      el('h2', {}, macro.name),
+      el('div', { class: 'end m-test' },
+        undo, redo, sep(),
+        button('delete-macro', 'Delete macro', () => remove('macros', macro),
+          { class: 'btn quiet', 'data-danger': true }),
+        sep(),
+        button('test', 'Test', () => runTest(macro.id), { class: 'btn m-start' }),
+        button('stop', 'Stop', () => stopTest(macro.id), { class: 'btn m-stop', hidden: true })));
+    flow.replaceChildren(...[
+      switchedOff(macro),
+      refusal(macro),
+      errorFor(macro, '*'),
+      el('div', { class: 'card' }, el('div', { class: 'body' },
+        el('div', { class: 'm-head-fields' }, name, project, picture), iconValue(macro))),
       el('ol', { class: 'm-steps' }, macro.steps.map((step, i) => stepRow(macro, step, i))),
       errorFor(macro, 'steps'),
       add,
-      el('div', { class: 'm-test' },
-        el('div', {},
-          button('test', 'Test', () => runTest(macro.id), { class: 'btn m-start' }),
-          button('stop', 'Stop', () => stopTest(macro.id), { class: 'btn m-stop', hidden: true })),
-        el('p', { class: 'error m-result', role: 'alert' }),
-        el('pre', { class: 'm-output', tabindex: '0', hidden: true })),
-      el('div', { class: 'm-delete' },
-        button('delete-macro', 'Delete macro', () => remove('macros', macro), { 'data-danger': true }),
-        refusal(macro),
-        errorFor(macro, '*')),
+      el('p', { class: 'error m-result', role: 'alert' }),
+      el('pre', { class: 'code wrap m-output', tabindex: '0', hidden: true }),
       el('p', { class: 'error', role: 'alert' }, appsError),
-    );
+    ].filter(Boolean));
     paint();
   }
 
-  // Rebuilds the right side, for a name that it shows too.
+  // Rebuilds the middle, for a name that it shows too.
   function rebuildEditor() {
-    const { scrollTop } = editor;
+    const { scrollTop } = flowScroll;
     renderEditor();
-    editor.scrollTop = scrollTop;
+    flowScroll.scrollTop = scrollTop;
   }
 
   // Rebuilds the page and puts the focus, the caret and the scroll back.
@@ -1050,10 +1116,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const focused = active?.dataset.focus;
     const caret = active?.matches('textarea, input[type="text"]')
       ? [active.selectionStart, active.selectionEnd] : null;
-    const scroll = [side.scrollTop, editor.scrollTop];
+    const scrolls = [macroScroll, sharedScroll, flowScroll];
+    const places = scrolls.map((node) => node.scrollTop);
     renderSide();
     renderEditor();
-    [side.scrollTop, editor.scrollTop] = scroll;
+    scrolls.forEach((node, i) => { node.scrollTop = places[i]; });
     const node = focused && box.querySelector(`[data-focus="${CSS.escape(focused)}"]`);
     if (node) {
       node.focus({ preventScroll: true });
@@ -1105,6 +1172,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   root.append(box);
   repaint = paint;
+  paintUndo();
   render();
 
   api.get('/admin/apps').then((list) => {
@@ -1126,6 +1194,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       typing = null;
       invalid = null;
       refused = null;
+      paintUndo();
       render();
     },
     destroy() {

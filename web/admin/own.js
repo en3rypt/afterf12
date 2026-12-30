@@ -293,7 +293,7 @@ export function createOwn({
         return [[
           el('p', {}, CLOSED),
           el('p', {}, COMPARE),
-          el('p', { class: 'fingerprint' }, inLines(view.fingerprint)),
+          el('p', { class: 'fingerprint code' }, inLines(view.fingerprint)),
         ], [
           button('Open it again', () => act('open')),
           button('Numbers differ', differ),
@@ -349,7 +349,7 @@ export function createOwn({
     const intro = el('p', {}, INSTALL);
     const install = el('li', {}, intro);
     const compare = el('p', {});
-    const fingerprint = el('p', { class: 'fingerprint' });
+    const fingerprint = el('p', { class: 'fingerprint code' });
     const status = el('p', { role: 'status' });
     const list = el('ol', {},
       el('li', {}, el('p', {}, SCAN), code, address, left, opened),

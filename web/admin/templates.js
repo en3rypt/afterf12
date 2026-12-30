@@ -3,6 +3,7 @@
 // template holds is only ever shown, as text.
 
 import { el, clear, newId } from '/s/shared/dom.js';
+import { note, sect } from './parts.js';
 import { shortcutText } from './typing.js';
 
 const MAX_BYTES = 256 * 1024; // of a template file
@@ -150,7 +151,7 @@ const STEP_FIELDS = {
 
 const part = (label, ...kids) => el('div', { class: 'off-field' }, el('span', { class: 'dim' }, label), ...kids);
 const wholeText = (value) => el('div', { class: 'off-text' }, String(value));
-const command = (value) => el('pre', { class: 'off-text' }, value);
+const command = (value) => el('pre', { class: 'code wrap off-text' }, value);
 
 // apps is null until it is known which there are. keyName, stepTypes, controls
 // and runs are the editor's own names. turnOn takes what is to be turned on and
@@ -274,9 +275,7 @@ export function offList({ config, apps, keyName, stepTypes, controls, runs, turn
   function section(heading) {
     const listed = entries.get(heading);
     const rows = listed.map(row);
-    const node = el('section', {},
-      el('h3', {}, heading),
-      el('ul', { class: 'list' }, rows));
+    const node = sect(heading, el('ul', { class: 'list' }, rows));
     if (ALL_AT_ONCE.includes(heading) && listed.length > 1) {
       node.append(gate(node, `all:${heading}`, `Turn on all ${listed.length}`, listed.map((e) => e.item),
         () => turnOn(listed.map((e) => e.item), rows[0]), gates));
@@ -285,9 +284,8 @@ export function offList({ config, apps, keyName, stepTypes, controls, runs, turn
   }
 
   return [
-    el('h2', {}, 'Switched off'),
     ['Commands', 'Macros', 'Keyboard shortcuts', 'Typed texts'].some((heading) => entries.get(heading).length > 0)
-      && el('p', {}, RIGHTS),
+      && sect(null, note('warn', RIGHTS)),
     ...HEADINGS.filter((heading) => entries.get(heading).length).map(section),
   ].filter(Boolean);
 }
@@ -324,7 +322,7 @@ export function templatesView({
 
   const pages = el('ul', { class: 'list' });
   const name = input('tpl-name', { type: 'text', maxlength: 40 });
-  const note = input('tpl-note', { rows: 3, maxlength: 300 }, 'textarea');
+  const about = input('tpl-note', { rows: 3, maxlength: 300 }, 'textarea');
   const makeError = el('p', { class: 'error', role: 'alert' });
   const shown = el('div', { class: 'tpl-part' });
   const chooser = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
@@ -333,16 +331,16 @@ export function templatesView({
   const found = el('div', { class: 'tpl-part', 'aria-live': 'polite' });
 
   const node = el('div', { class: 'tpl' },
-    el('section', { class: 'tpl-part' },
-      el('h2', {}, 'Make a template'),
+    el('section', { class: 'sect tpl-part' },
+      el('h3', {}, 'Make a template'),
       el('div', { class: 'field' }, el('label', {}, 'Pages'), pages),
       field('Name', name),
-      field('What it is for', note),
+      field('What it is for', about),
       button('tpl-show', 'Show the file', showFile),
       makeError,
       shown),
-    el('section', { class: 'tpl-part' },
-      el('h2', {}, 'Use a template'),
+    el('section', { class: 'sect tpl-part' },
+      el('h3', {}, 'Use a template'),
       button('tpl-choose', 'Choose a file', () => {
         chooser.value = '';
         chooser.click();
@@ -373,7 +371,7 @@ export function templatesView({
     drawFile();
   }
   name.addEventListener('input', unshow);
-  note.addEventListener('input', unshow);
+  about.addEventListener('input', unshow);
 
   function drawPages() {
     const { id, pages: list } = profile();
@@ -401,7 +399,7 @@ export function templatesView({
         profile: profile().id,
         pages: profile().pages.filter((p) => !unticked.has(p.id)).map((p) => p.id),
         name: name.value,
-        note: note.value,
+        note: about.value,
       };
       const answer = await api.post('/admin/template/export', request);
       // A file of what was changed meanwhile is not shown.
@@ -440,7 +438,7 @@ export function templatesView({
     shown.append(...[
       ...file.leftOut.map((sentence) => el('p', {}, sentence)),
       file.notes.length > 0 && el('ul', {}, file.notes.map((n) => el('li', {}, `Line ${n.line}: ${n.what}`))),
-      el('pre', { class: 'tpl-file', tabindex: '0', 'data-focus': 'tpl-file' }, lines),
+      el('pre', { class: 'code wrap tpl-file', tabindex: '0', 'data-focus': 'tpl-file' }, lines),
       el('p', { class: 'dim' }, DIM),
       el('div', { class: 'row' }, button('tpl-save', 'Save file', saveFile), button('tpl-copy', 'Copy', copy)),
     ].filter(Boolean));

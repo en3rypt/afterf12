@@ -1,62 +1,62 @@
 /* Templates, and the list "Switched off". */
 
-/* Templates: making one and using one */
-.layout .tpl { display: flex; flex-direction: column; gap: var(--s5); }
-.layout .tpl > * + * { padding-top: var(--s4); border-top: 1px solid var(--e-line); }
-.layout .tpl-part { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
-.layout .tpl-part:empty { display: none; }
-.layout .tpl-part > .btn { align-self: flex-start; }
-.layout .tpl .btn[aria-disabled="true"] { background: var(--e-field); color: var(--e-ink-3); cursor: default; }
-.layout .tpl ul { overflow-wrap: anywhere; }
-.layout .tpl-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.layout .tpl .row { flex-wrap: wrap; }
+/* Making one and using one. The two parts are sections; what is built in them
+   later is a column, which takes no room while it is empty. */
+.tpl-part { min-width: 0; }
+.tpl-part:not(.sect) { display: flex; flex-direction: column; gap: var(--s3); }
+.tpl-part:not(.sect) > p { margin: 0; }
+.tpl-part:not(.sect) > .btn { align-self: flex-start; }
+.tpl-part:empty { display: none; }
+.tpl ul { overflow-wrap: anywhere; }
+.tpl-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tpl .row { flex-wrap: wrap; }
+/* The keyboard scrolls a control to the edge of the panel, and its line needs
+   room there. */
+.tpl :is(.btn, input, select, textarea, pre),
+.off-item > .btn,
+.list:has(> .off-item) + .btn { scroll-margin-block: var(--s1); }
 
-/* A file that is shown scrolls in its own box. */
-.layout .tpl-file {
-  max-height: 320px;
-  margin: 0;
-  overflow: auto;
-  padding: var(--s3);
-  border-radius: var(--e-r);
-  background: var(--e-field);
-  font: var(--e-t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.layout .tpl-file { counter-reset: line; }
-.layout .tpl-file span { position: relative; display: block; padding-left: 40px; counter-increment: line; }
-.layout .tpl-file span::before {
+/* A file that is shown scrolls in its own box. A marked line has a "!" beside its
+   colour. */
+.tpl-file { counter-reset: line; }
+.tpl-file span { position: relative; display: block; padding-left: 40px; counter-increment: line; }
+.tpl-file span::before {
   content: counter(line);
   position: absolute;
   left: 0;
   width: 28px;
-  color: var(--e-ink-2);
+  color: var(--e-ink-3);
   text-align: right;
   white-space: nowrap; /* four digits are wider than the box, and would break */
 }
-.layout .tpl-file span[data-note] { color: var(--e-bad-ink); }
+.tpl-file span[data-note] { color: var(--e-warn-ink); }
+/* top: a line ends in its own line break, after which the sign would stand. */
+.tpl-file span[data-note]::after { content: "!"; position: absolute; top: 0; left: 30px; }
 
 /* What is switched off is shown whole: nothing here scrolls by itself. */
-.layout .off-item,
-.layout .off-field,
-.layout .off-steps,
-.layout .off-steps li {
+.off-item,
+.off-field,
+.off-steps,
+.off-steps li {
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.layout .off-item { gap: var(--s2); padding: var(--s3) var(--s2); }
-.layout .off-item > .btn,
-.layout .panel section > .btn { align-self: flex-start; }
-.layout .off-steps { gap: var(--s3); }
-.layout .off-steps li { gap: var(--s1); }
-.layout .off-text {
+.off-item { gap: var(--s2); padding: var(--s3) var(--s2); }
+/* The panel cuts at its edges, so the line of the keyboard lies inside. */
+.off-item:focus-visible { outline-offset: -2px; }
+.off-item > .btn { align-self: flex-start; }
+.off-field > p { margin: 0; }
+.off-steps { gap: var(--s3); }
+.off-steps li { gap: var(--s1); }
+.off-text {
+  max-height: none;
   margin: 0;
+  overflow: visible;
   padding: var(--s2);
   border-radius: var(--e-r);
   background: var(--e-field);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.layout pre.off-text { font: var(--e-t-code); }

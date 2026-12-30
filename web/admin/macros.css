@@ -1,314 +1,119 @@
-/* Styles of the macro editor. */
+/* Styles of the macro editor: the list, the macro, and what macros share. */
 
-.macros {
-  display: flex;
-  gap: var(--s4);
-  height: 100%;
-}
+/* The list above what is shared, and the macro beside them. With room, what is
+   shared stands at the right. */
+.macros { grid-template: minmax(0, 2fr) minmax(0, 3fr) / 304px minmax(0, 1fr); }
+.m-side { display: contents; }
+.m-macros { grid-area: 1 / 1; border-right: 1px solid var(--e-line); }
+.m-shared { grid-area: 2 / 1; border-top: 1px solid var(--e-line); border-right: 1px solid var(--e-line); }
+.m-editor { display: flex; grid-area: 1 / 2 / 3; flex-direction: column; min-width: 0; min-height: 0; }
 
-/* The left column */
-.macros .m-side {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--s3);
-  width: 240px;
-  overflow: auto;
-  padding-right: var(--s3);
-  border-right: 1px solid var(--e-line);
-}
+/* The list of macros, and the form of a starter under it */
+.m-list { padding: var(--s2); }
+.m-macros > .error { padding: 0 var(--s4) var(--s3); }
+/* In a low window the form is taller than what is left for it, so it scrolls. */
+.m-macros > .sect { min-height: 0; overflow: auto; border-top: 1px solid var(--e-line); border-bottom: 0; }
+.m-form { display: flex; flex-direction: column; gap: var(--s3); }
 
-.macros :is(.m-side, .m-editor) > * {
-  flex: none;
-}
-
-.macros .m-list button {
-  display: block;
-  position: relative;
-  width: 100%;
-  height: 32px;
-  overflow: hidden;
-  padding: 0 var(--s3);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.macros .m-list button[data-on]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: var(--lamp);
-  background: var(--e-ink);
-}
-
-.macros .m-new {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--s2);
-}
-
-.macros .m-tabs {
-  display: flex;
-  gap: var(--s1);
-  padding-top: var(--s3);
-  border-top: 1px solid var(--e-line);
-}
-
-/* Three tabs share the width of the column, also next to a scrollbar. */
-.macros .m-tabs button {
-  flex: auto;
-  padding: 0;
-}
-
-/* The lamp of the current tab and of the chosen symbol */
-.macros :is(.m-tabs, .m-symbols) button[data-on] {
-  position: relative;
-}
-
-.macros :is(.m-tabs, .m-symbols) button[data-on]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: var(--s2);
-  left: var(--s2);
-  height: var(--lamp);
-  background: var(--e-ink);
-}
-
-.macros .m-items li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s3) 0;
-}
-
-.macros :is(.m-items, .m-body) textarea {
-  width: 100%;
-  resize: vertical;
-}
+/* Projects, prompts and reasons */
+.m-shared > header > .seg { flex: 1; }
+.m-shared > .scroll { padding: 0 var(--s4); }
+.m-shared > .scroll > p { padding-top: var(--s3); }
+.m-items li { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) 0; }
 
 /* The box of a reason grows with its text, where the browser can do that. */
-.macros .m-items textarea[rows="2"] {
-  min-height: 60px;
-  field-sizing: content;
+.m-items textarea[rows="2"] { min-height: 60px; field-sizing: content; }
+
+/* Lists that open from a button, upward from the foot of a panel */
+.m-add { position: relative; }
+.m-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 5; width: 240px; max-height: 320px; overflow: auto;
+  padding: 4px; border-radius: 10px; background: var(--e-raise);
+  box-shadow: inset 0 0 0 1px var(--e-line-2), 0 16px 40px -16px var(--e-shade-2);
+}
+.foot .m-menu { top: auto; bottom: 36px; }
+/* The list of macros has two fifths of the height, and the view cuts what is above
+   it: no taller than what is between the top line and the button. */
+.m-macros .m-menu { max-height: min(320px, calc(40vh - 73px)); }
+.m-menu button {
+  display: block; width: 100%; height: 32px; overflow: hidden; padding: 0 var(--s2); border-radius: var(--e-r-s);
+  text-align: left; text-overflow: ellipsis; white-space: nowrap;
+}
+.m-menu button:hover { background: var(--e-raise-2); }
+.m-menu button:active { background: var(--e-press); }
+.m-menu button:focus-visible { outline-offset: -2px; }
+
+@media (min-width: 1370px) {
+  .macros { grid-template: minmax(0, 1fr) / 272px minmax(0, 1fr) 344px; }
+  .m-shared { grid-area: 1 / 3; border-top: 0; border-right: 0; border-left: 1px solid var(--e-line); }
+  .m-editor { grid-area: 1 / 2; }
+  .m-macros .m-menu { max-height: 320px; }
 }
 
-.macros .m-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-}
+/* What the keyboard reaches is scrolled to with room for its line. */
+.m-macros > :is(.scroll, .sect), .m-shared > .scroll, .m-scroll, .m-menu { scroll-padding-block: var(--s1); }
 
-/* Lists that open from a button */
-.macros .m-add {
-  position: relative;
-  align-self: flex-start;
-}
+/* The macro */
+.m-editor > .bar > h2 { font: var(--e-t-l); }
+/* A macro that is switched off has no "Test": no line stands before nothing. */
+.m-test > .sep:has(+ .m-start[hidden] + .m-stop[hidden]) { display: none; }
+.m-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--s5); }
+.m-flow { display: flex; flex-direction: column; gap: var(--s4); max-width: 640px; margin: 0 auto; }
+.m-flow:has(> .e-empty) { min-height: 100%; }
+.m-flow > .e-empty { flex: 1; }
 
-.macros .m-menu {
-  position: absolute;
-  top: 36px;
-  left: 0;
-  z-index: 1;
-  width: 200px;
-  padding: var(--s1) 0;
-  border: 1px solid var(--e-line);
-  border-radius: var(--e-r);
-  background: var(--e-raise);
+.m-head-fields { display: grid; grid-template-columns: minmax(0, 1fr) 160px 160px; align-items: start; gap: var(--s3); }
+@media (max-width: 1099.98px) {
+  .m-head-fields { grid-template-columns: minmax(0, 1fr); }
 }
+.m-head-fields + * { margin-top: var(--s3); }
 
-.macros .m-menu button {
-  display: block;
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--s3);
-  text-align: left;
+.m-symbols { display: grid; grid-template-columns: repeat(auto-fill, 32px); gap: var(--s1); }
+.m-symbols button {
+  display: grid; width: 32px; height: 32px; place-items: center; border-radius: var(--e-r);
+  background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-edge);
 }
+.m-symbols button[data-on] { background: var(--e-press); box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
 
-.macros .m-menu button:active {
-  background: var(--e-press);
-}
+/* Steps. An open one is the same box, gone on around its fields. */
+.m-steps { display: flex; flex-direction: column; gap: var(--s2); }
+.m-steps:empty { display: none; }
+.m-step { border-radius: var(--e-r); background: var(--e-panel); box-shadow: inset 0 0 0 1px var(--e-line); }
+.m-row { display: flex; align-items: center; gap: var(--s3); height: 48px; border-radius: var(--e-r); }
+.m-step[data-drop] .m-row { box-shadow: inset 0 0 0 2px var(--e-lit-ink); }
 
-/* The editor */
-.macros .m-editor {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--s4);
-  min-width: 0;
-  overflow: auto;
+.m-num {
+  display: flex; flex: none; align-self: stretch; align-items: center; justify-content: center; gap: var(--s1);
+  width: 44px; color: var(--e-ink-2); cursor: grab; user-select: none;
 }
+.m-num .ic { color: var(--e-ink-3); }
 
-.macros .m-editor > * {
-  width: 100%;
-  max-width: 640px;
+.m-head {
+  display: flex; flex: 1; align-self: stretch; align-items: center; gap: var(--s3); min-width: 0;
+  padding-right: var(--s3); border-radius: var(--e-r); text-align: left;
 }
+.m-type { flex: none; font-weight: 500; }
+.m-summary { overflow: hidden; color: var(--e-ink-2); text-overflow: ellipsis; white-space: nowrap; }
 
-.macros .m-editor > .m-add {
-  width: auto;
-}
+/* What a test run made of a step, as a picture and a word */
+.m-lamp { display: flex; flex: none; align-items: center; gap: 6px; padding-right: var(--s3); font: var(--e-t-s); color: var(--e-ink-2); }
+.m-lamp:empty { display: none; }
+.m-step[data-lamp="ok"] .m-lamp .ic { color: var(--e-ok); }
+.m-step[data-lamp="bad"] .m-lamp .ic { color: var(--e-bad); }
+.m-lamp .dot { --d: var(--e-busy); }
 
-.macros .m-head-fields {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s3);
-}
+.m-body,
+.m-more > .m-fields { display: flex; flex-direction: column; gap: var(--s3); }
+.m-body { padding: var(--s4); }
+.m-more summary { color: var(--e-ink-2); cursor: pointer; }
+.m-more > .m-fields { padding-top: var(--s3); }
+.m-number { width: 160px; }
+.m-script { font: var(--e-t-code); }
+.m-body .hint code { font-family: var(--mono); }
 
-.macros .m-head-fields > * {
-  width: 160px;
+.m-plus {
+  width: 100%; height: 44px; border: 1px dashed var(--e-line-2); border-radius: var(--e-r);
+  background: none; box-shadow: none;
 }
-
-.macros .m-head-fields > :first-child {
-  flex: 1;
-}
-
-.macros .m-symbols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 32px);
-  gap: var(--s1);
-}
-
-.macros .m-symbols button {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: var(--e-r);
-  background: var(--e-raise);
-}
-
-/* Steps */
-.macros .m-steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-}
-
-.macros .m-steps:empty {
-  display: none;
-}
-
-.macros .m-row {
-  display: flex;
-  position: relative;
-  height: 32px;
-  border-radius: var(--e-r);
-  background: var(--e-raise);
-}
-
-/* The lamp of a test run, on the left of its row */
-.macros .m-row::before {
-  content: "";
-  position: absolute;
-  top: var(--s2);
-  bottom: var(--s2);
-  left: 0;
-  width: var(--lamp);
-  transition: background-color var(--d-release);
-}
-
-.macros .m-step[data-lamp="busy"] .m-row::before {
-  background: var(--e-busy);
-}
-
-.macros .m-step[data-lamp="ok"] .m-row::before {
-  background: var(--e-ok);
-}
-
-.macros .m-step[data-lamp="bad"] .m-row::before {
-  background: var(--e-bad);
-}
-
-.macros .m-step[data-drop] .m-row {
-  box-shadow: inset 0 0 0 2px var(--e-lit-ink);
-}
-
-.macros .m-num {
-  display: grid;
-  flex: none;
-  width: 40px;
-  place-items: center;
-  color: var(--e-ink-2);
-  cursor: grab;
-  user-select: none;
-}
-
-.macros .m-head {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--s3);
-  min-width: 0;
-  padding-right: var(--s3);
-  border-radius: var(--e-r);
-  text-align: left;
-}
-
-.macros .m-type {
-  flex: none;
-}
-
-.macros .m-summary {
-  overflow: hidden;
-  color: var(--e-ink-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.macros .m-body,
-.macros .m-more > .m-fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-}
-
-.macros .m-body {
-  padding: var(--s3) 0 var(--s3) 40px;
-}
-
-.macros .m-more summary {
-  color: var(--e-ink-2);
-  cursor: pointer;
-}
-
-.macros .m-more > .m-fields {
-  padding-top: var(--s3);
-}
-
-.macros .m-number {
-  width: 160px;
-}
-
-.macros .m-script {
-  font: var(--e-t-code);
-}
-
-.macros .hint code {
-  font-family: var(--mono);
-}
-
-/* The test run */
-.macros .m-test,
-.macros .m-delete {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--s2);
-}
-
-.macros .m-output {
-  align-self: stretch;
-  max-height: 320px;
-  margin: 0;
-  overflow: auto;
-  padding: var(--s3);
-  border-radius: var(--e-r);
-  background: var(--e-field);
-  font: var(--e-t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
+.m-plus:disabled,
+.m-plus[aria-expanded="true"] { box-shadow: none; }

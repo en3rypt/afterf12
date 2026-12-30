@@ -1,6 +1,7 @@
 // The Codex page: connect Codex to the deck, or disconnect it.
 
 import { el, clear } from '/s/shared/dom.js';
+import { card, note, option, toggle } from './parts.js';
 
 const OFF = "Codex isn't connected.";
 const ON = 'Codex is connected. Its requests appear on your phone while the deck is open.';
@@ -37,18 +38,19 @@ export function mount(root, { api, config, save }) {
 
   const sentence = el('p', { role: 'status' });
   const both = el('p', {}, BOTH);
-  const policy = el('p', {});
+  const policyText = el('span');
+  const policy = note('warn', policyText);
   const show = el('button', { type: 'button', class: 'btn', onClick: showPlan }, 'Show what will be added');
 
   const planPath = el('p', { class: 'path' });
   const planEvents = el('p', { class: 'dim' });
   const planCode = el('pre', { class: 'code fill', tabindex: '0' });
   const turnOn = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: install }, 'Turn on');
-  const planBox = el('div', { class: 'plan fill' },
+  const planBox = el('div', { class: 'plan stack fill' },
     planPath,
     planEvents,
     planCode,
-    el('p', {}, TRUST),
+    note('', TRUST),
     el('div', { class: 'row' },
       el('button', { type: 'button', class: 'btn', onClick: copy }, 'Copy'),
       el('button', { type: 'button', class: 'btn', onClick: () => { fail(''); dropPlan(); } }, 'Cancel'),
@@ -61,19 +63,20 @@ export function mount(root, { api, config, save }) {
 
   const askFirst = radio('Ask the phone first, for 45 seconds', true);
   const showOnly = radio('Only show sessions', false);
-  const choices = el('div', {}, askFirst.row, showOnly.row, el('p', { class: 'dim' }, REVIEW));
+  const choices = el('div', { class: 'choices fill' },
+    el('div', { role: 'radiogroup', 'aria-label': 'What Codex does' }, askFirst.row, showOnly.row),
+    el('p', { class: 'dim' }, REVIEW));
 
-  const limits = el('input', { type: 'checkbox' });
+  const limits = toggle();
   limits.addEventListener('change', () => {
     current.settings.usage.codex = limits.checked;
     save(current);
   });
-  const usage = el('div', {},
-    el('label', { class: 'row' }, limits, el('span', {}, 'Show Codex\'s usage limits')),
-    el('p', { class: 'dim' }, LIMITS));
+  const usage = option('cx-limits', limits, 'Show Codex\'s usage limits', el('p', {}, LIMITS));
+  usage.classList.add('fill');
 
   const box = el('div', { class: 'codex stack' });
-  root.append(box);
+  root.append(el('div', { class: 'page' }, el('div', { class: 'column' }, card('Codex', {}, box))));
 
   function fail(text) {
     unread = false;
@@ -100,7 +103,7 @@ export function mount(root, { api, config, save }) {
     both.hidden = !status.both;
 
     const blocked = status.policy === 'blocked';
-    policy.textContent = blocked ? BLOCKED : MANAGED;
+    policyText.textContent = blocked ? BLOCKED : MANAGED;
     policy.hidden = !(blocked || (status.policy === 'managed' && !status.installed));
 
     show.hidden = status.installed || plan !== null || blocked;
