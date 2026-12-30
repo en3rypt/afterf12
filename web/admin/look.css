@@ -52,7 +52,7 @@
 
 .look .look-frame {
   position: relative;
-  border-radius: var(--radius);
+  border-radius: var(--e-r);
 }
 
 .look .look-box {
@@ -75,17 +75,16 @@
 
 /* The chosen one, in the editor's own text colour. */
 .look .look-frame:has(input:checked) {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--e-bg), 0 0 0 4px var(--e-lit-ink);
 }
 
 /* The usual focus outline, on the box itself, so that it shows in its theme. */
-.look .look-frame input:focus-visible + .look-box {
+.look .look-frame input:focus-visible + .look-box.deck {
   outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 
 .look .look-choice > .dim {
   width: 112px;
-  font: var(--t-small);
+  font: var(--e-t-s);
 }

@@ -206,7 +206,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
   const frame = el('div', { class: 'l-drop', hidden: true }); // where a key would be
   const corner = makeCorner(); // of the selected key
-  const grid = el('div', { class: 'l-grid' }, cells, frame, corner);
+  const grid = el('div', { class: 'l-grid deck' }, cells, frame, corner);
   grid.addEventListener('dragover', onGridDragover);
   grid.addEventListener('dragleave', (e) => {
     if (!grid.contains(e.relatedTarget)) showFrame(null);
@@ -218,7 +218,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const offCounted = el('span', { role: 'status' });
   const offLine = el('div', { class: 'l-off', hidden: true }, offCounted,
     el('button', { type: 'button', class: 'btn', onClick: () => showOff() }, 'Look at them'));
-  const panel = el('aside', { class: 'panel' });
+  const panel = el('aside', { class: 'panel', 'data-scroll': true });
   let gates = []; // each looks whether what is above its "Turn on" has been in view
   const lookAtGates = () => gates.forEach((look) => look());
   panel.addEventListener('scroll', lookAtGates, { passive: true });

@@ -78,7 +78,7 @@ function gate(box, focus, label, items, act, gates) {
       act();
       return;
     }
-    const panel = box.closest('.panel');
+    const panel = box.closest('[data-scroll]');
     // One line of what was seen is shown again.
     const from = box.getBoundingClientRect().top + Math.max(0, state.read - 24);
     panel.scrollTop += from - panel.getBoundingClientRect().top;
@@ -92,7 +92,7 @@ function gate(box, focus, label, items, act, gates) {
       state.width = box.clientWidth; // the lines break elsewhere now
       state.read = 0;
     }
-    const view = box.closest('.panel').getBoundingClientRect();
+    const view = box.closest('[data-scroll]').getBoundingClientRect();
     const { top } = box.getBoundingClientRect();
     const first = Math.max(view.top, 0) - top;
     const last = Math.min(view.bottom, innerHeight) - top;

@@ -1,0 +1,121 @@
+/* The Phones page. */
+
+.phones.stack {
+  max-width: 640px;
+}
+
+/* This page is higher than a low window: room below its last button. */
+.phones {
+  padding-bottom: var(--s4);
+}
+
+/* The connection and the notifications are fields of many parts: a column. */
+.phones .connection,
+.phones .notify {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.phones .connection ul {
+  padding-left: var(--s4);
+  list-style: disc;
+}
+
+.phones .own,
+.phones .own > div:not(.row) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+.phones .own > div:empty {
+  display: none;
+}
+
+.phones .own strong {
+  font-weight: 650;
+}
+
+.phones .connection ol {
+  padding-left: var(--s5);
+  list-style: decimal;
+}
+
+.phones .connection ol > li + li {
+  margin-top: var(--s4);
+}
+
+.phones .own ol > li > * + * {
+  margin-top: var(--s2);
+}
+
+.phones .fingerprint {
+  font: var(--e-t-code);
+  white-space: pre;
+}
+
+.phones code {
+  font: var(--e-t-code);
+  overflow-wrap: anywhere;
+}
+
+.phones img {
+  width: 240px;
+  height: 240px;
+}
+
+.phones img[data-expired] {
+  opacity: 0.35;
+}
+
+.phones .address {
+  overflow-wrap: anywhere;
+}
+
+.phones .list li {
+  padding: var(--s2) 0;
+}
+
+.phones .list input[type="text"] {
+  width: 200px;
+}
+
+.phones .list .row span {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.phones .list .row + .row {
+  margin-top: var(--s2);
+}
+
+/* A phone's state can be long, unlike what stands beside a paired phone. */
+.phones .notify .list .row span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.phones .may {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding-top: var(--s2);
+}
+
+.phones .may label {
+  display: flex;
+  gap: var(--s2);
+}
+
+.phones .may input {
+  margin-top: 3px; /* on the first line of its text */
+}
+
+.phones .plain {
+  height: 32px;
+  padding: 0 var(--s2);
+  color: var(--e-ink-2);
+}

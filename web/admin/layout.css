@@ -59,7 +59,17 @@
 /* The lamp of the current page and of the chosen symbol, and the red one of a
    refused field. z-index keeps it above the outline of a selected key. */
 .layout :is(.l-tab, .l-symbols button)[data-on]::before,
-.layout :is(.l-tab, .l-pick, .cell)[data-bad]::before {
+.layout :is(.l-tab, .l-pick)[data-bad]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 8px;
+  left: 8px;
+  height: var(--lamp);
+  background: var(--e-ink);
+}
+.layout .deck .cell[data-bad]::before {
   content: "";
   position: absolute;
   z-index: 1;
@@ -70,7 +80,10 @@
   background: var(--text);
 }
 
-.layout .l-main :is(.l-tab, .l-pick, .cell)[data-bad]::before {
+.layout .l-main :is(.l-tab, .l-pick)[data-bad]::before {
+  background: var(--e-bad);
+}
+.layout .l-main .deck .cell[data-bad]::before {
   background: var(--bad);
 }
 
@@ -89,46 +102,48 @@
   grid-auto-rows: calc((100cqh - 30px) / 6);
   gap: 6px;
 }
+/* A page that has no keys of its own */
+.layout .empty { padding: var(--s4) 0; color: var(--e-ink-2); }
 /* display: the line keeps its space while it is empty, unlike other .error lines */
 .layout .l-say { display: block; flex: none; min-height: 22px; }
 
-.layout .cell { container-type: size; }
-.layout .cell img {
+.layout .deck .cell { container-type: size; }
+.layout .deck .cell img {
   width: min(48cqmin, 100cqh - 36px);
   height: min(48cqmin, 100cqh - 36px);
 }
-.layout .cell .label {
+.layout .deck .cell .label {
   position: absolute; right: 3px; bottom: 7px; left: 3px; overflow: hidden;
   font: var(--t-key); text-align: center; text-overflow: ellipsis; white-space: nowrap;
 }
 /* Two lines where there is room, as on the phone */
 @container (min-height: 84px) {
-  .layout .cell .label {
+  .layout .deck .cell .label {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
     overflow-wrap: anywhere; text-wrap: balance; white-space: normal;
   }
-  .layout .cell img {
+  .layout .deck .cell img {
     width: min(48cqmin, 100cqh - 50px);
     height: min(48cqmin, 100cqh - 50px);
   }
 }
 
-.layout .cell {
+.layout .deck .cell {
   position: relative;
   overflow: hidden;
   border-radius: var(--radius);
   background: var(--well);
 }
 
-.layout .cell[data-key] {
+.layout .deck .cell[data-key] {
   background: var(--key);
 }
 
-.layout .cell > * {
+.layout .deck .cell > * {
   pointer-events: none;
 }
 
-.layout .cell .art {
+.layout .deck .cell .art {
   position: absolute;
   top: 13px;
   right: 0;
@@ -137,33 +152,31 @@
   justify-content: center;
 }
 
-.layout .cell b {
+.layout .deck .cell b {
   font: var(--t-title);
   line-height: 28px;
 }
 
 /* The selected key */
-.layout .cell[data-selected] {
-  outline: 2px solid var(--text);
-  outline-offset: -2px;
+.layout .deck .cell[data-selected] {
+  box-shadow: 0 0 0 2px var(--e-pick);
 }
 
 /* While something is dragged or resized, only the frame is outlined. */
-.layout[data-dragging] .cell {
-  outline: none;
+.layout[data-dragging] .deck .cell {
+  box-shadow: none;
 }
 
 /* Where a dragged or resized key would be, and the corner that resizes */
-.layout .l-drop {
+.layout .deck .l-drop {
   z-index: 2;
   border-radius: var(--radius);
-  outline: 2px solid var(--text);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--e-pick);
   pointer-events: none;
 }
-.layout .l-drop[data-bad] { outline-color: var(--bad); }
-.layout .l-drop { border: 3px solid var(--bg); }
-.layout .l-size {
+.layout .deck .l-drop[data-bad] { box-shadow: inset 0 0 0 2px var(--e-pick-bad); }
+.layout .deck .l-drop { border: 3px solid var(--bg); }
+.layout .deck .l-size {
   position: relative;
   z-index: 3;
   place-self: end;
@@ -175,7 +188,7 @@
   cursor: nwse-resize;
   touch-action: none;
 }
-.layout .l-size::after {
+.layout .deck .l-size::after {
   content: "";
   position: absolute;
   right: -3px;
@@ -188,21 +201,26 @@
 }
 
 /* Large keys */
-.layout .cell[data-h="2"] .art { top: 8px; bottom: 36px; align-items: center; }
-.layout .cell[data-h="2"] .label { -webkit-line-clamp: 3; }
-.layout .cell[data-w="2"][data-h="2"] img {
+.layout .deck .cell[data-h="2"] .art { top: 8px; bottom: 36px; align-items: center; }
+.layout .deck .cell[data-h="2"] .label { -webkit-line-clamp: 3; }
+.layout .deck .cell[data-w="2"][data-h="2"] img {
   width: min(44cqmin, 100cqh - 84px);
   height: min(44cqmin, 100cqh - 84px);
 }
-.layout .cell[data-w="2"][data-h="2"] svg { width: 44px; height: 44px; }
-.layout .cell[data-w="2"][data-h="2"] b { font-size: 32px; line-height: 44px; }
-.layout .cell[data-w="2"][data-h="2"] .label { font: var(--t-button); -webkit-line-clamp: 2; }
+.layout .deck .cell[data-w="2"][data-h="2"] svg { width: 44px; height: 44px; }
+.layout .deck .cell[data-w="2"][data-h="2"] b { font-size: 32px; line-height: 44px; }
+.layout .deck .cell[data-w="2"][data-h="2"] .label { font: var(--t-button); -webkit-line-clamp: 2; }
 
 /* Panel */
 .layout .panel {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--s4);
+  width: 320px;
+  overflow: auto;
+  padding-left: var(--s4);
+  border-left: 1px solid var(--e-line);
 }
 
 .layout .panel > * {
@@ -219,8 +237,8 @@
 
 .layout .panel h2 {
   padding: 0 var(--s2) var(--s1);
-  color: var(--dim);
-  font: var(--t-strip);
+  color: var(--e-ink-2);
+  font: var(--e-t-l);
 }
 
 .layout .l-item {
@@ -268,8 +286,8 @@
   width: 32px;
   height: 32px;
   place-items: center;
-  border-radius: var(--radius);
-  background: var(--key);
+  border-radius: var(--e-r);
+  background: var(--e-raise);
 }
 
 /* A shortcut's key: one character, or a name from the list */
@@ -295,7 +313,7 @@
 }
 
 /* A script key: its command, and the test below it */
-.layout .panel textarea.l-command { font: var(--t-code); }
+.layout .panel textarea.l-command { font: var(--e-t-code); }
 
 .layout .l-test {
   display: flex;
@@ -307,40 +325,37 @@
 .layout .l-test > .field { align-self: stretch; }
 
 .layout .l-test .btn[aria-disabled="true"] {
-  background: var(--well);
-  color: var(--faint);
+  background: var(--e-field);
+  color: var(--e-ink-3);
   cursor: default;
 }
 
 /* The key with the size it has on a phone 360 px wide, as on the Look page. */
-.layout .l-preview {
+.layout .l-preview.deck {
   padding: var(--s3);
   border-radius: var(--radius);
   color: var(--text);
 }
 
-.layout .l-preview .key { width: 79.5px; height: 92px; }
-.layout .l-preview .key[data-w="2"] { width: 165px; }
-.layout .l-preview .key[data-h="2"] { height: 190px; }
-
-/* The header's .bar must not reach the bar of a key. */
-.layout .l-preview .key .bar { padding: 0; border: 0; }
+.layout .l-preview.deck .key { width: 79.5px; height: 92px; }
+.layout .l-preview.deck .key[data-w="2"] { width: 165px; }
+.layout .l-preview.deck .key[data-h="2"] { height: 190px; }
 
 .layout .l-test pre {
   max-height: 240px;
   margin: 0;
   overflow: auto;
   padding: var(--s3);
-  border-radius: var(--radius);
-  background: var(--well);
-  font: var(--t-code);
+  border-radius: var(--e-r);
+  background: var(--e-field);
+  font: var(--e-t-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 /* A switched-off key is pale, as the unavailable surface of the phone. */
-.layout .cell[data-off] { background: var(--well); color: var(--faint); }
-.layout .cell[data-off] img { opacity: 0.35; filter: grayscale(1); }
+.layout .deck .cell[data-off] { background: var(--well); color: var(--faint); }
+.layout .deck .cell[data-off] img { opacity: 0.35; filter: grayscale(1); }
 
 /* The line under the grid */
 .layout .l-off {
@@ -352,66 +367,6 @@
   gap: var(--s3);
 }
 
-/* Templates: making one and using one */
-.layout .tpl { display: flex; flex-direction: column; gap: var(--s5); }
-.layout .tpl > * + * { padding-top: var(--s4); border-top: 1px solid var(--line); }
-.layout .tpl-part { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
-.layout .tpl-part:empty { display: none; }
-.layout .tpl-part > .btn { align-self: flex-start; }
-.layout .tpl .btn[aria-disabled="true"] { background: var(--well); color: var(--faint); cursor: default; }
-.layout .tpl ul { overflow-wrap: anywhere; }
-.layout .tpl-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.layout .tpl .row { flex-wrap: wrap; }
-
 /* The panel's h3: the kinds in the list "Switched off" */
-.layout .panel h3 { padding: 0 var(--s2) var(--s1); font: var(--t-strip); }
+.layout .panel h3 { padding: 0 var(--s2) var(--s1); font: var(--e-t-l); }
 
-/* A file that is shown scrolls in its own box. */
-.layout .tpl-file {
-  max-height: 320px;
-  margin: 0;
-  overflow: auto;
-  padding: var(--s3);
-  border-radius: var(--radius);
-  background: var(--well);
-  font: var(--t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.layout .tpl-file { counter-reset: line; }
-.layout .tpl-file span { position: relative; display: block; padding-left: 40px; counter-increment: line; }
-.layout .tpl-file span::before {
-  content: counter(line);
-  position: absolute;
-  left: 0;
-  width: 28px;
-  color: var(--dim);
-  text-align: right;
-  white-space: nowrap; /* four digits are wider than the box, and would break */
-}
-.layout .tpl-file span[data-note] { color: var(--bad); }
-
-/* What is switched off is shown whole: nothing here scrolls by itself. */
-.layout .off-item,
-.layout .off-field,
-.layout .off-steps,
-.layout .off-steps li {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.layout .off-item { gap: var(--s2); padding: var(--s3) var(--s2); }
-.layout .off-item > .btn,
-.layout .panel section > .btn { align-self: flex-start; }
-.layout .off-steps { gap: var(--s3); }
-.layout .off-steps li { gap: var(--s1); }
-.layout .off-text {
-  margin: 0;
-  padding: var(--s2);
-  border-radius: var(--radius);
-  background: var(--well);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.layout pre.off-text { font: var(--t-code); }

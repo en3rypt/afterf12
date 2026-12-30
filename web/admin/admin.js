@@ -2,6 +2,7 @@
 
 import { el, clear } from '/s/shared/dom.js';
 import { createApi } from './api.js';
+import { icon, mark } from './icons.js';
 import * as layout from './layout.js';
 import * as look from './look.js';
 import * as macros from './macros.js';
@@ -10,14 +11,16 @@ import * as claude from './claude.js';
 import * as codex from './codex.js';
 import * as settings from './settings.js';
 
+const NAME = document.documentElement.dataset.name;
+// ID, name, picture, module, and what the top line says about the page.
 const PAGES = [
-  ['layout', 'Layout', layout],
-  ['look', 'Look', look],
-  ['macros', 'Macros', macros],
-  ['phones', 'Phones', phones],
-  ['claude', 'Claude', claude],
-  ['codex', 'Codex', codex],
-  ['settings', 'Settings', settings],
+  ['layout', 'Layout', 'deck', layout],
+  ['look', 'Look', 'style', look],
+  ['macros', 'Macros', 'macros', macros, 'run on this computer, with all your rights'],
+  ['phones', 'Phones', 'phones', phones, 'who may control this computer'],
+  ['claude', 'Claude', 'agents', claude],
+  ['codex', 'Codex', 'agents', codex],
+  ['settings', 'Settings', 'settings', settings, `how ${NAME} behaves on this computer`],
 ];
 const SAVE_DELAY = 400; // ms after the last change
 const SIGNED_OUT = { code: 'auth', message: 'Open the editor from the menu bar icon', path: '' };
@@ -30,8 +33,10 @@ let rev;
 let signedOut = false;
 
 // The shell's nodes, set by build().
-let buttons;
+let links;
 let title;
+let about;
+let tools; // the place in the top line for the controls of a page
 let saved;
 let reload;
 let view;
@@ -73,9 +78,13 @@ function onSignedOut() {
   clear(root).append(el('p', { class: 'notice' }, 'Open the editor from the menu bar icon.'));
 }
 
-function status(text, bad = false) {
-  saved.textContent = text;
-  saved.toggleAttribute('data-bad', bad);
+// kind: 'busy', 'ok' or 'bad'.
+function status(text, kind) {
+  // A long message is cut with three dots; the pointer shows it whole.
+  saved.replaceChildren(
+    kind === 'busy' ? el('i', { class: 'dot' }) : icon(kind === 'ok' ? 'check' : 'warn'),
+    el('span', { title: text }, text));
+  saved.toggleAttribute('data-bad', kind === 'bad');
 }
 
 function save(next) {
@@ -83,7 +92,7 @@ function save(next) {
   if (conflict || signedOut) return;
   unsent = true;
   failure = null;
-  status('Saving');
+  status('Saving', 'busy');
   clearTimeout(timer);
   timer = setTimeout(flush, SAVE_DELAY);
 }
@@ -95,19 +104,19 @@ async function flush() {
   sending = true;
   failure = null;
   unsent = false;
-  status('Saving');
+  status('Saving', 'busy');
   try {
     ({ rev } = await api.put('/admin/config', { rev, config }));
-    if (!unsent) status('Saved');
+    if (!unsent) status('Saved', 'ok');
   } catch (err) {
     failure = err;
     if (err.code === 'conflict') {
       conflict = true;
       clearTimeout(timer);
-      status('Changed in another window', true);
+      status('Changed in another window', 'bad');
       reload.hidden = false;
     } else {
-      status(err.message, true);
+      status(err.message, 'bad');
       if (err.path) {
         const detail = { path: err.path, message: err.message };
         document.dispatchEvent(new CustomEvent('deck:invalid', { detail }));
@@ -130,42 +139,53 @@ function unmount() {
   page.handle.destroy();
   page = null;
   clear(view);
+  clear(tools);
 }
 
 // Shows the page named in location.hash.
 function show() {
   const wanted = location.hash.slice(1);
-  const [id, name, module] = PAGES.find(([key]) => key === wanted) ?? PAGES[0];
+  const [id, name, , module, text = ''] = PAGES.find(([key]) => key === wanted) ?? PAGES[0];
   if (wanted && wanted !== id) history.replaceState(null, '', '#' + id);
   if (page?.id === id) return;
   unmount();
-  for (const button of buttons) button.toggleAttribute('data-on', button.dataset.page === id);
+  for (const link of links) {
+    if (link.dataset.page === id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
   title.textContent = name;
+  about.textContent = text;
+  about.hidden = !text;
   const screen = el('div', { class: 'screen' });
   view.append(screen);
   view.scrollTop = 0;
-  page = { id, handle: module.mount(screen, { api, config, save, whenSaved }) };
+  page = { id, handle: module.mount(screen, { api, config, save, whenSaved, tools }) };
 }
 
 function build() {
-  buttons = PAGES.map(([id, name]) => el('button', {
-    type: 'button',
+  links = PAGES.map(([id, name, picture]) => el('a', {
+    href: `#${id}`,
     'data-page': id,
-    onClick: () => { location.hash = id; },
-  }, name));
+    draggable: 'false',
+  }, icon(picture, 'lg'), name));
   title = el('h1');
-  saved = el('span', { class: 'saved', role: 'status' });
+  about = el('span', { class: 'about faint' });
+  tools = el('div', { class: 'tools' });
+  saved = el('div', { class: 'saved', role: 'status' });
   reload = el('button', { type: 'button', class: 'btn', hidden: true, onClick: () => location.reload() }, 'Reload');
   view = el('section', { class: 'view' });
   clear(root).append(
     el('div', { class: 'shell' },
-      el('nav', { class: 'rail' },
-        el('div', { class: 'brand' },
-          el('img', { src: '/s/shared/icon.png', width: 32, height: 32, alt: '' }),
-          document.documentElement.dataset.name),
-        buttons),
-      el('header', { class: 'bar' }, title, saved, reload),
-      view),
+      el('nav', { class: 'nav', 'aria-label': 'Views' },
+        mark(NAME),
+        links.slice(0, 3),
+        el('hr'),
+        links.slice(3, 6),
+        el('div', { class: 'grow' }),
+        links.slice(6)),
+      el('div', { class: 'main' },
+        el('header', { class: 'top' }, title, about, tools, el('div', { class: 'right' }, saved, reload)),
+        view)),
     el('p', { class: 'narrow' }, 'Make this window wider to edit.'),
   );
   show();

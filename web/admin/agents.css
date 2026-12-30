@@ -1,0 +1,52 @@
+/* The Claude and Codex pages. */
+
+:is(.claude, .codex).stack {
+  max-width: 640px;
+}
+
+:is(.claude, .codex) .plan {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+/* A plan's code and fields are as wide as the plan. */
+:is(.claude, .codex) .plan > .fill {
+  align-self: stretch;
+}
+
+:is(.claude, .codex) .code {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--s3);
+  border-radius: var(--e-r);
+  background: var(--e-field);
+  font: var(--e-t-code);
+}
+
+:is(.claude, .codex) .path {
+  overflow-wrap: anywhere;
+}
+
+.claude input[type="text"] {
+  width: 100%;
+}
+
+/* This page is higher than a low window: room below its last button. */
+.claude.follow {
+  padding-bottom: var(--s4);
+}
+
+/* The parts below the hooks: the status line's and follow-ups. */
+.claude:is(.usage, .follow) {
+  margin-top: var(--s5);
+}
+
+/* The status line's commands are long, so they break instead of scrolling
+   sideways: "Now" can be compared with "After". */
+.claude.usage .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

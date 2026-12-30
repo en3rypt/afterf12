@@ -15,7 +15,7 @@
   width: 240px;
   overflow: auto;
   padding-right: var(--s3);
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--e-line);
 }
 
 .macros :is(.m-side, .m-editor) > * {
@@ -41,7 +41,7 @@
   bottom: 0;
   left: 0;
   width: var(--lamp);
-  background: var(--text);
+  background: var(--e-ink);
 }
 
 .macros .m-new {
@@ -55,7 +55,7 @@
   display: flex;
   gap: var(--s1);
   padding-top: var(--s3);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--e-line);
 }
 
 /* Three tabs share the width of the column, also next to a scrollbar. */
@@ -76,7 +76,7 @@
   right: var(--s2);
   left: var(--s2);
   height: var(--lamp);
-  background: var(--text);
+  background: var(--e-ink);
 }
 
 .macros .m-items li {
@@ -116,9 +116,9 @@
   z-index: 1;
   width: 200px;
   padding: var(--s1) 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--key);
+  border: 1px solid var(--e-line);
+  border-radius: var(--e-r);
+  background: var(--e-raise);
 }
 
 .macros .m-menu button {
@@ -130,7 +130,7 @@
 }
 
 .macros .m-menu button:active {
-  background: var(--down);
+  background: var(--e-press);
 }
 
 /* The editor */
@@ -177,8 +177,8 @@
   width: 32px;
   height: 32px;
   place-items: center;
-  border-radius: var(--radius);
-  background: var(--key);
+  border-radius: var(--e-r);
+  background: var(--e-raise);
 }
 
 /* Steps */
@@ -196,8 +196,8 @@
   display: flex;
   position: relative;
   height: 32px;
-  border-radius: var(--radius);
-  background: var(--key);
+  border-radius: var(--e-r);
+  background: var(--e-raise);
 }
 
 /* The lamp of a test run, on the left of its row */
@@ -212,20 +212,19 @@
 }
 
 .macros .m-step[data-lamp="busy"] .m-row::before {
-  background: var(--busy);
+  background: var(--e-busy);
 }
 
 .macros .m-step[data-lamp="ok"] .m-row::before {
-  background: var(--ok);
+  background: var(--e-ok);
 }
 
 .macros .m-step[data-lamp="bad"] .m-row::before {
-  background: var(--bad);
+  background: var(--e-bad);
 }
 
 .macros .m-step[data-drop] .m-row {
-  outline: 2px solid var(--text);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--e-lit-ink);
 }
 
 .macros .m-num {
@@ -233,7 +232,7 @@
   flex: none;
   width: 40px;
   place-items: center;
-  color: var(--dim);
+  color: var(--e-ink-2);
   cursor: grab;
   user-select: none;
 }
@@ -245,7 +244,7 @@
   gap: var(--s3);
   min-width: 0;
   padding-right: var(--s3);
-  border-radius: var(--radius);
+  border-radius: var(--e-r);
   text-align: left;
 }
 
@@ -255,7 +254,7 @@
 
 .macros .m-summary {
   overflow: hidden;
-  color: var(--dim);
+  color: var(--e-ink-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -272,7 +271,7 @@
 }
 
 .macros .m-more summary {
-  color: var(--dim);
+  color: var(--e-ink-2);
   cursor: pointer;
 }
 
@@ -285,7 +284,7 @@
 }
 
 .macros .m-script {
-  font: var(--t-code);
+  font: var(--e-t-code);
 }
 
 .macros .hint code {
@@ -307,9 +306,9 @@
   margin: 0;
   overflow: auto;
   padding: var(--s3);
-  border-radius: var(--radius);
-  background: var(--well);
-  font: var(--t-code);
+  border-radius: var(--e-r);
+  background: var(--e-field);
+  font: var(--e-t-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -8,10 +8,16 @@ import (
 	"testing"
 )
 
-// The stylesheets of the editor that may use its colours but name none.
-var editorSheets = []string{"admin/editor.css"}
-
 const editorTheme = "admin/theme.css"
+
+// editorSheets are the stylesheets of the editor that may use its colours but
+// name none.
+func editorSheets(t *testing.T) []string {
+	t.Helper()
+	return slices.DeleteFunc(files(t, "admin"), func(name string) bool {
+		return path.Ext(name) != ".css" || name == editorTheme
+	})
+}
 
 // themeBlocks reads theme.css: the values of both versions, and in the first
 // :root and the light one the names that each of them sets.
@@ -76,7 +82,8 @@ func TestRule114(t *testing.T) {
 	accent := regexp.MustCompile(`var\(\s*--accent\s*[,)]`)
 	deck := regexp.MustCompile(`var\(\s*--(bg|key|down|well|line|text|dim|faint|brand|ok|bad|busy)\s*[,)]`)
 	drawn := regexp.MustCompile(`\.deck([^\w-]|$)`)
-	for _, name := range editorSheets {
+	sheets := editorSheets(t)
+	for _, name := range sheets {
 		for _, rule := range cssFile(t, name) {
 			for _, decl := range rule.decls {
 				defined[decl[0]] = true
@@ -84,7 +91,7 @@ func TestRule114(t *testing.T) {
 		}
 	}
 	used := regexp.MustCompile(`var\(\s*(--e-[\w-]*)`)
-	for _, name := range editorSheets {
+	for _, name := range sheets {
 		src := cssComments.ReplaceAllString(readFile(t, name), "")
 		if found := colours.FindString(src); found != "" {
 			t.Errorf("%s has the colour %q", name, found)
@@ -130,8 +137,31 @@ func selectors(list string) []string {
 	return append(out, strings.TrimSpace(list[start:]))
 }
 
+// withoutNot cuts every :not(…) out of a selector.
+func withoutNot(selector string) string {
+	for {
+		before, rest, found := strings.Cut(selector, ":not(")
+		if !found {
+			return selector
+		}
+		depth, end := 1, len(rest)
+		for i, c := range rest {
+			if c == '(' {
+				depth++
+			} else if c == ')' {
+				if depth--; depth == 0 {
+					end = i + 1
+					break
+				}
+			}
+		}
+		selector = before + rest[end:]
+	}
+}
+
 // In both versions all text reaches 4.5:1 on every surface it stands on. Red
-// that doesn't is used for marks only, at 3:1.
+// that doesn't is used for marks only, at 3:1. A colour for every p of a
+// container stays light, so that .error, .hint and .dim win.
 func TestRule115(t *testing.T) {
 	dark, light, _, _ := themeBlocks(t)
 	surfaces := []string{"bg", "panel", "raise", "raise-2", "field", "trough"}
@@ -179,18 +209,137 @@ func TestRule115(t *testing.T) {
 	}
 
 	red := regexp.MustCompile(`var\(\s*--e-bad\s*[,)]`)
-	for _, name := range editorSheets {
+	// The last part of a selector is a p with nothing added.
+	bare := regexp.MustCompile(`(^|[\s>+~])p$`)
+	drawn := regexp.MustCompile(`\.deck([^\w-]|$)`)
+	for _, name := range editorSheets(t) {
 		for _, rule := range cssFile(t, name) {
 			for _, decl := range rule.decls {
-				if decl[0] != "color" || !red.MatchString(decl[1]) {
+				if decl[0] != "color" {
 					continue
 				}
 				for _, selector := range selectors(rule.selector) {
-					if !strings.HasSuffix(selector, ".ic") && !strings.HasSuffix(selector, ".dot") {
+					if red.MatchString(decl[1]) && !strings.HasSuffix(selector, ".ic") && !strings.HasSuffix(selector, ".dot") {
 						t.Errorf("%s: %s has text in --e-bad", name, selector)
+					}
+					if !drawn.MatchString(selector) && !strings.HasPrefix(selector, ":where(") && bare.MatchString(withoutNot(selector)) {
+						t.Errorf("%s: %s colours every p, and outweighs .error, .hint and .dim: begin it with :where", name, selector)
 					}
 				}
 			}
+		}
+	}
+}
+
+// The shell lists the seven views in one table and marks the one on screen; the
+// page loads every file of the editor.
+func TestRule116(t *testing.T) {
+	shell := readFile(t, "admin/admin.js")
+	_, rest, found := strings.Cut(shell, "const PAGES = [")
+	block, _, closed := strings.Cut(rest, "\n];")
+	if !found || !closed {
+		t.Fatal("PAGES not found")
+	}
+	var ids []string
+	for _, m := range regexp.MustCompile(`(?m)^\s*\['([a-z]+)',`).FindAllStringSubmatch(block, -1) {
+		ids = append(ids, m[1])
+	}
+	if want := []string{"layout", "look", "macros", "phones", "claude", "codex", "settings"}; !slices.Equal(ids, want) {
+		t.Errorf("PAGES holds %v, want %v", ids, want)
+	}
+	for _, want := range []string{`'aria-current'`, `'aria-label': 'Views'`} {
+		if !strings.Contains(shell, want) {
+			t.Errorf("admin.js does not have %s", want)
+		}
+	}
+
+	page := readFile(t, "admin/index.html")
+	var sheets []string
+	for _, m := range regexp.MustCompile(`<link rel="stylesheet" href="/s/([^"]*)">`).FindAllStringSubmatch(page, -1) {
+		sheets = append(sheets, m[1])
+	}
+	want := []string{"shared/tokens.css", "shared/keys.css", editorTheme, "admin/editor.css"}
+	if len(sheets) < len(want) || !slices.Equal(sheets[:len(want)], want) {
+		t.Errorf("index.html links %v, which does not begin with %v", sheets, want)
+	}
+	for _, name := range files(t, "admin") {
+		if path.Ext(name) == ".css" && name != editorTheme && name != "admin/editor.css" {
+			want = append(want, name)
+		}
+	}
+	slices.Sort(sheets)
+	slices.Sort(want)
+	if !slices.Equal(sheets, want) {
+		t.Errorf("index.html links %v, want each of %v once", sheets, want)
+	}
+	if n := strings.Count(page, "<script"); n != 1 {
+		t.Errorf("index.html has %d scripts, want 1", n)
+	}
+
+	var scripts []string
+	imported := map[string]bool{}
+	imports := regexp.MustCompile(`(?m)(?:\bfrom|^import)\s+'\./([^']*)'`)
+	for _, name := range files(t, "admin") {
+		if path.Ext(name) != ".js" {
+			continue
+		}
+		scripts = append(scripts, name)
+		for _, m := range imports.FindAllStringSubmatch(readFile(t, name), -1) {
+			if other := "admin/" + m[1]; other != name {
+				imported[other] = true
+			}
+		}
+	}
+	for _, name := range scripts {
+		// parts.js holds what the views take as each gets its new form; until
+		// the first one does, nothing imports it.
+		if name != "admin/admin.js" && name != "admin/parts.js" && !imported[name] {
+			t.Errorf("no script imports %s", name)
+		}
+	}
+}
+
+// The editor asks the program for what it asked for before the new look, only
+// through api.js, and keeps and sends nothing elsewhere.
+func TestRule119(t *testing.T) {
+	want := []string{
+		"/admin/apps", "/admin/claude", "/admin/claude/install", "/admin/claude/plan", "/admin/claude/uninstall",
+		"/admin/codex", "/admin/codex/install", "/admin/codex/plan", "/admin/codex/uninstall", "/admin/config",
+		"/admin/devices", "/admin/devices/", "/admin/git", "/admin/input", "/admin/input/ask", "/admin/login",
+		"/admin/macro/cancel", "/admin/macro/run", "/admin/own", "/admin/pair", "/admin/path", "/admin/private",
+		"/admin/push", "/admin/push/test", "/admin/quit", "/admin/release", "/admin/script/test", "/admin/system",
+		"/admin/template/export", "/admin/template/read", "/admin/usage", "/admin/usage/install",
+		"/admin/usage/plan", "/admin/usage/uninstall",
+	}
+	address := regexp.MustCompile("['\"`](/admin/[\\w/-]*)")
+	var got []string
+	for _, name := range files(t, "admin") {
+		if path.Ext(name) != ".js" {
+			continue
+		}
+		src := readFile(t, name)
+		for _, m := range address.FindAllStringSubmatch(src, -1) {
+			got = append(got, m[1])
+		}
+		if name != "admin/api.js" && strings.Contains(src, "fetch(") {
+			t.Errorf("%s has \"fetch(\": ask through api.js", name)
+		}
+		for _, other := range []string{"XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "localStorage"} {
+			if strings.Contains(src, other) {
+				t.Errorf("%s has %q", name, other)
+			}
+		}
+	}
+	slices.Sort(got)
+	got = slices.Compact(got)
+	for _, one := range got {
+		if !slices.Contains(want, one) {
+			t.Errorf("the editor names %s, which it did not before", one)
+		}
+	}
+	for _, one := range want {
+		if !slices.Contains(got, one) {
+			t.Errorf("the editor no longer names %s", one)
 		}
 	}
 }
@@ -235,7 +384,7 @@ func TestRule117(t *testing.T) {
 // nothing else looks like it.
 func TestRule118(t *testing.T) {
 	found := 0
-	for _, name := range editorSheets {
+	for _, name := range editorSheets(t) {
 		for _, rule := range cssFile(t, name) {
 			for _, decl := range rule.decls {
 				if decl[0] != "outline" && !strings.HasPrefix(decl[0], "outline-") {

@@ -1,0 +1,17 @@
+/* The Settings page. */
+
+.settings.stack {
+  max-width: 640px;
+}
+
+/* This page is higher than a low window: room below its last button. */
+.settings {
+  padding-bottom: var(--s4);
+}
+
+/* The keyboard's field has many parts: a column. */
+.settings .keys {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
