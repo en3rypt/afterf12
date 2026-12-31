@@ -420,8 +420,7 @@ func TestPrivateOn(t *testing.T) {
 }
 
 // A step that fails before the choice is stored removes our rule again, and the
-// connection stays off. The phones are removed just before the choice is stored,
-// so only a failure to store it takes them.
+// connection stays off. The phones go only with a choice that is stored.
 func TestPrivateOnFailsClean(t *testing.T) {
 	for name, c := range map[string]struct {
 		fail     func(r *privateRig)
@@ -449,15 +448,15 @@ func TestPrivateOnFailsClean(t *testing.T) {
 		"the rule is not ours": {func(r *privateRig) { r.ts.foreignAfterOn = true },
 			stateBusy, msgUnavailable, []string{"on PORT"}, false, false},
 		"phones not removed from disk": {func(r *privateRig) { r.inTheWay("devices.json") },
-			stateReady, msgFailed, []string{"on PORT", "off"}, false, false},
+			stateReady, msgNotSaved, []string{"on PORT", "off"}, false, false},
 		// The record cannot be removed either, so the page goes on offering to
 		// try again.
 		"not stored": {func(r *privateRig) { r.ts.onOn = func() { r.inTheWay("private.json") } },
-			stateReady, msgRuleLeft, []string{"on PORT", "off"}, true, true},
+			stateReady, msgRuleLeft, []string{"on PORT", "off"}, false, true},
 		"not stored, and the rule stays": {func(r *privateRig) {
 			r.ts.onOn = func() { r.inTheWay("private.json") }
 			r.ts.offErr = errTest
-		}, stateReady, msgRuleLeft, []string{"on PORT", "off"}, true, true},
+		}, stateReady, msgRuleLeft, []string{"on PORT", "off"}, false, true},
 		"the rule stays": {func(r *privateRig) { r.ts.onErr, r.ts.setsRule, r.ts.offErr = errTest, true, errTest },
 			stateReady, msgRuleLeft, []string{"on PORT", "off"}, false, true},
 	} {
@@ -577,7 +576,7 @@ func TestPrivateOff(t *testing.T) {
 		r.on()
 		r.inTheWay("private.json")
 		view := r.set(false)
-		if !view.On || view.State != stateOn || view.Message != msgFailed || r.p.Host() != tailHost {
+		if !view.On || view.State != stateOn || view.Message != msgNotSaved || r.p.Host() != tailHost {
 			t.Errorf("view: %+v, host %q", view, r.p.Host())
 		}
 		r.wantChanges()
@@ -637,7 +636,7 @@ func TestPrivateRepair(t *testing.T) {
 		"renamed, not stored": {func(r *privateRig) {
 			r.ts.info.Name = newTailName
 			r.ts.onOn = func() { r.inTheWay("private.json") }
-		}, msgFailed, []string{"on PORT", "off"}, tailName, false, stateBroken},
+		}, msgNotSaved, []string{"on PORT", "off"}, tailName, true, stateBroken},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPrivateRig(t, 0)
@@ -1520,7 +1519,7 @@ func TestDevicesNotWritable(t *testing.T) {
 		}
 		putBack := r.setAside("devices.json")
 		view := r.set(on)
-		if view.On == on || view.Message != msgFailed {
+		if view.On == on || view.Message != msgNotSaved {
 			t.Errorf("to %v: view %+v", on, view)
 		}
 		same := func() {

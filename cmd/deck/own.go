@@ -47,6 +47,9 @@ const (
 const (
 	msgNoNetwork    = "Connect this computer to Wi-Fi first"
 	msgOtherNetwork = "The certificate was made for another network"
+	// A switch of either private connection that the store could not make.
+	msgNotSaved   = "The change couldn't be saved. Nothing was switched."
+	msgPhonesLost = "The change couldn't be saved, and the phones were removed. Pair them again."
 )
 
 // currentBroken stands in for the fingerprint of a certificate that cannot be
@@ -375,21 +378,14 @@ func (c *ownConn) done() string {
 	return ""
 }
 
-// switchOn turns the mode on. The phones are removed on disk first; if that
-// fails, nothing changes.
+// switchOn turns the mode on. The phones go with the switch, on disk first; if it
+// can't be saved, they stay as they were and nothing changes.
 func (c *ownConn) switchOn() string {
 	phones := c.removal()
-	gone, ok := phones.delete()
-	if !ok {
-		return msgFailed
-	}
-	if err := c.store.SetCertificate(store.Certificate(c.made)); err != nil {
-		c.log.Error("certificate not saved", "err", err)
-		phones.end(gone)
-		return msgFailed
+	if message := phones.switched(c.store.SwitchToCertificate(store.Certificate(c.made))); message != "" {
+		return message
 	}
 	c.phone.shut() // from here on Current names the certificate
-	phones.end(gone)
 	message := ""
 	if !phones.latecomers() {
 		message = msgFailed
@@ -407,16 +403,13 @@ func (c *ownConn) cancel() string {
 	return ""
 }
 
-// off goes back to Wi-Fi. The phones are removed on disk first; if that fails,
-// the mode stays on. The plain port is opened only when the next code is shown.
+// off goes back to Wi-Fi. The phones go with the switch, on disk first; if it
+// can't be saved, they stay as they were and so does the mode. The plain port is
+// opened only when the next code is shown.
 func (c *ownConn) off() string {
 	phones := c.removal()
-	if !phones.all() {
-		return msgFailed
-	}
-	if err := c.store.DeleteCertificate(); err != nil {
-		c.log.Error("certificate not removed", "err", err)
-		return msgFailed
+	if message := phones.switched(c.store.SwitchFromCertificate()); message != "" {
+		return message
 	}
 	c.closeWindow()
 	c.closeEncrypted()

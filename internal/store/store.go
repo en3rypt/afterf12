@@ -25,6 +25,9 @@ import (
 var (
 	ErrConflict = errors.New("changed in another window")
 	ErrNewer    = errors.New("settings were made by a newer version")
+	// ErrPhonesLost says that a switch failed after the phones were removed on
+	// disk, and that they could not be put back.
+	ErrPhonesLost = errors.New("the phones were removed")
 )
 
 // ValidationError says which part of a configuration is wrong.
@@ -503,9 +506,41 @@ func (s *Store) DeleteDevice(id string) error {
 	return nil
 }
 
+// withoutPhones removes every phone and then calls change, both with s.mu held. If
+// change fails, the phones are written back, and nobody has seen them gone. They go
+// first, so that a crash in between never leaves the new connection with phones
+// whose keys were made over the old one. It returns the IDs of the phones that are
+// gone.
+func (s *Store) withoutPhones(change func() error) (gone []string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := s.devices
+	before.Version = devicesVersion // what is written back is read as such
+	none := before
+	none.Devices = model.List[model.Device]{}
+	if err := writeJSON(s.dir, devicesName, none, false); err != nil {
+		return nil, err
+	}
+	if err = change(); err != nil {
+		if writeJSON(s.dir, devicesName, before, false) == nil {
+			return nil, err // memory was never changed
+		}
+		// They are gone from disk, so they go from memory too.
+		err = errors.Join(err, ErrPhonesLost)
+	}
+	s.devices, s.dirty, s.written = none, false, s.now()
+	s.dropRemovedPush()
+	for _, d := range before.Devices {
+		gone = append(gone, d.ID)
+	}
+	return gone, err
+}
+
 // DeleteAllDevices removes every device and every registration for
 // notifications. Nothing changes if the file cannot be written, so that a removed
-// key can never come back after a restart.
+// key can never come back after a restart. A switch of the connection that fails
+// does write keys back, but only those it removed for a switch that has then not
+// happened.
 func (s *Store) DeleteAllDevices() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -531,6 +566,24 @@ func (s *Store) Private() (on bool, name string) {
 func (s *Store) SetPrivate(on bool, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setPrivate(on, name)
+}
+
+// SwitchToPrivate records the private connection under name, and removes the
+// phones with it: both are done, or neither. It returns the IDs of the phones
+// that are gone, and ErrPhonesLost if only they could not be kept.
+func (s *Store) SwitchToPrivate(name string) (gone []string, err error) {
+	return s.withoutPhones(func() error { return s.setPrivate(true, name) })
+}
+
+// SwitchFromPrivate records that the private connection is off, and removes the
+// phones with it, as SwitchToPrivate does.
+func (s *Store) SwitchFromPrivate() (gone []string, err error) {
+	return s.withoutPhones(func() error { return s.setPrivate(false, "") })
+}
+
+// setPrivate is SetPrivate with s.mu held.
+func (s *Store) setPrivate(on bool, name string) error {
 	next := s.private
 	next.On, next.Name = on, name
 	return s.writePrivate(next)

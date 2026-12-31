@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -1655,7 +1656,7 @@ func TestSwitchFails(t *testing.T) {
 	}
 	stays := func(t *testing.T, r *ownRig, view model.OwnView) {
 		t.Helper()
-		if view.State != stateSetup || view.Message != msgFailed || view.Setup == nil || !view.Setup.Seen {
+		if view.State != stateSetup || view.Message != msgNotSaved || view.Setup == nil || !view.Setup.Seen {
 			t.Errorf("view: %+v", view)
 		}
 		if r.own.Current() != "" || stored(r) {
@@ -1687,7 +1688,7 @@ func TestSwitchFails(t *testing.T) {
 		clear := block(t, filepath.Join(r.dir, certificateFile))
 		view := r.do("switch")
 		stays(t, r, view)
-		r.wantPhones(false) // they are gone, with their streams
+		r.wantPhones(true)
 		clear()
 		works(t, r)
 	})
@@ -1726,7 +1727,7 @@ func TestSwitchFails(t *testing.T) {
 		r.pair(2)
 		clear := block(t, filepath.Join(r.dir, "devices.json"))
 		view := r.do("off")
-		if view.State != stateOn || view.Message != msgFailed || view.Remove || !stored(r) || r.own.Current() == "" {
+		if view.State != stateOn || view.Message != msgNotSaved || view.Remove || !stored(r) || r.own.Current() == "" {
 			t.Errorf("view: %+v", view)
 		}
 		r.wantPhones(true)
@@ -1743,16 +1744,144 @@ func TestSwitchFails(t *testing.T) {
 		r.pair(2)
 		clear := block(t, filepath.Join(r.dir, certificateFile))
 		view := r.do("off")
-		if view.State != stateOn || view.Message != msgFailed || view.Remove || r.own.Current() == "" {
+		if view.State != stateOn || view.Message != msgNotSaved || view.Remove || r.own.Current() == "" {
 			t.Errorf("view: %+v", view)
 		}
-		r.wantPhones(false)
+		r.wantPhones(true)
 		r.wantPorts("still on", false, true, false)
 		clear()
 		if view := r.do("off"); view.State != stateOff || view.Message != "" {
 			t.Errorf("tried again: %+v", view)
 		}
 		r.wantPorts("off", false, false, false)
+	})
+}
+
+// answered reports whether a signed request of the phone id is taken, checked as
+// the phone port checks it.
+func answered(s *store.Store, id string) bool {
+	req := httptest.NewRequest(http.MethodPost, "/api/press", nil)
+	req.Header.Set("X-Deck-Auth", signature(id, []byte("key"), http.MethodPost, "/api/press", ""))
+	_, err := auth.NewVerifier(s.DeviceKey, nil).Verify(req, nil)
+	return err == nil
+}
+
+// asking has both phones of a rig ask, again and again, until the function it
+// returns is called.
+func asking(t *testing.T, s *store.Store) (stop func()) {
+	t.Helper()
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			if !answered(s, "d_0") || !answered(s, "d_1") {
+				t.Error("a signed request was refused")
+				return
+			}
+			select {
+			case <-done:
+				return
+			default:
+			}
+		}
+	})
+	return func() {
+		close(done)
+		wg.Wait()
+	}
+}
+
+// A switch of the connection that can't be saved leaves the phones as they were,
+// with their streams, and they are answered during and after it.
+func TestRule131(t *testing.T) {
+	after := func(t *testing.T, s *store.Store) {
+		t.Helper()
+		if !answered(s, "d_0") || !answered(s, "d_1") {
+			t.Error("a signed request is refused afterwards")
+		}
+	}
+
+	t.Run("to the own certificate", func(t *testing.T) {
+		r := newOwnRig(t, 2)
+		r.do("prepare")
+		r.see()
+		block(t, filepath.Join(r.dir, certificateFile))
+		stop := asking(t, r.store)
+		for range 5 {
+			if view := r.do("switch"); view.State != stateSetup || view.Message != msgNotSaved {
+				t.Errorf("view: %+v", view)
+			}
+		}
+		stop()
+		r.wantPhones(true)
+		after(t, r.store)
+	})
+
+	t.Run("back from the own certificate", func(t *testing.T) {
+		r := newOwnRig(t, 0)
+		r.switchOn()
+		r.pair(2)
+		block(t, filepath.Join(r.dir, certificateFile))
+		stop := asking(t, r.store)
+		for range 5 {
+			if view := r.do("off"); view.State != stateOn || view.Message != msgNotSaved {
+				t.Errorf("view: %+v", view)
+			}
+		}
+		stop()
+		r.wantPhones(true)
+		after(t, r.store)
+	})
+
+	for name, c := range map[string]struct {
+		on      bool // the connection is private before
+		fail    func(r *privateRig)
+		do      bool // what is asked for
+		state   string
+		message string
+	}{
+		// The record of the rule is in the same file, so it stays, and that is
+		// what the page says.
+		"Tailscale on": {false, func(r *privateRig) {
+			r.ts.onOn = func() { r.inTheWay("private.json") }
+		}, true, stateReady, msgRuleLeft},
+		"Tailscale off": {true, func(r *privateRig) { r.setAside("private.json") },
+			false, stateOn, msgNotSaved},
+		"Tailscale, a new name": {true, func(r *privateRig) {
+			r.ts.info.Name = newTailName
+			r.ts.onOn = func() { r.inTheWay("private.json") }
+		}, true, stateBroken, msgNotSaved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPrivateRig(t, 0)
+			r.phone.start(false)
+			if c.on {
+				r.on()
+			}
+			r.pair(2)
+			c.fail(r)
+			stop := asking(t, r.store)
+			view := r.set(c.do)
+			stop()
+			if view.State != c.state || view.Message != c.message {
+				t.Errorf("view: %+v", view)
+			}
+			name := ""
+			if c.on {
+				name = tailName
+			}
+			r.wantStored(c.on, name)
+			r.wantPhones(true)
+			after(t, r.store)
+		})
+	}
+
+	t.Run("the phones could not be put back", func(t *testing.T) {
+		r := newPrivateRig(t, 2)
+		got := r.p.removal().switched([]string{"d_0", "d_1"}, errors.Join(errTest, store.ErrPhonesLost))
+		if got != msgPhonesLost || r.hub.Phones() != 0 {
+			t.Errorf("%q, %d streams", got, r.hub.Phones())
+		}
 	})
 }
 
@@ -2293,9 +2422,8 @@ func TestOwnLogLines(t *testing.T) {
 		`level=ERROR msg="setup page not opened"` + setupPort + ` taken=false`,
 		`level=INFO msg="certificate port open"` + tlsPort,
 		`level=INFO msg="setup page open"` + setupPort,
-		`level=INFO msg="phones removed" count=0`,
+		// No phone was paired, so none was removed.
 		`level=INFO msg="own certificate on"`,
-		`level=INFO msg="phones removed" count=0`,
 		`level=INFO msg="own certificate off"`,
 	}
 	if !slices.Equal(lines, want) {

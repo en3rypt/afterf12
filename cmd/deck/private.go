@@ -338,12 +338,8 @@ func (p *privateConn) turnOn(ctx context.Context, ts tailscaleCLI) string {
 	if !p.addRule(ctx, ts, name, port) {
 		return p.undo(ts, msgUnavailable)
 	}
-	if !p.removal().all() {
-		return p.undo(ts, msgFailed)
-	}
-	if err := p.store.SetPrivate(true, name); err != nil {
-		p.log.Error("private connection not saved", "err", err)
-		return p.undo(ts, msgFailed)
+	if message := p.removal().switched(p.store.SwitchToPrivate(name)); message != "" {
+		return p.undo(ts, message)
 	}
 	message := p.switchTo(name)
 	p.log.Info("private connection on")
@@ -385,12 +381,8 @@ func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string
 	}
 	message := ""
 	if renamed {
-		if !p.removal().all() {
-			return p.undo(ts, msgFailed)
-		}
-		if err := p.store.SetPrivate(true, info.Name); err != nil {
-			p.log.Error("private connection not saved", "err", err)
-			return p.undo(ts, msgFailed)
+		if message := p.removal().switched(p.store.SwitchToPrivate(info.Name)); message != "" {
+			return p.undo(ts, message)
 		}
 		message = p.switchTo(info.Name)
 	}
@@ -399,16 +391,12 @@ func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string
 }
 
 // turnOff goes back to Wi-Fi, or to the own certificate if there is one. The
-// phones are removed on disk first; if that fails, the connection stays private.
-// The port is opened to the network only when the next code is shown, and with a
-// certificate not at all.
+// phones go with the switch, on disk first; if it can't be saved, they stay as
+// they were and the connection stays private. The port is opened to the network
+// only when the next code is shown, and with a certificate not at all.
 func (p *privateConn) turnOff(ctx context.Context, ts tailscaleCLI) string {
-	if !p.removal().all() {
-		return msgFailed
-	}
-	if err := p.store.SetPrivate(false, ""); err != nil {
-		p.log.Error("private connection not saved", "err", err)
-		return msgFailed
+	if message := p.removal().switched(p.store.SwitchFromPrivate()); message != "" {
+		return message
 	}
 	_, certified, _ := p.store.Certificate()
 	p.phone.leavePrivate(certified)
