@@ -75,10 +75,11 @@ export function loadLooks() {
   looks ??= document.head.appendChild(el('link', { rel: 'stylesheet', href: '/s/extra/look.css' }));
 }
 
-export function mount(root, { config, save }) {
+export function mount(root, { config: given, save }) {
   loadLooks();
 
-  const look = config.settings.look;
+  let config = given;
+  let look = config.settings.look;
   const keys = KEYS.map(makeKey);
   // The preview's keys can be pressed with the mouse, and nothing comes of it.
   const detach = keys.map((node, i) => attachPress(node, {
@@ -94,6 +95,7 @@ export function mount(root, { config, save }) {
   }, keys);
 
   const boxes = []; // {box, set, word} of every choice
+  const inputs = []; // {input, set, word}
   const glass = note('', 'Phones that ask for less transparency show solid keys.');
 
   // Dresses the preview and every choice in what is chosen.
@@ -116,6 +118,7 @@ export function mount(root, { config, save }) {
         'aria-describedby': about,
       });
       input.checked = look[set] === word;
+      inputs.push({ input, set, word });
       input.addEventListener('change', () => {
         look[set] = word;
         show();
@@ -149,6 +152,13 @@ export function mount(root, { config, save }) {
   root.append(page);
 
   return {
+    // A newer version of the deck is shown where the person is.
+    update(next) {
+      config = next;
+      look = next.settings.look;
+      for (const { input, set, word } of inputs) input.checked = look[set] === word;
+      show();
+    },
     destroy() {
       for (const off of detach) off();
       page.remove();

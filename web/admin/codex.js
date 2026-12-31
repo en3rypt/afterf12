@@ -193,6 +193,7 @@ export function codexPart({ api, ui, config, save }) {
           : 'Sessions are no longer listed on the deck.',
       ],
       kept: ['A copy of the file as it is now, kept beside it.'],
+      heads: true,
       after: `You can connect it again at any time. ${NOTE}`,
       stay: 'Keep it on',
       go: 'Turn off',
@@ -298,6 +299,10 @@ export function codexPart({ api, ui, config, save }) {
       reviewing = false;
       asked = null;
       dropPlan();
+    },
+    update(next) {
+      config = next;
+      render();
     },
     refresh: load,
     destroy() {

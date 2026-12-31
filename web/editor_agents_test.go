@@ -126,6 +126,8 @@ func TestAgentsAskBeforeOff(t *testing.T) {
 			"title: 'Turn off " + agent + "?'",
 			"stay: 'Keep it on'",
 			"go: 'Turn off'",
+			// What stops and what stays are headed, as the design draws it.
+			"heads: true,",
 		} {
 			if strings.Count(src, want) != 1 {
 				t.Errorf("%s does not have %q once", name, want)
@@ -137,6 +139,23 @@ func TestAgentsAskBeforeOff(t *testing.T) {
 			if strings.Contains(decl[1], "--e-on-bad") {
 				t.Errorf("agents.css: %s makes a red button of its own", rule.selector)
 			}
+		}
+	}
+}
+
+// A newer version of the deck is shown where the person is: the Agents view is
+// not built anew, which would close the open panel and lose the place. Every
+// part that reads the deck takes the newer one.
+func TestAgentsTakeANewerDeck(t *testing.T) {
+	update := bodyOf(t, "admin/agents.js", "update(next) {")
+	for _, want := range []string{"claude.update(next);", "talk.update(next);", "codex.update(next);", "paint();"} {
+		if !strings.Contains(update, want) {
+			t.Errorf("agents.js: update has no %q", want)
+		}
+	}
+	for name, parts := range map[string]int{"admin/claude.js": 2, "admin/codex.js": 1} {
+		if n := strings.Count(readFile(t, name), "update(next) {\n      config = next;\n      render();"); n != parts {
+			t.Errorf("%s: %d parts take a newer deck, want %d", name, n, parts)
 		}
 	}
 }

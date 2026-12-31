@@ -52,6 +52,20 @@ In **Macros**, choose a step to change or delete it in the panel at the right.
 
 What **Undo** can bring back, such as a key, page, profile, macro, or step, is removed at once, and a message offers **Undo**. Before something it can’t bring back (removing a phone, going back to Wi-Fi, switching to an encrypted connection, turning an agent off, or quitting) the editor says what you lose and asks first.
 
+### Go back, back up, start again
+
+The top line says whether your work is saved. **Not saved** comes with the reason and **Try again**. If a value is refused, everything else is still saved, and the field says what is wrong. If the deck was changed in another editor window, you choose between the newer version and yours. A key that still lacks something, such as an address, stays on your deck as a draft: phones show it as not usable.
+
+- **One page:** on **Deck**, choose **History**. Pick a change to see the page as it was, then **Restore this page**. A page you deleted is in the profile’s panel, under **Deleted pages**. **Overview → Recent changes** leads to the same places.
+- **The last change:** **Settings → Go back to it** takes back the whole of it.
+- **A backup:** **Settings → Save a backup** writes your deck, macros, styles, and settings to one file. It holds your commands and stored texts as you wrote them, so keep it where only you can read it. Paired phones, keys, and certificates are not in it.
+- **Restore:** **Restore from a file** says what differs and asks first. A file that was changed, or that was made on another Mac, arrives with everything that can start something switched off, and keeps your own settings apart from the style, **Follow the front app**, and **Keep the phone awake**.
+- **Start again:** **Settings → Reset** gives you the deck of the first start and removes every paired phone and the history. It can’t be taken back, so save a backup first. Your connection and the agents’ own files stay.
+
+The history stays on this Mac, for 30 days at most. It includes what you have deleted since; **Delete the history** removes it.
+
+Beside the folder of a project, **Choose** opens the Mac’s own window for folders. Typing the path works too.
+
 ![The Mac editor beside a paired deck and an agent request, using demo data.](images/hero.png)
 
 Start with app launchers, links, media controls, or a key that locks the Mac. Add a macOS Shortcut, copy a snippet, or trigger a [keyboard shortcut you’ve configured](#security-and-privacy). For more than one step, start with an editable macro. Macros and script widgets need **Run macros and shortcuts**.

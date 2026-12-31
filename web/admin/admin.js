@@ -89,19 +89,23 @@ function notSaved(error) {
   return `${cause} The change is still in this window, and your phones show the deck as it was.`;
 }
 
-// Puts one thing in the place under the top line, or takes the place away.
+// Puts one thing in the place under the top line, or takes the place away. If
+// what had the keyboard goes with what stood there, the button of the new thing
+// has it, else the title of the page.
 function place(child, text = '') {
+  const had = under?.node.contains(document.activeElement);
   if (!child) {
     under?.node.remove();
     under = null;
-    return;
+  } else {
+    if (!under) {
+      under = { node: el('div', { class: 'er-under' }) };
+      view.before(under.node);
+    }
+    under.node.replaceChildren(child);
+    under.text = text;
   }
-  if (!under) {
-    under = { node: el('div', { class: 'er-under' }) };
-    view.before(under.node);
-  }
-  under.node.replaceChildren(child);
-  under.text = text;
+  if (had) (under?.node.querySelector('button') ?? title).focus();
 }
 
 function conflictBar() {
@@ -261,6 +265,7 @@ function loadFailed(message) {
       saver.start(config, rev);
       show();
       paint();
+      title.focus(); // the button that had the keyboard is gone
     } catch (err) {
       again.removeAttribute('aria-disabled');
       loadFailed(err.message);
@@ -285,10 +290,12 @@ function onAnswer(answered) {
 
 // Its page stands in place of the view, which stays as it was behind it.
 function goAway() {
+  const held = document.activeElement;
   const line = el('span', { role: 'status' });
+  const heading = el('h2', { tabindex: '-1' }, `${NAME} is not running`);
   const node = el('div', { class: 'er-middle er-away' }, el('div', { class: 'er-block' },
     el('span', { class: 'er-warn' }, icon('warn')),
-    el('h2', {}, `${NAME} is not running`),
+    heading,
     el('p', {}, 'This page talks to the program on this computer, and the program does not answer. '
       + 'What was saved is safe. A change from the last moment may not be.'),
     steps(`Open ${NAME} from your apps, then open the editor from its icon.`,
@@ -296,9 +303,11 @@ function goAway() {
       + 'each start gives the editor a new key.'),
     el('div', { class: 'er-retry' }, el('i', { class: 'dot' }), line,
       el('button', { type: 'button', class: 'btn', onClick: () => askAgain() }, 'Try now'))));
-  away = { node, line, timer: 0, looking: false };
+  away = { node, line, held, timer: 0, looking: false };
   main.dataset.away = '';
   view.append(node);
+  // What is out of sight now can't keep the keyboard. In the rail it stays.
+  if (!held?.checkVisibility() || held === document.body) heading.focus();
   lookIn(FIRST_LOOK);
   paint();
 }
@@ -326,6 +335,8 @@ async function askAgain() {
     lookIn(NEXT_LOOK);
     return;
   }
+  const had = away.node.contains(document.activeElement) || document.activeElement === document.body;
+  const { held } = away;
   away.node.remove();
   away = null;
   delete main.dataset.away;
@@ -334,6 +345,8 @@ async function askAgain() {
     show();
   }
   paint();
+  // Back to where the keyboard was, if that is still there.
+  if (had) (held?.isConnected && held !== document.body && held.checkVisibility() ? held : title).focus();
   // Another window may have saved meanwhile. What was read before a save of
   // this window is the older one.
   if (read && !saver.unsaved && read.rev > saver.rev) saver.start(read.config, read.rev);
@@ -394,7 +407,7 @@ function build() {
     title: name,
     draggable: 'false',
   }, icon(picture, 'lg'), el('span', {}, name)));
-  title = el('h1');
+  title = el('h1', { tabindex: '-1' });
   about = el('span', { class: 'about faint' });
   tools = el('div', { class: 'tools' });
   saved = el('div', { class: 'saved', role: 'status' });

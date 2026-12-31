@@ -274,6 +274,7 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
         ...(limits() ? ['Usage limits are still read. They have their own switch.'] : []),
         'A copy of the file as it is now, kept beside it.',
       ],
+      heads: true,
       after: 'You can connect it again at any time. Restart open Claude sessions afterwards.',
       stay: 'Keep it on',
       go: 'Turn off',
@@ -358,6 +359,10 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
   const part = {
     rows: [row],
     hold, // the card "Who is asked first"
+    update(next) {
+      config = next;
+      render();
+    },
     summary() {
       if (!status) return { line: '', state: error.textContent ? 'Not known' : '', dot: '', tag: '', connected: null };
       if (!status.found) {
@@ -452,6 +457,10 @@ export function talkPart({ api, ui, config, save }) {
   return {
     rows: [row],
     panel: () => null,
+    update(next) {
+      config = next;
+      render();
+    },
     refresh,
     destroy() {
       alive = false;

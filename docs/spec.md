@@ -4556,7 +4556,7 @@ func (p *privateConn) cleanup(ctx context.Context, ts tailscaleCLI) bool
 
 ### 4. Device file not writable: change the order
 
-Old keys must not come back after a restart. So the phones are removed **on disk first**, and the switch happens only if that worked.
+Old keys must not come back after a restart. So the phones are removed **on disk first**, and the switch happens only if that worked (section 101: they come back only if the switch itself couldn't be stored).
 - `DeleteAllDevices` writes first and changes memory only after success.
 - `turnOn` and `turnOff`: remove the phones and kick their streams, then `SetPrivate`, then the rest. If removing fails: stop with "Something went wrong", stay in the present state (when turning on: `cleanup`), and phones keep working as before.
 - A renamed Mac in `repair` follows the same order.
@@ -17491,3 +17491,78 @@ Both are in the program, not in the editor, and are older than this phase.
 |---|---|
 | `repair` in `cmd/deck/private.go` | "Repair" after a Tailscale rename removes every phone without asking |
 | `switchOn` in `cmd/deck/own.go` | The phones are removed before the certificate is saved |
+
+## 101. The editor: work is safe
+
+Phase 4 of the new editor. **Goal:** nothing a person made is lost by a mistake, a full disk, a second window or a failed switch.
+
+### 101.1 What it does
+
+1. **A switch of the connection** removes the phones and stores the new connection in one step of the store. The phones go first on disk, so a crash never leaves the new connection with old phones. If the second write fails, they are written back, and nobody has seen them gone. This replaces the sentence of 38 to 74 that a failed switch leaves no phones.
+2. **Drafts.** A key may be `draft`: it lacks something it needs, is saved, shown as unusable and does nothing. The settings have version 12.
+3. **History.** `history.json` holds the pages as they were before each change, for 30 days, at most 200 changes and 2 MB, on this computer only. Changes to one thing within a minute are one. One page can be restored; the last change can be taken back as a whole.
+4. **Backup.** One file with the deck, macros, styles and settings, as they are written, with commands and texts. Phones, keys, tokens and certificates are never in it. A mark made with this computer's control token shows that the file is its own and unchanged. Any other file is treated as someone else's: everything that can start something arrives switched off, and only style, "follow the front app" and "keep awake" are taken from its settings.
+5. **Start again** gives the deck of the first start, removes every phone, the history and the copy of the settings. The connection and the agents' own files stay.
+6. **Saving.** A refused field keeps the rest from being held up. "Not saved" says why, and it is tried again. Another window's version is replaced only when the person says so.
+7. **Settings of a newer version** open the editor with one page that says so. No other port is opened, and nothing is written.
+8. **Macros** show the time of each step and, when a wait fails, the last lines of the step before it that was left running. Phones don't get them.
+9. **Templates** name what was left out and what was checked. **A folder** can be chosen with the system's own window.
+
+### 101.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 38 to 74, a switch that can't be stored leaves no phones | "The phones are as before, see 101" |
+| 18 and 26, "an unfinished key is never in the configuration" | It is saved, marked `draft`, see 101 |
+| 100.5, `switchOn` removes the phones before the certificate is saved | Solved by this section |
+| Rule 119 | The editor also asks for the history, a backup, starting again and choosing a folder |
+
+### 101.3 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **131** | If a switch of the connection can't be stored, phones, their keys, rights, registrations and streams are as before; if they can't be put back, the person is told | `TestRule131`, `internal/store` and `cmd/deck` |
+| **132** | The history is on this computer only. No phone gets any of it, and its sentences hold no command, address, text or folder | `TestRule132`, `internal/store` and `internal/httpd` |
+| **133** | A backup holds no phone, key, token, certificate or registration | `TestRule133`, `internal/store` |
+| **134** | Of a backup without this computer's own mark, everything that can start something arrives switched off, and no setting that names a program, a port or a permission is taken | `TestRule134`, `internal/store` |
+| **135** | "Start again" leaves no phone paired and no copy of the old deck | `TestRule135`, `cmd/deck` |
+| **136** | With settings of a newer version nothing is written and no port for phones is opened | `TestRule136`, `cmd/deck` |
+| **137** | A key that isn't finished does nothing, however it is pressed | `TestRule137`, `internal/actions` and `internal/store` |
+| **138** | A value that was refused is never saved, and the person is told which it was | `TestRule138`, `web`; each kind of refused field in Chrome |
+| **139** | A newer version from another window is overwritten only after a question | `TestRule139`, `web` |
+| **140** | The lines of a step that was left running go to the editor only | `TestRule140`, `internal/httpd` and `internal/macro` |
+| **141** | The window for choosing a folder is opened only by a click in the editor, one at a time | `TestRule141`, `internal/httpd` |
+
+### 101.4 Sizes and hand check
+
+| | After phase 3 | Measured | Line |
+|---|---|---|---|
+| `web/admin`, packed | 187,221 | 214,093 | none: measured and reported |
+| Binary | 10,215,506 | 10,447,202 | 10,485,760 |
+| First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
+
+No file of `web/shared`, `web/phone` or `web/extra` changed.
+
+**Hand check by the user.** Use a build under another name with a data folder of its own. Your running copy isn't touched.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Change a key's name, turn on a hold, delete another key. Deck, "History" | Three lines. A line shows the page as it was; "Restore this page" brings it back, and "Undo" takes that back |
+| 2 | Overview, "Recent changes", "Restore" | Deck shows that page as it was |
+| 3 | Make a key without its address and go to another page | It is still there, as a draft. On the phone it can't be used |
+| 4 | Settings: save a backup, change something, restore it. Then change one letter in the file with a text editor and restore again | The second time it says that the file wasn't made here, and commands arrive switched off |
+| 5 | Open two windows of the editor and change something in both | The second asks which version to keep |
+| 6 | Shared: type `abc` as a project's folder, then rename a key | "1 thing to fix". The new name is on the phone |
+| 7 | Quit the program and look at the open editor. Start it again | It says that the program isn't running, then that it was started again |
+| 8 | Run a macro that waits for a port that never opens | The time of each step, and the last lines of the step that was left running |
+| 9 | Shared: "Choose" for a folder. **No test has seen this window** | The Mac's window for folders. The path is put in; "Cancel" changes nothing |
+| 10 | "Choose" again, and quit the program while the window is open | The program ends. **Note how long it takes** |
+| 11 | Last: Settings, "Reset" | The deck of the first start. No phone is paired |
+
+### 101.5 Known, open
+
+| Where | What happens |
+|---|---|
+| The program's size, against its line of 10,485,760 bytes | 10,447,202, so 38,558 are left. The sizes are figures to watch, not limits, as the owner ruled; `make build` still stops at this line |
+| `repair` in `cmd/deck/private.go` | "Repair" after a Tailscale rename removes every phone without asking (100.5) |
+| The window for choosing a folder | Only a stand-in was tested. Quitting while it is open may wait for the shutdown limit |

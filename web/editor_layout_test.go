@@ -259,23 +259,30 @@ func TestLayoutTemplatesWish(t *testing.T) {
 	}
 }
 
-// The dashes of a draft lie on the phone's picture, which is dark in both
-// versions, so their colour is the same in both.
+// The dashes of a draft, and of a place where an earlier state differs, lie on
+// the phone's picture, which is dark in both versions, so their colour is the
+// same in both.
 func TestLayoutDraftDashOnThePhone(t *testing.T) {
 	_, light, _, changed := themeBlocks(t)
 	if light["--e-pick-warn"] != "#F2C66D" || slices.Contains(changed, "--e-pick-warn") {
 		t.Error("theme.css: --e-pick-warn is not #F2C66D in both versions")
 	}
-	drawn := false
-	for _, rule := range cssFile(t, "admin/layout.css") {
-		if rule.selector == ".layout .deck .cell[data-draft]::after" {
+	for _, mark := range []string{"data-draft", "data-differs"} {
+		wanted := ".layout .deck .cell[" + mark + "]::after"
+		colour := ""
+		for _, rule := range cssFile(t, "admin/layout.css") {
+			if !slices.Contains(selectors(rule.selector), wanted) {
+				continue
+			}
 			for _, decl := range rule.decls {
-				drawn = drawn || decl == [2]string{"border-color", "var(--e-pick-warn)"}
+				if decl[0] == "border" || decl[0] == "border-color" {
+					colour = decl[1]
+				}
 			}
 		}
-	}
-	if !drawn {
-		t.Error("layout.css: the dashes of a draft key are not in --e-pick-warn")
+		if !strings.HasSuffix(colour, "var(--e-pick-warn)") {
+			t.Errorf("layout.css: the dashes of %s are %q, not in --e-pick-warn", mark, colour)
+		}
 	}
 }
 

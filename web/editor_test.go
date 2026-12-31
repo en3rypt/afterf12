@@ -426,21 +426,18 @@ func TestRule116(t *testing.T) {
 	}
 }
 
-// The editor asks the program for what it asked for before the new look, only
-// through api.js, and keeps and sends nothing elsewhere. Phase 4 adds the routes
-// of the history, the backups, starting again and choosing a folder. Until its views are all there,
-// an address that is coming may be named or not.
+// The editor asks the program for what it asked for before the new look and, from
+// phase 4 on, for the history, the backups, starting again and choosing a
+// folder: only through api.js, and it keeps and sends nothing elsewhere.
 func TestRule119(t *testing.T) {
-	coming := []string{
-		"/admin/backup", "/admin/backup/read", "/admin/backup/restore", "/admin/choose", "/admin/history",
-		"/admin/history/back", "/admin/history/page", "/admin/reset",
-	}
 	used := []string{
-		"/admin/apps", "/admin/claude", "/admin/claude/install", "/admin/claude/plan", "/admin/claude/uninstall",
+		"/admin/apps", "/admin/backup", "/admin/backup/read", "/admin/backup/restore", "/admin/choose",
+		"/admin/claude", "/admin/claude/install", "/admin/claude/plan", "/admin/claude/uninstall",
 		"/admin/codex", "/admin/codex/install", "/admin/codex/plan", "/admin/codex/uninstall", "/admin/config",
-		"/admin/devices", "/admin/devices/", "/admin/git", "/admin/input", "/admin/input/ask", "/admin/login",
-		"/admin/macro/cancel", "/admin/macro/run", "/admin/own", "/admin/pair", "/admin/path", "/admin/private",
-		"/admin/push", "/admin/push/test", "/admin/quit", "/admin/release", "/admin/script/test", "/admin/system",
+		"/admin/devices", "/admin/devices/", "/admin/git", "/admin/history", "/admin/history/back",
+		"/admin/history/page", "/admin/input", "/admin/input/ask", "/admin/login", "/admin/macro/cancel",
+		"/admin/macro/run", "/admin/own", "/admin/pair", "/admin/path", "/admin/private", "/admin/push",
+		"/admin/push/test", "/admin/quit", "/admin/release", "/admin/reset", "/admin/script/test", "/admin/system",
 		"/admin/template/export", "/admin/template/read", "/admin/usage", "/admin/usage/install",
 		"/admin/usage/plan", "/admin/usage/uninstall",
 	}
@@ -466,7 +463,7 @@ func TestRule119(t *testing.T) {
 	slices.Sort(got)
 	got = slices.Compact(got)
 	for _, one := range got {
-		if !slices.Contains(used, one) && !slices.Contains(coming, one) {
+		if !slices.Contains(used, one) {
 			t.Errorf("the editor names %s, which it did not before", one)
 		}
 	}

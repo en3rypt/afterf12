@@ -301,6 +301,14 @@ export function mount(root, { api, config, save }) {
   for (const part of parts) part.refresh();
 
   return {
+    // A newer version of the deck is shown where the person is: the open panel
+    // and the place in the page stay.
+    update(next) {
+      claude.update(next);
+      talk.update(next);
+      codex.update(next);
+      paint();
+    },
     destroy() {
       ready = false;
       closed.disconnect();

@@ -140,19 +140,17 @@
 }
 
 /* A key that is not finished, and a place where an earlier state differs, have a
-   dashed line. A chosen draft has that line alone. */
+   dashed line. A chosen draft has that line alone. The phone's picture is dark in
+   light too, where the ink of a warning is brown: the line has its own colour. */
 .layout .deck .cell[data-draft]::after,
 .layout .deck .cell[data-differs]::after {
   content: "";
   position: absolute;
   inset: 0;
-  border: 2px dashed var(--e-warn-ink);
+  border: 2px dashed var(--e-pick-warn);
   border-radius: var(--radius);
   pointer-events: none;
 }
-
-/* The phone's picture is dark in light too, where the ink of a warning is brown. */
-.layout .deck .cell[data-draft]::after { border-color: var(--e-pick-warn); }
 
 .layout .deck .cell .art {
   position: absolute;

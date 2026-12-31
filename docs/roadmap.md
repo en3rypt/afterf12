@@ -1,6 +1,6 @@
 # AfterF12 roadmap
 
-Last updated: 29 December 2026.
+Last updated: 31 December 2026.
 
 This is the one place that says what AfterF12 has, what comes next, and what it leaves out. It replaces the earlier feature lists.
 
@@ -32,10 +32,10 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 | Limit | Allowed | Used | Left |
 |---|---|---|---|
 | The phone's first load, download | 32,768 bytes | 29,830 | 2,938 |
-| The editor, packed | measured only | 187,221 | |
+| The editor, packed | measured only | 214,093 | |
 | One file loaded on demand, download | 8,192 bytes | | |
 | All files loaded on demand together | 40,960 bytes | 36,035 | 4,925 |
-| The program | 10,485,760 bytes | 10,215,506 | 270,254 |
+| The program | 10,485,760 bytes | 10,447,202 | 38,558 |
 
 The numbers are from the build of 31 December 2026. Most planned features don't fit in what is left of the last two limits, so the [size decision](#open-decisions) comes before any of them.
 
@@ -59,7 +59,7 @@ The deck should be dependable whether you switch back to it on your everyday pho
 | Pair without a camera | Planned | A phone with a broken or covered camera can be paired |
 | Simpler HTTPS setup | Planned | Fewer steps than today, measured on a new phone. |
 | Setup diagnostics and guided troubleshooting | Planned | "The phone can't connect" leads to a named cause without reading a log |
-| Restore one older page without touching the others | Planned | Restoring a page keeps other pages, newer edits and removed phones as they are |
+| Restore one older page without touching the others | Built, not checked | Restoring a page keeps other pages, newer edits and removed phones as they are |
 
 #### Real-device checks
 
@@ -213,7 +213,7 @@ None of these is scheduled. Each one names what would move it up.
 | Live state on keys | Partial: sound, sessions, requests, Git and usage are live. The outcome of a press is not | Now 1 |
 | No repeated action after a lost answer | Built | Now 1, to prove |
 | Pairing without a camera, simpler HTTPS setup, a connection indicator, isolated widget failures, guided troubleshooting | Planned | Now 1 |
-| Backups and restoring single pages | Planned | Now 1 |
+| Backups and restoring single pages | Built, not checked | Now 1 |
 | Feedback after each action | Partial | Now 1 |
 | A history of actions | Planned | Later |
 | Checks on real Android, iPhone and iPad devices | Partial | Now 1 |

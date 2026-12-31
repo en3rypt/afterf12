@@ -102,6 +102,26 @@ func TestNotLoadedKeepsTheView(t *testing.T) {
 	}
 }
 
+// The keyboard is not left nowhere when what had it goes: the box or the bar
+// about saving, the view behind the page that says the program is gone, that
+// page once the program answers, and "Try again" of a deck that was not loaded.
+func TestShellKeepsTheFocus(t *testing.T) {
+	for head, wants := range map[string][]string{
+		"function place(":          {"under?.node.contains(document.activeElement)", "title).focus();"},
+		"function goAway(":         {"const held = document.activeElement;", "heading.focus();"},
+		"async function askAgain(": {"away.node.contains(document.activeElement)", "title).focus();"},
+		"function loadFailed(":     {"title.focus();"},
+		"function build(":          {"el('h1', { tabindex: '-1' })"},
+	} {
+		body := bodyOf(t, "admin/admin.js", head)
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("admin.js: %s has no %q", head, want)
+			}
+		}
+	}
+}
+
 // A refused template says which of its checks it passed, and the Templates view
 // lists them. api.js must hand them on with the refusal.
 func TestRefusalKeepsChecks(t *testing.T) {
