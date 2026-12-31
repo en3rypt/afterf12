@@ -40,6 +40,8 @@ export function createApi({ onSignedOut, onNewer, onAnswer }) {
       code: data?.error ?? 'failed',
       message: data?.message ?? response.statusText,
       path: data?.path ?? '',
+      // Which checks a refused template passed.
+      checks: data?.checks,
     };
   }
 

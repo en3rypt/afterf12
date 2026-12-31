@@ -18,10 +18,21 @@ function setBack(thing, was, name) {
   else thing[name] = structuredClone(was[name]);
 }
 
-// Takes out the keys whose action names an item that is not there.
-function dropKeys(deck, field, id) {
+// The key with this ID, on whatever page it is.
+const keyOf = (deck, id) => deck.profiles.flatMap((profile) => profile.pages)
+  .flatMap((page) => page.keys ?? []).find((key) => key.id === id);
+
+// Sets back the keys whose action names an item that is left out: a key that
+// accepted has is as it was there, and one that it does not have is left out too.
+function dropKeys(deck, accepted, field, id) {
   for (const profile of deck.profiles) {
-    for (const page of profile.pages) page.keys = (page.keys ?? []).filter((key) => key.action[field] !== id);
+    for (const page of profile.pages) {
+      page.keys = (page.keys ?? []).flatMap((key) => {
+        if (key.action[field] !== id) return [key];
+        const was = keyOf(accepted, key.id);
+        return was ? [structuredClone(was)] : [];
+      });
+    }
   }
 }
 
@@ -50,12 +61,12 @@ function restore(next, accepted, way) {
     return;
   }
   next[list].splice(at, 1);
-  if (LISTS[list]) dropKeys(next, LISTS[list], item.id);
+  if (LISTS[list]) dropKeys(next, accepted, LISTS[list], item.id);
 }
 
 // A key, or a field of a page or a profile. What is found by its ID in accepted
-// is set back where it is now; what accepted does not have is left out, with the
-// keys that name it.
+// is set back where it is now; what accepted does not have is left out, and the
+// keys that name it are seen to by dropKeys.
 function restoreInDeck(next, accepted, way) {
   const [, p, under, g, inner, k] = way;
   const profile = next.profiles[p];
@@ -65,7 +76,7 @@ function restoreInDeck(next, accepted, way) {
   if (page && inner === 'keys' && k !== undefined) {
     const key = page.keys?.[k];
     if (!key) return;
-    const was = pages.flatMap((other) => other.keys ?? []).find((other) => other.id === key.id);
+    const was = keyOf(accepted, key.id);
     if (was) page.keys[k] = structuredClone(was);
     else page.keys.splice(k, 1);
     return;
@@ -80,7 +91,7 @@ function restoreInDeck(next, accepted, way) {
   }
   if (page) profile.pages.splice(g, 1);
   else next.profiles.splice(p, 1);
-  dropKeys(next, page ? 'page' : 'profile', thing.id);
+  dropKeys(next, accepted, page ? 'page' : 'profile', thing.id);
 }
 
 // A copy of config in which what path names is as accepted has it, or null if

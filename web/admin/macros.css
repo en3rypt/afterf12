@@ -70,6 +70,11 @@
 .m-last b, .m-starts b { font-weight: 600; color: var(--e-ink); }
 .m-last p, .m-starts p { margin: 0; }
 .m-last p:empty { display: none; }
+.m-when { flex: none; font: var(--e-t-code); color: var(--e-ink-3); }
+.m-when:empty { display: none; }
+/* Said to a screen reader, and seen under the step that failed. */
+.m-last { position: relative; }
+.m-last .m-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .m-starts { box-shadow: inset 0 0 0 1px var(--e-line-2); }
 .m-starts > .ic { color: var(--e-ink-3); }
 .m-starts small { display: block; font: var(--e-t-s); color: var(--e-ink-3); }
@@ -106,6 +111,18 @@
 .m-step[data-lamp="bad"] .m-lamp .ic { color: var(--e-bad); }
 .m-lamp .dot { --d: var(--e-busy); }
 .m-step[data-later] .m-lamp { color: var(--e-ink-3); }
+.m-took { font: var(--e-t-code); font-variant-numeric: tabular-nums; }
+.m-took:empty { display: none; }
+.m-skip { display: flex; flex-direction: column; align-items: flex-end; }
+.m-skip > small { font: var(--e-t-s); color: var(--e-ink-3); }
+
+/* Under a failed step, clear of the line that joins the numbers */
+.m-why { margin: var(--s1) 0 0 112px; padding: var(--s3); border-radius: var(--e-r); background: var(--e-field); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+:where(.m-why) > p { margin: 0; font: var(--e-t-s); color: var(--e-ink-2); overflow-wrap: anywhere; }
+.m-why > .code { max-height: 180px; margin-top: var(--s1); padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--e-ink-2); }
+@media (max-width: 899.98px) {
+  .m-why { margin-left: 64px; }
+}
 
 .m-addstep { display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
 .m-plus { position: relative; width: 100%; height: 44px; border: 1px dashed var(--e-line-2); background: none; box-shadow: none; }

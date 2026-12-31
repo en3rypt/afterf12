@@ -4,6 +4,7 @@
 
 import { el, clear, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
+import { openAt } from './open.js';
 import { cannot, drawer, empty, iconButton, note, pill, sect, toggle } from './parts.js';
 import { shortcutText } from './typing.js';
 import { RUNS, TYPES } from './kinds.js';
@@ -380,6 +381,69 @@ function whatItDoes({ action }, parts, appName) {
   }
 }
 
+// --- What was looked at, of a file that is refused ---
+
+// The five looks at a file, in the program's order. checks has true for each
+// that passed and false for the first that failed, after which none is made.
+function checkList(checks) {
+  const looks = [
+    'It can be read',
+    `It is a template of ${document.documentElement.dataset.name}`,
+    'It is not from a newer version',
+    'It is not damaged',
+    'It holds no hidden characters',
+  ];
+  return el('ul', { class: 'tp-checks', 'aria-label': 'What was looked at' }, looks.map((text, i) => {
+    let [kind, sign, word] = ['tp-not', icon('dash'), 'Not checked'];
+    if (checks[i] === true) [kind, sign, word] = ['tp-yes', icon('check'), 'Passed'];
+    else if (checks[i] === false) [kind, sign, word] = ['tp-no', icon('x'), 'Failed'];
+    // Here the picture says what the words beside it do not, so it is read out.
+    sign.removeAttribute('aria-hidden');
+    sign.setAttribute('role', 'img');
+    sign.setAttribute('aria-label', word);
+    return el('li', { class: kind }, sign, text);
+  }));
+}
+
+// --- The keys of a file that are left out ---
+
+// Why, as the program gives it: said of one key, and of several.
+const LEFT_OUT = {
+  kind: ['is of a kind this version does not know', 'are of a kind this version does not know'],
+  field: ['has settings this version does not know', 'have settings this version does not know'],
+  macro: ['runs a macro that is left out', 'run a macro that is left out'],
+  target: ['leads to something that is not in the file', 'lead to something that is not in the file'],
+};
+
+// Their names, as in "“Timer”, “Timer” and “Now playing”". One without a name,
+// or with hidden characters, is told by its page.
+function namesOf(missing) {
+  return missing.flatMap(({ label, page }, i) => {
+    let between = '';
+    if (i > 0) between = i === missing.length - 1 ? ' and ' : ', ';
+    const name = label ? `“${label}”` : `a key without a name${page ? ` on ${page}` : ''}`;
+    return [between, el('span', { class: 'tp-name' }, name)];
+  });
+}
+
+// What stands above the keys of a file of which some are left out.
+function leftOutNote({ missing, pages }) {
+  const n = missing.length;
+  if (!n) return null;
+  const groups = Object.entries(LEFT_OUT)
+    .map(([why, words]) => [words, missing.filter((key) => key.why === why)])
+    .filter(([, keys]) => keys.length);
+  const said = groups.flatMap(([[one, many], keys]) => {
+    // With one reason for all, the heading has counted them.
+    let who = keys.length === 1 ? 'It' : 'They';
+    if (groups.length > 1) who = String(keys.length);
+    return [` ${who} ${keys.length === 1 ? one : many}: `, ...namesOf(keys), '.'];
+  });
+  const rest = keysOf(pages).length;
+  return note('warn', el('b', {}, n === 1 ? '1 key is left out.' : `${n} keys are left out.`), ...said,
+    rest > 1 && ` The other ${rest} are added as you see them.`);
+}
+
 // --- The two views ---
 
 const input = (id, attrs, tag = 'input') => el(tag, {
@@ -431,7 +495,7 @@ function frame({ about, listName, sideName, close }) {
   opener.addEventListener('click', () => shelf.open());
   const top = [
     el('span', { class: 'about faint' }, about),
-    button('tpl-cancel', 'Cancel', close, { class: 'btn quiet' }),
+    button('tpl-cancel', 'Cancel', () => close(), { class: 'btn quiet' }),
   ];
   return { node, top, shelf, opener, title, tag, end, col, left, list, listEnd, right, count, side, sideEnd };
 }
@@ -466,11 +530,12 @@ function decideFirst(left, total) {
   return total === 2 ? 'Decide about both lines first.' : `Decide about all ${total} lines first.`;
 }
 
-function makeView({ api, config, profile, whenSaved, current, close }) {
+function makeView({ api, config, profile, keyName, whenSaved, current, close }) {
   const ui = frame({ about: 'make a template', listName: 'What goes in', sideName: 'Marked lines', close });
   const unticked = new Set(); // pages that are left out
   // {text, notes, leftOut, name, mark, lines, decided} as it is shown. lines is a
-  // marked line's number to what is said of it; decided holds those left in.
+  // marked line's number to {kind, id, name, words}: what it is part of, and
+  // what is said of it. decided holds those left in.
   let file = null;
   let asked = 0; // counts the requests for the file
   let drawn; // the file that is on screen
@@ -526,7 +591,9 @@ function makeView({ api, config, profile, whenSaved, current, close }) {
       // A file of what was changed meanwhile is not shown.
       if (mine !== asked || !current() || mark !== stored()) return;
       const lines = new Map();
-      for (const { line, what } of answer.notes) lines.set(line, [...lines.get(line) ?? [], what]);
+      for (const { line, what, kind, id, name: part } of answer.notes) {
+        lines.set(line, { kind, id, name: part, words: [...lines.get(line)?.words ?? [], what] });
+      }
       // A new file forgets what was decided.
       file = { ...answer, name: request.name.trim(), mark, lines, decided: new Set() };
     } catch (err) {
@@ -570,6 +637,22 @@ function makeView({ api, config, profile, whenSaved, current, close }) {
     drawState();
   }
 
+  // What a marked line is part of, in words. A key without a label is called
+  // what the deck calls it.
+  function placeOf({ kind, id, name: given }) {
+    if (kind === 'head') return [];
+    const key = !given && kind === 'key' && allKeys(config()).find((k) => k.id === id);
+    const called = key ? keyName(key) : given;
+    return called ? [`, in the ${kind} `, el('span', { class: 'tp-name' }, called)] : [];
+  }
+
+  // To the thing a marked line is part of, so that it can be changed there.
+  function leadTo({ kind, id }) {
+    if (kind === 'macro') openAt('macros', { macro: id });
+    else if (kind === 'prompt') openAt('shared', { item: id });
+    else close({ key: id }); // the deck is this page
+  }
+
   function drawMarked() {
     ui.count.hidden = !file;
     ui.count.textContent = file ? file.lines.size : '';
@@ -584,11 +667,13 @@ function makeView({ api, config, profile, whenSaved, current, close }) {
     }
     // The lines first: in a low window they are what is seen without scrolling.
     ui.side.replaceChildren(
-      ...[...file.lines].map(([line, words]) => {
-        const head = el('h3', { id: `tpl-line-${line}` }, `Line ${line}: ${words.join(', ')}`);
+      ...[...file.lines].map(([line, at]) => {
+        const head = el('h3', { id: `tpl-line-${line}` }, `Line ${line}`, placeOf(at), `: ${at.words.join(', ')}`);
         const left = file.decided.has(line);
+        const leads = at.id && ['macro', 'prompt', 'key'].includes(at.kind);
         return el('div', { class: 'tp-found' }, head, el('div', { class: 'tp-acts' },
           button(`tpl-at:${line}`, 'Show', () => reveal(line), { 'aria-describedby': head.id }),
+          leads && button(`tpl-open:${line}`, 'Open it', once(() => leadTo(at)), { 'aria-describedby': head.id }),
           button(`tpl-leave:${line}`, [left && icon('check'), 'Leave it in'].filter(Boolean), () => decide(line), {
             class: 'btn quiet', 'aria-pressed': String(left), 'aria-describedby': head.id,
           })));
@@ -699,6 +784,7 @@ function useView({
 }) {
   const ui = frame({ about: 'use a template', listName: 'The file', sideName: 'Switched off', close });
   let parts = null; // what was read
+  let refused = null; // {name, size} of a chosen file that is refused
   let reads = 0;
   let waiting = 0; // the pause after typing
   const places = new Map(); // hole ID to '', a project's ID or NEW
@@ -716,8 +802,9 @@ function useView({
   const paste = input('tpl-paste', { rows: 6, spellcheck: 'false' }, 'textarea');
   const pick = button('tpl-choose', 'Choose a file', choose, { 'data-main': true });
   const zone = el('div', { class: 'tp-drop' }, icon('file'), el('b', {}, 'Drop a template file here'), pick);
-  const refusal = el('div');
-  const start = el('div', { class: 'tp-start' }, refusal, zone, field('or paste it here', paste), chooser);
+  const refusal = el('div', { class: 'tp-refusal' });
+  const pasted = field('or paste it here', paste);
+  const start = el('div', { class: 'tp-start' }, refusal, zone, pasted, chooser);
   const does = el('h3', { tabindex: '-1' }, 'What its keys do');
   const preview = el('div', { class: 'tp-does' });
   ui.col.append(start, preview);
@@ -737,6 +824,7 @@ function useView({
     clearTimeout(waiting);
     reads++;
     parts = null;
+    refused = null;
     checking = false;
     places.clear();
     projects.clear();
@@ -747,18 +835,29 @@ function useView({
     draw();
   }
 
-  function refuse(message) {
-    const had = [pick, document.body].includes(document.activeElement);
+  // checks is what was looked at, if that was said. file is the name and size of
+  // a chosen file, which then stands at the left; pasted text has neither, and
+  // its field stays.
+  function refuse(message, checks, file) {
+    // For a chosen file the field for pasted text goes, and so would the focus in it.
+    const had = [pick, ui.opener, document.body, file && paste].includes(document.activeElement);
+    refused = file ?? null;
+    // With the panel at the left, the button under the reason is for a narrow window only.
     const other = button('tpl-other', 'Choose another file', choose);
-    refusal.replaceChildren(cannot({
-      kind: 'bad', title: "This file can't be used", text: `${message} Nothing was added.`, acts: other,
-    }));
+    refusal.replaceChildren(...[
+      cannot({
+        kind: 'bad', title: "This file can't be used as a template", text: `${message} Nothing was added.`,
+        acts: el('span', { class: file && 'for-narrow' }, other),
+      }),
+      checks && checkList(checks),
+    ].filter(Boolean));
     zone.hidden = true;
-    if (had) other.focus();
+    draw();
+    if (had) [other, ui.listEnd.querySelector('button')].find((node) => node && usable(node))?.focus();
   }
 
   // Asks the Mac what the text holds. Nothing of it runs or opens.
-  async function read(text) {
+  async function read(text, file) {
     forget();
     const mine = reads;
     let answer;
@@ -767,11 +866,11 @@ function useView({
       try {
         content = await text;
       } catch {
-        throw { message: NOT_ONE };
+        throw { message: NOT_ONE, checks: [false] }; // as the program says of it
       }
       answer = await api.post('/admin/template/read', { text: content });
     } catch (err) {
-      if (mine === reads && current()) refuse(err.message);
+      if (mine === reads && current()) refuse(err.message, err.checks, file);
       return;
     }
     if (mine !== reads || !current()) return;
@@ -785,13 +884,16 @@ function useView({
   function takeFile(chosen) {
     if (!chosen) return;
     paste.value = '';
+    const file = { name: chosen.name, size: chosen.size };
     if (chosen.size > MAX_BYTES) {
       forget();
-      refuse(TOO_LARGE);
+      refuse(TOO_LARGE, [false], file);
       return;
     }
     // The text goes to the Mac as it is, so bytes that are no text do not pass.
-    read(chosen.arrayBuffer().then((bytes) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)));
+    const text = chosen.arrayBuffer()
+      .then((bytes) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+    read(text, file);
   }
 
   chooser.addEventListener('change', () => takeFile(chooser.files[0]));
@@ -956,6 +1058,17 @@ function useView({
 
   const fact = (label, value) => el('div', { class: 'tp-fact' }, el('span', {}, label), el('span', { title: value }, value));
 
+  // The panel at the left of a chosen file that is refused: what the file is.
+  function drawRefused() {
+    const size = `${Math.max(1, Math.round(refused.size / 1024))} KB`;
+    ui.list.replaceChildren(sect(null, fact('Name', refused.name), fact('Size', size)));
+    ui.listEnd.replaceChildren(el('div', { class: 'foot tp-foot' },
+      button('tpl-other-left', 'Choose another file', () => {
+        ui.shelf.close(); // the panel goes while the file is read
+        choose();
+      })));
+  }
+
   function fileLines() {
     const installed = apps();
     const missing = installed
@@ -994,11 +1107,14 @@ function useView({
       sect(null,
         fact('Name', parts.name),
         fact('Pages', String(pageCount)),
-        fact('Keys', String(keysOf(parts.pages).length)),
+        fact('Keys', parts.missing.length
+          ? `${keysOf(parts.pages).length} of ${keysOf(parts.pages).length + parts.missing.length}`
+          : String(keysOf(parts.pages).length)),
         fact('Macros', String(parts.macros.length)),
         parts.prompts.length > 0 && fact('Prompts', String(parts.prompts.length)),
         parts.note && el('p', { class: 'tp-text' }, parts.note),
-        parts.leftOut.map((sentence) => el('p', { class: 'tp-text' }, sentence)),
+        // The first sentence counts the keys left out, which are named in the middle.
+        parts.leftOut.slice(parts.missing.length ? 1 : 0).map((sentence) => el('p', { class: 'tp-text' }, sentence)),
         missing.length > 0 && el('p', { class: 'tp-text' }, `Not on this Mac: ${missing.join(', ')}`)),
       choices.length > 0 && sect(null, choices,
         el('p', {}, "Commands of the file run in the project's folder.")),
@@ -1046,7 +1162,13 @@ function useView({
   }
 
   function drawKeys() {
-    preview.replaceChildren(...(parts ? [does, ...parts.pages.map(pageBlock)] : []));
+    const left = parts && leftOutNote(parts);
+    // The focus goes to the heading under it, which then reads it out too.
+    if (left) {
+      left.id = 'tpl-left-out';
+      does.setAttribute('aria-describedby', left.id);
+    } else does.removeAttribute('aria-describedby');
+    preview.replaceChildren(...(parts ? [left, does, ...parts.pages.map(pageBlock)].filter(Boolean) : []));
   }
 
   const projectName = (hole) => {
@@ -1110,9 +1232,11 @@ function useView({
 
   function draw() {
     const has = !!parts;
-    ui.left.hidden = !has;
+    ui.left.hidden = !has && !refused;
     ui.right.hidden = !has;
-    ui.opener.hidden = !has;
+    ui.opener.hidden = !has && !refused;
+    pasted.hidden = !!refused;
+    ui.col.classList.toggle('tp-refused', !!refused);
     ui.tag.hidden = !has;
     ui.end.hidden = !has;
     start.hidden = has;
@@ -1123,9 +1247,12 @@ function useView({
     drawKeys();
     if (!has) {
       gates = [];
-      ui.list.replaceChildren();
-      ui.listEnd.replaceChildren();
       ui.side.replaceChildren();
+      if (refused) keeping(ui.node, ui.list, drawRefused);
+      else {
+        ui.list.replaceChildren();
+        ui.listEnd.replaceChildren();
+      }
       return;
     }
     drawLeft();

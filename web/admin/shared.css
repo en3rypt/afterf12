@@ -31,6 +31,11 @@
 /* A message lies over the lower edge: what is below can be scrolled above it. */
 .s-editor:has(.e-said) .s-scroll { padding-bottom: 72px; scroll-padding-bottom: 72px; }
 
+/* The folder, and "Choose" beside it. Its width holds "Choosing" too. */
+.s-pick { display: flex; gap: var(--s2); }
+.s-pick > input { flex: 1; min-width: 0; }
+.s-pick > .btn { min-width: 88px; }
+
 /* Whether the folder is there */
 .s-found { display: flex; align-items: center; gap: var(--s2); font: var(--e-t-s); color: var(--e-ink-2); }
 .s-found:empty { display: none; }

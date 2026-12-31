@@ -21,7 +21,18 @@ func TestRule138(t *testing.T) {
 		}
 	}
 	src := readFile(t, "admin/save.js")
+	// A key that was saved before is not taken out of the file because it names
+	// something left out: it is saved as it was. Only a key that was never saved
+	// goes with what it names.
+	left := bodyOf(t, "admin/save.js", "function dropKeys(")
+	for _, want := range []string{"keyOf(accepted, key.id)", "was ? [structuredClone(was)] : []"} {
+		if !strings.Contains(left, want) {
+			t.Errorf("save.js: dropKeys does not have %s", want)
+		}
+	}
 	for _, want := range []string{
+		"dropKeys(next, accepted, LISTS[list], item.id)",
+		"dropKeys(next, accepted, page ? 'page' : 'profile', thing.id)",
 		"const MOST = 5;",
 		"refusals.length <= MOST ? salvage(body, accepted, err.path) : null",
 		// What was sent is what counts as saved, not what the page holds.
@@ -66,5 +77,13 @@ func TestRule139(t *testing.T) {
 	question := regexp.MustCompile(`(?s)ask\(\{\s*title: 'Overwrite the newer version\?'.{0,400}?onGo: \(\) => saver\.overwrite\(\)`)
 	if calls != 1 || !question.MatchString(shell) {
 		t.Errorf("overwrite is called in %d places; want only as the answer to the question in admin.js", calls)
+	}
+}
+
+// A refused template says which of its checks it passed, and the Templates view
+// lists them. api.js must hand them on with the refusal.
+func TestRefusalKeepsChecks(t *testing.T) {
+	if !strings.Contains(bodyOf(t, "admin/api.js", "async function call("), "checks: data?.checks,") {
+		t.Error("api.js drops the checks of a refused request")
 	}
 }

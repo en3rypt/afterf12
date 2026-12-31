@@ -90,3 +90,66 @@ func TestMarkedLinesFirst(t *testing.T) {
 		}
 	}
 }
+
+// A refused file says what was looked at: the five things in the order of the
+// program's checks, each passed, failed or not reached, in words too.
+func TestWhatWasChecked(t *testing.T) {
+	script := readFile(t, "admin/templates.js")
+	at := 0
+	for _, want := range []string{
+		"'It can be read',", "`It is a template of ${", "'It is not from a newer version',",
+		"'It is not damaged',", "'It holds no hidden characters',",
+	} {
+		i := strings.Index(script[at:], want)
+		if i < 0 {
+			t.Fatalf("templates.js does not have %q in the order of the checks", want)
+		}
+		at += i + len(want)
+	}
+	body := bodyOf(t, "admin/templates.js", "function checkList(")
+	for _, want := range []string{
+		"icon('check'), 'Passed'", "icon('x'), 'Failed'", "icon('dash'), 'Not checked'", "'aria-label': 'What was looked at'",
+		"removeAttribute('aria-hidden')",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("checkList does not have %q", want)
+		}
+	}
+	if !strings.Contains(script, "refuse(err.message, err.checks,") {
+		t.Error("what the program says was checked does not reach the list")
+	}
+}
+
+// The keys that are left out are named, each with why the program gives.
+func TestKeysLeftOutByName(t *testing.T) {
+	script := readFile(t, "admin/templates.js")
+	body := bodyOf(t, "admin/templates.js", "function leftOutNote(")
+	for _, want := range []string{"is left out.", "are left out."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("leftOutNote does not say %q", want)
+		}
+	}
+	for _, why := range []string{"kind", "field", "macro", "target"} {
+		if !strings.Contains(script, "\n  "+why+": ['") {
+			t.Errorf("templates.js has no words for a key left out for its %s", why)
+		}
+	}
+	if !strings.Contains(script, "leftOutNote(parts)") {
+		t.Error("the preview does not show what is left out")
+	}
+}
+
+// A marked line says what it is part of, and leads to a macro, prompt or key.
+func TestMarkedLineLeads(t *testing.T) {
+	body := bodyOf(t, "admin/templates.js", "function leadTo(")
+	for _, want := range []string{
+		"openAt('macros', { macro: id })", "openAt('shared', { item: id })", "close({ key: id })",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("leadTo does not have %q", want)
+		}
+	}
+	if !strings.Contains(readFile(t, "admin/templates.js"), "'Open it'") {
+		t.Error(`templates.js has no "Open it"`)
+	}
+}

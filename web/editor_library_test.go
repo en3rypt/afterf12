@@ -29,6 +29,23 @@ func TestSearchKeepsPrivate(t *testing.T) {
 	}
 }
 
+// A thing whose key lacks a value is added all the same, as a draft: also a
+// session with no project and a prompt with none stored.
+func TestLibraryAddsDrafts(t *testing.T) {
+	place := bodyOf(t, "admin/library.js", "function place(")
+	for _, refusal := range []string{"under Shared first", "claude.new", "claude.prompt"} {
+		if strings.Contains(place, refusal) {
+			t.Errorf("library.js: place keeps a key out by %q", refusal)
+		}
+	}
+	// What held a draft outside the configuration is gone.
+	for _, name := range []string{"admin/library.js", "admin/layout.js", "admin/keypanel.js"} {
+		if m := regexp.MustCompile(`dropDraft|ed\.draft\b`).FindString(readFile(t, name)); m != "" {
+			t.Errorf("%s still has %q", name, m)
+		}
+	}
+}
+
 // The list in the page says that a key can be dragged. The drawer, which takes
 // no drag, says what a click does.
 func TestLibraryHint(t *testing.T) {

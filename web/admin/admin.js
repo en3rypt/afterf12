@@ -4,7 +4,7 @@
 import { el, clear } from '/s/shared/dom.js';
 import { createApi } from './api.js';
 import { icon, mark } from './icons.js';
-import { ask, cannot, note, pill } from './parts.js';
+import { ask, cannot, note, pill, search } from './parts.js';
 import { createSaver } from './save.js';
 import { askFor } from './open.js';
 import { createFacts } from './facts.js';
@@ -63,9 +63,9 @@ let page = null; // {id, handle, screen, whileAway} of the page on screen
 // --- The top line, and what stands under it ---
 
 function topLine() {
-  if (blocked) return [pill('warn', 'Not loaded')];
-  if (away) return [pill('warn', 'Not connected')];
   const words = (text) => el('span', { title: text }, text);
+  if (blocked) return [icon('warn'), words('Not loaded')];
+  if (away) return [pill('warn', 'Not connected')];
   const faint = (text) => el('span', { class: 'faint', title: text }, text);
   const { kind, count } = status;
   if (kind === 'saving') return [el('i', { class: 'dot' }), words('Saving')];
@@ -148,6 +148,7 @@ function paintUnder() {
 
 function paint() {
   if (gone || !saved) return;
+  saved.toggleAttribute('data-bad', Boolean(blocked));
   saved.replaceChildren(...topLine());
   if (!blocked) paintUnder();
 }
@@ -215,6 +216,28 @@ function onSignedOut(start) {
   h2.focus();
 }
 
+// Deck's two panels with nothing in them, and between them why the deck is not
+// there, with the way to ask again.
+function notLoaded(message, again) {
+  const wait = () => el('div', { class: 'er-wait faint' }, 'Nothing to show yet');
+  const finder = search({ label: 'Search keys and widgets' });
+  finder.querySelector('input').disabled = true;
+  finder.append(el('span', { class: 'kbd l-slash', 'aria-hidden': 'true' }, '/'));
+  return el('div', { class: 'work er-load' },
+    el('aside', { class: 'panel p-list', 'aria-label': 'Add a key' },
+      el('header', {}, el('h2', {}, 'Add a key')),
+      el('div', { class: 'sect' }, finder),
+      el('div', { class: 'scroll' }, wait()),
+      el('div', { class: 'foot' }, el('p', { class: 'hint' }, 'Drag onto the deck, or press ',
+        el('span', { class: 'kbd' }, 'Enter'), ' to add it to the first free place.'))),
+    el('section', { class: 'stage', 'aria-label': 'Page' },
+      el('div', { class: 'canvas' },
+        cannot({ kind: '', title: 'Your deck couldn\'t be loaded', text: message, acts: again }))),
+    el('aside', { class: 'panel p-side', 'aria-label': 'Key' },
+      el('header', {}, el('h2', {}, 'Key')),
+      el('div', { class: 'scroll' }, wait())));
+}
+
 // The deck could not be loaded, most of all because the settings are of a newer
 // version. The rail stays, and no page is mounted.
 function loadFailed(message) {
@@ -224,9 +247,10 @@ function loadFailed(message) {
   away = null;
   unmount();
   saver.stop();
-  if (view) delete main.dataset.away;
-  else build();
-  about.hidden = true;
+  if (view) {
+    delete main.dataset.away;
+    show();
+  } else build();
   place(null);
   const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: async () => {
     if (again.hasAttribute('aria-disabled')) return;
@@ -245,8 +269,7 @@ function loadFailed(message) {
       loadFailed(err.message);
     }
   } }, 'Try again');
-  view.replaceChildren(el('div', { class: 'er-middle' },
-    cannot({ kind: 'warn', title: 'Your deck couldn\'t be loaded', text: message, acts: again })));
+  view.replaceChildren(notLoaded(message, again));
   paint();
 }
 
@@ -343,11 +366,14 @@ function show() {
   if (wanted && wanted !== id) history.replaceState(null, '', '#' + id);
   if (page?.id === id) return;
   unmount();
+  // A deck that could not be loaded is told on Deck, whichever view was asked
+  // for. That one comes once the deck can be read.
+  const [here, heading] = blocked ? PAGES.find(([key]) => key === 'deck') : [id, name];
   for (const link of links) {
-    if (link.dataset.page === id) link.setAttribute('aria-current', 'page');
+    if (link.dataset.page === here) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  title.textContent = name;
+  title.textContent = heading;
   about.textContent = text;
   about.hidden = !text || Boolean(blocked);
   if (blocked) return;

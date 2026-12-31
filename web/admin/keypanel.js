@@ -95,6 +95,10 @@ const WANTED = {
   prompt: 'Choose a prompt.',
 };
 
+// A shortcut of modifiers alone is the one unfinished key that the program
+// refuses, so it is not kept as a draft.
+const UNSAVED = " It isn't saved until then.";
+
 // The same, as a row of "What this key needs".
 const LACKING = {
   url: 'An address',
@@ -628,7 +632,8 @@ export function createKeyPanel(ed) {
     else unfinishedPill.remove();
     if (view.count) view.count.textContent = `${Array.from(key.label).length} of 40`;
     for (const { name, line, control } of view.wanted) {
-      const text = lacks.includes(name) ? WANTED[name] : '';
+      let text = lacks.includes(name) ? WANTED[name] : '';
+      if (text && name === 'keys' && action.keys) text += UNSAVED;
       if (line.textContent !== text) line.replaceChildren(...(text ? [icon('warn'), el('span', {}, text)] : []));
       if (text) control.setAttribute('aria-describedby', line.id);
       else control.removeAttribute('aria-describedby');

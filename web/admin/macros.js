@@ -95,8 +95,10 @@ async function follow(api, macroId, test) {
   while (test.running && tests.get(macroId) === test) {
     if (repaint) {
       try {
-        const { run, detail } = await api.get(`/admin/macro/run?id=${encodeURIComponent(test.runId)}`);
+        const { run, detail, steps, because } = await api.get(`/admin/macro/run?id=${encodeURIComponent(test.runId)}`);
         test.run = run;
+        test.views = steps;
+        test.because = because;
         test.tail = detail.tail;
         test.failed = detail.failed;
         test.running = run.status === 'running';
@@ -111,17 +113,47 @@ async function follow(api, macroId, test) {
   }
 }
 
-// The lamp of the step that has this number: busy, ok, bad or none.
-function lampOf(test, id) {
+// How long something took: "1.2 s", and from a minute "1:20".
+function took(ms) {
+  const tenths = Math.round(ms / 100);
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)} s`;
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+// The same in a sentence.
+const spent = (ms) => took(ms).replace(/ s$/, ' seconds');
+const lasted = (views) => views.reduce((sum, view) => sum + view.ms, 0);
+const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+// What a test run made of its step i, counted from 0: the lamp and the word on
+// its row, and how long it took or why it was left out. Empty while there is
+// nothing to say, and for a step that came after the run started.
+function stepState(test, i) {
   const run = test?.run;
-  const n = run ? test.steps.indexOf(id) + 1 : 0;
-  if (!n) return '';
-  if (test.failed?.includes(n)) return 'bad';
-  if (run.status === 'ok') return 'ok';
-  if (n < run.step) return 'ok';
-  if (n > run.step) return '';
-  if (run.status === 'running') return 'busy';
-  return run.status === 'failed' ? 'bad' : '';
+  const view = run && test.views[i];
+  if (!view) return {};
+  const time = took(view.ms);
+  switch (view.status) {
+    case 'running': return { lamp: 'busy', word: 'Running', time };
+    case 'ok': return { lamp: 'ok', word: 'Passed', time };
+    case 'skipped': return { word: 'Skipped', reason: 'its port was open already' };
+    case 'failed':
+      // The step that was under way when the run was stopped did not fail.
+      if (run.status === 'cancelled' && view.error === 'Cancelled') return { word: 'Stopped', time, later: true };
+      return { lamp: 'bad', word: 'Failed', time };
+    default: return { word: run.status === 'running' ? 'Waiting' : 'Not run', later: true };
+  }
+}
+
+const sentence = (text = '') => (!text || /[.!?]$/.test(text) ? text : `${text}.`);
+
+// Under the step i, which failed: what the program said, and, under the wait
+// that may have failed because of it, what a command that was left running
+// printed last.
+function causeOf({ views, because, waits }, i) {
+  const last = views.findLastIndex((view, j) => waits[j] && view.status === 'failed');
+  const lines = because && i === last ? because.lines : [];
+  return { error: sentence(views[i].error), from: because?.step, lines };
 }
 
 // What a test run came to: running, failed, passed, stopped, or '' while there
@@ -229,7 +261,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const lastMark = el('span', { class: 'm-mark' });
   const lastHead = el('p', { role: 'status' });
   const result = el('p', { class: 'error m-result', role: 'alert' });
-  const last = el('div', { class: 'm-last', hidden: true }, lastMark, el('div', {}, lastHead, result));
+  const lastWhen = el('span', { class: 'm-when' });
+  const last = el('div', { class: 'm-last', hidden: true }, lastMark, el('div', {}, lastHead, result), lastWhen);
   const output = el('pre', { class: 'code wrap m-output', tabindex: '0', hidden: true });
   const stepLimit = limit(`A macro holds at most ${MAX_STEPS} steps.`);
   const panelHead = el('header');
@@ -848,7 +881,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const state = verdict(test);
     const run = test?.run;
     const of = test?.steps.length;
-    const built = `${macro.id} ${state} ${run?.step} ${run?.status} ${of} ${test?.failed}`;
+    const views = test?.views ?? [];
+    // Only of a run that has ended: the line is announced each time it changes.
+    const all = state === 'passed' || state === 'failed' ? lasted(views) : 0;
+    const built = `${macro.id} ${state} ${run?.step} ${run?.status} ${of} ${test?.failed} ${all}`;
     if (built !== lastShown) {
       lastShown = built;
       let head = [];
@@ -857,9 +893,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       } else if (state === 'failed') {
         const stopped = run.status === 'failed';
         const at = stopped ? run.step : test.failed[0];
-        head = [el('b', {}, `Failed at step ${at} of ${of}.`), stopped ? skipped(at, of) : ''];
+        // A run that could not start has no time to tell.
+        head = [
+          el('b', {}, `Failed at step ${at} of ${of},`),
+          at ? ` after ${spent(lasted(views.slice(0, at)))}.` : ' before the first step.',
+          stopped ? skipped(at, of) : '',
+        ];
       } else if (state === 'passed') {
-        head = [el('b', {}, 'Passed.'), ` ${NUMBERS[of] ?? of} ${of === 1 ? 'step' : 'steps'}.`];
+        head = [el('b', {}, 'Passed.'), ` ${NUMBERS[of] ?? of} ${of === 1 ? 'step' : 'steps'} in ${spent(all)}.`];
       } else if (state === 'stopped') {
         head = [el('b', {}, run.step ? `Stopped at step ${run.step} of ${of}.` : 'Stopped before the first step.')];
       }
@@ -869,9 +910,54 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       else if (state === 'failed') lastMark.replaceChildren(icon('x'));
       else lastMark.replaceChildren(state === 'passed' ? icon('check') : icon('warn'));
     }
+    // At the right: how long the run has taken so far, or when it ended.
+    let when = '';
+    if (state === 'running') when = run?.step ? took(lasted(views)) : '';
+    else if (state && run.endedAt) when = clock.format(run.endedAt);
+    if (lastWhen.textContent !== when) lastWhen.textContent = when;
+    // The error of a step that failed stands under it, and is not shown twice.
+    const under = state === 'failed' && views.some((view, i) => view.status === 'failed' && view.error
+      && macro.steps.some((step) => uid(step) === test.steps[i]));
+    result.classList.toggle('m-heard', under);
     const message = test?.message ?? '';
     if (result.textContent !== message) result.textContent = message;
     last.hidden = !lastHead.textContent && !message;
+  }
+
+  // The word on a step's row is written only when it changes; a time that still
+  // goes on is written beside it.
+  function paintRow(item, { lamp = '', word = '', time = '', reason = '', later = false }) {
+    const node = item.querySelector('.m-lamp');
+    const shows = `${lamp} ${word}`;
+    if (shows !== (item.dataset.shows ?? ' ')) {
+      item.dataset.shows = shows;
+      if (lamp) item.dataset.lamp = lamp;
+      else delete item.dataset.lamp;
+      item.toggleAttribute('data-later', later);
+      let sign = null;
+      if (lamp === 'busy') sign = el('i', { class: 'dot' });
+      else if (lamp) sign = icon(lamp === 'ok' ? 'check' : 'x');
+      const words = reason ? el('span', { class: 'm-skip' }, word, el('small', {}, reason)) : word;
+      node.replaceChildren(...(word ? [sign, words, el('span', { class: 'm-took' })].filter(Boolean) : []));
+    }
+    const at = node.querySelector('.m-took');
+    if (at && at.textContent !== time) at.textContent = time;
+  }
+
+  // Under a failed step. It is built again only when what it says changes.
+  function paintCause(item, why) {
+    const node = item.querySelector('.m-why');
+    const built = why && (why.error || why.lines.length) ? JSON.stringify(why) : '';
+    if (built === (node?.dataset.built ?? '')) return;
+    node?.remove();
+    if (!built) return;
+    const lines = why.lines.length > 0 && el('pre', {
+      class: 'code wrap', tabindex: '0', role: 'group', 'aria-label': `Last lines from step ${why.from}`,
+    }, why.lines.join('\n'));
+    const says = [why.error, lines && `The last lines from step ${why.from}, which was left running:`];
+    item.append(el('div', { class: 'm-why', 'data-built': built },
+      el('p', {}, says.filter(Boolean).join(' ')), lines || null));
+    if (lines) lines.scrollTop = lines.scrollHeight;
   }
 
   // Shows the run of the macro on screen, without rebuilding anything.
@@ -901,23 +987,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       output.scrollTop = output.scrollHeight;
     }
     for (const item of editor.querySelectorAll('.m-step')) {
-      const id = Number(item.dataset.uid);
-      const lamp = lampOf(test, id);
-      let word = { ok: 'Passed', bad: 'Failed', busy: 'Running' }[lamp] ?? '';
-      // A step that the run has not reached, or will not reach any more.
-      const n = test?.run ? test.steps.indexOf(id) + 1 : 0;
-      const later = !lamp && n > 0;
-      if (later && n === test.run.step) word = 'Stopped';
-      else if (later) word = test.run.status === 'running' ? 'Waiting' : 'Not run';
-      if (word === (item.dataset.shows ?? '')) continue; // a word is written only when it changes
-      item.dataset.shows = word;
-      if (lamp) item.dataset.lamp = lamp;
-      else delete item.dataset.lamp;
-      item.toggleAttribute('data-later', later);
-      const node = item.querySelector('.m-lamp');
-      if (lamp === 'busy') node.replaceChildren(el('i', { class: 'dot' }), word);
-      else if (lamp) node.replaceChildren(lamp === 'ok' ? icon('check') : icon('x'), word);
-      else node.replaceChildren(word);
+      const i = test?.steps.indexOf(Number(item.dataset.uid)) ?? -1;
+      const state = stepState(test, i);
+      paintRow(item, state);
+      paintCause(item, state.lamp === 'bad' ? causeOf(test, i) : null);
     }
   }
 
@@ -935,7 +1008,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   async function runTest(id) {
-    const test = { pending: true, running: false, runId: '', run: null, tail: [], message: '', steps: [] };
+    // steps, waits: the steps as they were sent; views: what the program says of each.
+    const test = {
+      pending: true, running: false, runId: '', run: null, tail: [], message: '', steps: [], waits: [], views: [],
+    };
     tests.set(id, test);
     if (heldBack(config.macros.find((m) => m.id === id), test)) return;
     paint();
@@ -958,6 +1034,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     // A step may have been added while the save was awaited.
     if (heldBack(macro, test)) return;
     test.steps = macro.steps.map(uid);
+    test.waits = macro.steps.map((step) => step.type === 'wait.port' || step.type === 'wait.http');
     try {
       const answer = await api.post('/admin/macro/run', { macroId: id });
       if (answer.runId) {

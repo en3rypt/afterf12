@@ -227,6 +227,29 @@ func TestLayoutDrafts(t *testing.T) {
 	}
 }
 
+// Beside the count of unfinished keys the top line says that the rest is saved,
+// and only while the save status has nothing else to say.
+func TestLayoutRestSaved(t *testing.T) {
+	grid := bodyOf(t, "admin/layout.js", "function renderGrid(")
+	if !strings.Contains(grid, "restSaved.hidden = !drafts;") {
+		t.Error("layout.js shows the sentence without an unfinished key")
+	}
+	if !strings.Contains(readFile(t, "admin/layout.js"), "'Everything else is saved'") {
+		t.Error("layout.js does not say that everything else is saved")
+	}
+	hidden := false
+	for _, rule := range cssFile(t, "admin/layout.css") {
+		if rule.selector == ".top:has(> .right > .saved > :is(.pill, .faint, .dot)) .l-rest" {
+			for _, decl := range rule.decls {
+				hidden = hidden || decl == [2]string{"display", "none"}
+			}
+		}
+	}
+	if !hidden {
+		t.Error("layout.css: the sentence stays while a save is under way, refused or failed")
+	}
+}
+
 // Looking back changes nothing until "Restore this page", which is one step
 // with a way back and names every key that it leaves out.
 func TestLayoutHistory(t *testing.T) {

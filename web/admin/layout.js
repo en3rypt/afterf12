@@ -124,6 +124,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const draftLine = el('p', { class: 'hint l-drafts', hidden: true },
     'A key that is not finished stays on your deck as a draft. Phones show it as not usable.');
   const unfinished = el('span', { class: 'pill warn', hidden: true }, icon('warn'), el('span'));
+  const restSaved = el('span', { class: 'l-rest', hidden: true }, 'Everything else is saved');
   const message = said(); // what was done, with the way back
   const tally = el('span', { class: 'l-tally', role: 'status' }); // how many keys are chosen
   const offCounted = el('span', { role: 'status' });
@@ -178,10 +179,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       return drags.start(e, payload);
     },
     addStarter,
-    // library.js: chooses a key that is about to be put on the page. It still
-    // drops the drafts of before, of which there are none.
+    // library.js: chooses a key that is about to be put on the page.
     openDraft: (id) => { selection = { type: 'key', id }; },
-    dropDraft: () => {},
     focusPanel: () => panel.querySelector('input, select')?.focus(),
     sayReplaced: (old, key) => sayReplaced(old, key),
     // What pages.js needs while something is dragged.
@@ -481,24 +480,27 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     pick.remove();
     follows.remove();
     unfinished.remove();
+    restSaved.remove();
     tools.append(...view.top);
     root.append(view.node);
     view.refresh();
     view.focus();
   }
 
-  // Back to the deck, with the focus on the button that leads to the view.
-  function closeTemplates() {
+  // Back to the deck, with the focus on the button that leads to the view. wish
+  // names a key that the view asks to be opened.
+  function closeTemplates(wish) {
     if (!templates) return;
     const view = templates;
     templates = null;
     view.destroy();
     for (const node of [view.node, ...view.top]) node.remove();
-    tools.append(pick, follows, unfinished);
+    tools.append(pick, follows, unfinished, restSaved);
     box.hidden = false;
     inView = null;
     render();
     profileButton.focus();
+    if (wish?.key) openKey(wish.key);
   }
 
   function showOff(id) {
@@ -913,6 +915,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     draftLine.hidden = earlier || !(keys && page().keys.some((k) => k.draft));
     const drafts = allKeys().filter((k) => k.draft).length;
     unfinished.hidden = !drafts;
+    restSaved.hidden = !drafts;
     const counts = drafts ? `${drafts} key${drafts === 1 ? '' : 's'} not finished` : '';
     if (unfinished.lastChild.textContent !== counts) unfinished.lastChild.textContent = counts;
     timeline.paint();
@@ -996,6 +999,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   function sayRefused() {
     if (!invalid || invalid.message === TOO_MANY) return; // that one stands under the grid
     if (invalid.type !== chosen().type || invalid.id !== chosen().id) return;
+    // A shortcut of modifiers alone: the panel says it in words under the field.
+    if (invalid.field === 'action.keys' && lacks(selectedKey())) return;
     const match = fields.find((f) => f.name === invalid.field)
       ?? fields.find((f) => covers(f.name, invalid.field) || covers(invalid.field, f.name));
     const node = match?.error ?? other;
@@ -1208,7 +1213,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   };
   for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
 
-  tools.append(pick, follows, unfinished);
+  tools.append(pick, follows, unfinished, restSaved);
   // In a very low window the whole view scrolls, not the panel.
   box.addEventListener('scroll', lookAtGates, { passive: true });
   root.append(box);

@@ -217,10 +217,10 @@ export function createLibrary(ed) {
     lately.length = Math.min(lately.length, LATELY);
   }
 
-  // Forgets the choice, unless its key is still to come: one that lacks a value,
-  // or a starter that asks for a project.
+  // Forgets the choice, unless its key is still to come: that of a starter that
+  // asks for a project.
   function leave() {
-    if (!ed.draft && ed.selection?.type !== 'project') pending = null;
+    if (ed.selection?.type !== 'project') pending = null;
   }
 
   // --- The list ---
@@ -387,7 +387,6 @@ export function createLibrary(ed) {
 
   // Puts a library item into a slot, or into the first free one.
   function place(item, slot) {
-    ed.dropDraft();
     const on = ed.page;
     const size = sizeOf(item);
     const target = slot ?? ed.freeSlot(on, size);
@@ -410,23 +409,15 @@ export function createLibrary(ed) {
       return;
     }
     const key = newKey(item, target);
-    const lacks = missing(key.action).length > 0;
-    // These two have nothing that could be typed into the panel.
-    if (lacks && (key.action.type === 'claude.new' || key.action.type === 'claude.prompt')) {
-      refuse(key.action.type === 'claude.new'
-        ? 'Add a project under Shared first' : 'Add a prompt under Shared first');
-      return;
-    }
-    // A key that cannot be saved yet opens, so that its field can be filled.
-    if (lacks) ed.openDraft(key.id);
+    // A key that lacks a value opens, so that its field can be filled.
+    if (missing(key.action).length) ed.openDraft(key.id);
     ed.change(() => putKey(on, key));
     ed.render();
-    if (!ed.draft) ed.sayReplaced(spot?.there, key);
+    ed.sayReplaced(spot?.there, key);
   }
 
   // A starter that works in a project asks for it, unless there is just one.
   function placeStarter(id, slot) {
-    ed.dropDraft();
     const starter = STARTERS.find((s) => s.id === id);
     const { projects } = ed.config;
     if (starter.needsProject && projects.length !== 1) {

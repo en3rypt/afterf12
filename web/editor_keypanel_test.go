@@ -32,6 +32,24 @@ func TestNeedsHonest(t *testing.T) {
 	}
 }
 
+// A shortcut of modifiers alone is the one unfinished key that is not saved: the
+// panel says so under the field, in place of the program's short refusal.
+func TestShortcutUnsavedSaid(t *testing.T) {
+	panel := readFile(t, "admin/keypanel.js")
+	for _, want := range []string{
+		`const UNSAVED = " It isn't saved until then.";`,
+		"if (text && name === 'keys' && action.keys) text += UNSAVED;",
+	} {
+		if !strings.Contains(panel, want) {
+			t.Errorf("keypanel.js does not have %q", want)
+		}
+	}
+	said := bodyOf(t, "admin/layout.js", "function sayRefused(")
+	if !strings.Contains(said, "if (invalid.field === 'action.keys' && lacks(selectedKey())) return;") {
+		t.Error("layout.js says the refusal of such a shortcut as well")
+	}
+}
+
 // Every kind of key has a sentence on what it does, or is named as one without.
 func TestKeySentences(t *testing.T) {
 	block := func(file, open, end string) string {

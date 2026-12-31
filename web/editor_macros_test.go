@@ -40,11 +40,41 @@ func TestMacroPictures(t *testing.T) {
 		}
 	}
 
-	paint := part("function paint() {", "\n  }\n")
-	for _, word := range []string{"'Passed'", "'Failed'", "'Running'"} {
-		if !strings.Contains(paint, word) {
-			t.Errorf("paint does not have the word %s", word)
+	state := part("function stepState(test, i) {", "\n}\n")
+	for _, word := range []string{"'Passed'", "'Failed'", "'Running'", "'Stopped'", "'Waiting'", "'Not run'", "'Skipped'"} {
+		if !strings.Contains(state, word) {
+			t.Errorf("stepState does not have the word %s", word)
 		}
+	}
+	if !strings.Contains(state, "'its port was open already'") {
+		t.Error("a skipped step does not say why")
+	}
+}
+
+// A test run says how long each step took, how long the run took up to where it
+// failed, and under a failed step what the program said and what a command that
+// was left running printed last. None of the times is read out again and again:
+// the announced line has no time that still goes on.
+func TestMacroTimeAndCause(t *testing.T) {
+	src := readFile(t, "admin/macros.js")
+	for _, want := range []string{
+		"`${(tenths / 10).toFixed(1)} s`",
+		"padStart(2, '0')",
+		"`Failed at step ${at} of ${of},`",
+		"` after ${spent(",
+		"`The last lines from step ${why.from}, which was left running:`",
+		"class: 'code wrap'",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("macros.js does not have %s", want)
+		}
+	}
+	last := macroFunction(t, "function paintLast(macro, test) {")
+	if !strings.Contains(last, "const all = state === 'passed' || state === 'failed' ?") {
+		t.Error("the announced line may be rebuilt while the run goes on")
+	}
+	if !strings.Contains(last, "result.classList.toggle('m-heard'") {
+		t.Error("the error that stands under its step is not kept for a screen reader")
 	}
 }
 

@@ -227,6 +227,13 @@
 .layout .deck .cell[data-off] { background: var(--well); color: var(--faint); }
 .layout .deck .cell[data-off] img { opacity: 0.35; filter: grayscale(1); }
 
+/* In the top line, after the count of unfinished keys: "Everything else is saved" stands for
+   the "Saved" at the right, which stays for a screen reader. While the right says anything
+   else, the sentence would not be true, or would be said twice. */
+.l-rest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--e-t-s); color: var(--e-ink-2); }
+.top:has(> .right > .saved > :is(.pill, .faint, .dot)) .l-rest { display: none; }
+.top:has(.l-rest:not([hidden])) .saved:has(> .ic) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 /* Under the phone, while the page has a key that is not finished */
 .layout .l-drafts { max-width: 370px; margin: 0; text-align: center; text-wrap: balance; }
 

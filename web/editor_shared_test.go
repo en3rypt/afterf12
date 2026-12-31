@@ -60,3 +60,20 @@ func TestSharedSays(t *testing.T) {
 		}
 	}
 }
+
+// "Choose" beside a project's folder asks the program, which shows the computer's
+// own window. The answer may take as long as the person does.
+func TestSharedChoosesAFolder(t *testing.T) {
+	shared := readFile(t, "admin/shared.js")
+	for _, want := range []string{
+		"api.post('/admin/choose', undefined, left.signal)",
+		"const CHOOSE_LIMIT = 5 * 60_000;",
+		"setTimeout(() => left.abort(), CHOOSE_LIMIT)",
+		"'Choosing' : 'Choose'",
+		"'unsupported'",
+	} {
+		if !strings.Contains(shared, want) {
+			t.Errorf("shared.js does not have %s", want)
+		}
+	}
+}

@@ -34,6 +34,7 @@ const ICONS = {
   key: ['r 4 6 16 12 3.5', 'M9 12h6'],
   chev: ['m7 10 5 5 5-5'],
   x: ['m7 7 10 10M17 7 7 17'],
+  dash: ['M6.5 12h11'],
 };
 
 const NS = 'http://www.w3.org/2000/svg';
