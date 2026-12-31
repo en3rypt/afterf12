@@ -137,8 +137,9 @@ func label(s model.Step) string {
 }
 
 // step runs step number n of r within its time limit. A delay has none: its
-// length is the limit.
-func (e *Engine) step(r *run, n int, s model.Step) *failure {
+// length is the limit. skipped reports a command that was left out because its
+// port was open, which is no failure.
+func (e *Engine) step(r *run, n int, s model.Step) (skipped bool, f *failure) {
 	ctx := r.ctx
 	if s.Type != model.StepDelay {
 		limit := stepTimeout
@@ -154,16 +155,19 @@ func (e *Engine) step(r *run, n int, s model.Step) *failure {
 	}
 
 	err := e.do(ctx, r, n, s)
-	if err == nil {
-		return nil
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, errSkipped):
+		return true, nil
 	}
 	if f, ok := errors.AsType[*failure](err); ok {
-		return f
+		return false, f
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fail(msgTimedOut)
+		return false, fail(msgTimedOut)
 	}
-	return other(err)
+	return false, other(err)
 }
 
 // do carries out one step. An error that is not a *failure is reported as a

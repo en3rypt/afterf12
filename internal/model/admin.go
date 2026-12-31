@@ -96,10 +96,38 @@ type MacroRunRequest struct {
 	MacroID string `json:"macroId"`
 }
 
-// MacroRunView is a test run with its output.
+// MacroRunView is a test run with its output, its steps and what may explain a
+// failure. It is for the editor alone: a phone gets a RunDetail and no more.
 type MacroRunView struct {
-	Run    Run       `json:"run"`
-	Detail RunDetail `json:"detail"`
+	Run     Run            `json:"run"`
+	Detail  RunDetail      `json:"detail"`
+	Steps   List[StepView] `json:"steps"`
+	Because *Because       `json:"because,omitempty"`
+}
+
+// StatusSkipped is the status of a command that was not started because its port
+// was open. The other statuses of a step are those of a run, and "" for a step
+// that has not started.
+const StatusSkipped = "skipped"
+
+// StepView is one step of a test run.
+type StepView struct {
+	Status string `json:"status"` // "", running, ok, failed, skipped
+	Ms     int64  `json:"ms"`     // how long it took or has taken
+	Error  string `json:"error,omitempty"`
+}
+
+// Because is an earlier step of a run that was left running, when a wait after
+// it failed.
+type Because struct {
+	Step  int          `json:"step"`  // its number, from 1
+	Lines List[string] `json:"lines"` // the end of what it has printed since
+}
+
+// ChosenFolder is the folder chosen in the system's own window, "" if the user
+// gave up.
+type ChosenFolder struct {
+	Path string `json:"path"`
 }
 
 // AdminCancel cancels a test run.

@@ -9,6 +9,9 @@ import (
 	"deck/internal/model"
 )
 
+// nowhere places no line, for the tests of what a line holds.
+func nowhere(int) notePlace { return notePlace{} }
+
 func TestNotes(t *testing.T) {
 	const (
 		token   = "looks like a token"
@@ -91,7 +94,7 @@ func TestNotes(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got []string
-		for _, n := range notes(`{"a": `+string(quoted)+`}`, testUser) {
+		for _, n := range notes(`{"a": `+string(quoted)+`}`, testUser, nowhere) {
 			if n.Line != 1 {
 				t.Errorf("%q: line %d", c.text, n.Line)
 			}
@@ -101,7 +104,7 @@ func TestNotes(t *testing.T) {
 			t.Errorf("%q: %q, want %q", c.text, got, c.want)
 		}
 	}
-	if got := notes(`"anyone"`, ""); len(got) != 0 {
+	if got := notes(`"anyone"`, "", nowhere); len(got) != 0 {
 		t.Errorf("without a name: %v", got)
 	}
 }

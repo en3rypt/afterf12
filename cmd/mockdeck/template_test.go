@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -58,7 +59,8 @@ func TestTemplatesOfTheMock(t *testing.T) {
 
 	var refused model.ErrorResponse
 	post("read", reading("{}"), http.StatusBadRequest, &refused)
-	if want := (model.ErrorResponse{Error: model.ErrInvalid, Message: "This isn't a template."}); refused != want {
+	want := model.ErrorResponse{Error: model.ErrInvalid, Message: "This isn't a template.", Checks: []bool{true, false}}
+	if !reflect.DeepEqual(refused, want) {
 		t.Errorf("not a template: %+v", refused)
 	}
 	// Longer than the limit of the other routes.

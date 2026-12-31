@@ -81,6 +81,15 @@ func (s *Store) History() history.Log {
 	return out
 }
 
+// CanGoBack reports whether GoBack has a configuration to go back to. A history
+// can have entries and none, such as after a change that was undone.
+func (s *Store) CanGoBack() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.earlier()
+	return ok
+}
+
 // PageBefore returns the page with the ID as it was before an entry of the
 // history. ok is false if the entry did not change it, or made it.
 func (s *Store) PageBefore(entry, page string) (model.Page, bool) {
@@ -113,17 +122,25 @@ func (s *Store) GoBack(rev int) (int, error) {
 func (s *Store) previous(rev int) (model.Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var c model.Config
 	if rev != s.rev {
-		return c, ErrConflict
+		return model.Config{}, ErrConflict
 	}
-	s.history.Trim(s.now())
-	if s.history.Previous == nil || model.DecodeStrict(bytes.NewReader(s.history.Previous), &c) != nil {
+	c, ok := s.earlier()
+	if !ok {
 		return c, ErrNoPrevious
 	}
 	here := decodeConfig(s.config).Settings
 	c.Settings.Port, c.Settings.AdminPort = here.Port, here.AdminPort
 	return c, nil
+}
+
+// earlier returns the configuration before the newest entry of the history, if
+// one is kept. s.mu is held.
+func (s *Store) earlier() (model.Config, bool) {
+	var c model.Config
+	s.history.Trim(s.now())
+	ok := s.history.Previous != nil && model.DecodeStrict(bytes.NewReader(s.history.Previous), &c) == nil
+	return c, ok
 }
 
 // ForgetHistory removes what is kept of earlier configurations: the history and

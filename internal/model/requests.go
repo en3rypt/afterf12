@@ -113,4 +113,7 @@ type ErrorResponse struct {
 	Path    string `json:"path,omitempty"`
 	Now     int64  `json:"now,omitempty"`
 	Start   string `json:"start,omitempty"` // only a 401 of the editor's API
+	// Checks is what was found right in a refused template, in the order it is
+	// looked at, up to the first thing that was not.
+	Checks []bool `json:"checks,omitempty"`
 }

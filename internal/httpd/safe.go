@@ -182,10 +182,9 @@ func differing[T any](before, after map[string]T) int {
 }
 
 func (a *admin) getHistory(w http.ResponseWriter, _ *http.Request) {
-	l := a.d.Store.History()
-	// The store's copy leaves out the earlier configuration, so this can't tell a
-	// history that has none from one that has. Going back then says so.
-	writeJSON(w, http.StatusOK, HistoryView(l, true))
+	// The copy leaves out the earlier configuration, so the store is asked
+	// whether there is one.
+	writeJSON(w, http.StatusOK, HistoryView(a.d.Store.History(), a.d.Store.CanGoBack()))
 }
 
 func (a *admin) historyPage(w http.ResponseWriter, r *http.Request) {

@@ -509,3 +509,80 @@ func TestUnlessPort(t *testing.T) {
 		})
 	}
 }
+
+// A command left out because its port was open is told apart from one that ran.
+func TestStepSkipped(t *testing.T) {
+	r := newRig(t)
+	open := shell("echo ran")
+	open.UnlessPort = listen(t, "127.0.0.1:0")
+	id := r.start(open, shell("echo after"))
+	wantOK(t, r.finish(id))
+	got := r.steps(id)
+	if len(got) != 2 || got[0].Status != model.StatusSkipped || got[0].Error != "" || got[1].Status != model.RunOK {
+		t.Errorf("steps = %+v", got)
+	}
+}
+
+// Rule 140, the engine's part: what a command that was left running printed is
+// in the editor's view of a run whose wait failed, and in nothing else.
+func TestRule140(t *testing.T) {
+	setDetachWait(t, 400*time.Millisecond)
+	r := newRig(t)
+	left := func(script string) model.Step {
+		s := shell(script)
+		s.Detach = true
+		return s
+	}
+	wait := func(port int) model.Step {
+		return model.Step{Type: model.StepWaitPort, Port: port, TimeoutMs: 200}
+	}
+	// The sleeps are short, so that nothing is left behind.
+	long := `i=1; while (( i <= 30 )); do echo "marker $i"; (( i++ )); done; printf '\033[31mred\033[0m\n'; exec sleep 3`
+	id := r.start(left("echo first; exec sleep 3"), left(long), left("echo quick"), wait(freePort(t)))
+	d := r.finish(id)
+	v, _ := r.e.Detail(id)
+	if v.Because == nil || v.Because.Step != 2 {
+		t.Fatalf("because = %+v", v.Because)
+	}
+	lines := v.Because.Lines
+	if len(lines) != 20 || lines[0] != "marker 12" || lines[19] != "red" {
+		t.Errorf("lines = %q", lines)
+	}
+	if strings.Contains(strings.Join(d.Tail, "\n")+d.Error, "marker") {
+		t.Errorf("the output for phones: %q %q", d.Tail, d.Error)
+	}
+
+	// Waiting for a page says the same.
+	id = r.start(left("echo page; exec sleep 3"),
+		model.Step{Type: model.StepWaitHTTP, URL: "http://127.0.0.1:" + strconv.Itoa(freePort(t)), TimeoutMs: 200})
+	r.finish(id)
+	if v, _ := r.e.Detail(id); v.Because == nil || v.Because.Step != 1 || !slices.Equal(v.Because.Lines, []string{"page"}) {
+		t.Errorf("wait.http: %+v", v.Because)
+	}
+
+	open := listen(t, "127.0.0.1:0")
+	skipped := left("echo never")
+	skipped.UnlessPort = open
+	cancelled := r.start(left("exec sleep 3"), model.Step{Type: model.StepWaitPort, Port: freePort(t)})
+	time.Sleep(time.Second)
+	r.e.Cancel(cancelled)
+	r.finish(cancelled)
+	none := func(name, id string) {
+		t.Helper()
+		r.finish(id)
+		if v, _ := r.e.Detail(id); v.Because != nil {
+			t.Errorf("%s: %+v", name, v.Because)
+		}
+	}
+	none("cancelled", cancelled)
+	// One after the other: a macro runs once at a time.
+	for name, steps := range map[string][]model.Step{
+		"nothing left":  {left("echo quick"), wait(freePort(t))},
+		"left out":      {skipped, wait(freePort(t))},
+		"not a command": {wait(freePort(t))},
+		"the wait went": {left("exec sleep 3"), wait(open)},
+		"other failure": {left("exec sleep 3"), shell("exit 3")},
+	} {
+		none(name, r.start(steps...))
+	}
+}

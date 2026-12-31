@@ -66,6 +66,14 @@ type run struct {
 	failed   []int // steps that failed while the run went on
 	prune    *time.Timer
 
+	// For the editor, one of each per step. A state has no Ms: that is worked
+	// out from the two times when it is asked for.
+	states  []model.StepView
+	began   []time.Time
+	took    []time.Duration
+	because *model.Because // of the last wait that failed
+	left    int            // the last step that was left running, 0: none; only execute uses it
+
 	// Fixed when the run starts.
 	steps    []model.Step
 	projects []model.Project
@@ -91,6 +99,8 @@ func (e *Engine) Start(m model.Macro, projects []model.Project) (string, error) 
 	if m.Project != "" {
 		r.project = r.findProject(m.Project)
 	}
+	r.states = make([]model.StepView, len(r.steps))
+	r.began, r.took = make([]time.Time, len(r.steps)), make([]time.Duration, len(r.steps))
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -171,6 +181,10 @@ func (e *Engine) Tail(runID string) (model.RunDetail, bool) {
 	if r == nil {
 		return model.RunDetail{}, false
 	}
+	return r.detailLocked(), true
+}
+
+func (r *run) detailLocked() model.RunDetail {
 	d := model.RunDetail{
 		ID: r.view.ID, Status: r.view.Status, Error: r.view.Error,
 		Tail: r.out.last(tailLines), Failed: slices.Clone(r.failed),
@@ -179,7 +193,28 @@ func (e *Engine) Tail(runID string) (model.RunDetail, bool) {
 		code := *r.exitCode
 		d.ExitCode = &code
 	}
-	return d, true
+	return d
+}
+
+// Detail returns a run as the editor sees it: what Tail says, each step with
+// its time, and what may explain a wait that failed. None of the latter two is
+// for a phone.
+func (e *Engine) Detail(runID string) (model.MacroRunView, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.findLocked(runID)
+	if r == nil {
+		return model.MacroRunView{}, false
+	}
+	steps := slices.Clone(r.states)
+	for i := range steps {
+		took := r.took[i]
+		if steps[i].Status == model.RunRunning {
+			took = time.Since(r.began[i])
+		}
+		steps[i].Ms = took.Milliseconds()
+	}
+	return model.MacroRunView{Run: r.view, Detail: r.detailLocked(), Steps: steps, Because: r.because}, true
 }
 
 // Stop cancels every run and waits at most 4 s for them to end. Start fails
@@ -217,10 +252,12 @@ func (e *Engine) execute(r *run) {
 			break
 		}
 		r.view.Step, r.view.Label = n, label(step)
+		r.states[i].Status, r.began[i] = model.RunRunning, time.Now()
 		e.changedLocked()
 		e.mu.Unlock()
 
-		f := e.step(r, n, step)
+		skipped, f := e.step(r, n, step)
+		e.ended(r, i, skipped, f)
 		if f == nil {
 			continue
 		}
@@ -250,6 +287,43 @@ func (e *Engine) execute(r *run) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.finishLocked(r, model.RunOK, "")
+}
+
+// ended records how step i of r, counted from 0, went.
+func (e *Engine) ended(r *run, i int, skipped bool, f *failure) {
+	// A wait that fails may do so because of what was left running before it.
+	// Its output is read now, once.
+	var because *model.Because
+	waited := r.steps[i].Type == model.StepWaitPort || r.steps[i].Type == model.StepWaitHTTP
+	if f != nil && waited && r.left > 0 && r.ctx.Err() == nil {
+		because = e.since(r, r.left)
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r.took[i] = time.Since(r.began[i])
+	state := &r.states[i]
+	switch {
+	case skipped:
+		state.Status = model.StatusSkipped
+	case f == nil:
+		state.Status = model.RunOK
+	case r.ctx.Err() != nil:
+		state.Status, state.Error = model.RunFailed, msgCancelled
+	default:
+		state.Status, state.Error = model.RunFailed, f.short
+	}
+	if because != nil {
+		r.because = because
+	}
+}
+
+// since is the end of what the command of step n, which was left running, has
+// printed.
+func (e *Engine) since(r *run, n int) *model.Because {
+	lines := &ring{}
+	e.copyLog(e.logPath(r, n), lines)
+	return &model.Because{Step: n, Lines: lines.last(tailLines)}
 }
 
 // finishLocked ends r. A cancelled run ends as cancelled, whatever the caller

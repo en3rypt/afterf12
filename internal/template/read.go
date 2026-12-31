@@ -17,18 +17,41 @@ import (
 	"deck/internal/store"
 )
 
+// What a file is looked at for, in this order.
+const (
+	checkRead     = iota // it can be read
+	checkTemplate        // it is a template
+	checkNewer           // it is not from a newer version
+	checkDamage          // it is not damaged
+	checkHidden          // it holds no hidden characters
+)
+
+// readError is why a file is refused: the sentence for the page, and the first
+// thing that was not right.
+type readError struct {
+	message string
+	failed  int
+}
+
+func (e *readError) Error() string { return e.message }
+
+func refusal(failed int, message string) error { return &readError{message, failed} }
+
 // Why a file is refused (72.4, "Reading a file").
 var (
-	errTooLarge = errors.New("This file is too large for a template.")
-	errNotOne   = errors.New("This isn't a template.")
-	errNewer    = errors.New("This template needs a newer version of " + brand.Name + ".")
-	errDamaged  = errors.New("This template is damaged.")
-	errHidden   = errors.New("This template holds hidden characters, so it isn't opened.")
+	errTooLarge   = refusal(checkRead, "This file is too large for a template.")
+	errUnreadable = refusal(checkRead, msgNotOne)
+	errNotOne     = refusal(checkTemplate, msgNotOne)
+	errNewer      = refusal(checkNewer, "This template needs a newer version of "+brand.Name+".")
+	errDamaged    = refusal(checkDamage, "This template is damaged.")
+	errHidden     = refusal(checkHidden, "This template holds hidden characters, so it isn't opened.")
 )
+
+const msgNotOne = "This isn't a template."
 
 // damagedAt refuses a file whose place breaks a rule of the configuration.
 func damagedAt(place string) error {
-	return errors.New("This template is damaged: " + place)
+	return refusal(checkDamage, "This template is damaged: "+place)
 }
 
 // object is a JSON object whose names have not been judged.
@@ -52,6 +75,22 @@ type document struct {
 	projects, prompts, macros []item
 	macroSteps                map[int][]item // by the index of the macro
 	pages                     []page
+}
+
+// Checks says of a file that Read refused what was found right: that it can be
+// read, is a template, is not from a newer version, is not damaged and holds no
+// hidden characters, in this order, up to the first false. It is nil for any
+// other error.
+func Checks(err error) []bool {
+	refused, ok := errors.AsType[*readError](err)
+	if !ok {
+		return nil
+	}
+	checks := make([]bool, refused.failed+1)
+	for i := range refused.failed {
+		checks[i] = true
+	}
+	return checks
 }
 
 // Read reads the file of a template and returns what the editor adds: with new
@@ -80,7 +119,10 @@ func open(text []byte) (*document, error) {
 		return nil, errTooLarge
 	}
 	var top object
-	if !utf8.Valid(text) || !json.Valid(text) || json.Unmarshal(text, &top) != nil {
+	if !utf8.Valid(text) || !json.Valid(text) {
+		return nil, errUnreadable
+	}
+	if json.Unmarshal(text, &top) != nil {
 		return nil, errNotOne
 	}
 	if kind, ok := str(top["kind"]); !ok || kind != fileKind {
@@ -352,14 +394,14 @@ func newIDs(list []item, place, prefix string) (map[string]string, []string, err
 // reading is what is known while the parts are made.
 type reading struct {
 	d                              *document
-	projects, prompts, pages       map[string]string // ID of the file to new ID
-	projectIDs, promptIDs, pageIDs []string          // the new IDs, in file order
-	macros                         map[string]string // of the macros that are taken
-	commands                       map[string]bool   // new IDs of macros with a command
-	used, needed                   map[string]bool   // new IDs of projects
-	apps                           map[string]string // of what is taken
-	leftOut                        int               // keys
-	symbols                        int               // icons of what is taken that are not known
+	projects, prompts, pages       map[string]string            // ID of the file to new ID
+	projectIDs, promptIDs, pageIDs []string                     // the new IDs, in file order
+	macros                         map[string]string            // of the macros that are taken
+	commands                       map[string]bool              // new IDs of macros with a command
+	used, needed                   map[string]bool              // new IDs of projects
+	apps                           map[string]string            // of what is taken
+	missing                        model.List[model.MissingKey] // the keys that are left out
+	symbols                        int                          // icons of what is taken that are not known
 }
 
 func (d *document) parts() (model.TemplateParts, error) {
@@ -376,6 +418,7 @@ func (d *document) parts() (model.TemplateParts, error) {
 	r := &reading{
 		d: d, macros: map[string]string{}, commands: map[string]bool{},
 		used: map[string]bool{}, needed: map[string]bool{}, apps: map[string]string{},
+		missing: model.List[model.MissingKey]{},
 	}
 	var err error
 	if r.projects, r.projectIDs, err = newIDs(d.projects, "projects", "pj"); err != nil {
@@ -428,17 +471,18 @@ func (d *document) parts() (model.TemplateParts, error) {
 	parts := model.TemplateParts{
 		Name: name, Note: note, Pages: pages, Macros: macros, Prompts: prompts,
 		Projects: model.List[model.Hole]{}, Apps: r.apps, LeftOut: model.List[string]{},
+		Missing: r.missing,
 	}
 	for _, p := range projects {
 		if r.used[p.ID] {
 			parts.Projects = append(parts.Projects, model.Hole{ID: p.ID, Name: p.Name, Needed: r.needed[p.ID]})
 		}
 	}
-	switch {
-	case r.leftOut == 1:
+	switch n := len(r.missing); {
+	case n == 1:
 		parts.LeftOut = append(parts.LeftOut, "1 key needs a newer version and is left out.")
-	case r.leftOut > 1:
-		parts.LeftOut = append(parts.LeftOut, fmt.Sprintf("%d keys need a newer version and are left out.", r.leftOut))
+	case n > 1:
+		parts.LeftOut = append(parts.LeftOut, fmt.Sprintf("%d keys need a newer version and are left out.", n))
 	}
 	switch {
 	case r.symbols == 1:
@@ -535,12 +579,12 @@ func (r *reading) pageList() (model.List[model.Page], [][]int, error) {
 		out := model.Page{ID: r.pageIDs[i], Name: head.Name, Kind: head.Kind, Keys: model.List[model.Key]{}}
 		indexes := []int{}
 		for j, it := range p.keys {
-			key, ok, err := r.key(it, fmt.Sprintf("pages[%d].keys[%d]", i, j))
+			key, why, err := r.key(it, fmt.Sprintf("pages[%d].keys[%d]", i, j))
 			if err != nil {
 				return nil, nil, err
 			}
-			if !ok {
-				r.leftOut++
+			if why != "" {
+				r.missing = append(r.missing, missingKey(head.Name, it, why))
 				continue
 			}
 			out.Keys, indexes = append(out.Keys, key), append(indexes, j)
@@ -550,28 +594,57 @@ func (r *reading) pageList() (model.List[model.Page], [][]int, error) {
 	return pages, at, nil
 }
 
-// key returns one key, or false if it is left out: by its kind or a field that
-// is not known, or because what it needs is not in the file.
-func (r *reading) key(it item, place string) (model.Key, bool, error) {
+// Why a key is left out.
+const (
+	whyKind   = "kind"   // its action or operation is not known
+	whyField  = "field"  // it has a field that is not known
+	whyMacro  = "macro"  // its macro is not taken
+	whyTarget = "target" // what else it leads to is not in the file
+)
+
+// missingKey names a key that is left out of the page. A name with hidden
+// characters is not shown, because it could pass for another.
+func missingKey(page string, it item, why string) model.MissingKey {
+	shown := func(s string) string {
+		if hasHidden(s) {
+			return ""
+		}
+		return s
+	}
+	label, _ := str(it.fields["label"])
+	return model.MissingKey{Page: shown(page), Label: shown(label), Why: why}
+}
+
+// key returns one key, or why it is left out: by its kind or a field that is not
+// known, or because what it needs is not in the file.
+func (r *reading) key(it item, place string) (model.Key, string, error) {
 	var none model.Key
 	if !known(it.fields, keyNames) {
-		return none, false, nil
+		return none, whyField, nil
 	}
 	var action object
 	if json.Unmarshal(it.fields["action"], &action) != nil || action == nil {
-		return none, false, damagedAt(place + ".action")
+		return none, "", damagedAt(place + ".action")
 	}
 	kind, ok := str(action["type"])
 	if !ok || kind == "" {
-		return none, false, damagedAt(place + ".action.type")
+		return none, "", damagedAt(place + ".action.type")
 	}
+	switch {
 	// A template holds no profile, so the one a key leads to is never there.
-	if !knownActions[kind] || kind == model.ActProfile || !known(action, actionNames) || !knownOp(action) {
-		return none, false, nil
+	case kind == model.ActProfile:
+		return none, whyTarget, nil
+	// A new kind comes with new fields, so the kind is told first.
+	case !knownActions[kind]:
+		return none, whyKind, nil
+	case !known(action, actionNames):
+		return none, whyField, nil
+	case !knownOp(action):
+		return none, whyKind, nil
 	}
 	var k fileKey
 	if err := decode(decodable(it), &k, place); err != nil {
-		return none, false, err
+		return none, "", err
 	}
 
 	a := k.Action
@@ -606,8 +679,12 @@ func (r *reading) key(it item, place string) (model.Key, bool, error) {
 	case model.ActClaudeNew, model.ActWidgetGit, model.ActWidgetScript:
 		found = a.Project == "" || r.projects[a.Project] != ""
 	}
-	if !found {
-		return none, false, nil
+	switch {
+	case found:
+	case a.Type == model.ActMacro:
+		return none, whyMacro, nil
+	default:
+		return none, whyTarget, nil
 	}
 	// The status of Git runs nothing and can do without a project.
 	out.Project = r.project(a.Project, a.Type != model.ActWidgetGit)
@@ -620,7 +697,7 @@ func (r *reading) key(it item, place string) (model.Key, bool, error) {
 		// that presses Return.
 		Hold: k.Hold || a.Type == model.ActMacro && r.commands[out.Macro] || a.Type == model.ActInputText && a.Enter,
 		Off:  !noOwnSwitch[a.Type],
-	}, true, nil
+	}, "", nil
 }
 
 // project returns the new ID of a project of the file and notes that it is used.

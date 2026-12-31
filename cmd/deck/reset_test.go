@@ -146,11 +146,23 @@ func TestRule135Failures(t *testing.T) {
 	restore = block(t, filepath.Join(dir, "history.json"))
 	got, message, err = a.reset(rev)
 	restore()
-	if err != nil || got != rev+1 || message != "" || !isNew(t, a) || len(a.store.Devices()) != 0 {
+	if err != nil || got != rev+1 || message != msgResetHistory || !isNew(t, a) || len(a.store.Devices()) != 0 {
 		t.Errorf("no history: %d %q %v", got, message, err)
 	}
 	if content(t, dir, "config.json.bak") != "" {
 		t.Error("no history: the backup is still there")
+	}
+
+	// Neither: both are said, the phones first.
+	a, dir = filledDeck(t)
+	_, rev = a.store.Config()
+	restorePhones := block(t, filepath.Join(dir, "devices.json"))
+	restore = block(t, filepath.Join(dir, "history.json"))
+	got, message, err = a.reset(rev)
+	restore()
+	restorePhones()
+	if err != nil || got != rev+1 || message != msgResetPhones+" "+msgResetHistory {
+		t.Errorf("neither: %d %q %v", got, message, err)
 	}
 }
 

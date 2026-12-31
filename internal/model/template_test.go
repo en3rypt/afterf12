@@ -17,10 +17,11 @@ func TestTemplateJSONNames(t *testing.T) {
 	}{
 		{"TemplateExport", TemplateExport{}, []string{"name", "note", "pages", "profile"}},
 		{"TemplateFile", TemplateFile{}, []string{"leftOut", "notes", "text"}},
-		{"TemplateNote", TemplateNote{}, []string{"line", "what"}},
+		{"TemplateNote", TemplateNote{}, []string{"id", "kind", "line", "name", "what"}},
 		{"TemplateParts", TemplateParts{}, []string{
-			"apps", "leftOut", "macros", "name", "note", "pages", "projects", "prompts",
+			"apps", "leftOut", "macros", "missing", "name", "note", "pages", "projects", "prompts",
 		}},
+		{"MissingKey", MissingKey{}, []string{"label", "page", "why"}},
 		{"Hole", Hole{}, []string{"id", "name", "needed"}},
 	} {
 		data, err := json.Marshal(c.value)

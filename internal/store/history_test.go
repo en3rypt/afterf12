@@ -250,6 +250,34 @@ func TestGoBack(t *testing.T) {
 	}
 }
 
+func TestCanGoBack(t *testing.T) {
+	s := open(t, t.TempDir())
+	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return at }
+	can := func(want bool, when string) {
+		t.Helper()
+		if s.CanGoBack() != want {
+			t.Errorf("%s: CanGoBack() = %v", when, !want)
+		}
+	}
+	can(false, "a fresh folder")
+	c := full(t)
+	save(t, s, c)
+	can(false, "the first configuration")
+	key(&c, kURL).Label = "Docs"
+	save(t, s, c)
+	can(true, "after a change")
+	at = at.Add(31 * 24 * time.Hour)
+	can(false, "after 31 days")
+	key(&c, kURL).Label = "Docs again"
+	save(t, s, c)
+	can(true, "after another change")
+	if err := s.ForgetHistory(); err != nil {
+		t.Fatal(err)
+	}
+	can(false, "after forgetting")
+}
+
 func TestPageBefore(t *testing.T) {
 	s := open(t, t.TempDir())
 	first := full(t)

@@ -2,6 +2,7 @@ package httpd
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -172,6 +173,24 @@ func TestHistoryRoutes(t *testing.T) {
 			t.Errorf("%s is still there", name)
 		}
 	}
+}
+
+// previous is listed only while going back is possible: a change that was taken
+// back within a minute leaves the older entries and nothing to go back to.
+func TestPreviousOnlyIfBack(t *testing.T) {
+	r := newRig(t)
+	r.saveChange(func(c *model.Config) { firstKey(c).Label = "Docs" })
+	old, _ := r.store.Config()
+	label := old.Profiles[0].Pages[0].Keys[1].Label
+	r.saveChange(func(c *model.Config) { c.Profiles[0].Pages[0].Keys[1].Label = "Other" })
+	rev := r.saveChange(func(c *model.Config) { c.Profiles[0].Pages[0].Keys[1].Label = label })
+
+	view := decode[model.HistoryView](t, r.editor("GET", "/admin/history", ""))
+	if len(view.Entries) != 1 || view.Previous != nil {
+		t.Errorf("%d entries, previous %+v", len(view.Entries), view.Previous)
+	}
+	wantError(t, r.editor("POST", "/admin/history/back", fmt.Sprintf(`{"rev":%d}`, rev)),
+		http.StatusConflict, model.ErrConflict, "There is nothing to go back to")
 }
 
 func TestBackupRoutes(t *testing.T) {

@@ -151,6 +151,7 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("POST /admin/backup/read", action(maxTemplateBody, m.readBackup))
 	mux.HandleFunc("POST /admin/backup/restore", action(maxTemplateBody, m.restoreBackup))
 	mux.HandleFunc("POST /admin/reset", action(maxAdminBody, m.resetDeck))
+	mux.HandleFunc("POST /admin/choose", delayed(m.choose))
 	return withHeaders(m.adminGate(mux))
 }
 
@@ -534,6 +535,28 @@ func (m *mock) putSystem(_ *http.Request, req model.SystemUpdate) reply {
 	defer m.mu.Unlock()
 	m.login = req.Login
 	return ok(m.systemInfo())
+}
+
+// choose answers as the window for choosing a folder would end, as -choose says.
+// The mock shows none.
+func (m *mock) choose(_ http.ResponseWriter, r *http.Request) reply {
+	if m.chooseStart == "busy" || !m.choosing.CompareAndSwap(false, true) {
+		return fail(model.ErrConflict, "A folder is being chosen already")
+	}
+	defer m.choosing.Store(false)
+	switch m.chooseStart {
+	case "unsupported":
+		return reply{http.StatusNotImplemented, model.ErrorResponse{
+			Error: model.ErrUnsupported, Message: "A folder can't be chosen on this computer"}}
+	case "gaveup":
+		return ok(model.ChosenFolder{})
+	case "slow":
+		select {
+		case <-time.After(m.safeStart.slow):
+		case <-r.Context().Done():
+		}
+	}
+	return ok(model.ChosenFolder{Path: "~/Work/web"})
 }
 
 // privateOn reports whether the private connection is on, reachable or not. The

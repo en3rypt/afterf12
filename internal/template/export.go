@@ -59,6 +59,7 @@ func Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error) 
 	leftOut, drafts := 0, 0
 	for _, p := range pages {
 		page := filePage{ID: b.pages[p.ID], Name: p.Name, Kind: p.Kind, Keys: []fileKey{}}
+		var keys []notePlace
 		for _, k := range p.Keys {
 			// Nobody could use an unfinished key, and what it has is not copied.
 			if k.Draft {
@@ -67,11 +68,13 @@ func Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error) 
 			}
 			if key, ok := b.key(k); ok {
 				page.Keys = append(page.Keys, key)
+				keys = append(keys, notePlace{"key", k.ID, k.Label})
 			} else {
 				leftOut++
 			}
 		}
 		b.out.Pages = append(b.out.Pages, page)
+		b.pageAt, b.keyAt = append(b.pageAt, notePlace{"page", p.ID, p.Name}), append(b.keyAt, keys)
 	}
 
 	var text bytes.Buffer
@@ -95,7 +98,8 @@ func Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error) 
 	}
 
 	out := model.TemplateFile{
-		Text: text.String(), Notes: notes(text.String(), shortName(home)), LeftOut: model.List[string]{},
+		Text: text.String(), Notes: notes(text.String(), shortName(home), b.places(text.String())),
+		LeftOut: model.List[string]{},
 	}
 	switch {
 	case leftOut == 1:
@@ -187,6 +191,9 @@ type builder struct {
 	pages, macros, prompts, projects map[string]string
 	appNames                         map[string]string
 	out                              file
+	// What of the configuration each item of the file is, in the order of out.
+	macroAt, promptAt, projectAt, pageAt []notePlace
+	keyAt                                [][]notePlace // by page
 }
 
 // key returns the key of the file, and false for a key that leads to something
@@ -265,6 +272,9 @@ func (b *builder) project(id string) string {
 		n := len(b.out.Projects) + 1
 		b.projects[id] = fmt.Sprintf("project%d", n)
 		b.out.Projects = append(b.out.Projects, fileProject{ID: b.projects[id], Name: fmt.Sprintf("Project %d", n)})
+		// The name the user knows it by, which the file does not have.
+		i := slices.IndexFunc(b.c.Projects, func(p model.Project) bool { return p.ID == id })
+		b.projectAt = append(b.projectAt, notePlace{"project", id, b.c.Projects[i].Name})
 	}
 	return b.projects[id]
 }
@@ -280,6 +290,7 @@ func (b *builder) prompt(id string) (string, bool) {
 	p := b.c.Prompts[i]
 	b.prompts[id] = fmt.Sprintf("prompt%d", len(b.out.Prompts)+1)
 	b.out.Prompts = append(b.out.Prompts, filePrompt{ID: b.prompts[id], Name: p.Name, Text: lf(p.Text)})
+	b.promptAt = append(b.promptAt, notePlace{"prompt", p.ID, p.Name})
 	return b.prompts[id], true
 }
 
@@ -312,6 +323,7 @@ func (b *builder) macro(id string) (string, bool) {
 	}
 	b.macros[id] = out.ID
 	b.out.Macros = append(b.out.Macros, out)
+	b.macroAt = append(b.macroAt, notePlace{"macro", m.ID, m.Name})
 	return out.ID, true
 }
 

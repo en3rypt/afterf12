@@ -68,6 +68,8 @@ type admin struct {
 	// inputAsked says that the permission to send keys was asked for since the
 	// start.
 	inputAsked atomic.Bool
+	// choosing says that the window for choosing a folder is open.
+	choosing atomic.Bool
 
 	mu        sync.Mutex // guards what follows
 	plans     []plan     // oldest first
@@ -134,6 +136,7 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/backup/read":      a.readBackup,
 		"POST /admin/backup/restore":   a.restoreBackup,
 		"POST /admin/reset":            a.reset,
+		"POST /admin/choose":           a.choose,
 	}
 	return a
 }
@@ -616,15 +619,12 @@ func (a *admin) macroCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *admin) macroStatus(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	runs := a.d.Macros.Runs()
-	i := slices.IndexFunc(runs, func(run model.Run) bool { return run.ID == id })
-	detail, found := a.d.Macros.Tail(id)
-	if i < 0 || !found {
+	view, found := a.d.Macros.Detail(r.URL.Query().Get("id"))
+	if !found {
 		writeError(w, model.ErrNotFound, msgNoRun)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.MacroRunView{Run: runs[i], Detail: detail})
+	writeJSON(w, http.StatusOK, view)
 }
 
 // settingsPath answers 409 itself if there is no settings file for the scope.

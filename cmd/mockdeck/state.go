@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -39,6 +40,113 @@ type fixtures struct {
 	config    model.Config
 	tools     []model.Approval // trigger 1, in order
 	asks      []model.Approval // trigger 2, in order
+}
+
+// The values of -run and -choose.
+var (
+	runStates    = []string{"ok", "running", "failed", "skipped"}
+	chooseStates = []string{"ok", "gaveup", "slow", "busy", "unsupported"}
+)
+
+// withMacros sets -run and -choose.
+func withMacros(run, choose string) func(*mock) error {
+	return func(m *mock) error {
+		if !slices.Contains(runStates, run) {
+			return fmt.Errorf("-run must be one of %s, not %q", strings.Join(runStates, ", "), run)
+		}
+		if !slices.Contains(chooseStates, choose) {
+			return fmt.Errorf("-choose must be one of %s, not %q", strings.Join(chooseStates, ", "), choose)
+		}
+		m.runStart, m.chooseStart = run, choose
+		return nil
+	}
+}
+
+// How long a step of a test takes, as the editor shows it, by its place. They
+// are the times of the design, whatever the mock takes. A wait that fails has
+// used the whole of its time.
+var stepMs = []int64{1200, 400, 2100, 300, 3900}
+
+const (
+	waitMs    = 30_000
+	runningMs = 2000 // a step that is running has taken this long
+)
+
+// The output of the command that was left running, when a wait after it failed.
+var leftLines = model.List[string]{"> web@1.4.0 dev", "> vite", "Error: Cannot find module 'vite'"}
+
+// waits reports whether a step waits for something that a command may bring.
+func waits(s model.Step) bool { return s.Type == model.StepWaitPort || s.Type == model.StepWaitHTTP }
+
+// failingStep is the step, from 1, at which a run of -run failed stops: the
+// first wait, or else the last step.
+func failingStep(steps []model.Step) int {
+	if i := slices.IndexFunc(steps, waits); i >= 0 {
+		return i + 1
+	}
+	return len(steps)
+}
+
+// stepError is what a failed step of the mock says.
+func stepError(s model.Step) string {
+	switch s.Type {
+	case model.StepWaitPort:
+		return fmt.Sprintf("Port %d didn't open", s.Port)
+	case model.StepWaitHTTP:
+		return "Page didn't answer"
+	}
+	return "Exit code 1"
+}
+
+// skippedStep is the step, from 0, that -run skipped leaves out: the first
+// command with a port, or else the first command.
+func skippedStep(steps []model.Step) int {
+	if i := slices.IndexFunc(steps, func(s model.Step) bool { return s.UnlessPort > 0 }); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(steps, func(s model.Step) bool { return s.Type == model.StepShell })
+}
+
+// stepsOf is what the editor sees of each step of a run. The caller holds the
+// lock.
+func (m *mock) stepsOf(r model.Run) model.List[model.StepView] {
+	steps := m.runSteps[r.ID]
+	views := make(model.List[model.StepView], len(steps))
+	for i, s := range steps {
+		ms := stepMs[i%len(stepMs)]
+		switch {
+		case r.Status == model.RunOK && m.runStart == "skipped" && i == skippedStep(steps):
+			views[i] = model.StepView{Status: model.StatusSkipped}
+		case r.Status == model.RunOK || i+1 < r.Step:
+			views[i] = model.StepView{Status: model.RunOK, Ms: ms}
+		case i+1 > r.Step: // not started
+		case r.Status == model.RunRunning:
+			views[i] = model.StepView{Status: model.RunRunning, Ms: runningMs}
+		case r.Status == model.RunCancelled:
+			views[i] = model.StepView{Status: model.RunFailed, Ms: runningMs, Error: "Cancelled"}
+		default:
+			if waits(s) {
+				ms = waitMs
+			}
+			views[i] = model.StepView{Status: model.RunFailed, Ms: ms, Error: r.Error}
+		}
+	}
+	return views
+}
+
+// becauseOf is the command that was left running before the wait that a run
+// failed at, or nil. The caller holds the lock.
+func (m *mock) becauseOf(r model.Run) *model.Because {
+	steps := m.runSteps[r.ID]
+	if r.Status != model.RunFailed || r.Step < 1 || r.Step > len(steps) || !waits(steps[r.Step-1]) {
+		return nil
+	}
+	for i := r.Step - 2; i >= 0; i-- {
+		if steps[i].Type == model.StepShell && steps[i].Detach {
+			return &model.Because{Step: i + 1, Lines: leftLines}
+		}
+	}
+	return nil
 }
 
 func loadFixtures(dir string) (*fixtures, error) {
@@ -98,6 +206,9 @@ type mock struct {
 	safe         safeMock           // guarded by mu
 	scriptStart  string             // the -script flag
 	inputStart   string             // the -input flag; a reset returns to it
+	runStart     string             // the -run flag
+	chooseStart  string             // the -choose flag
+	choosing     atomic.Bool        // the window for choosing a folder is open
 	inputAsked   bool               // the permission to send keys was asked for; guarded by mu
 	tapRun       time.Duration      // a tapped script runs this long; tests shorten it
 	slowRun      time.Duration      // with -script slow; tests shorten it
@@ -136,7 +247,8 @@ type mock struct {
 	push        pushMock
 	usage       usageMock
 	script      scriptMock
-	repos       map[string]gitSession // by session ID
+	repos       map[string]gitSession   // by session ID
+	runSteps    map[string][]model.Step // of each run, by ID, as it started
 	failNext    bool
 	downUntil   time.Time
 	subscribers map[*subscriber]struct{}
@@ -162,7 +274,7 @@ func newMock(fx *fixtures, web string) *mock {
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		gitStart: "busy", githubStart: "ok", audioStart: "ok", pushStart: "off",
 		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
-		scriptStart: "ok", inputStart: "off", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
+		scriptStart: "ok", inputStart: "off", runStart: "ok", chooseStart: "ok", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.talk = talk.New(m.keep.Load)
@@ -219,6 +331,7 @@ func (m *mock) reset() {
 		{ID: "d_fedcba9876543210", Name: "Old Android", CreatedAt: model.Ms(now.Add(-30 * 24 * time.Hour)), LastSeen: model.Ms(now.Add(-3 * 24 * time.Hour)), May: model.FullControl()},
 	}
 	m.offers = map[string]*offer{}
+	m.runSteps = map[string][]model.Step{}
 	m.plans = map[string]string{}
 	m.installed, m.login, m.failNext = false, false, false
 	m.private, m.switching = m.privateStart, false
@@ -424,10 +537,11 @@ func findMacro(c model.Config, id string) (model.Macro, bool) {
 func (m *mock) startRun(macroID string) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	macro, found := findMacro(m.fx.config, macroID)
+	// The saved configuration, whose steps the editor shows; the fixtures for a
+	// macro that has been removed from it.
+	macro, found := findMacro(m.config.Config, macroID)
 	if !found {
-		// A macro made in the editor is only in the saved configuration.
-		macro, found = findMacro(m.config.Config, macroID)
+		macro, found = findMacro(m.fx.config, macroID)
 	}
 	if !found {
 		return fail(model.ErrNotFound, "No such macro")
@@ -447,12 +561,23 @@ func (m *mock) startRun(macroID string) reply {
 		run.Step, run.Label = 1, "Step 1"
 	}
 	m.state.Runs = append(m.state.Runs, run)
+	m.runSteps[run.ID] = clone(macro.Steps)
 	m.publish(true, false)
-	go m.simulate(run.ID, macroID, run.Steps)
+	failAt, failure := 0, ""
+	switch {
+	case m.runStart == "failed" && run.Steps > 0:
+		failAt = failingStep(macro.Steps)
+		failure = stepError(macro.Steps[failAt-1])
+	case macroID == "m_fail":
+		failAt, failure = run.Steps, "Exit code 1"
+	}
+	go m.simulate(run.ID, macroID, run.Steps, failAt, failure, m.runStart == "running")
 	return ok(model.ActionResponse{Status: "started", RunID: run.ID})
 }
 
-func (m *mock) simulate(runID, macroID string, steps int) {
+// simulate walks a run through its steps. failure is what it fails with at the
+// step failAt, "" if it passes. With stays, it stays at its second step.
+func (m *mock) simulate(runID, macroID string, steps, failAt int, failure string, stays bool) {
 	total := time.Duration(steps) * stepTime
 	switch macroID {
 	case "m_test":
@@ -461,17 +586,27 @@ func (m *mock) simulate(runID, macroID string, steps int) {
 		total = 1500 * time.Millisecond
 	}
 	each := total / time.Duration(max(steps, 1))
-	for step := 2; step <= steps; step++ {
+	last := steps
+	if failure != "" {
+		last = failAt
+	}
+	if stays {
+		last = min(steps, 2)
+	}
+	for step := 2; step <= last; step++ {
 		time.Sleep(each)
 		if !m.updateRun(runID, func(r *model.Run) { r.Step, r.Label = step, fmt.Sprintf("Step %d", step) }) {
 			return
 		}
 	}
+	if stays && steps > 0 {
+		return
+	}
 	time.Sleep(each)
 	m.updateRun(runID, func(r *model.Run) {
 		r.Status, r.EndedAt = model.RunOK, model.Ms(time.Now())
-		if macroID == "m_fail" {
-			r.Status, r.Error = model.RunFailed, "Exit code 1"
+		if failure != "" {
+			r.Status, r.Error = model.RunFailed, failure
 		}
 	})
 }
@@ -514,14 +649,14 @@ func (m *mock) runView(id string) (model.MacroRunView, bool) {
 	}
 	r := m.state.Runs[i]
 	detail := model.RunDetail{ID: r.ID, Status: r.Status, Error: r.Error}
-	if r.Status == model.RunFailed {
+	if r.Status == model.RunFailed && r.Error == "Exit code 1" {
 		code := 1
 		detail.ExitCode = &code
 		for line := 1; line <= 20; line++ {
 			detail.Tail = append(detail.Tail, fmt.Sprintf("line %d", line))
 		}
 	}
-	return model.MacroRunView{Run: r, Detail: detail}, true
+	return model.MacroRunView{Run: r, Detail: detail, Steps: m.stepsOf(r), Because: m.becauseOf(r)}, true
 }
 
 // trigger runs one of the test events and reports whether it exists.

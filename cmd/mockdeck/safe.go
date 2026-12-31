@@ -302,7 +302,9 @@ func (m *mock) historyBack(r *http.Request, req model.RevRequest) reply {
 	if m.safe.history.Previous == nil || json.Unmarshal(m.safe.history.Previous, &c) != nil {
 		return fail(model.ErrConflict, "There is nothing to go back to")
 	}
-	return ok(model.RevResponse{Rev: m.replace(c, "Went back one change")})
+	rev := m.replace(c, "Went back one change")
+	m.safe.history.Previous = nil // the mock goes back only once
+	return ok(model.RevResponse{Rev: rev})
 }
 
 func (m *mock) forgetHistory(http.ResponseWriter, *http.Request) reply {

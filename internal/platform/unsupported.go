@@ -88,6 +88,9 @@ func (Unsupported) Hostname() string { return "" }
 // KeepResponsive does nothing.
 func (Unsupported) KeepResponsive(bool) {}
 
+// ChooseFolder returns ErrUnsupported.
+func (Unsupported) ChooseFolder(context.Context) (string, error) { return "", ErrUnsupported }
+
 // LoginItem returns false.
 func (Unsupported) LoginItem() bool { return false }
 

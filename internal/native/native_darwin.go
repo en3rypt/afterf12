@@ -134,6 +134,8 @@ func (d *darwin) Hostname() string { return apps.Hostname() }
 
 func (d *darwin) KeepResponsive(on bool) { shell.KeepResponsive(on) }
 
+func (d *darwin) ChooseFolder(ctx context.Context) (string, error) { return shell.ChooseFolder(ctx) }
+
 func (d *darwin) LoginItem() bool { return shell.LoginItem() }
 
 func (d *darwin) SetLoginItem(on bool) error { return shell.SetLoginItem(on) }

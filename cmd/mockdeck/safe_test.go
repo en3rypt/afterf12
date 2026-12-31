@@ -133,6 +133,11 @@ func TestSafeHistory(t *testing.T) {
 	if back.Rev != before.Rev+1 || hold(after) == hold(before) {
 		t.Errorf("going back: rev %d, hold %v", back.Rev, hold(after))
 	}
+	// Once used, there is nothing to go back to.
+	if view := into[model.HistoryView](r, "GET", "/admin/history", nil); view.Previous != nil {
+		t.Errorf("after going back: previous %+v", view.Previous)
+	}
+	r.refusal("POST", "/admin/history/back", model.RevRequest{Rev: back.Rev}, 409, "There is nothing to go back to")
 	into[model.ActionResponse](r, "DELETE", "/admin/history", nil)
 	if view := into[model.HistoryView](r, "GET", "/admin/history", nil); len(view.Entries) != 0 || view.Previous != nil {
 		t.Errorf("deleted: %+v", view)
