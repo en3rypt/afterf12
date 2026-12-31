@@ -114,11 +114,14 @@ export function createLibrary(ed) {
     field.focus();
   }
 
-  // Up and Down go through the list; Escape clears the search from anywhere.
+  // Up and Down go through the list; Enter in the field takes the first result;
+  // Escape clears the search from anywhere.
   shelf.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key === 'Escape' && query) wipe();
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    else if (e.key === 'Enter' && e.target === field && !e.isComposing) {
+      if (!e.repeat) groups.querySelector('[data-first]')?.click();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const rows = [...groups.querySelectorAll('button')];
       const at = rows.indexOf(e.target);
       if (at < 0) return;
@@ -336,6 +339,7 @@ export function createLibrary(ed) {
       const top = groups.scrollTop;
       const at = active?.getBoundingClientRect().top;
       groups.replaceChildren(...(found ? results(found) : browse(all)));
+      if (found) groups.querySelector('li button')?.setAttribute('data-first', '');
       groups.scrollTop = top;
       const again = active && groups.querySelector(`[data-focus="${CSS.escape(active.dataset.focus ?? '')}"]`);
       if (again) {

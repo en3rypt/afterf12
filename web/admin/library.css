@@ -2,11 +2,12 @@
 
 .l-shelf > header .right { align-items: center; gap: var(--s2); }
 
-/* A key of the keyboard, named */
-.kbd { display: inline-block; min-width: 18px; padding: 1px 5px; border-radius: 4px; font: var(--e-t-tag); text-align: center; color: var(--e-ink-2); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2); }
 /* "/" goes to the search. While it holds text, its "Clear" stands there. */
 .l-slash { position: absolute; top: 7px; right: var(--s2); pointer-events: none; }
 .search[data-esc] > .l-slash { display: none; }
+
+/* What Enter takes from the search field */
+.l-shelf:has(.search input:focus) [data-first] { background: var(--e-raise-2); }
 
 /* A name over what it is or where it is */
 .l-two > * { display: block; overflow: hidden; text-overflow: ellipsis; }

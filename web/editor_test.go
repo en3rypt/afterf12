@@ -67,16 +67,15 @@ func shownIcons(t *testing.T) map[string]bool {
 	return shown
 }
 
-// inUse fails for a name that nothing uses, unless it is in comingUp. One in
-// comingUp that is used by now is only logged while tasks run beside each other;
-// the last task of the phase empties the list and makes it fail again.
+// inUse fails for a name that nothing uses, unless it is in comingUp, and for
+// an entry of comingUp that is used by now.
 func inUse(t *testing.T, what, name string, used bool) {
 	t.Helper()
 	switch _, coming := comingUp[name]; {
 	case !used && !coming:
 		t.Errorf("nothing uses the %s %s", what, name)
 	case used && coming:
-		t.Logf("comingUp has the %s %s, which is used", what, name)
+		t.Errorf("comingUp has the %s %s, which is used", what, name)
 	}
 }
 
@@ -420,7 +419,7 @@ func TestRule116(t *testing.T) {
 			continue
 		}
 		if _, coming := comingUp[name]; coming && imported[name] {
-			t.Logf("comingUp has the script %s, which is imported", name)
+			t.Errorf("comingUp has the script %s, which is imported", name)
 		} else if !coming && !imported[name] {
 			t.Errorf("no script imports %s", name)
 		}

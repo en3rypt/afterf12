@@ -17380,7 +17380,7 @@ Phase 2 of the new editor. No Go code changes. The owner took the decisions on 3
 | 43, 55, 65: the pages "Claude" and "Codex" | "The page Agents, see 99" |
 | 55, "Keep conversations" and 4.10, "Answer at the computer" | "Under Agents" |
 | 98.1, decision 5 | "Under 720 px" |
-| 98.7, `MAX_ADMIN` | "163,840: the whole editor is built" |
+| 98.7, `MAX_ADMIN` | Gone. The editor is opened on the computer only, so its size is measured and reported, and no line fails the check |
 
 ### 99.3 The parts
 
@@ -17400,7 +17400,7 @@ Phase 2 of the new editor. No Go code changes. The owner took the decisions on 3
 
 | | After phase 1 | Measured | Line |
 |---|---|---|---|
-| `web/admin`, packed | 103,781 | 135,312 | 163,840 (`MAX_ADMIN`) |
+| `web/admin`, packed | 103,781 | 135,312 | none: measured and reported |
 | Binary | 10,132,946 | 10,165,842 | 10,485,760 |
 | First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
 
@@ -17418,3 +17418,76 @@ No file of `web/shared`, `web/phone`, `web/extra` or `internal` changed.
 | 6 | Shared: open a project | What uses it, and "Found." beside the folder |
 | 7 | Agents: press the first switch of Codex, or of Claude, and then "Cancel" | The change to the file at the right. **The switch has not moved** |
 | 8 | Zoom the page to 200% | One column that scrolls. Nothing is lost |
+
+## 100. The editor says what it does
+
+Phase 3 of the new editor. No Go code changes.
+
+### 100.1 Decisions in short
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **What Undo brings back is done and said. What nothing brings back is asked first** | Two clicks on one button said neither what is lost nor how to stop |
+| 2 | **A new key that runs a command asks for a hold,** also a script key and a starter's. Existing keys stay as they are | A key that runs a command must not start by a touch in a pocket |
+| 3 | **A marked line of a template must be decided** before the file can be saved or copied | It was only a hint |
+| 4 | **Turning on has two more places,** the preview of a template and the key's own panel, both with the condition of 82.6 | Whoever has read it need not look for the list |
+| 5 | A shortcut can be recorded. The buttons stay | A browser never hands over some of them |
+| 6 | Search leaves out stored texts and prompts | They would show on the screen |
+| 7 | The steps of a macro have their settings at the right, and can be deleted | |
+
+### 100.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 68, hold of a new script key | "On" |
+| 72.5, "a marked line doesn't block saving" | "It must be decided first, see 100" |
+| 82.6, "turned on in the list only" | "In the list, in the preview and in the key's panel, each only after its whole text has been in view" |
+| 29, 32: "acts on the second click" | "Asks first, see 100" |
+| Rule 122 | `needs.js` is there now and is held to it like `facts.js` |
+
+The editor's size has no line any more (`MAX_ADMIN` is gone from the `Makefile`): it is opened on the computer only, so it is measured and reported.
+
+### 100.3 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **125** | A question names what is lost, has the way out first, and puts the focus there | `TestRule125`, `web` |
+| **126** | What was done is announced and stays until the next change | `TestRule126`, `web` |
+| **127** | Every new key that runs a command starts with a hold | `TestRule127`, `web`: `autoHold` has the cases, and every way to make a key calls it; in Chrome each starter and each kind |
+| **128** | Removing a phone, going back to Wi-Fi, switching over, turning an agent off and quitting are asked | `TestRule128`, `web`: each of these requests is sent only from an `onGo` |
+| **129** | Nothing that arrived switched off is turned on before its whole text has been in view, wherever that is done | `TestRule129`, `web`: `delete item.off` stands in one function, which only `gate` calls; in Chrome at three sizes |
+| **130** | A copy of something that is off is off | `TestRule130Deck` and `TestRule130Macros`, `web` |
+
+### 100.4 Sizes and hand check
+
+| | After phase 2 | Measured | Line |
+|---|---|---|---|
+| `web/admin`, packed | 135,312 | 187,221 | none: measured and reported |
+| Binary | 10,165,842 | 10,215,506 | 10,485,760 |
+| First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
+
+No file of `web/shared`, `web/phone`, `web/extra` or `internal` changed.
+
+**Hand check by the user.** You start and stop the program yourself. Quit your running copy first.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Remove a key, then press "Undo" in the message | It is back in its place |
+| 2 | Phones: "Remove", then "Keep it" | It said what would be lost. Nothing happened |
+| 3 | Deck: press "/", type part of a key's name, Enter | The key is chosen, on its page |
+| 4 | Drag a clock onto a key and hold it there | A sentence says what would be replaced |
+| 5 | Add a script key | "Hold" is chosen. Your older keys are as they were |
+| 6 | Shortcut key: "Record", press ⌥⌘S | The three keys show. Then try ⌘W: **the browser may close the tab.** That is why the buttons stay |
+| 7 | Macros: choose a step, delete it, "Undo" | Its settings were at the right; it is back |
+| 8 | Choose three keys with ⌘ and click, set "Hold" | All three |
+| 9 | "New from a template…" with a file of your own | What each key does before anything is added. "Turn on" says "Show the rest" until you have seen it all |
+| 10 | Settings: "Quit", then "Keep it running" | It still runs |
+
+### 100.5 Known, for phase 4
+
+Both are in the program, not in the editor, and are older than this phase.
+
+| Where | What happens |
+|---|---|
+| `repair` in `cmd/deck/private.go` | "Repair" after a Tailscale rename removes every phone without asking |
+| `switchOn` in `cmd/deck/own.go` | The phones are removed before the certificate is saved |

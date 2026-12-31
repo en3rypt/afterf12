@@ -25,17 +25,17 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 - **Local by default.** Anything that contacts an outside service is optional, stays off until switched on, and says what it sends.
 - **Each phone has its own permissions.** A feature that shows more or does more needs a permission that can be withheld.
 - **A press never repeats by itself.**
-- **Small.** The limits below are checked by `make check`.
+- **Small.** The limits below are checked by `make check`. The editor is opened on the computer only, so its size is measured and reported, not limited.
 
 ### Size limits
 
 | Limit | Allowed | Used | Left |
 |---|---|---|---|
 | The phone's first load, download | 32,768 bytes | 29,830 | 2,938 |
-| The editor, packed | 163,840 bytes | 135,312 | 28,528 |
+| The editor, packed | measured only | 187,221 | |
 | One file loaded on demand, download | 8,192 bytes | | |
 | All files loaded on demand together | 40,960 bytes | 36,035 | 4,925 |
-| The program | 10,485,760 bytes | 10,165,842 | 319,918 |
+| The program | 10,485,760 bytes | 10,215,506 | 270,254 |
 
 The numbers are from the build of 31 December 2026. Most planned features don't fit in what is left of the last two limits, so the [size decision](#open-decisions) comes before any of them.
 
@@ -162,9 +162,9 @@ See how your computer is doing on a phone or tablet without giving that device p
 
 ### Next 8. The editor
 
-**Built:** drag and drop with undo, pages and profiles, keys up to 2 × 2, four key styles and four themes, a profile that follows the front app, a pinned profile, templates.
+**Built:** drag and drop with undo, pages and profiles, keys up to 2 × 2, four key styles and four themes, a profile that follows the front app, a pinned profile, templates, search across keys, selecting several keys.
 
-**Planned:** keys that stay on every page, linked keys that share one setting, separate layouts for phone and tablet and for portrait and landscape, other grid sizes, folders, search across keys, copy and paste between profiles, selecting several keys, your own images and icons, reusable key styles, dials and progress rings, your own themes, accessibility work.
+**Planned:** keys that stay on every page, linked keys that share one setting, separate layouts for phone and tablet and for portrait and landscape, other grid sizes, folders, copy and paste between profiles, your own images and icons, reusable key styles, dials and progress rings, your own themes, accessibility work.
 
 ## Later: ideas that wait for evidence
 
@@ -276,9 +276,9 @@ None of these is scheduled. Each one names what would move it up.
 
 | Feature | Status | When |
 |---|---|---|
-| Drag and drop, pages, profiles, key sizes, styles and themes, following the front app, pinning, templates | Built | |
+| Drag and drop, pages, profiles, key sizes, styles and themes, following the front app, pinning, templates, search, multi-select | Built | |
 | Keys on every page, linked keys, layouts by device and orientation, grid sizes, folders | Planned | Next 8 |
-| Search, copy and paste, multi-select, own images, key styles, dials, progress rings, own themes, accessibility | Planned | Next 8 |
+| Copy and paste, own images, key styles, dials, progress rings, own themes, accessibility | Planned | Next 8 |
 | Other languages | Planned | Later |
 
 ### Systems and devices

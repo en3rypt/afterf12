@@ -44,6 +44,14 @@ Installation is optional. You can keep using the deck in a browser tab.
 
 Choose **Open editor** on the Mac, then **Deck**. Drag an app, action, or widget onto a 24-slot page. The grid rotates from 4 × 6 in portrait to 6 × 4 in landscape. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
 
+Press **/** to search the keys on your deck and everything you can add; **Enter** takes the first result. Click keys with **⌘** or **⇧** held to move, copy, or remove several at once. A new key that runs a command asks for a hold; you can change that on the key. For a shortcut key, click **Record** and press the keys. The browser keeps some of them for itself, such as ⌘W, so choose those with the buttons.
+
+In **Macros**, choose a step to change or delete it in the panel at the right.
+
+### Undo, or a question first
+
+What **Undo** can bring back, such as a key, page, profile, macro, or step, is removed at once, and a message offers **Undo**. Before something it can’t bring back (removing a phone, going back to Wi-Fi, switching to an encrypted connection, turning an agent off, or quitting) the editor says what you lose and asks first.
+
 ![The Mac editor beside a paired deck and an agent request, using demo data.](images/hero.png)
 
 Start with app launchers, links, media controls, or a key that locks the Mac. Add a macOS Shortcut, copy a snippet, or trigger a [keyboard shortcut you’ve configured](#security-and-privacy). For more than one step, start with an editable macro. Macros and script widgets need **Run macros and shortcuts**.
@@ -72,7 +80,7 @@ Click **Test** to run it on the Mac and preview the key. Set **Runs** to **Every
 
 ### Share a layout
 
-Export just the pages you want as a template and reconnect them to projects on another Mac. Review commands, text, and labels before sharing. Imported commands stay disabled until you turn them on.
+Export just the pages you want as a template and reconnect them to projects on another Mac. Review commands, text, and labels before sharing: the editor marks lines that may be private, and you decide about each with **Leave it in** before you can save or copy the file. When you use a template, you see what each key does before anything is added. Imported commands stay disabled until you turn them on, which you can do once their whole text has been in view.
 
 ## Claude Code and Codex
 

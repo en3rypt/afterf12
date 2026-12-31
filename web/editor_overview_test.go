@@ -24,16 +24,18 @@ func TestOverviewHonest(t *testing.T) {
 	}
 }
 
-// Overview and what it is told by only read: nothing is written, and the facts
-// are read only when a page asks, without a timer of their own.
+// Overview, a key's needs and what they are told by only read: nothing is
+// written, and the facts are read only when a page asks, without a timer.
 func TestRule122(t *testing.T) {
 	writes := regexp.MustCompile(`\bapi\.(put|post|patch|del)\b|\bsave\(`)
-	for _, name := range []string{"admin/facts.js", "admin/overview.js"} {
+	for _, name := range []string{"admin/facts.js", "admin/needs.js", "admin/overview.js"} {
 		if found := writes.FindString(readFile(t, name)); found != "" {
 			t.Errorf("%s calls %s", name, found)
 		}
 	}
-	if found := regexp.MustCompile(`\bset(Timeout|Interval)\b`).FindString(readFile(t, "admin/facts.js")); found != "" {
-		t.Errorf("facts.js has %s", found)
+	for _, name := range []string{"admin/facts.js", "admin/needs.js"} {
+		if found := regexp.MustCompile(`\bset(Timeout|Interval)\b`).FindString(readFile(t, name)); found != "" {
+			t.Errorf("%s has %s", name, found)
+		}
 	}
 }
