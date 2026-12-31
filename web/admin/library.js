@@ -1,11 +1,15 @@
-// The library of the Deck view: what can be added to a page.
+// The library of the Deck view: what can be added to a page, and the search in
+// that and in the keys of the deck.
 
-import { el, clear } from '/s/shared/dom.js';
+import { el } from '/s/shared/dom.js';
 import { symbol } from '/s/shared/symbols.js';
-import { icon } from './icons.js';
-import { iconButton } from './parts.js';
+import { iconButton, search, empty, fold, marked } from './parts.js';
 import { STARTERS } from './starters.js';
-import { SYSTEM, TYPES, WIDGETS } from './kinds.js';
+import { SYSTEM, TYPES, WIDGETS, isWidget } from './kinds.js';
+
+const SHOWN = 8; // of a group, until "Show all"
+const LATELY = 3;
+const RESTS = 500; // ms without typing before the results are announced
 
 // The actions of the library, in order.
 const ACTIONS = [
@@ -15,76 +19,341 @@ const ACTIONS = [
     .map((type) => ({ kind: 'action', type, name: TYPES[type][0] })),
 ];
 const WIDGET_ITEMS = Object.keys(WIDGETS).map((type) => ({ kind: 'action', type, name: TYPES[type][0] }));
+// The starters that make a macro.
+const MACRO_STARTERS = new Set(STARTERS.filter((s) => s.build({ apps: [], newId: () => '' }).macro).map((s) => s.id));
+
+// Kept while the editor is open, and not stored.
+const opened = new Set(); // the groups that are shown in full
+const lately = []; // what was placed last, the newest first
+
+// What of a key is searched. What it keeps to type, copy or send is not among
+// it: that may be private, and a hit would show it on screen.
+export function keyTexts(key, macros) {
+  const { action } = key;
+  const macro = action.type === 'macro' ? macros.find((m) => m.id === action.macro) : undefined;
+  return {
+    name: key.label || TYPES[action.type]?.[0] || action.type,
+    others: [
+      TYPES[action.type]?.[0],
+      isWidget(action.type) && 'widget',
+      action.type === 'system' && SYSTEM[action.op]?.[0],
+      action.type === 'url' && action.url,
+      action.type === 'shortcut' && action.name,
+      macro?.name,
+    ].filter(Boolean),
+    // The first line of each script that a press runs.
+    commands: [action.script, ...(macro?.steps ?? []).map((step) => step.script)]
+      .map((script) => script?.trim().split('\n')[0].trim())
+      .filter(Boolean),
+  };
+}
+
+const mini = (name) => symbol(name, 13);
+const picture = (image) => el('img', { src: image, alt: '', draggable: 'false' });
+const two = (name, below) => el('span', { class: 'l-two' },
+  el('span', { class: 'l-name' }, name), el('small', {}, below));
+const kbd = (sign) => el('span', { class: 'kbd' }, sign);
 
 export function createLibrary(ed) {
   let query = '';
-  let listed = ''; // what the groups were built from
+  let found = null; // the results, while something is searched
+  let listed = ''; // what the list was built from
+  let pending = null; // {thing, had} what was chosen, until a key of it is on the deck
+  let telling = 0; // the timer of the announcement
 
-  // What can be added. The search field stays while the groups below are built anew.
-  const search = el('input', {
-    type: 'search', placeholder: 'Search apps', 'aria-label': 'Search apps', 'data-focus': 'search', 'data-local': true,
+  const total = el('span', { class: 'tag' });
+  const box = search({
+    label: 'Search keys and widgets',
+    onInput(value) {
+      query = value;
+      shelf.toggleAttribute('data-esc', query !== '');
+      render();
+      groups.scrollTop = 0;
+      clearTimeout(telling);
+      heard.textContent = '';
+      if (found) {
+        telling = setTimeout(() => {
+          heard.textContent = `${found.keys.length} on your deck, ${found.things.length} to add`;
+        }, RESTS);
+      }
+    },
+    onDown: () => groups.querySelector('button')?.focus(),
   });
-  search.value = query;
-  const found = el('ul');
-  const foundCount = el('span');
-  const fill = () => {
-    const wanted = query.trim().toLowerCase();
-    const matches = (ed.apps ?? []).filter((a) => a.name.toLowerCase().includes(wanted));
-    clear(found).append(...matches.map((a) => entry({ kind: 'app', id: a.id }, a.name,
-      a.icon && el('img', { src: a.icon, alt: '', draggable: 'false' }))));
-    foundCount.textContent = matches.length;
-  };
-  search.addEventListener('input', () => {
-    query = search.value;
-    fill();
-  });
+  const field = box.querySelector('input');
+  field.setAttribute('data-focus', 'search');
+  // A key may have got another name since the results were made.
+  field.addEventListener('focus', () => render());
+  box.append(el('span', { class: 'kbd l-slash', 'aria-hidden': 'true' }, '/'));
+
   const groups = el('div', { class: 'scroll' });
+  const heard = el('p', { class: 'l-heard', role: 'status' });
+  const foot = el('div', { class: 'foot' });
   const shelf = el('aside', { class: 'panel l-shelf p-list', 'aria-label': 'Add a key' },
-    el('header', {}, el('h2', {}, 'Add a key'),
+    el('header', {}, el('h2', {}, 'Add a key'), el('div', { class: 'right' }, total,
       // Only the drawer of a narrow window can be closed.
-      el('span', { class: 'for-narrow end' }, iconButton('close', 'Close', () => ed.closeLibrary()))),
-    el('div', { class: 'sect l-search' }, el('div', { class: 'search' }, icon('search'), search)),
-    groups,
-    el('div', { class: 'foot' },
-      el('p', { class: 'hint' }, 'Drag onto the deck, or press Enter to add it to the first free place.')));
+      el('span', { class: 'for-narrow' }, iconButton('close', 'Close', () => ed.closeLibrary())))),
+    el('div', { class: 'sect l-search' }, box),
+    groups, heard, foot);
 
-  function entry(item, name, picture, note) {
+  // The foot of the list without a search, in the page and in the drawer, and
+  // the keys of a search.
+  const how = [
+    el('p', { class: 'hint l-how' }, 'Drag onto the deck, or press ', kbd('Enter'),
+      ' to add it to the first free place.'),
+    el('p', { class: 'hint l-how-drawer' }, 'Tap a key to add it at the first free place.'),
+  ];
+  const goes = [el('span', {}, kbd('↑'), kbd('↓'), ' choose'), el('span', {}, kbd('Enter'), ' go to the key, or add it')];
+  const clears = el('span', {}, kbd('Esc'), ' clear');
+
+  function wipe() {
+    field.value = '';
+    field.dispatchEvent(new Event('input'));
+    field.focus();
+  }
+
+  // Up and Down go through the list; Escape clears the search from anywhere.
+  shelf.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key === 'Escape' && query) wipe();
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const rows = [...groups.querySelectorAll('button')];
+      const at = rows.indexOf(e.target);
+      if (at < 0) return;
+      if (e.key === 'ArrowDown') rows[at + 1]?.focus();
+      else (at ? rows[at - 1] : field).focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  // "/" outside a field goes to the search. The view says nothing when it goes,
+  // so the listener leaves with the first key after that.
+  function onSlash(e) {
+    if (!shelf.isConnected) {
+      document.removeEventListener('keydown', onSlash);
+      return;
+    }
+    if (e.key !== '/' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.isComposing
+      || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    // In a narrow window the drawer is opened first, by its button in the bar.
+    const adder = shelf.parentElement.querySelector('.l-bar > .for-narrow');
+    if (shelf.checkVisibility()) field.focus();
+    else if (adder?.checkVisibility()) adder.click();
+    else return;
+    e.preventDefault();
+  }
+  document.addEventListener('keydown', onSlash);
+
+  // --- What can be added ---
+
+  // One thing that can be added. kind is the word that is searched, short the
+  // one in "Used lately".
+  const thing = (item, name, an, kind, more) => ({
+    id: `${item.kind}:${item.id ?? item.name}`, item, name, an, kind, short: kind, ...more,
+  });
+
+  function sections() {
+    const action = (item, an, kind) => thing(item, item.name, an, kind,
+      { symbol: item.type === 'system' ? SYSTEM[item.op][1] : TYPES[item.type][1] });
+    return [
+      { title: 'Apps', things: (ed.apps ?? []).map((a) => thing({ kind: 'app', id: a.id }, a.name, 'An ', 'app',
+        { image: a.icon, typed: true })) },
+      { title: 'Actions', things: ACTIONS.map((item) => action(item, 'An ', 'action')) },
+      { title: 'Widgets', things: WIDGET_ITEMS.map((item) => action(item, 'A ', 'widget')) },
+      { title: 'Macros', things: ed.config.macros.map((m) => thing({ kind: 'macro', id: m.id }, m.name, 'A ', 'macro',
+        { symbol: 'run', typed: true })) },
+      { title: 'Starters', things: STARTERS.map((s) => thing({ kind: 'starter', id: s.id }, s.name, 'A ',
+        MACRO_STARTERS.has(s.id) ? 'starter macro' : 'starter',
+        { symbol: s.icon ?? 'terminal', note: s.note, short: 'starter' })) },
+    ];
+  }
+
+  // The keys of the deck and the things to add that have wanted in them.
+  function find(all, wanted) {
+    const want = fold(wanted);
+    const has = (text) => fold(text).includes(want);
+    const { profiles, macros } = ed.config;
+    const keys = profiles.flatMap((profile) => profile.pages.flatMap((page) => (page.keys ?? []).flatMap((key) => {
+      const texts = keyTexts(key, macros);
+      const command = texts.commands.find(has);
+      if (!command && ![texts.name, ...texts.others].some(has)) return [];
+      const { type, op, app } = key.action;
+      return [{
+        id: key.id, name: texts.name, command, page: page.name,
+        profile: profiles.length > 1 ? profile.name : '',
+        symbol: key.icon?.type === 'symbol' ? key.icon.value
+          : type === 'system' ? SYSTEM[op]?.[1] : TYPES[type]?.[1] ?? (type === 'app' ? 'grid' : 'run'),
+        image: type === 'app' && key.icon?.type !== 'symbol' ? ed.apps?.find((a) => a.id === app)?.icon : undefined,
+      }];
+    })));
+    const things = all.flatMap((section) => section.things).filter((t) => [t.name, t.kind, t.note ?? ''].some(has));
+    return { keys, things };
+  }
+
+  // --- What was placed last ---
+
+  const deckKeys = () => ed.config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys ?? []);
+
+  // Whether a key is what the library item makes. A starter makes what it likes.
+  function isOf({ action }, item) {
+    if (item.kind === 'app') return action.type === 'app' && action.app === item.id;
+    if (item.kind === 'macro') return action.type === 'macro' && action.macro === item.id;
+    if (item.kind === 'starter') return true;
+    return action.type === item.type && (item.type !== 'system' || action.op === item.op);
+  }
+
+  function want(chosen) {
+    pending = { thing: chosen, had: new Set(deckKeys().map((k) => k.id)) };
+  }
+
+  // Once its key is there, what was chosen counts as placed.
+  function settle() {
+    if (!pending) return;
+    const { thing: chosen, had } = pending;
+    if (!deckKeys().some((k) => !had.has(k.id) && isOf(k, chosen.item))) return;
+    pending = null;
+    const at = lately.indexOf(chosen.id);
+    if (at >= 0) lately.splice(at, 1);
+    lately.unshift(chosen.id);
+    lately.length = Math.min(lately.length, LATELY);
+  }
+
+  // Forgets the choice, unless its key is still to come: one that lacks a value,
+  // or a starter that asks for a project.
+  function leave() {
+    if (!ed.draft && ed.selection?.type !== 'project') pending = null;
+  }
+
+  // --- The list ---
+
+  function row(entry, { focus = entry.id, below, small } = {}) {
     return el('li', {}, el('button', {
       type: 'button',
-      class: 'item l-item',
+      class: below ? 'item tall l-item' : 'item l-item',
       draggable: 'true',
-      title: note || undefined,
-      'data-focus': `${item.kind}:${item.id ?? item.name}`,
-      onClick: () => ed.place(item, null),
-      onDragstart: (e) => ed.startDrag(e, { type: 'item', item }),
-    }, el('span', { class: 'glyph' }, picture), el('span', {}, name)));
+      title: entry.note ?? (entry.typed ? entry.name : undefined),
+      'data-focus': focus,
+      onClick: () => {
+        want(entry);
+        ed.place(entry.item, null);
+        settle();
+        leave();
+      },
+      onDragstart: (e) => {
+        want(entry);
+        ed.startDrag(e, { type: 'item', item: entry.item });
+        if (e.defaultPrevented) pending = null;
+      },
+      onDragend: (e) => {
+        if (e.dataTransfer.dropEffect === 'none') {
+          pending = null;
+          return;
+        }
+        settle();
+        leave();
+        render();
+      },
+    }, el('span', { class: 'glyph' }, entry.image ? picture(entry.image) : entry.symbol && mini(entry.symbol)),
+    below ? two(marked(entry.name, query), below) : el('span', {}, entry.name),
+    small && el('small', {}, small)));
   }
 
-  const group = (title, count, ...rest) => el('div', { class: 'group' }, el('h3', {}, title, count), ...rest);
-  // A group whose entries have a symbol before their name.
-  const listOf = (title, entries) => group(title, el('span', {}, entries.length), el('ul', {}, entries));
-  const mini = (name) => symbol(name, 13);
-  const actionEntry = (item) => entry(item, item.name,
-    mini(item.type === 'system' ? SYSTEM[item.op][1] : TYPES[item.type][1]));
+  // A key of the deck that was found: where it is, and the command that was hit.
+  function keyRow(key) {
+    const typed = (name) => el('span', {}, name);
+    const below = ['on the page ', typed(key.page), key.profile && [', ', typed(key.profile)],
+      key.command && [', runs ', ...marked(key.command, query)]];
+    return el('li', {}, el('button', {
+      type: 'button',
+      class: 'item tall l-key',
+      title: key.command ? `${key.name}: runs ${key.command}` : key.name,
+      'data-focus': `deck:${key.id}`,
+      'data-of': key.id,
+      onClick: () => {
+        ed.closeLibrary();
+        ed.openKey(key.id);
+      },
+    }, el('span', { class: 'glyph' }, key.image ? picture(key.image) : key.symbol && mini(key.symbol)),
+    two(marked(key.name, query), below)));
+  }
 
-  // Only when what they list has changed, so that the scroll place and the focus stay.
+  const group = (title, count, rows, ...rest) => el('div', { class: 'group', 'data-group': title },
+    el('h3', {}, title, count !== null && el('span', {}, count)), el('ul', {}, rows), ...rest);
+
+  function showAll(title, count) {
+    return el('li', {}, el('button', {
+      type: 'button',
+      class: 'item l-all',
+      'data-focus': `all:${title}`,
+      onClick: () => {
+        opened.add(title);
+        render();
+        // The first of those that have come.
+        groups.querySelectorAll(`[data-group="${title}"] .l-item`)[SHOWN]?.focus();
+      },
+    }, `Show all ${count}`));
+  }
+
+  function browse(all) {
+    const known = new Map(all.flatMap((section) => section.things).map((t) => [t.id, t]));
+    const used = lately.map((id) => known.get(id)).filter(Boolean);
+    return [
+      used.length > 0 && group('Used lately', null,
+        used.map((t) => row(t, { focus: `used:${t.id}`, small: t.short }))),
+      ...all.map(({ title, things }) => {
+        const whole = opened.has(title) || things.length <= SHOWN;
+        return group(title, things.length,
+          [(whole ? things : things.slice(0, SHOWN)).map((t) => row(t)), !whole && showAll(title, things.length)],
+          title === 'Apps' && el('p', { class: 'error', role: 'alert' }, ed.appsError));
+      }),
+    ].filter(Boolean);
+  }
+
+  function results({ keys, things }) {
+    if (!keys.length && !things.length) {
+      return [empty('search', `Nothing is called “${query.trim()}”`,
+        'No key, app or widget has this name. A command of your own is a macro.',
+        el('button', { type: 'button', class: 'btn', onClick: wipe }, 'Clear the search'))];
+    }
+    // The hit is marked in the word for its kind too.
+    const what = (t) => [t.an, ...marked(t.kind, query)];
+    return [
+      group('On your deck', keys.length, keys.map(keyRow)),
+      group('To add', things.length, things.map((t) => row(t, { below: what(t) }))),
+    ];
+  }
+
+  // Built anew only when what it shows has changed, so that the scroll place and
+  // the focus stay.
   function render() {
-    const mark = JSON.stringify([ed.apps, ed.appsError, ed.config.macros.map((m) => [m.id, m.name])]);
-    if (mark === listed) return;
-    listed = mark;
-    const top = groups.scrollTop;
-    const focused = groups.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
-    fill();
-    groups.replaceChildren(
-      group('Apps', foundCount, found, el('p', { class: 'error', role: 'alert' }, ed.appsError)),
-      listOf('Actions', ACTIONS.map(actionEntry)),
-      listOf('Widgets', WIDGET_ITEMS.map(actionEntry)),
-      listOf('Macros', ed.config.macros.map((m) => entry({ kind: 'macro', id: m.id }, m.name, mini('run')))),
-      listOf('Starters', STARTERS.map((s) => entry({ kind: 'starter', id: s.id }, s.name,
-        mini(s.icon ?? 'terminal'), s.note))));
-    groups.scrollTop = top;
-    if (focused) groups.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    settle();
+    const all = sections();
+    const wanted = query.trim();
+    found = wanted ? find(all, wanted) : null;
+    total.textContent = all.reduce((sum, section) => sum + section.things.length, 0);
+    const mark = JSON.stringify([query, found ?? [all, lately, [...opened]], ed.appsError]);
+    if (mark !== listed) {
+      listed = mark;
+      const active = groups.contains(document.activeElement) ? document.activeElement : null;
+      const top = groups.scrollTop;
+      const at = active?.getBoundingClientRect().top;
+      groups.replaceChildren(...(found ? results(found) : browse(all)));
+      groups.scrollTop = top;
+      const again = active && groups.querySelector(`[data-focus="${CSS.escape(active.dataset.focus ?? '')}"]`);
+      if (again) {
+        groups.scrollTop += again.getBoundingClientRect().top - at; // the row stays under the pointer
+        again.focus({ preventScroll: true });
+      }
+      const legend = found && el('div', { class: 'l-keys' }, found.keys.length + found.things.length > 0 && goes, clears);
+      foot.replaceChildren(...(legend ? [legend] : how));
+    }
+    // The key that is open is marked among the results.
+    const open = ed.selection?.type === 'key' ? ed.selection.id : null;
+    for (const button of groups.querySelectorAll('[data-of]')) {
+      if (button.dataset.of === open) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
   }
 
-  return { node: shelf, render, focusSearch: () => search.focus() };
+  return { node: shelf, render, focusSearch: () => field.focus() };
 }

@@ -2,7 +2,7 @@
 // status line.
 
 import { el } from '/s/shared/dom.js';
-import { policies } from './claude.js';
+import { FORBIDS, policies, UNWRITTEN } from './claude.js';
 import { sect } from './parts.js';
 import { ago } from './settings.js';
 
@@ -42,9 +42,10 @@ export function usagePart({ api, ui }) {
   let timer = 0;
   let unread = false; // the error shown is why the last asking failed
   let reviewing = false; // the panel is this part's
+  let refused = null; // what the panel says of a refusal, while that is the case
   let backup = ''; // where "Turn on" kept the file as it was
 
-  const policy = el('p', { class: 'ag-why' });
+  const policy = el('p', { class: 'ag-why', id: 'ag-cl-usage-why' });
   const noLine = el('p', {}, NO_LINE);
   // The backup's path can be longer than the column.
   const message = el('p', { class: 'path', role: 'status' });
@@ -65,10 +66,13 @@ export function usagePart({ api, ui }) {
   const stays = ui.stays();
   const backupLine = el('p', { class: 'path' });
   const changed = sect(null,
-    el('p', { class: 'ag-lead' }, `${product} added its handlers to one settings file of Claude Code.`), backupLine);
+    el('p', { class: 'ag-lead' }, `${product} added its lines to one settings file of Claude Code.`), backupLine);
   const cancel = ui.cancel(() => { fail(''); ui.close(part); });
   const turnOn = el('button', { type: 'button', class: 'btn end', 'data-main': true, onClick: install }, 'Turn on');
   const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: uninstall }, 'Turn off');
+  const noCommand = ui.failed('bad', policies.blocked, FORBIDS, check);
+  const close = ui.closer(() => ui.close(part));
+  const forbidden = () => status?.wrap === 'off' && status.policy === 'blocked';
 
   function fail(text) {
     unread = false;
@@ -80,7 +84,7 @@ export function usagePart({ api, ui }) {
     const blocked = status?.policy === 'blocked';
     policy.textContent = policies[status?.policy] ?? '';
     policy.hidden = !(blocked || (status?.policy === 'managed' && wrap !== 'on'));
-    row.set(wrap === 'on', wrap === 'on' || (wrap === 'off' && !blocked));
+    row.set(wrap === 'on', wrap === 'on' || (wrap === 'off' && !blocked), forbidden() ? policy.id : '');
 
     // It says what turning on does, so it goes where that can't be done.
     noLine.hidden = !(wrap === 'off' && !status.line && !blocked);
@@ -109,6 +113,7 @@ export function usagePart({ api, ui }) {
   function dropPlan() {
     planAsked++;
     plan = null;
+    refused = null;
     render();
   }
 
@@ -124,6 +129,7 @@ export function usagePart({ api, ui }) {
       if (status.wrap !== 'off') {
         planAsked++;
         plan = null;
+        refused = null;
       }
       if (status.wrap !== 'on') message.textContent = '';
       // The text of a status line that is left alone is there already.
@@ -145,14 +151,21 @@ export function usagePart({ api, ui }) {
       const next = await api.post('/admin/usage/plan');
       if (!alive || mine !== planAsked) return;
       plan = next;
+      refused = null;
     } catch (err) {
       if (!alive || mine !== planAsked) return;
-      fail(err.message);
-      ui.close(part);
+      refused = ui.failed('bad', err.message, UNWRITTEN, check);
+      render();
       load(); // the state may be another one by now
       return;
     }
     render();
+  }
+
+  // "Check again": the state is read, and after it the plan, if one can be made.
+  async function check() {
+    await load();
+    if (alive && reviewing && status?.wrap === 'off' && !forbidden()) await showPlan();
   }
 
   async function copy() {
@@ -176,7 +189,12 @@ export function usagePart({ api, ui }) {
       ui.close(part);
       await load();
     } catch (err) {
-      if (alive) {
+      if (alive && reviewing && err.code !== 'failed') {
+        planAsked++;
+        plan = null;
+        refused = ui.failed('warn', err.message, UNWRITTEN, check);
+        render();
+      } else if (alive) {
         fail(err.message);
         ui.close(part); // so that it can be shown anew
       }
@@ -205,15 +223,19 @@ export function usagePart({ api, ui }) {
 
   const part = {
     rows: [row],
+    // Whether the limits are read, which the question of claude.js says.
+    on: () => status?.wrap === 'on',
     panel() {
       if (status?.wrap === 'on') return { title: 'What was changed', body: [changed], foot: [turnOff] };
+      if (forbidden()) return { title: "Usage limits can't be turned on", body: [noCommand], foot: [close] };
+      if (refused) return { title: 'Review the change', body: [refused], foot: [close] };
       if (!plan || status.wrap !== 'off' || status.policy === 'blocked') return null;
       return { title: 'Review the change', body: [head, lines, stays], foot: [cancel, turnOn] };
     },
     opened() {
       reviewing = true;
       render();
-      if (status?.wrap !== 'on') showPlan();
+      if (status?.wrap !== 'on' && !forbidden()) showPlan();
     },
     closed() {
       reviewing = false;

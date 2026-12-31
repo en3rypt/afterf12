@@ -113,3 +113,49 @@ func TestAgentsKeepShown(t *testing.T) {
 		}
 	}
 }
+
+// Turning an agent's hooks off is asked first: "Turn off" of what was changed
+// only asks, the hooks go from the button of the question, and the way out
+// comes first and has the focus.
+func TestAgentsAskBeforeOff(t *testing.T) {
+	for name, agent := range map[string]string{"admin/claude.js": "Claude Code", "admin/codex.js": "Codex"} {
+		src := readFile(t, name)
+		for _, want := range []string{
+			"onClick: question }, 'Turn off')",
+			"class: 'btn end ag-remove', onClick: uninstall }, 'Turn off')",
+			"title: 'Turn off " + agent + "?'",
+			"foot: [keep, away], focus: keep",
+		} {
+			if strings.Count(src, want) != 1 {
+				t.Errorf("%s does not have %q once", name, want)
+			}
+		}
+		if n := strings.Count(src, "onClick: uninstall"); n != 1 {
+			t.Errorf("%s takes the hooks out from %d places, want the question alone", name, n)
+		}
+	}
+}
+
+// What the program refuses, or a policy forbids, stands in the panel with a way
+// to ask again, and no part calls its own lines anything else.
+func TestAgentsSayRefused(t *testing.T) {
+	for _, name := range agentScripts {
+		src := readFile(t, name)
+		for _, want := range []string{
+			"ui.failed('bad', err.message, UNWRITTEN, check)",
+			"ui.failed('warn', err.message, UNWRITTEN, check)",
+			"can't be turned on",
+			"added its lines to one settings file",
+		} {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s does not have %q", name, want)
+			}
+		}
+		if strings.Contains(src, "its handlers") {
+			t.Errorf("%s says \"its handlers\"", name)
+		}
+	}
+	if !strings.Contains(readFile(t, "admin/agents.js"), "}, 'Check again');") {
+		t.Errorf("admin/agents.js has no \"Check again\"")
+	}
+}

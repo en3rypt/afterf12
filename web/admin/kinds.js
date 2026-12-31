@@ -1,6 +1,8 @@
 // The kinds of keys, for the Deck view and its parts: names, automatic symbols
 // and the rules that need no page.
 
+import { parseKeys } from './typing.js';
+
 export const TOO_MANY = 'Too many script keys';
 
 // operation: name, automatic symbol
@@ -69,6 +71,26 @@ export const NEEDS = {
   'widget.script': 'script',
 };
 
+// The fields of an action that still lack their value.
+export const missing = (action) => (action.type === 'input.keys'
+  ? (parseKeys(action.keys).key ? [] : ['keys'])
+  : [NEEDS[action.type]].flat().filter((name) => name && !action[name]));
+
+// True if the page has a free place for a key of this size, on the grid of
+// 4 x 6 that layout.js has.
+export function hasRoom(on, { w, h }) {
+  for (let y = 0; y + h <= 6; y++) {
+    for (let x = 0; x + w <= 4; x++) {
+      const taken = on.keys.some((k) => {
+        const [kx, ky] = [k.slot % 4, Math.floor(k.slot / 4)];
+        return x < kx + k.w && kx < x + w && y < ky + k.h && ky < y + h;
+      });
+      if (!taken) return true;
+    }
+  }
+  return false;
+}
+
 export const short = (text, n) => Array.from(text).slice(0, n).join('');
 
 // Lists for a select, as [value, text] pairs. apps is null until it is known.
@@ -100,10 +122,13 @@ export function newAction({ apps, config, profile, page }, type, op = 'mic.mute'
   }
 }
 
-// Hold turns on by itself for a macro that runs a script and for a text that
+// True for a key that runs a command: a script, or a macro with one in a step.
+export const runsCommand = ({ type, macro }, config) => type === 'widget.script'
+  || (type === 'macro' && !!config.macros.find((m) => m.id === macro)?.steps.some((s) => s.type === 'shell'));
+
+// Hold turns on by itself for a key that runs a command and for a text that
 // presses Return.
 export function autoHold(key, config) {
-  const { type, macro, enter } = key.action;
-  if (type === 'input.text' && enter) key.hold = true;
-  if (type === 'macro' && config.macros.find((m) => m.id === macro)?.steps.some((s) => s.type === 'shell')) key.hold = true;
+  const { type, enter } = key.action;
+  if ((type === 'input.text' && enter) || runsCommand(key.action, config)) key.hold = true;
 }

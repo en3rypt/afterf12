@@ -1,1 +1,34 @@
 /* The panel of a key in the Deck view. */
+
+/* What a key that is switched off would do, across both columns where there are two. */
+.layout .p-side > .scroll > .k-off { grid-column: 1 / -1; border-left: 0; }
+.k-off > ul { margin: var(--s2) 0 0; padding: 0; list-style: none; }
+.k-off > .note { margin-top: var(--s3); }
+
+/* A field that still lacks its value says so under it. */
+.k-why { display: flex; align-items: flex-start; gap: 6px; }
+.sect .k-why { margin-top: 6px; color: var(--e-warn-ink); }
+.sect .k-why:empty { margin: 0; }
+.k-why .ic { width: 14px; height: 14px; margin-top: 1px; }
+.field > .note { margin-top: 6px; }
+
+/* The four modifiers, and the button that listens to the keyboard */
+.k-mods { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.layout .k-mods > .l-symbols { display: flex; }
+.sect .k-heard { margin-top: var(--s2); }
+.sect .k-heard:empty { margin: 0; }
+
+/* What the key needs */
+.k-needs { margin: 0; padding: 0; list-style: none; }
+.k-needs li { position: relative; display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s1) 0; }
+.k-needs li > .ic { margin-top: 1px; }
+.k-needs .yes > .ic { color: var(--e-ok); }
+.k-needs .no > .ic { color: var(--e-warn-ink); }
+.k-needs .unknown > .ic { color: var(--e-ink-3); }
+.k-needs li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.k-needs small { display: block; font: var(--e-t-s); color: var(--e-ink-3); }
+.k-needs .link { flex: none; }
+.k-name { unicode-bidi: plaintext; }
+
+/* Read out, not shown */
+.k-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -4,14 +4,24 @@
 
 import { el, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
-import { iconButton, card, note, tile, empty, twoLines, drawer } from './parts.js';
+import {
+  iconButton, card, note, tile, empty, twoLines, drawer, said, count, limit, search, fold, marked,
+} from './parts.js';
 import { openAt, takeAsked } from './open.js';
 import { offBlock } from './templates.js';
 import { KEY_NAMES } from './macros.js';
+import { short } from './kinds.js';
 
 const MAX_REASONS = 12;
 const MAX_UNDO = 50;
+const MAX_REASON = 200; // letters
+const MAX_NAME = 40;
 const PATH_DELAY = 600; // ms after the last letter of a folder
+const HEARD_DELAY = 500; // ms after the last letter of a search
+const LOST_DELAY = 100; // ms for a screen reader to find the message's place
+
+const FULL = `${MAX_REASONS} reasons is the most. Delete one to add another.`;
+const NOT_SAVED = "It wasn't filled in, so it isn't saved.";
 
 const EXAMPLES = [
   'Explain first what this does and why.',
@@ -22,6 +32,8 @@ const EXAMPLES = [
 // The fields without which a new project, prompt or reason is not saved.
 const NEEDED = { projects: ['name', 'path'], prompts: ['name', 'text'], reasons: ['text'] };
 const lacks = (item, names) => names.some((name) => !item[name]);
+// What a search looks in.
+const SEARCHED = { projects: ['name', 'path'], prompts: ['name', 'text'], reasons: ['text'] };
 
 // The three kinds, in the order of the list.
 const KINDS = {
@@ -51,6 +63,7 @@ function uid(item) {
 }
 
 let last = null; // ID of the chosen one; it outlives the page
+let lost = false; // the page was left with a new item that nobody was told about
 
 export function mount(root, { api, config: given, save }) {
   const config = given;
@@ -67,24 +80,47 @@ export function mount(root, { api, config: given, save }) {
   let timer = 0;
   let sent; // the items of the last save, in its order
   const fresh = new Set(); // numbers of items added since the page was opened
+  const told = new Set(); // numbers of the new items said not to be saved
+  let open = null; // {list, n}: the one shown last
+  let wanted = ''; // what is searched
+  let soon = 0; // until the number found is read out
+  let late = 0; // until the message of a lost item is shown
+  let byKey = false; // the last thing pressed was Tab
 
   // The three parts are built once; render() fills them.
   const listScroll = el('div', { class: 'scroll' });
   const close = iconButton('close', 'Close', () => shelf.close());
   close.classList.add('for-narrow');
+  const total = el('span', { class: 'tag' });
+  const finder = search({
+    label: 'Search shared',
+    onInput: (value) => {
+      wanted = value;
+      renderList();
+      listScroll.scrollTop = 0;
+      announce();
+    },
+    onDown: () => listScroll.querySelector('li button')?.focus(),
+  });
+  const field = finder.querySelector('input');
+  field.dataset.focus = 'search';
+  const heard = el('p', { class: 's-heard', role: 'status' });
   const side = el('aside', { class: 'panel s-list', 'aria-label': 'Shared' },
-    el('header', {}, el('h2', {}, 'Shared'), el('div', { class: 'right' }, close)),
+    el('header', {}, el('h2', {}, 'Shared'), el('div', { class: 'right' }, total, close)),
+    el('div', { class: 'sect' }, finder, heard),
     listScroll,
     el('div', { class: 'foot' }, el('p', { class: 'hint' },
       'A reason is offered when you deny a request on the phone. The agent gets it and goes on.')));
   const picker = el('button', {
-    type: 'button', class: 'btn for-narrow m-pick', 'data-focus': 'picker', onClick: () => shelf.open(),
+    type: 'button', class: 'btn for-narrow m-pick', 'data-focus': 'picker', 'data-after-undo': true,
+    onClick: () => shelf.open(),
   });
   const bar = el('div', { class: 'bar' });
   const flow = el('div', { class: 's-flow' });
   const flowScroll = el('div', { class: 's-scroll' }, flow);
+  const toast = said();
   // The class of the macro editor brings the bar.
-  const editor = el('section', { class: 'm-editor s-editor' }, bar, flowScroll);
+  const editor = el('section', { class: 'm-editor s-editor' }, bar, flowScroll, toast.node);
   const usedCount = el('span', { class: 'tag' });
   const usedScroll = el('div', { class: 'scroll' });
   const usedHint = el('p', { class: 'hint' });
@@ -93,7 +129,9 @@ export function mount(root, { api, config: given, save }) {
     el('header', {}, el('h2', {}, 'Used by'), usedCount), usedScroll, usedFoot);
   const box = el('div', { class: 'work shared' }, side, editor, used);
   const found = el('p', { class: 's-found', role: 'status' });
-  const undo = iconButton('undo', 'Undo', () => travel(past, future), { 'data-focus': 'undo' });
+  const undo = iconButton('undo', 'Undo', () => travel(past, future), {
+    'data-focus': 'undo', 'data-after-undo': true,
+  });
   const redo = iconButton('redo', 'Redo', () => travel(future, past), { 'data-focus': 'redo' });
   const shelf = drawer(side, { name: 'Shared', opener: picker, kind: 'list' });
 
@@ -105,8 +143,6 @@ export function mount(root, { api, config: given, save }) {
 
   // --- The configuration ---
 
-  const keys = () => config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys);
-
   // The one in the middle: the chosen one, else the first there is.
   function shown() {
     for (const list of LISTS) {
@@ -117,15 +153,17 @@ export function mount(root, { api, config: given, save }) {
     return list ? { list, item: config[list][0] } : null;
   }
 
-  // What still needs the item, in the words of the message, or nothing.
+  // A key by its label or its kind; one with neither is "Key", told apart by
+  // its place.
+  const keyName = (key) => key.label || KEY_NAMES[key.action.type] || 'Key';
+  const placeOf = ({ page, profile }) => `on the page ${page.name}${config.profiles.length > 1 ? `, ${profile.name}` : ''}`;
+
+  // What still needs the item: the first macro or key that uses it, or nothing.
   function userOf(list, item) {
     if (list === 'reasons') return undefined; // only the phone's requests offer them
-    const keyName = (key) => key && (key.label || KEY_NAMES[key.action.type]);
-    if (list === 'prompts') {
-      return keyName(keys().find((k) => k.action.type === 'claude.prompt' && k.action.prompt === item.id));
-    }
-    const macro = config.macros.find((m) => m.project === item.id || m.steps.some((s) => s.project === item.id));
-    return macro?.name ?? keyName(keys().find((k) => k.action.project === item.id));
+    const { macros, hits } = users(list, item);
+    if (macros.length) return macros[0].macro.name;
+    return hits.length ? `${keyName(hits[0].key)} ${placeOf(hits[0])}` : undefined;
   }
 
   // The macros and keys that use the item.
@@ -164,13 +202,14 @@ export function mount(root, { api, config: given, save }) {
   });
 
   // Every change goes through here. Typing in one field is one step until blur.
-  function change(apply, field = null) {
-    if (!field || field !== typing) {
+  function change(apply, step = null) {
+    if (!step || step !== typing) {
       past.push(snapshot());
       if (past.length > MAX_UNDO) past.shift();
       future = [];
     }
-    typing = field;
+    typing = step;
+    toast.hush(); // its "Undo" would no longer take back what it says
     apply();
     // The server judges the whole configuration again, so old marks go.
     invalid = null;
@@ -186,6 +225,7 @@ export function mount(root, { api, config: given, save }) {
     Object.assign(config, data);
     typing = null;
     invalid = null;
+    toast.hush();
     publish();
     render();
     paintUndo();
@@ -256,6 +296,30 @@ export function mount(root, { api, config: given, save }) {
     else askFolder();
   }
 
+  // --- The search ---
+
+  const sought = () => fold(wanted.trim());
+  const matches = (list) => (item) => SEARCHED[list].some((name) => fold(item[name] ?? '').includes(sought()));
+  // The line that has the hit, else the first.
+  const lineOf = (text) => String(text ?? '').split('\n').find((l) => fold(l).includes(sought())) ?? firstLine(text);
+
+  function clearSearch() {
+    if (!field.value) return;
+    field.value = '';
+    field.dispatchEvent(new Event('input'));
+  }
+
+  // The number found, once the typing rests.
+  function announce() {
+    clearTimeout(soon);
+    heard.textContent = '';
+    if (!sought()) return;
+    soon = setTimeout(() => {
+      const n = listScroll.querySelectorAll('li').length;
+      heard.textContent = n ? `${n} found` : 'Nothing found';
+    }, HEARD_DELAY);
+  }
+
   // --- What can be done ---
 
   function pick(id) {
@@ -267,9 +331,10 @@ export function mount(root, { api, config: given, save }) {
   }
 
   // The entry of an item, or the picker where the list is out of sight.
+  // A search may leave it out of the list; then the search field has the focus.
   function focusList(selector) {
-    const node = listScroll.querySelector(selector);
-    if (node?.checkVisibility()) node.focus();
+    const node = listScroll.querySelector(selector) ?? field;
+    if (node.checkVisibility()) node.focus();
     else picker.focus();
   }
 
@@ -285,10 +350,25 @@ export function mount(root, { api, config: given, save }) {
     fresh.add(uid(item));
     change(() => config[list].push(item));
     chosen = item.id;
+    clearSearch();
     shelf.close();
     render();
     flowScroll.scrollTop = 0;
     focusFirst(list, item);
+  }
+
+  // A copy stands after the one it is made from. One that is off stays off.
+  function duplicate(list, item) {
+    const copy = {
+      ...structuredClone(item), id: KINDS[list].make().id, name: `${short(item.name, MAX_NAME - 2)} 2`,
+    };
+    fresh.add(uid(copy));
+    change(() => config[list].splice(config[list].indexOf(item) + 1, 0, copy));
+    chosen = copy.id;
+    clearSearch();
+    render();
+    flowScroll.scrollTop = 0;
+    focusFirst(list, copy);
   }
 
   function addExamples() {
@@ -307,6 +387,30 @@ export function mount(root, { api, config: given, save }) {
     chosen = next?.id ?? null;
     render();
     focusList(next ? `[data-id="${CSS.escape(next.id)}"]` : `[data-focus="new-${list}"]`);
+    sayDeleted(list, item);
+  }
+
+  function sayDeleted(list, item) {
+    const { one } = KINDS[list];
+    let text = `Deleted a ${one}.`;
+    if (list !== 'reasons' && item.name) text = [`Deleted the ${one} `, el('span', {}, item.name), '.'];
+    toast.say(text, () => {
+      chosen = item.id;
+      open = null; // the one beside it was not left by the person
+      travel(past, future);
+    });
+  }
+
+  // Says once that a new item which was left isn't saved.
+  function sayLeft() {
+    const was = open;
+    const now = shown();
+    open = now && { list: now.list, n: uid(now.item) };
+    if (!was || was.n === open?.n || told.has(was.n)) return;
+    const item = config[was.list].find((i) => uid(i) === was.n);
+    if (!item || !heldItem(was.list, item)) return;
+    told.add(was.n);
+    toast.say(NOT_SAVED);
   }
 
   function move(from, to) {
@@ -357,34 +461,61 @@ export function mount(root, { api, config: given, save }) {
   // --- The list ---
 
   function entry(list, item, now) {
+    const hit = (text) => marked(text, wanted);
+    const under = list === 'projects' ? item.path : lineOf(item.text);
     const node = el('button', {
       type: 'button',
       class: 'item tall',
       'data-focus': `entry-${item.id}`,
       'data-id': item.id,
       'aria-current': item === now?.item ? 'true' : null,
+      'data-after-undo': item === now?.item,
       onClick: () => pick(item.id),
     }, KINDS[list].mark(), list === 'reasons'
-      ? el('span', { class: 'dim', title: item.text }, item.text || 'Not filled in')
-      : twoLines(item.name, list === 'projects' ? item.path : firstLine(item.text)));
-    return el('li', {}, list === 'reasons' ? sortable(node, item) : node);
+      ? el('span', { class: 'dim', title: item.text }, hit(item.text || 'Not filled in'))
+      : el('span', { class: 'two' },
+        el('b', { title: item.name }, hit(item.name)), el('small', { title: under }, hit(under))));
+    // A list that is searched is not in its order, so it can't be put in another one.
+    return el('li', {}, list === 'reasons' && !sought() ? sortable(node, item) : node);
+  }
+
+  function group(list, now) {
+    const kind = KINDS[list];
+    const items = config[list];
+    const found = sought() ? items.filter(matches(list)) : items;
+    if (sought() && !found.length) return null;
+    const full = list === 'reasons' && items.length >= MAX_REASONS;
+    // Why "New reason" is off. Where the chosen reason's page says it, only a
+    // drawer shows it here too.
+    const why = full && limit(FULL);
+    if (why && now?.list === 'reasons') why.classList.add('for-narrow');
+    let number = el('span', {}, String(found.length));
+    if (list === 'reasons' && !sought()) {
+      number = full ? count(items.length, MAX_REASONS) : el('span', {}, `${items.length} of ${MAX_REASONS}`);
+    }
+    return el('div', { class: 'group' },
+      el('h3', {}, kind.title, number, iconButton('plus', kind.add, () => add(list), {
+        'data-focus': `new-${list}`, 'aria-disabled': full ? 'true' : null, 'aria-describedby': why ? why.id : null,
+      })),
+      why,
+      found.length ? el('ul', {}, found.map((item) => entry(list, item, now))) : el('p', { class: 'hint' }, kind.none),
+      list === 'reasons' && !items.length && el('button', {
+        type: 'button', class: 'btn quiet', 'data-focus': 'examples', onClick: addExamples,
+      }, 'Add examples'));
   }
 
   function renderList() {
     const now = shown();
-    listScroll.replaceChildren(...LISTS.map((list) => {
-      const kind = KINDS[list];
-      const items = config[list];
-      const full = list === 'reasons' && items.length >= MAX_REASONS;
-      return el('div', { class: 'group' },
-        el('h3', {}, kind.title,
-          el('span', {}, list === 'reasons' ? `${items.length} of ${MAX_REASONS}` : String(items.length)),
-          iconButton('plus', kind.add, () => add(list), { 'data-focus': `new-${list}`, disabled: full })),
-        items.length ? el('ul', {}, items.map((item) => entry(list, item, now))) : el('p', { class: 'hint' }, kind.none),
-        list === 'reasons' && !items.length && el('button', {
-          type: 'button', class: 'btn quiet', 'data-focus': 'examples', onClick: addExamples,
-        }, 'Add examples'));
-    }));
+    total.textContent = String(LISTS.reduce((n, list) => n + config[list].length, 0));
+    const groups = LISTS.map((list) => group(list, now)).filter(Boolean);
+    if (!groups.length) {
+      groups.push(empty('search', ['Nothing has “', el('span', {}, wanted.trim()), '”'],
+        'No name, folder or text has these words.',
+        el('button', {
+          type: 'button', class: 'btn', 'data-focus': 'wipe', onClick: () => { clearSearch(); field.focus(); },
+        }, 'Clear the search')));
+    }
+    listScroll.replaceChildren(...groups);
   }
 
   // --- The bar ---
@@ -409,7 +540,9 @@ export function mount(root, { api, config: given, save }) {
     bar.replaceChildren(picker,
       el('h2', { title }, title),
       el('span', { class: 'tag' }, reason ? `${config.reasons.indexOf(item) + 1} of ${config.reasons.length}` : kind.one),
-      el('div', { class: 'end' }, undo, redo, el('div', { class: 'sep' }), el('button', {
+      el('div', { class: 'end' }, undo, redo, el('div', { class: 'sep' }), !reason && el('button', {
+        type: 'button', class: 'btn quiet', 'data-focus': 'duplicate', onClick: () => duplicate(list, item),
+      }, 'Duplicate'), el('button', {
         type: 'button',
         class: 'btn quiet',
         'data-focus': 'delete',
@@ -427,6 +560,16 @@ export function mount(root, { api, config: given, save }) {
   const heldHint = (list, item) => el('p', { class: 'hint s-held', hidden: !heldItem(list, item) },
     'Saved once it is filled in');
 
+  // Tab into a box of several lines brings only its caret into view. This
+  // brings the whole box, with room for the keyboard's line around it.
+  function whole(control) {
+    const wrap = el('div', { class: 's-box' }, control);
+    control.addEventListener('focus', () => {
+      if (byKey) requestAnimationFrame(() => wrap.scrollIntoView({ block: 'nearest' }));
+    });
+    return wrap;
+  }
+
   // A control that is typed in, with room for the message of a refused save.
   function typed(list, item, name, label, control, ...about) {
     const id = `${uid(item)}.${name}`;
@@ -439,8 +582,8 @@ export function mount(root, { api, config: given, save }) {
       paintTyped(list, item);
     });
     control.addEventListener('blur', () => { typing = null; });
-    return el('div', { class: 'field' }, el('label', { for: control.id }, label), control, ...about,
-      errorFor(item, name));
+    return el('div', { class: 'field' }, el('label', { for: control.id }, label),
+      control.matches('textarea') ? whole(control) : control, ...about, errorFor(item, name));
   }
 
   const line = (attrs = {}) => el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attrs });
@@ -494,7 +637,11 @@ export function mount(root, { api, config: given, save }) {
   }
 
   function reasonCards(reason) {
-    const control = el('textarea', { rows: 2, maxlength: 200 });
+    const control = el('textarea', { rows: 2, maxlength: MAX_REASON, 'aria-describedby': `s-${uid(reason)}-length` });
+    // How much of the box is used. Not part of the field's name.
+    const length = el('span', { id: `s-${uid(reason)}-length`, 'aria-hidden': 'true' });
+    const measure = (text) => { length.textContent = `${text.length} of ${MAX_REASON}`; };
+    measure(reason.text);
     // A reason is one line: a break that is typed or pasted becomes a blank.
     control.addEventListener('input', () => {
       if (!/[\n\u2028\u2029]/.test(control.value)) return;
@@ -502,16 +649,20 @@ export function mount(root, { api, config: given, save }) {
       control.value = control.value.replace(/[\n\u2028\u2029]/g, ' ');
       control.setSelectionRange(at, at);
     });
+    control.addEventListener('input', () => measure(control.value));
     return [
       plain(
-        typed('reasons', reason, 'text', 'What the agent is told', control,
+        typed('reasons', reason, 'text', ['What the agent is told', length], control,
           el('p', { class: 'hint' }, 'One line. The agent reads it as your answer and tries again.')),
         heldHint('reasons', reason)),
       card('On the phone', {},
         el('p', { class: 's-about' }, 'After “Deny, with a reason” the phone offers your reasons in this order.'),
+        config.reasons.length >= MAX_REASONS && limit(FULL),
         el('ol', { class: 's-order' }, config.reasons.map((r) => sortable(
           el('li', { 'aria-current': r === reason ? 'true' : null }, icon('grip'), el('span', {}, r.text)), r)))),
       el('p', { class: 'error', role: 'alert', 'data-mark': 'list:*' }),
+      note('info', el('b', {}, `Up to ${MAX_REASONS} reasons.`),
+        ' Three good ones are easier to choose from on a phone than twelve.'),
     ];
   }
 
@@ -573,10 +724,8 @@ export function mount(root, { api, config: given, save }) {
     usedScroll.replaceChildren(...[
       group('Macros', macros.map(({ macro, how }) => row(`use-${macro.id}`, tile('macros'), macro.name, how,
         () => openAt('macros', { macro: macro.id })))),
-      group('Keys', hits.map(({ key, page, profile }) => row(`use-${key.id}`, tile('key'),
-        key.label || KEY_NAMES[key.action.type] || 'Key',
-        `on the page ${page.name}${config.profiles.length > 1 ? `, ${profile.name}` : ''}`,
-        () => openAt('deck', { key: key.id })))),
+      group('Keys', hits.map((hit) => row(`use-${hit.key.id}`, tile('key'), keyName(hit.key), placeOf(hit),
+        () => openAt('deck', { key: hit.key.id })))),
       !total && says('Nothing uses it yet.'),
     ].filter(Boolean));
     usedFoot.hidden = !total;
@@ -606,12 +755,15 @@ export function mount(root, { api, config: given, save }) {
     }
     markInvalid();
     watchFolder();
+    sayLeft();
   }
 
   // --- Page-wide input ---
 
   function onKeydown(e) {
-    if (e.isComposing) return;
+    byKey = e.key === 'Tab';
+    // In the search field the arrows and ⌘Z are the field's own.
+    if (e.isComposing || e.target === field) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       if (e.shiftKey) travel(future, past);
@@ -626,12 +778,14 @@ export function mount(root, { api, config: given, save }) {
     move(at, at + by);
   }
 
-  const listeners = { keydown: onKeydown, 'deck:invalid': onInvalid };
+  const listeners = { keydown: onKeydown, pointerdown: () => { byKey = false; }, 'deck:invalid': onInvalid };
   for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
 
   root.append(box);
   paintUndo();
   render();
+  if (lost) late = setTimeout(() => toast.say(NOT_SAVED), LOST_DELAY);
+  lost = false;
   // Who sent the person here for one of them has its first field ready.
   const now = shown();
   if (asked?.item && now?.item.id === asked.item) {
@@ -641,7 +795,9 @@ export function mount(root, { api, config: given, save }) {
   return {
     destroy() {
       alive = false;
-      clearTimeout(timer);
+      // What is not filled in goes with the page.
+      lost = LISTS.some((list) => config[list].some((item) => heldItem(list, item) && !told.has(uid(item))));
+      for (const id of [timer, soon, late]) clearTimeout(id);
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);
       shelf.destroy();
       box.remove();

@@ -7,10 +7,15 @@
   .work.shared > .p-side { border-left: 1px solid var(--e-line); }
 }
 
+/* The search, above the list */
+.s-list > .sect { padding: var(--s3) var(--s4); }
+.s-list > header .right { align-items: center; }
+.s-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 /* In the list the count follows the name, and the button that adds one stands at the right. */
 .s-list .group > h3 span { margin-left: 0; }
 .s-list .group > h3 .btn { width: 28px; height: 28px; margin-left: auto; }
-.s-list .group > .hint { padding: 0 var(--s2) var(--s1); }
+.s-list .group > :is(.hint, .e-limit) { padding: 0 var(--s2) var(--s1); }
 .s-list button[data-drop],
 .s-order li[data-drop] { box-shadow: inset 0 0 0 2px var(--e-lit-ink); }
 .work.shared .p-side .item > .ic { color: var(--e-ink-3); transform: rotate(-90deg); }
@@ -21,6 +26,10 @@
 .s-flow > .e-empty { flex: 1; }
 .s-flow .card > .body { display: flex; flex-direction: column; gap: var(--s3); }
 .s-flow textarea[rows="2"] { min-height: 60px; field-sizing: content; }
+/* Around a box of several lines, the room of the keyboard's line: what is brought into view is this. */
+.s-box { margin: calc(-1 * var(--s1)); padding: var(--s1); }
+/* A message lies over the lower edge: what is below can be scrolled above it. */
+.s-editor:has(.e-said) .s-scroll { padding-bottom: 72px; scroll-padding-bottom: 72px; }
 
 /* Whether the folder is there */
 .s-found { display: flex; align-items: center; gap: var(--s2); font: var(--e-t-s); color: var(--e-ink-2); }

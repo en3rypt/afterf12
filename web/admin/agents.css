@@ -1,5 +1,6 @@
 /* The Agents view: the two agents, what the chosen one does with the deck, and at
-   the right the change to a file before it is made. */
+   the right the change to a file before it is made, the question before an agent
+   is turned off, or why a thing can't be turned on. */
 
 @media (min-width: 1370px) {
   .agents-view:has(> .ag-side:not([hidden])) { grid-template-columns: minmax(0, 1fr) 432px; }
@@ -28,6 +29,7 @@
 :where(.ag-use) p:empty { margin: 0; }
 .ag-use .ag-why { color: var(--e-warn-ink); }
 .ag-use .sw[aria-disabled="true"] { opacity: .45; cursor: default; }
+.ag-use .sw[data-why] { cursor: pointer; } /* it says why */
 .ag-choice .seg { flex-wrap: wrap; margin-top: var(--s2); }
 
 /* A choice that doesn't count yet */
@@ -35,10 +37,16 @@
 :where(.ag-hold) p { margin: var(--s2) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
 .ag-hold .row { justify-content: flex-end; margin-top: var(--s3); }
 
-/* The panel: the change to review, or what was changed */
+/* The panel: the change to review, what was changed, the question, the refusal */
 .ag-side .sect > .ag-lead { margin: 0; font: var(--e-t-m); color: var(--e-ink); }
 .ag-for { display: flex; flex-wrap: wrap; column-gap: var(--s4); }
 .ag-path { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--e-r); background: var(--e-raise); }
 .ag-path .path { flex: 1; min-width: 0; margin: 0; font: var(--e-t-code); color: var(--e-ink); }
 .ag-kept { display: flex; align-items: flex-start; gap: var(--s2); }
-.ag-kept .ic { color: var(--e-ok); }
+.ag-kept .ic { flex: none; margin-top: 1px; color: var(--e-ok); }
+.ag-kept.ag-stops .ic { color: var(--e-bad); }
+.ag-side .sect > .ag-again { margin: 0; }
+/* "Turn off" of the question: the red button, as a question of parts.js has it. */
+.ag-side > .foot > .btn.ag-remove:not([aria-disabled="true"]) { color: var(--e-on-bad); background: var(--e-bad); box-shadow: none; font-weight: 600; }
+.ag-side > .foot > .btn.ag-remove:not([aria-disabled="true"]):hover { filter: brightness(1.06); }
+.ag-side > .foot > .btn.ag-remove:not([aria-disabled="true"]):active { filter: brightness(.92); }

@@ -92,3 +92,100 @@ func TestLayoutSplit(t *testing.T) {
 		}
 	}
 }
+
+// bodyOf is what stands between the head of a function and the brace that closes
+// it at the head's own indent.
+func bodyOf(t *testing.T, name, head string) string {
+	t.Helper()
+	src := readFile(t, name)
+	start := strings.Index(src, head)
+	if start < 0 {
+		t.Fatalf("%s has no %q", name, head)
+	}
+	line := src[strings.LastIndex(src[:start], "\n")+1 : start]
+	indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
+	end := strings.Index(src[start:], "\n"+indent+"}")
+	if end < 0 {
+		t.Fatalf("%s: %q is not closed", name, head)
+	}
+	return src[start : start+end]
+}
+
+// Rule 127: every new key that runs a command starts with a hold. autoHold knows
+// the cases, and every way to make a key or to change what it does calls it.
+func TestRule127(t *testing.T) {
+	kinds := readFile(t, "admin/kinds.js")
+	runs := regexp.MustCompile(`(?s)export const runsCommand = .*?;\n`).FindString(kinds)
+	for _, want := range []string{"'widget.script'", "'macro'", "'shell'"} {
+		if !strings.Contains(runs, want) {
+			t.Errorf("kinds.js: runsCommand has no case for %s", want)
+		}
+	}
+	hold := bodyOf(t, "admin/kinds.js", "function autoHold(")
+	for _, want := range []string{"'input.text'", "enter", "runsCommand(", "key.hold = true"} {
+		if !strings.Contains(hold, want) {
+			t.Errorf("kinds.js: autoHold has no %s", want)
+		}
+	}
+	for _, head := range []string{"function newKey(", "function addStarter("} {
+		if !strings.Contains(bodyOf(t, "admin/layout.js", head), "autoHold(key, config)") {
+			t.Errorf("layout.js: %s does not call autoHold", head)
+		}
+	}
+	if !strings.Contains(readFile(t, "admin/keypanel.js"), "autoHold(key, ed.config)") {
+		t.Error("keypanel.js does not call autoHold when a key's action changes")
+	}
+}
+
+// What was taken away is said, with the way back.
+func TestLayoutSaid(t *testing.T) {
+	for _, c := range []struct{ file, head, call, back string }{
+		{"admin/pages.js", "function removeKeys(", "ed.done(", "ed.undoLast"},
+		{"admin/pages.js", "function moveKeys(", "ed.done(", "ed.undoLast"},
+		{"admin/pages.js", "function deletePage(", "ed.done(", "ed.undoTo("},
+		{"admin/pages.js", "function deleteProfile(", "ed.done(", "ed.undoTo("},
+		{"admin/layout.js", "function sayReplaced(", "done(", "undoLast"},
+	} {
+		body := bodyOf(t, c.file, c.head)
+		if !strings.Contains(body, c.call) || !strings.Contains(body, c.back) {
+			t.Errorf("%s: %s does not say what it did with a way back", c.file, c.head)
+		}
+	}
+	// A key that another one takes the place of is gone too.
+	for _, head := range []string{"function place(", "function addStarter(", "function change("} {
+		if !strings.Contains(bodyOf(t, "admin/layout.js", head), "sayReplaced(") {
+			t.Errorf("layout.js: %s does not say which key was replaced", head)
+		}
+	}
+}
+
+// Rule 130: a copy of something that is off is off. The copies are made from the
+// whole of what they copy, and no line of them looks at "off" or takes it away.
+func TestRule130Deck(t *testing.T) {
+	src := readFile(t, "admin/pages.js")
+	start, end := strings.Index(src, "// --- Copies ---"), strings.Index(src, "// --- Under the phone ---")
+	if start < 0 || end < start {
+		t.Fatal("pages.js has no part of the copies")
+	}
+	copies := src[start:end]
+	for _, name := range []string{"copyKey", "copyPage", "copyProfile"} {
+		made := regexp.MustCompile(name + `\b[^;{]*(=>|\{)`)
+		if !made.MatchString(copies) {
+			t.Errorf("pages.js: %s is not with the copies", name)
+		}
+	}
+	if n := strings.Count(copies, "structuredClone("); n != 3 {
+		t.Errorf("pages.js copies the whole of a thing %d times, want 3", n)
+	}
+	if m := regexp.MustCompile(`\.off\b|\boff\s*:|\bdelete\s`).FindString(src); m != "" {
+		t.Errorf("pages.js says %q: a copy keeps \"off\" as it was", m)
+	}
+	for head, call := range map[string]string{
+		"function duplicateKeys(": "copyKey(", "function duplicatePage(": "copyPage(",
+		"function duplicateProfile(": "copyProfile(",
+	} {
+		if !strings.Contains(bodyOf(t, "admin/pages.js", head), call) {
+			t.Errorf("pages.js: %s does not copy with %s", head, call)
+		}
+	}
+}

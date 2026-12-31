@@ -1,6 +1,7 @@
 // The Agents view: both agents in a list, what the chosen one does with the
-// deck, and at the right the change to an agent's file before it is made. The
-// parts of claude.js, usage.js, follow.js and codex.js ask the program. Here
+// deck, and at the right the change to an agent's file before it is made, the
+// question before an agent is turned off, or why a thing can't be turned on.
+// The parts of claude.js, usage.js, follow.js and codex.js ask the program. Here
 // their rows are placed and counted, and it is held which agent and which
 // panel is open.
 
@@ -10,7 +11,7 @@ import { codexPart, trustHooks } from './codex.js';
 import { followPart } from './follow.js';
 import { icon } from './icons.js';
 import { takeAsked } from './open.js';
-import { card, drawer, iconButton, note, sect, tile, toggle, twoLines } from './parts.js';
+import { cannot, card, drawer, iconButton, note, sect, tile, toggle, twoLines } from './parts.js';
 import { usagePart } from './usage.js';
 
 const WIDE = '(min-width: 1370px)'; // from here on the panel stands in the page
@@ -24,13 +25,20 @@ export function mount(root, { api, config, save }) {
   let ready = false; // the whole view stands
   let open = null; // the part whose panel is asked for: {part, opener, sw, shown, sheet}
 
-  const title = el('h2', { tabindex: '-1' });
+  const title = el('h2', { id: 'ag-title', tabindex: '-1' });
   const body = el('div', { class: 'scroll' });
   const foot = el('div', { class: 'foot' });
   const side = el('aside', { class: 'panel p-over ag-side', 'aria-label': 'The change', hidden: true },
     el('header', {}, title, el('div', { class: 'right' }, iconButton('close', 'Close', () => shut()))),
     body,
     foot);
+  // Escape answers a question with what keeps things as they are. In a narrow
+  // window the sheet takes the key itself, which is the same.
+  side.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !open?.asked) return;
+    e.preventDefault();
+    shut();
+  });
 
   // What the parts build their rows and panels with.
   const ui = {
@@ -47,16 +55,23 @@ export function mount(root, { api, config, save }) {
       const row = ui.row(id, name, what, ...lines);
       const was = el('button', { type: 'button', class: 'btn', hidden: true }, 'What was changed');
       row.node.append(was);
-      row.sw.setAttribute('aria-describedby', 'ag-first');
       row.sw.addEventListener('click', (e) => {
         e.preventDefault();
-        if (row.sw.getAttribute('aria-disabled') !== 'true') show(part(), row.sw, row.sw);
+        // Off and refused by a policy, it still opens the panel that says why.
+        if (row.sw.getAttribute('aria-disabled') !== 'true' || row.sw.hasAttribute('data-why')) {
+          show(part(), row.sw, row.sw);
+        }
       });
       was.addEventListener('click', () => show(part(), was, row.sw));
-      row.set = (on, usable) => {
+      // why: the id of the line that says why a policy refuses it, else ''.
+      row.set = (on, usable, why = '') => {
         row.sw.checked = on;
         if (usable) row.sw.removeAttribute('aria-disabled');
         else row.sw.setAttribute('aria-disabled', 'true');
+        row.sw.toggleAttribute('data-why', why !== '');
+        row.sw.setAttribute('aria-describedby', why || 'ag-first');
+        // The button that has the focus goes with what it showed.
+        if (!on && document.activeElement === was) row.sw.focus();
         was.hidden = !on;
       };
       row.set(false, false); // until the state is known
@@ -64,10 +79,29 @@ export function mount(root, { api, config, save }) {
     },
     path: (node, copy) => el('div', { class: 'ag-path' },
       icon('file'), node, el('button', { type: 'button', class: 'link act', onClick: copy }, 'Copy')),
-    stays: () => sect('What stays as it is',
-      STAYS.map((line) => el('div', { class: 'ag-kept' }, icon('check'), el('span', {}, line)))),
+    // A line of a list: a check for what stays, a cross for what stops.
+    line: (picture, text) => el('div', { class: picture === 'x' ? 'ag-kept ag-stops' : 'ag-kept' },
+      icon(picture), el('span', {}, text)),
+    stays: () => sect('What stays as it is', STAYS.map((line) => ui.line('check', line))),
     after: (text) => sect('After you turn it on', el('p', {}, text)),
     cancel: (onClick) => el('button', { type: 'button', class: 'btn quiet', onClick }, 'Cancel'),
+    closer: (onClick) => el('button', { type: 'button', class: 'btn quiet', onClick }, 'Close'),
+    // What can't be done, as a part of the panel, with the way to ask again.
+    failed(kind, heading, text, check) {
+      const again = el('button', { type: 'button', class: 'btn', onClick: async () => {
+        if (again.hasAttribute('aria-disabled')) return;
+        again.setAttribute('aria-disabled', 'true'); // not disabled: the focus stays
+        const held = open;
+        held.checking = true; // the panel stays until there is something else to show
+        await check();
+        held.checking = false;
+        again.removeAttribute('aria-disabled');
+        paint();
+      } }, 'Check again');
+      const box = cannot({ kind, title: heading, text, acts: again });
+      box.classList.add('stack');
+      return sect(null, box);
+    },
     close(part) {
       if (open?.part === part) shut();
     },
@@ -77,8 +111,8 @@ export function mount(root, { api, config, save }) {
   // policies holds the sentences of the policies "blocked" and "managed", which
   // claude.js knows.
   const follow = followPart({ api, ui, reload: () => claude.refresh() });
-  const claude = claudePart({ api, ui, config, save, follow });
   const usage = usagePart({ api, ui });
+  const claude = claudePart({ api, ui, config, save, follow, limits: () => usage.on() });
   const talk = talkPart({ api, ui, config, save });
   const codex = codexPart({ api, ui, config, save });
   const parts = [claude, usage, follow, talk, codex];
@@ -153,10 +187,17 @@ export function mount(root, { api, config, save }) {
   // Puts the panel's parts in their places. What stays is not moved, so it keeps
   // the focus.
   function arrange(box, nodes) {
+    let changed = false;
     nodes.forEach((node, i) => {
-      if (box.children[i] !== node) box.insertBefore(node, box.children[i] ?? null);
+      if (box.children[i] === node) return;
+      box.insertBefore(node, box.children[i] ?? null);
+      changed = true;
     });
-    while (box.children.length > nodes.length) box.lastElementChild.remove();
+    while (box.children.length > nodes.length) {
+      box.lastElementChild.remove();
+      changed = true;
+    }
+    return changed;
   }
 
   // As a sheet in a narrow window; else it stands in the page and takes the focus.
@@ -173,22 +214,34 @@ export function mount(root, { api, config, save }) {
     const view = open.part.panel();
     if (!view) {
       // Nothing yet, or what was shown is gone.
-      if (open.shown) shut();
+      if (open.shown && !open.checking) shut();
       return;
     }
-    if (title.textContent !== view.title) title.textContent = view.title;
-    arrange(body, view.body);
-    arrange(foot, view.foot);
-    if (open.shown) return;
-    open.shown = true;
-    side.hidden = false;
-    if (wide.matches) title.focus();
-    else reveal();
+    // On the body the focus is nowhere: the button that had it is gone or off.
+    const had = side.contains(document.activeElement) || document.activeElement === document.body;
+    if (title.textContent !== view.title) {
+      title.textContent = view.title;
+      if (side.hasAttribute('data-open')) side.setAttribute('aria-label', view.title);
+    }
+    const inBody = arrange(body, view.body);
+    const inFoot = arrange(foot, view.foot);
+    // A question has the focus on what keeps things as they are, from the start.
+    const asks = !!view.focus && !open.asked;
+    open.asked = !!view.focus;
+    if (!open.shown) {
+      open.shown = true;
+      side.hidden = false;
+      if (wide.matches) (view.focus ?? title).focus();
+      else reveal();
+    }
+    if (asks) view.focus.focus();
+    // What had the focus is gone with what was there before.
+    else if ((inBody || inFoot) && had && !side.contains(document.activeElement)) title.focus();
   }
 
   function show(part, opener, sw) {
     shut();
-    open = { part, opener, sw, shown: false, sheet: null };
+    open = { part, opener, sw, shown: false, sheet: null, asked: false, checking: false };
     part.opened();
     paint();
   }

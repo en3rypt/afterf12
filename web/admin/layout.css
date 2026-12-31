@@ -17,7 +17,8 @@
 }
 
 .l-pick { display: flex; position: relative; }
-.l-profile { width: auto; max-width: 200px; }
+.l-profile { max-width: 200px; }
+.l-profile > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
 
 /* A tab that is scrolled into view stays clear of the fade at the end of the tabs. */
 .l-tabs { scroll-padding-right: 24px; }
@@ -67,8 +68,22 @@
 }
 /* A page that has no keys of its own */
 .layout .deck .empty { display: grid; height: 100%; place-content: center; text-align: center; color: var(--dim); }
-/* display: the line keeps its space while it is empty, unlike other .error lines */
-.layout .l-say { display: block; flex: none; min-height: 22px; }
+/* Under the phone: what letting go does, why no page can be added, and why something
+   was not done. Its room is kept, so that nothing jumps under a dragged key. */
+.layout .l-under { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 36px; max-width: 100%; text-align: center; }
+/* display: an empty line stays in the page, so that a screen reader hears what comes */
+.layout .l-say { display: block; }
+.layout .l-note { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--s4); margin: 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.layout .l-note:empty { display: none; }
+.layout .l-note b { font-weight: 600; color: var(--e-ink); }
+.layout .l-note .l-name { unicode-bidi: plaintext; }
+.layout .l-esc { color: var(--e-ink-3); }
+@media (max-height: 647.98px) {
+  .layout .l-under { height: 22px; }
+}
+
+/* How many keys are chosen, for a screen reader alone */
+.l-tally { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .layout .deck .cell { container-type: size; }
 .layout .deck .cell img {
@@ -123,6 +138,9 @@
 /* The chosen key, and where the keyboard is: a second line around it. */
 .layout .deck .cell[data-selected] { box-shadow: 0 0 0 2px var(--e-pick), 0 0 0 5px var(--e-pick-soft); }
 .layout .deck .cell:focus-visible { outline-offset: 3px; }
+
+/* One of several chosen keys: the line without the glow. */
+.layout .deck .cell[data-many] { box-shadow: 0 0 0 2px var(--e-pick); }
 
 /* While something is dragged or resized, only the frame is outlined. */
 .layout[data-dragging] .deck .cell {
@@ -229,11 +247,33 @@
   padding-inline: var(--s1);
 }
 
-.layout .l-apps span {
+.layout .l-apps label { cursor: pointer; }
+.layout .l-apps .l-name {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  unicode-bidi: plaintext;
 }
+.layout .l-apps .glyph img { width: 20px; height: 20px; }
+.layout .l-apps .glyph:has(img) { background: none; }
+
+/* The pages of a profile, in their order */
+.layout .l-pages .item { cursor: grab; }
+.layout .l-pages .ic { width: 14px; height: 14px; color: var(--e-ink-3); }
+
+/* The page's panel: a fact and its value, and the two ways to move */
+.layout .l-fact { justify-content: space-between; }
+.layout .l-fact > span + span { color: var(--e-ink-2); }
+.layout .l-name { unicode-bidi: plaintext; }
+.layout .l-side [data-focus="left"] .ic { transform: rotate(90deg); }
+.layout .l-side [data-focus="right"] .ic { transform: rotate(-90deg); }
+
+/* The several chosen keys */
+.layout .l-chosen .glyph img { width: 20px; height: 20px; }
+.layout .l-chosen .glyph:has(img) { background: none; }
+.layout .l-chosen .glyph svg { width: 13px; height: 13px; }
+.layout .l-chosen .glyph b { font: var(--e-t-tag); }
 
 .layout .l-form {
   display: flex;

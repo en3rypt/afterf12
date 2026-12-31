@@ -1,7 +1,8 @@
 // Codex on the Agents view: the hooks that report sessions and ask the phone,
-// what Codex asks, and its usage limits.
+// what Codex asks, and its usage limits. Turning the hooks off is asked first.
 
 import { el } from '/s/shared/dom.js';
+import { UNWRITTEN } from './claude.js';
 import { sect } from './parts.js';
 
 const OFF = "Codex isn't connected.";
@@ -12,7 +13,9 @@ const BLOCKED = "Codex settings on this computer don't allow added hooks.";
 const WHAT = 'Sessions appear on the deck, and requests come to your phone.';
 const TRUST = 'After this, Codex asks you to trust these hooks. Until you do, it ignores them.';
 const BOTH = "Codex's config.toml has hooks too. Codex uses both and shows a warning at the start.";
-const REMOVED = 'Removed. Codex may keep a note that you trusted the hooks. It has no effect.';
+const NOTE = 'Codex may keep a note that you trusted the hooks. It has no effect.';
+const REMOVED = `Removed. ${NOTE}`;
+const FORBIDS = "Your company's settings forbid it. Nothing was changed.";
 const REVIEW = 'Codex can review some requests by itself. '
   + 'With the first choice, your phone is asked before that review.';
 const LIMITS = 'Read from the end of Codex\'s session file after each answer. Only the percentages are kept. '
@@ -35,11 +38,13 @@ export function codexPart({ api, ui, config, save }) {
   let askTimer = 0;
   let unread = false; // the error shown is why the last asking failed
   let reviewing = false; // the panel is this part's
+  let asking = false; // the panel asks before the hooks are taken out
+  let refused = null; // what the panel says of a refusal, while that is the case
   let backup = ''; // where "Turn on" kept the file as it was
 
   const sentence = el('p', { role: 'status' });
   const both = el('p', {}, BOTH);
-  const policy = el('p', { class: 'ag-why' });
+  const policy = el('p', { class: 'ag-why', id: 'ag-cx-hooks-why' });
   // The backup's path can be longer than the column.
   const message = el('p', { class: 'path', role: 'status' });
   const error = el('p', { class: 'error', role: 'alert' });
@@ -68,10 +73,23 @@ export function codexPart({ api, ui, config, save }) {
   const then = ui.after(TRUST);
   const backupLine = el('p', { class: 'path' });
   const changed = sect(null,
-    el('p', { class: 'ag-lead' }, `${product} added its handlers to one settings file of Codex.`), backupLine);
+    el('p', { class: 'ag-lead' }, `${product} added its lines to one settings file of Codex.`), backupLine);
   const cancel = ui.cancel(() => { fail(''); ui.close(part); });
   const turnOn = el('button', { type: 'button', class: 'btn end', 'data-main': true, onClick: install }, 'Turn on');
-  const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: uninstall }, 'Turn off');
+  const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: question }, 'Turn off');
+
+  // The question before the hooks are taken out: what stops and what stays.
+  const stops = sect('What stops', ui.line('x', 'Requests no longer come to your phone. Codex asks at the computer.'));
+  stops.id = 'ag-cx-stops';
+  const kept = sect('What stays', ui.line('check', 'A copy of the file as it is now, kept beside it.'));
+  const anew = sect(null, el('p', { class: 'ag-again' }, `You can connect it again at any time. ${NOTE}`));
+  const keep = el('button', {
+    type: 'button', class: 'btn', 'aria-describedby': 'ag-title ag-cx-stops', onClick: () => { fail(''); ui.close(part); },
+  }, 'Keep it on');
+  const away = el('button', { type: 'button', class: 'btn end ag-remove', onClick: uninstall }, 'Turn off');
+
+  const noHooks = ui.failed('bad', BLOCKED, FORBIDS, check);
+  const close = ui.closer(() => ui.close(part));
 
   function fail(text) {
     unread = false;
@@ -88,7 +106,9 @@ export function codexPart({ api, ui, config, save }) {
     if (status && !status.found) text = NOT_FOUND;
     // Written only when it changes, so that it isn't read out at every asking.
     if (sentence.textContent !== text) sentence.textContent = text;
-    hooks.set(installed, !!status?.found && (installed || !blocked()));
+    const forbidden = !!status?.found && !installed && blocked();
+    hooks.set(installed, !!status?.found && (installed || !blocked()), forbidden ? policy.id : '');
+    if (!installed) asking = false;
     both.hidden = !(status?.found && status.both);
     policy.textContent = blocked() ? BLOCKED : MANAGED;
     policy.hidden = !(status?.found && (blocked() || (status.policy === 'managed' && !installed)));
@@ -108,7 +128,7 @@ export function codexPart({ api, ui, config, save }) {
 
     // The line of errors stands in the panel while that is shown.
     let errorAt = hooks.text;
-    if (reviewing && installed) errorAt = changed;
+    if (reviewing && installed) errorAt = asking ? anew : changed;
     else if (reviewing && plan) errorAt = head;
     if (error.parentNode !== errorAt) errorAt.append(error);
     ui.changed();
@@ -117,6 +137,7 @@ export function codexPart({ api, ui, config, save }) {
   function dropPlan() {
     planAsked++;
     plan = null;
+    refused = null;
     render();
   }
 
@@ -153,12 +174,23 @@ export function codexPart({ api, ui, config, save }) {
       const next = await api.post('/admin/codex/plan');
       if (!alive || mine !== planAsked) return;
       plan = next;
+      refused = null;
     } catch (err) {
       if (!alive || mine !== planAsked) return;
-      fail(err.message);
-      ui.close(part);
-      return;
+      refused = ui.failed('bad', err.message, UNWRITTEN, check);
     }
+    render();
+  }
+
+  // "Check again": the state is read, and after it the plan, if one can be made.
+  async function check() {
+    await load();
+    if (alive && reviewing && !unread && status && !status.installed && !blocked()) await showPlan();
+  }
+
+  function question() {
+    asking = true;
+    fail('');
     render();
   }
 
@@ -183,7 +215,12 @@ export function codexPart({ api, ui, config, save }) {
       ui.close(part);
       await load();
     } catch (err) {
-      if (alive) {
+      if (alive && reviewing && err.code !== 'failed') {
+        planAsked++;
+        plan = null;
+        refused = ui.failed('warn', err.message, UNWRITTEN, check);
+        render();
+      } else if (alive) {
         fail(err.message);
         ui.close(part); // so that it can be shown anew
       }
@@ -192,8 +229,9 @@ export function codexPart({ api, ui, config, save }) {
   }
 
   async function uninstall() {
+    if (away.hasAttribute('aria-disabled')) return;
     fail('');
-    turnOff.disabled = true;
+    away.setAttribute('aria-disabled', 'true'); // not disabled: the focus stays
     try {
       await api.post('/admin/codex/uninstall');
       if (!alive) return;
@@ -204,7 +242,7 @@ export function codexPart({ api, ui, config, save }) {
     } catch (err) {
       if (alive) fail(err.message);
     }
-    turnOff.disabled = false;
+    away.removeAttribute('aria-disabled');
   }
 
   const part = {
@@ -230,17 +268,24 @@ export function codexPart({ api, ui, config, save }) {
     },
     panel() {
       if (!status?.found) return null;
+      if (status.installed && asking) {
+        return { title: 'Turn off Codex?', body: [stops, kept, anew], foot: [keep, away], focus: keep };
+      }
       if (status.installed) return { title: 'What was changed', body: [changed], foot: [turnOff] };
-      if (blocked() || !plan) return null;
+      if (blocked()) return { title: "Codex can't be turned on", body: [noHooks], foot: [close] };
+      if (refused) return { title: 'Review the change', body: [refused], foot: [close] };
+      if (!plan) return null;
       return { title: 'Review the change', body: [head, added, stays, then], foot: [cancel, turnOn] };
     },
     opened() {
       reviewing = true;
+      asking = false;
       render();
-      if (!status?.installed) showPlan();
+      if (!status?.installed && !blocked()) showPlan();
     },
     closed() {
       reviewing = false;
+      asking = false;
       dropPlan();
     },
     refresh: load,

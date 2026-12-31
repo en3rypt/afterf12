@@ -29,3 +29,34 @@ func TestSharedLeavesMacros(t *testing.T) {
 		t.Errorf("MAX_REASONS = 12 is in %d places, want 1", limits)
 	}
 }
+
+// A project or a prompt is in use when any macro or key uses it, also a key
+// that has no label and no name of its kind: the two come from one list.
+func TestSharedCountsEveryUser(t *testing.T) {
+	_, rest, found := strings.Cut(readFile(t, "admin/shared.js"), "function userOf(list, item) {")
+	body, _, closed := strings.Cut(rest, "\n  }\n")
+	if !found || !closed {
+		t.Fatal("userOf not found")
+	}
+	if !strings.Contains(body, "users(list, item)") {
+		t.Error("userOf does not count what users(list, item) lists")
+	}
+}
+
+// What the Shared view says about a search, a limit, a removal and an item
+// that is left unfilled.
+func TestSharedSays(t *testing.T) {
+	shared := readFile(t, "admin/shared.js")
+	for _, want := range []string{
+		"projects: ['name', 'path'], prompts: ['name', 'text'], reasons: ['text'] };",
+		"reasons is the most. Delete one to add another.",
+		"Three good ones are easier to choose from on a phone than twelve.",
+		"`Deleted a ${one}.`", "`Deleted the ${one} `",
+		`"It wasn't filled in, so it isn't saved."`,
+		"'Duplicate'",
+	} {
+		if !strings.Contains(shared, want) {
+			t.Errorf("shared.js does not have %s", want)
+		}
+	}
+}

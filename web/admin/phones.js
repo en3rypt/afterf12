@@ -2,9 +2,11 @@
 // the panel of the chosen phone and the notifications on a locked phone.
 
 import { el, clear } from '/s/shared/dom.js';
-import { button, createOwn, goBack } from './own.js';
+import { button, createOwn, goBack, switchOver } from './own.js';
 import { icon } from './icons.js';
-import { card, drawer, empty, iconButton, lastSeen, note, option, pill, tile, toggle, twoLines } from './parts.js';
+import {
+  ask, card, drawer, empty, iconButton, lastSeen, note, option, pill, tile, toggle, twoLines,
+} from './parts.js';
 import { takeAsked } from './open.js';
 import { FULL, LEVELS, RIGHTS, levelOf, rightOf, summary, withLevel } from './rights.js';
 import { ago } from './settings.js';
@@ -55,6 +57,8 @@ const BLOCKERS = {
   busy: () => 'Tailscale already uses port 47802 for something else.',
 };
 
+const REMOVING = 'It is signed out at once and shows the deck no more. To use it again, pair it again. '
+  + 'Its name, what it may do and its notifications are forgotten.';
 const EVERY_PHONE = 'Every phone sees the deck, which apps run, and the names and states of sessions.';
 const NO_PHONE = 'Scan the code with a phone\'s camera. It appears here as soon as it connects.';
 
@@ -386,12 +390,15 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
       drawSide();
     },
   });
+  // The names of the paired phones, for a question; null if they aren't known.
+  const names = () => (devices && !listError.textContent ? devices.map((device) => device.name) : null);
   const own = createOwn({
     api,
     product,
+    phones: names,
     onRender: render,
     onError: (why) => { connectionError.textContent = why; },
-    onTailscale: () => ask(),
+    onTailscale: () => turn(),
     // Switching changes the address, so a code on screen is of no further use.
     onSwitching: () => {
       resetCode();
@@ -410,11 +417,13 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     'The first time, macOS asks whether to accept incoming connections. Choose Allow.',
     'Use this only on a Wi-Fi network you trust. Commands are sent unencrypted.',
   ].map((text) => el('p', { class: 'dim', hidden: true }, text));
+  const questions = el('div', { class: 'ask-place' }); // of Tailscale's buttons
   const connection = card('Connection', { class: 'connection' },
     connectionText,
     exposed,
     message,
     actions,
+    questions,
     own.node,
     connectionError,
     notes);
@@ -485,7 +494,8 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     if (next) tools.append(pill(...next));
   }
 
-  // The text and the buttons of the connection's state.
+  // The text and the buttons of the connection's state, and the place of a
+  // question where a button has one.
   function connectionParts() {
     const state = view === null ? 'wifi' : view.state;
     switch (state) {
@@ -493,21 +503,25 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
         return [el('p', {}, WORKING), []];
       case 'wifi':
         return [el('p', {}, WIFI), [button('Make it private…', own.choose)]];
-      case 'ready':
+      case 'ready': {
+        const [make, place] = switchOver(button('Make private'), () => turn(true, true), names);
         return [plan(view, product), [
-          button('Make private', () => ask(true)),
+          make,
           button('Cancel', () => {
             view = view.left ? { ...view, state: 'wifi' } : null;
             connectionError.textContent = '';
             render();
           }),
-        ]];
+        ], place];
+      }
       case 'on':
-        return [[el('p', {}, ON), el('p', { class: 'address' }, view.address)], [goBack(() => ask(false))]];
-      case 'broken':
-        return [el('p', {}, BROKEN), [button('Repair', () => ask(true)), goBack(() => ask(false))]];
+      case 'broken': {
+        const [leave, place] = goBack(() => turn(false, true), { phones: names });
+        if (state === 'broken') return [el('p', {}, BROKEN), [button('Repair', () => turn(true)), leave], place];
+        return [[el('p', {}, ON), el('p', { class: 'address' }, view.address)], [leave], place];
+      }
       default:
-        return [el('p', {}, BLOCKERS[state](product)), [button('Check again', () => ask())]];
+        return [el('p', {}, BLOCKERS[state](product)), [button('Check again', () => turn())]];
     }
   }
 
@@ -535,13 +549,18 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     if (view === undefined) return;
     exposedText.textContent = view?.exposed ? EXPOSED : '';
     exposed.hidden = !view?.exposed;
-    if (theirs) return;
-    const [text, buttons] = connectionParts();
+    if (theirs) {
+      clear(questions);
+      return;
+    }
+    const [text, buttons, place] = connectionParts();
     // A rule that is left shows on the Wi-Fi view and not on the plan.
     const onPlan = view?.left && view.state === 'ready';
-    if (view?.left && !onPlan) buttons.push(button('Try again', () => ask(false)));
+    // It only takes the rule away: the phones are gone already.
+    if (view?.left && !onPlan) buttons.push(button('Try again', () => turn(false)));
     clear(connectionText).append(...[text].flat());
     clear(actions).append(...buttons);
+    clear(questions).append(...(place ? [place] : []));
     message.textContent = onPlan ? '' : view?.message ?? '';
   }
 
@@ -592,8 +611,10 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
   }
 
   // Asks for the state of the private connection, or turns it on or off.
-  async function ask(on) {
+  // question says that a question sent it: a failure is thrown, for it to say.
+  async function turn(on, question = false) {
     for (const node of actions.children) node.disabled = true;
+    if (!question) clear(questions);
     connectionError.textContent = '';
     if (on !== undefined) notify.switching(true);
     try {
@@ -608,9 +629,14 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     } catch (err) {
       if (!alive) return;
       notify.switching(false);
+      // Nothing is drawn anew, so that the question stays.
+      if (question && questions.querySelector('.e-ask')) {
+        for (const node of actions.children) node.disabled = false;
+        throw err;
+      }
       connectionError.textContent = err.message;
     }
-    render(); // makes new buttons, so that a second click is asked for again
+    render();
   }
 
   // Nothing is asked about either private connection unless the system says that
@@ -814,6 +840,7 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     chosen = id;
     sheet?.destroy();
     sheet = null;
+    panel?.keep();
     drawRows();
     drawSide();
     if (!narrow) return;
@@ -942,28 +969,32 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     });
     const keys = el('span', { class: 'ph-value' });
     const push = el('span', { class: 'ph-value' });
-    let armed = false;
     const remove = el('button', { type: 'button', class: 'btn', 'data-danger': true }, 'Remove');
-    const removeError = el('p', { class: 'error', role: 'alert' });
-    remove.addEventListener('click', async () => {
-      if (!armed) {
-        armed = true;
-        remove.textContent = 'Remove this phone?';
-        return;
-      }
-      remove.disabled = true;
-      removeError.textContent = '';
-      try {
-        await api.del(pathOf(id));
-        notify.changed();
-        listTaken = listAsked;
-        await loadDevices();
-      } catch (err) {
-        remove.disabled = false;
-        removeError.textContent = err.message;
-        return;
-      }
-      if (alive && document.activeElement === document.body) list.querySelector('button')?.focus();
+    const foot = el('div', { class: 'foot' }, remove);
+    let question = null; // stands in the foot's place
+    const keep = () => {
+      question?.replaceWith(foot);
+      question = null;
+    };
+    remove.addEventListener('click', () => {
+      question = ask({
+        title: ['Remove ', el('span', { class: 'ph-who' }, find(id).name), '?'],
+        text: REMOVING,
+        stay: 'Keep it',
+        go: 'Remove phone',
+        onStay: () => {
+          keep();
+          remove.focus();
+        },
+        onGo: async () => {
+          await api.del(pathOf(id));
+          notify.changed();
+          listTaken = listAsked;
+          await loadDevices();
+          if (alive && document.activeElement === document.body) (list.querySelector('button') ?? again).focus();
+        },
+      });
+      foot.replaceWith(question);
     });
     const line = (label, value) => el('div', { class: 'line' }, el('span', { class: 'grow' }, label), value);
 
@@ -984,10 +1015,11 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
           el('h3', {}, 'On this phone'),
           line('Keys it can use', keys),
           line('Notifications', push))),
-      el('div', { class: 'foot' }, remove, removeError));
+      foot);
 
     return {
       id,
+      keep, // takes back a question that was left open
       update(device) {
         write(title, device.name);
         title.title = device.name;

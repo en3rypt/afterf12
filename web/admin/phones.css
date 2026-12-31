@@ -141,9 +141,54 @@
   transform: rotate(-90deg);
 }
 
-/* A long second question of a button takes a line of its own, not another's place. */
+/* Buttons that don't fit beside each other take another line. */
 .phones .row {
   flex-wrap: wrap;
+}
+
+/* The question before phones are removed. Its place takes no room without one. */
+.phones .connection div.ask-place {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  align-items: stretch;
+}
+
+.phones .connection div.ask-place:not(:has(.e-ask)) {
+  display: none;
+}
+
+.phones .connection .e-ask {
+  max-width: 72ch;
+}
+
+.phones .connection .e-ask ul {
+  padding-left: 0;
+  list-style: none;
+}
+
+.phones .connection .btn[data-danger][aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--e-bad-line);
+}
+
+.ph-who {
+  unicode-bidi: isolate;
+}
+
+:is(.phones, .ph-side) .e-ask {
+  overflow-wrap: anywhere;
+}
+
+/* In the panel the question takes the foot's place, and scrolls if it must. */
+.ph-side > .e-ask {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: auto var(--s4) var(--s4);
+}
+
+.ph-side[data-open] > .e-ask {
+  margin-inline: max(var(--s4), calc((100% - 880px) / 2));
 }
 
 /* The panel of the chosen phone. */

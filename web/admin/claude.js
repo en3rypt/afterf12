@@ -1,5 +1,6 @@
 // Claude Code on the Agents view: the hooks that report sessions and ask the
-// phone, who is asked first, and the keeping of conversations.
+// phone, who is asked first, and the keeping of conversations. Turning the hooks
+// off is asked first.
 
 import { el, clear } from '/s/shared/dom.js';
 import { card, note, sect } from './parts.js';
@@ -28,6 +29,9 @@ const NO_READER = 'No phone can read them yet. Allow it under Phones.';
 
 // The sentences of the policies, which the other parts of Claude say as well.
 export const policies = { blocked: BLOCKED, managed: MANAGED };
+// Under what can't be turned on, and under what the program refused to write.
+export const FORBIDS = "Your company's settings forbid it, or disableAllHooks in your own. Nothing was changed.";
+export const UNWRITTEN = 'Nothing was written.';
 
 // The scope chosen in the panel, kept while the editor stays open.
 const chosen = { scope: 'user', dir: '' };
@@ -37,7 +41,7 @@ const say = (node, text) => {
   if (node.textContent !== text) node.textContent = text;
 };
 
-export function claudePart({ api, ui, config, save, follow }) {
+export function claudePart({ api, ui, config, save, follow, limits }) {
   const product = document.documentElement.dataset.name;
   let alive = true;
   let status = null; // the server's answer for the chosen scope
@@ -46,6 +50,8 @@ export function claudePart({ api, ui, config, save, follow }) {
   let statusAsked = 0;
   let planAsked = 0;
   let reviewing = false; // the panel is this part's
+  let asking = false; // the panel asks before the hooks are taken out
+  let refused = null; // what the panel says of a refusal, while that is the case
   let backup = ''; // where "Turn on" kept the file as it was
   let backupOf = ''; // the scope of that file
   let sentTimer = 0;
@@ -57,7 +63,7 @@ export function claudePart({ api, ui, config, save, follow }) {
   };
 
   const sentence = el('p', { role: 'status' });
-  const policy = el('p', { class: 'ag-why' });
+  const policy = el('p', { class: 'ag-why', id: 'ag-cl-hooks-why' });
   const foreign = el('div', { class: 'stack' });
   // The backup's path can be longer than the column.
   const message = el('p', { class: 'path', role: 'status' });
@@ -88,10 +94,28 @@ export function claudePart({ api, ui, config, save, follow }) {
   const then = ui.after('Restart open Claude sessions if they don\'t appear.');
   const backupLine = el('p', { class: 'path' });
   const changed = sect(null,
-    el('p', { class: 'ag-lead' }, `${product} added its handlers to one settings file of Claude Code.`), backupLine);
+    el('p', { class: 'ag-lead' }, `${product} added its lines to one settings file of Claude Code.`), backupLine);
   const cancel = ui.cancel(() => { fail(''); ui.close(part); });
   const turnOn = el('button', { type: 'button', class: 'btn end', 'data-main': true, onClick: install }, 'Turn on');
-  const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: uninstall }, 'Turn off');
+  const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: question }, 'Turn off');
+
+  // The question before the hooks are taken out: what stops and what stays.
+  const followStops = ui.line('x', 'Follow-up prompts stop too.');
+  const stops = sect('What stops',
+    ui.line('x', 'Requests no longer come to your phone. Claude asks at the computer.'), followStops);
+  stops.id = 'ag-cl-stops';
+  const limitsStay = ui.line('check', 'Usage limits are still read. They have their own switch.');
+  const kept = sect('What stays', ui.line('check', 'Sessions are still listed on the deck.'), limitsStay,
+    ui.line('check', 'A copy of the file as it is now, kept beside it.'));
+  const anew = sect(null, el('p', { class: 'ag-again' },
+    'You can connect it again at any time. Restart open Claude sessions afterwards.'));
+  const keep = el('button', {
+    type: 'button', class: 'btn', 'aria-describedby': 'ag-title ag-cl-stops', onClick: () => { fail(''); ui.close(part); },
+  }, 'Keep it on');
+  const away = el('button', { type: 'button', class: 'btn end ag-remove', onClick: uninstall }, 'Turn off');
+
+  const noHooks = ui.failed('bad', BLOCKED, FORBIDS, check);
+  const close = ui.closer(() => ui.close(part));
 
   const holds = HOLDS.map(([id, label]) => el('button', { type: 'button', onClick: () => setHold(id) }, label));
   const rule = el('p', {});
@@ -117,7 +141,9 @@ export function claudePart({ api, ui, config, save, follow }) {
     if (installed) text = ON;
     if (status && !status.found) text = NOT_FOUND;
     say(sentence, text);
-    row.set(installed, !!status?.found && (installed || !blocked()));
+    const forbidden = !!status?.found && !installed && blocked();
+    row.set(installed, !!status?.found && (installed || !blocked()), forbidden ? policy.id : '');
+    if (!installed) asking = false;
     say(policy, blocked() ? BLOCKED : MANAGED);
     policy.hidden = !(status?.found && (blocked() || (status.policy === 'managed' && !installed)));
     clear(foreign).append(...(status?.found ? status.foreign : []).map((name) => note('',
@@ -155,7 +181,8 @@ export function claudePart({ api, ui, config, save, follow }) {
     if (!status?.found) scopes.remove();
     else if (inRow && scopes.parentNode !== row.text) row.text.append(scopes);
     else if (!inRow && scopes.parentNode !== inPanel) inPanel.prepend(scopes);
-    const errorAt = reviewing && !inRow ? inPanel : row.text;
+    let errorAt = row.text;
+    if (reviewing && !inRow) errorAt = asking ? anew : inPanel;
     if (error.parentNode !== errorAt) errorAt.append(error);
     ui.changed();
     if (focused?.isConnected && document.activeElement !== focused) focused.focus();
@@ -164,6 +191,7 @@ export function claudePart({ api, ui, config, save, follow }) {
   function dropPlan() {
     planAsked++;
     plan = null;
+    refused = null;
     render();
   }
 
@@ -226,10 +254,23 @@ export function claudePart({ api, ui, config, save, follow }) {
       const next = await api.post('/admin/claude/plan', { ...scopeBody(), follow: status.follow });
       if (!alive || mine !== planAsked) return;
       plan = next;
+      refused = null;
     } catch (err) {
       if (!alive || mine !== planAsked) return;
-      fail(err.message);
+      refused = ui.failed('bad', err.message, UNWRITTEN, check);
     }
+    render();
+  }
+
+  // "Check again": the state is read, and after it the plan, if one can be made.
+  async function check() {
+    await load();
+    if (alive && reviewing && answered === scopeKey()) await showPlan();
+  }
+
+  function question() {
+    asking = true;
+    fail('');
     render();
   }
 
@@ -258,16 +299,25 @@ export function claudePart({ api, ui, config, save, follow }) {
       await load();
     } catch (err) {
       if (alive) {
-        fail(err.message);
-        dropPlan(); // so that it can be shown anew
+        // A refusal takes the panel; after another failure it can be shown anew.
+        if (reviewing && err.code !== 'failed') {
+          planAsked++;
+          plan = null;
+          refused = ui.failed('warn', err.message, UNWRITTEN, check);
+          render();
+        } else {
+          fail(err.message);
+          dropPlan();
+        }
       }
     }
     turnOn.disabled = false;
   }
 
   async function uninstall() {
+    if (away.hasAttribute('aria-disabled')) return;
     fail('');
-    turnOff.disabled = true;
+    away.setAttribute('aria-disabled', 'true'); // not disabled: the focus stays
     try {
       await api.post('/admin/claude/uninstall', scopeBody());
       if (!alive) return;
@@ -278,7 +328,7 @@ export function claudePart({ api, ui, config, save, follow }) {
     } catch (err) {
       if (alive) fail(err.message);
     }
-    turnOff.disabled = false;
+    away.removeAttribute('aria-disabled');
   }
 
   async function release() {
@@ -313,17 +363,26 @@ export function claudePart({ api, ui, config, save, follow }) {
     },
     panel() {
       if (!status?.found) return null;
+      if (status.installed && asking) {
+        followStops.hidden = !status.follow;
+        limitsStay.hidden = !limits();
+        return { title: 'Turn off Claude Code?', body: [stops, kept, anew], foot: [keep, away], focus: keep };
+      }
       if (status.installed) return { title: 'What was changed', body: [changed], foot: [turnOff] };
-      if (blocked()) return null;
+      if (blocked()) return { title: "Claude Code can't be turned on", body: [noHooks], foot: [close] };
+      // The choice of the scope stays at hand, to try another.
+      if (refused) return { title: 'Review the change', body: [head, refused], foot: [close] };
       return { title: 'Review the change', body: plan ? [head, added, stays, then] : [head], foot: [cancel, turnOn] };
     },
     opened() {
       reviewing = true;
+      asking = false;
       render();
       showPlan();
     },
     closed() {
       reviewing = false;
+      asking = false;
       dropPlan();
     },
     // The first status is always asked for, so that there is something to show.

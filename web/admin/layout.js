@@ -1,10 +1,11 @@
 // The Deck view (address deck): profiles, pages, the grid of keys and the panel
 // beside it. library.js holds what can be added, keypanel.js the panel of a key,
-// pages.js the other panels and kinds.js the kinds of keys.
+// pages.js the rest of the panels and what is done to pages, profiles and
+// several keys, and kinds.js the kinds of keys.
 
 import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
-import { iconButton, drawer } from './parts.js';
+import { iconButton, drawer, menu, said } from './parts.js';
 import { takeAsked } from './open.js';
 import { STARTERS } from './starters.js';
 import { isOff, offCount, offText, offList, templatesView } from './templates.js';
@@ -13,7 +14,7 @@ import { parseKeys } from './typing.js';
 import { TYPES, WIDGETS, NEEDS, RUNS, TOO_MANY, isWidget, short, autoHold, newAction } from './kinds.js';
 import { createLibrary } from './library.js';
 import { createKeyPanel, artOf, drawArt } from './keypanel.js';
-import { createPages } from './pages.js';
+import { createPages, createDragNote, pageLimit } from './pages.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -105,16 +106,18 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   let fields = []; // {name, error} of the panel on screen
   let other = null; // where a message without a field goes
   let shown = ''; // which panel is on screen
-  let options = ''; // what the profile list was built from
   let inView = ''; // the page whose tab was last scrolled into view
+  let saidOn = ''; // the page on which what was done was last said
 
-  const picker = el('select', { class: 'l-profile', 'aria-label': 'Profile' });
-  const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
-  const newProfile = el('button', { type: 'button', class: 'btn', onClick: addProfile }, 'New profile');
-  const templates = el('button', { type: 'button', class: 'btn', onClick: openTemplates }, 'Templates');
+  // The profile shown, and the button of the menu of profiles.
+  const profileName = el('span');
+  const profileButton = el('button', { type: 'button', class: 'btn l-profile' }, profileName, icon('chev'));
+  const pick = el('span', { class: 'l-pick' }, profileButton); // carries the red lamp
+  const follows = el('span', { class: 'about faint', hidden: true });
   const tabs = el('div', { class: 'tabs l-tabs' });
-  const newPage = iconButton('plus', 'New page', addPage);
-  const undo = iconButton('undo', 'Undo', () => travel(past, future));
+  const newPage = iconButton('plus', 'New page', () => pages.addPage());
+  const limitPages = pageLimit(newPage, MAX_PAGES);
+  const undo = iconButton('undo', 'Undo', () => travel(past, future), { 'data-after-undo': true });
   const redo = iconButton('redo', 'Redo', () => travel(future, past));
   const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
   const frame = el('div', { class: 'l-drop', hidden: true }); // where a key would be
@@ -122,12 +125,16 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const grid = el('div', { class: 'l-grid deck' }, cells, frame, corner);
   grid.addEventListener('dragover', onGridDragover);
   grid.addEventListener('dragleave', (e) => {
-    if (!grid.contains(e.relatedTarget)) showFrame(null);
+    if (grid.contains(e.relatedTarget)) return;
+    showFrame(null);
+    if (drag) dragNote.away();
   });
   grid.addEventListener('drop', dropOnGrid);
   const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
   const board = el('div', { class: 'l-board' }, grid, sessions);
   const full = el('p', { class: 'error l-say', role: 'alert' });
+  const message = said(); // what was done, with the way back
+  const tally = el('span', { class: 'l-tally', role: 'status' }); // how many keys are chosen
   const offCounted = el('span', { role: 'status' });
   const offLine = el('div', { class: 'l-off', hidden: true }, offCounted,
     el('button', { type: 'button', class: 'btn', onClick: () => showOff() }, 'Look at them'));
@@ -136,7 +143,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const heading = el('h2');
   // As Escape does: the focus goes to the key that was open, else to the page's tab.
   const close = iconButton('close', 'Close', () => {
-    const key = selectedKey();
+    const key = selectedKey() ?? chosenKeys()[0];
     select(null);
     (cells[key?.slot] ?? tabs.querySelector('[aria-current]'))?.focus();
   });
@@ -197,16 +204,43 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     noScript: (but) => noScript(but),
     showOff,
     openKey,
-    removeKey: (id) => removeKey(page(), id),
-    movePage,
-    deletePage,
-    deleteProfile,
+    removeKey: (id) => pages.removeKeys(page(), [id]),
+    remove: (key) => pages.removeKeys(page(), [key.id]),
+    duplicate: (key) => pages.duplicateKeys([key]),
+    moveTo: (key, id) => pages.moveKeys([key.id], id),
+    done,
     addStarter,
     closeLibrary: () => addDrawer.close(),
+    // What pages.js reads and does.
+    limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, slots: SLOTS },
+    get chosenKeys() { return chosenKeys(); },
+    get chosenIds() { return chosenIds(); },
+    keyAt: (slot) => keyAt(slot),
+    keyOver: (slot) => keyOver(slot),
+    beyond: (slot, size, by) => beyond(slot, size, by),
+    dropDraft: () => dropDraft(),
+    freeSlot,
+    scriptRoom: (copied) => scriptRoom(copied),
+    holdsFocus: () => grid.contains(document.activeElement) || panel.contains(document.activeElement),
+    focusCell: (slot) => cells[slot].focus(),
+    focusTab: () => tabs.querySelector('[aria-current]').focus(),
+    focusMenu: () => profileButton.focus(),
+    turnTo,
+    showPage,
+    showTab: () => { inView = null; },
+    chooseProfile,
+    openTemplates,
+    refuse,
+    undoLast: () => undoLast(),
+    undoTo,
   };
   const library = createLibrary(ed);
   const keys = createKeyPanel(ed);
   const pages = createPages(ed);
+  const profileMenu = menu(profileButton, () => pages.profileItems(), 'Profiles');
+  const dragNote = createDragNote(ed);
+  // Under the phone. Its room is always there, so that nothing jumps.
+  const below = el('div', { class: 'l-under' }, dragNote.node, limitPages.node, full);
 
   // In a narrow window the library is a drawer, opened from the bar.
   const adder = el('button', { type: 'button', class: 'btn for-narrow', onClick: openLibrary }, icon('plus'), 'Add a key');
@@ -218,8 +252,10 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       el('div', { class: 'bar l-bar' }, adder, el('span', { class: 'sep for-narrow' }), tabs, newPage, el('div', { class: 'end l-undo' }, undo, redo)),
       el('div', { class: 'canvas' },
         el('div', { class: 'device' }, el('div', { class: 'screen deck' }, board)),
-        full,
-        offLine)),
+        offLine,
+        below),
+      message.node,
+      tally),
     panel);
 
   // --- The configuration ---
@@ -248,11 +284,20 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // What the right panel shows. With nothing chosen that is the page, and
   // selection stays null, so that Escape, Delete and the arrows do as before.
   const chosen = () => selection ?? { type: 'page', id: page().id };
+  const chosenIds = () => {
+    if (selection?.type === 'keys') return selection.ids;
+    return selection?.type === 'key' ? [selection.id] : [];
+  };
+  // The chosen keys of the page, as they stand on it.
+  const chosenKeys = () => shownKeys().filter((k) => chosenIds().includes(k.id)).sort((a, b) => a.slot - b.slot);
 
   // True where there is no room for one more script key. but is a key that
   // would go or change.
-  const noScript = (but) => config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys)
-    .filter((k) => k !== but && k.action.type === 'widget.script').length >= MAX_SCRIPTS;
+  const scripts = (list) => list.filter((k) => k.action.type === 'widget.script').length;
+  const allKeys = () => config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys);
+  const noScript = (but) => scripts(allKeys().filter((k) => k !== but)) >= MAX_SCRIPTS;
+  // True where copies of the keys would not be too many script keys.
+  const scriptRoom = (copied) => !scripts(copied) || scripts(allKeys()) + scripts(copied) <= MAX_SCRIPTS;
 
   function freeSlot(on, size) {
     if (on.kind !== 'keys') return null;
@@ -318,8 +363,33 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     }, () => {}), SAVED_AFTER);
   }
 
+  // What was done stays said until the next change, or until another page shows.
+  function done(text, undoIt) {
+    saidOn = page().id;
+    message.say(text, undoIt);
+  }
+
+  function hush() {
+    saidOn = '';
+    message.hush();
+  }
+
+  const undoLast = () => travel(past, future);
+
+  // Takes a deletion back and shows what came back.
+  function undoTo(profileShown, pageShown) {
+    travel(past, future);
+    turnTo(profileShown, pageShown);
+    select(null);
+  }
+
+  function sayReplaced(old, key) {
+    if (old) done(`${keyName(old)} was replaced by ${keyName(key)}.`, undoLast);
+  }
+
   // Every change goes through here. Typing in one field is one step until blur.
   function change(apply, field = null) {
+    hush();
     notice = '';
     inUse = '';
     if (draft) {
@@ -329,8 +399,11 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       const { key, page: id } = draft;
       draft = null;
       lost = remember();
-      put(profile().pages.find((p) => p.id === id), key);
+      const on = profile().pages.find((p) => p.id === id);
+      const there = on.keys.find((k) => k.slot === key.slot && k.id !== key.id);
+      put(on, key);
       commit();
+      sayReplaced(there, key);
       return;
     }
     const redo = future;
@@ -354,6 +427,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   }
 
   function travel(from, to) {
+    hush();
     if (draft) {
       draft = null;
       typing = null;
@@ -392,7 +466,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     const passed = row.getBoundingClientRect().top < inner.getBoundingClientRect().top;
     turnOn(items);
     if (selection?.type !== 'off') {
-      templates.focus();
+      profileButton.focus();
       return;
     }
     const next = rows()[Math.min(at, rows().length - 1)];
@@ -407,6 +481,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     dropDraft();
     lost = remember(true);
     typing = null;
+    hush();
     const shownNext = apply();
     commit();
     profileId = shownNext.profile;
@@ -415,8 +490,15 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     render();
   }
 
-  function openTemplates() {
-    if (selection?.type === 'templates') return;
+  // what is 'make' or 'use': the part of the panel that was asked for.
+  function openTemplates(what) {
+    if (selection?.type !== 'templates') showTemplates();
+    const at = inner.querySelector(what === 'use' ? '[data-focus="tpl-choose"]' : '#tpl-name');
+    at?.closest('section').scrollIntoView({ block: 'start' });
+    at?.focus({ preventScroll: true });
+  }
+
+  function showTemplates() {
     const next = { type: 'templates' };
     next.view = templatesView({
       api,
@@ -515,6 +597,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (lacks(key)) selection = { type: 'key', id: key.id };
     change(() => put(on, key));
     render();
+    if (!draft) sayReplaced(spot?.there, key);
   }
 
   // A click on a library entry. Out of the drawer, the new key gets the focus.
@@ -566,17 +649,20 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       renderGrid();
       return;
     }
+    const key = {
+      id: newId('k'), slot: target, ...ONE, label: made.label, icon: { type: 'auto' }, hold: made.hold,
+      action: made.action,
+    };
     change(() => {
       if (project) config.projects.push(project);
       if (made.macro) config.macros.push(made.macro);
       if (made.prompt) config.prompts.push(made.prompt);
-      put(on, {
-        id: newId('k'), slot: target, ...ONE, label: made.label, icon: { type: 'auto' }, hold: made.hold,
-        action: made.action,
-      });
+      autoHold(key, config); // it looks into the macro, so after that is in
+      put(on, key);
     });
     selection = null;
     render();
+    sayReplaced(spot?.there, key);
   }
 
   function moveKey(from, key, to, slot) {
@@ -603,44 +689,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     render();
   }
 
-  function removeKey(on, id) {
-    // A draft is closed first. The key it was made from is still in the configuration.
-    if (draft?.key.id === id) dropDraft();
-    if (on.keys.some((k) => k.id === id)) change(() => { on.keys = on.keys.filter((k) => k.id !== id); });
-    if (selection?.id === id) selection = null;
-    render();
-  }
-
   // --- Pages and profiles ---
-
-  const emptyPage = () => ({ id: newId('pg'), name: 'New page', kind: 'keys', keys: [] });
-
-  function addPage() {
-    dropDraft();
-    const owner = profile();
-    if (owner.pages.length >= MAX_PAGES) return;
-    const added = emptyPage();
-    change(() => owner.pages.push(added));
-    showPage(added.id);
-  }
-
-  function addProfile() {
-    dropDraft();
-    if (config.profiles.length >= MAX_PROFILES) return;
-    const added = { id: newId('pf'), name: 'New profile', apps: [], pages: [emptyPage()] };
-    change(() => config.profiles.push(added));
-    profileId = added.id;
-    pageId = null;
-    select({ type: 'profile', id: added.id });
-  }
-
-  function movePage(by) {
-    const { pages } = profile();
-    const at = pages.indexOf(page());
-    change(() => pages.splice(at + by, 0, ...pages.splice(at, 1)));
-    inView = null;
-    render();
-  }
 
   // A page or profile that a key leads to stays until the key is gone.
   function refuse(user) {
@@ -648,30 +697,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     inUse = `Used by ${user.label || TYPES[user.action.type][0]}. Remove it there first.`;
     renderPanel();
     return true;
-  }
-
-  function deletePage() {
-    const { pages } = profile();
-    const doomed = page();
-    const user = pages.filter((p) => p !== doomed).flatMap((p) => p.keys)
-      .find((k) => k.action.type === 'page' && k.action.page === doomed.id);
-    if (pages.length === 1 || refuse(user)) return;
-    const at = pages.indexOf(doomed);
-    change(() => pages.splice(at, 1));
-    pageId = pages[Math.min(at, pages.length - 1)].id;
-    select(null);
-  }
-
-  function deleteProfile() {
-    const doomed = profile();
-    const user = config.profiles.filter((p) => p !== doomed).flatMap((p) => p.pages)
-      .flatMap((p) => p.keys)
-      .find((k) => k.action.type === 'profile' && k.action.profile === doomed.id);
-    if (config.profiles.length === 1 || refuse(user)) return;
-    change(() => config.profiles.splice(config.profiles.indexOf(doomed), 1));
-    profileId = null;
-    pageId = null;
-    select(null);
   }
 
   // --- Selection ---
@@ -699,15 +724,26 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     }
   }
 
+  // Chooses what is on screen, without drawing it.
+  function turnTo(profileShown, pageShown = null) {
+    profileId = profileShown;
+    pageId = pageShown;
+  }
+
+  // The panel of a profile. The one that is shown keeps its page.
+  function chooseProfile(id) {
+    if (id !== profile().id) turnTo(id);
+    select({ type: 'profile', id });
+  }
+
   function openProfile(id) {
     if (!config.profiles.some((p) => p.id === id)) return;
-    profileId = id;
-    pageId = null;
-    select({ type: 'profile', id });
-    picker.focus();
+    chooseProfile(id);
+    profileButton.focus();
   }
 
   function showPage(id) {
+    hush();
     pageId = id;
     select({ type: 'page', id });
   }
@@ -718,7 +754,14 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     pageId = page().id;
     last = { profile: profileId, page: pageId };
     if (!selection) return;
-    const { type, id } = selection;
+    const { type, id, ids } = selection;
+    if (type === 'keys') {
+      const left = ids.filter((other) => page().keys.some((k) => k.id === other));
+      if (left.length === ids.length) return;
+      if (left.length > 1) selection = { type: 'keys', ids: left };
+      else selection = left.length ? { type: 'key', id: left[0] } : null;
+      return;
+    }
     const there = (type === 'key' && (page().keys.some((k) => k.id === id)
       || (draft?.key.id === id && draft.page === pageId)))
       || (type === 'page' && id === pageId)
@@ -747,20 +790,17 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   }
 
   function renderBar() {
-    const list = config.profiles.map((p) => [p.id, p.name]);
-    const mark = JSON.stringify(list);
-    if (mark !== options) {
-      options = mark;
-      clear(picker).append(...list.map(([value, name]) => el('option', { value }, name)));
-    }
-    picker.value = profile().id;
-    newProfile.disabled = config.profiles.length >= MAX_PROFILES;
-    const { pages } = profile();
+    const { name, pages: tabbed } = profile();
+    if (profileName.textContent !== name) profileName.textContent = name;
+    profileButton.setAttribute('aria-label', `Profile: ${name}`);
+    profileButton.title = `Profile: ${name}`;
+    pages.paintFollows(follows);
+    if (saidOn && page().id !== saidOn) hush();
     // Tabs are reused, so that one under a dragged key stays in place.
-    while (tabs.children.length > pages.length) tabs.lastChild.remove();
-    while (tabs.children.length < pages.length) tabs.append(makeTab());
+    while (tabs.children.length > tabbed.length) tabs.lastChild.remove();
+    while (tabs.children.length < tabbed.length) tabs.append(makeTab());
     const current = page().id;
-    pages.forEach((p, i) => {
+    tabbed.forEach((p, i) => {
       const tab = tabs.children[i];
       tab.dataset.id = p.id;
       if (tab.firstChild.textContent !== p.name) tab.firstChild.textContent = p.name;
@@ -768,7 +808,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       if (p.id === current) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
-    newPage.disabled = pages.length >= MAX_PAGES;
+    limitPages.paint(tabbed.length);
     paintHistory();
     writeHeading();
     markLamps();
@@ -815,7 +855,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // A save refused for the number of script keys stays said until one is saved.
   function paintSay() {
     const text = removing ? 'Release to remove' : notice || (invalid?.message === TOO_MANY ? TOO_MANY : '');
-    if (full.textContent !== text) full.textContent = text;
+    if (full.textContent === text) return;
+    full.textContent = text;
+    if (text) hush(); // what was not done is not to be covered
   }
 
   // The cell under the pointer, also when that is a gap between cells.
@@ -897,15 +939,27 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       const { x, y } = under(e);
       grabbed = { x: x - column(slot), y: y - row(slot) };
     });
-    cell.addEventListener('click', () => {
+    cell.addEventListener('click', (e) => {
       const key = keyAt(slot);
-      select(key ? { type: 'key', id: key.id } : null);
+      if (e.metaKey || e.ctrlKey || e.shiftKey) {
+        if (key) pages.toggleChosen(key.id);
+      } else select(key ? { type: 'key', id: key.id } : null);
     });
     cell.addEventListener('dragstart', (e) => {
       const key = keyAt(slot);
       // A draft cannot be moved.
       if (key && key !== draft?.key) {
         startDrag(e, { type: 'key', id: key.id, from: page().id, grab: grabbed });
+        // Only this one is dragged, which ends a choice of several.
+        if (drag && selection?.type === 'keys' && selection.ids.includes(key.id)) {
+          selection = { type: 'key', id: key.id };
+          // Not while the browser is still taking the picture of the key.
+          setTimeout(() => {
+            if (!alive) return;
+            renderGrid();
+            renderPanel();
+          });
+        }
       } else e.preventDefault();
     });
     return cell;
@@ -925,7 +979,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
         delete cell.dataset.w;
         delete cell.dataset.h;
       }
-      const selected = !!key && selection?.type === 'key' && selection.id === key.id;
+      const selected = !!key && chosenIds().includes(key.id);
+      cell.toggleAttribute('data-many', selected && selection.type === 'keys');
       cell.toggleAttribute('data-key', !!key);
       cell.toggleAttribute('data-off', !!key && isOff(config, key));
       cell.toggleAttribute('data-selected', selected);
@@ -941,6 +996,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
         cell.append(el('span', { class: 'art' }, drawArt(view.art)), el('span', { class: 'label' }, view.label));
       }
     });
+    const several = selection?.type === 'keys' ? `${selection.ids.length} keys chosen` : '';
+    if (tally.textContent !== several) tally.textContent = several;
     const off = offCount(config);
     offLine.hidden = !off;
     const counted = off ? offText(off) : '';
@@ -1061,8 +1118,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     other = el('p', { class: 'error', role: 'alert' });
     const build = {
       key: () => keys.build(selectedKey()),
+      keys: pages.keysPanel,
       page: pages.pagePanel,
-      profile: pages.profilePanel,
+      profile: () => pages.profilePanel(!same),
       project: pages.projectForm,
       templates: () => {
         selection.view.refresh();
@@ -1146,6 +1204,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   function endDrag() {
     drag = null;
+    dragNote.end();
     removing = false;
     inView = null; // the next render brings the current tab into view
     paintSay();
@@ -1170,8 +1229,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (!drag) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = drag.type === 'key' ? 'move' : 'copy';
-    const { area, spot } = aim(e);
+    const { area, key, spot } = aim(e);
     showFrame(area, !!spot);
+    dragNote.over(drag.item, key, spot);
   }
 
   function dropOnGrid(e) {
@@ -1192,6 +1252,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (moves) change(() => moveKey(from, key, to, spot.slot));
     else if (key && !spot) notice = "It doesn't fit there";
     render();
+    // A move within the page says nothing.
+    if (moves && from !== to) done(`Moved ${keyName(key)} to the page ${to.name}.`, undoLast);
   }
 
   // A dragged key moves to a tab's page, or is removed on the panel and in the
@@ -1202,7 +1264,13 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     && !elementOf(node).closest('.l-bar');
 
   function onDragover(e) {
-    if (drag?.type !== 'key') return;
+    if (!drag) return;
+    notice = '';
+    if (!grid.contains(e.target)) dragNote.away();
+    if (drag.type !== 'key') {
+      paintSay();
+      return;
+    }
     const tab = tabAt(e.target);
     if (!tab) leaveTab();
     removing = removes(e.target);
@@ -1228,20 +1296,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     endDrag();
     dropDraft();
     const source = profile().pages.find((p) => p.id === from);
-    const key = source?.keys.find((k) => k.id === id);
-    if (key && !tab) {
-      removeKey(source, id);
-      return;
-    }
-    const to = profile().pages.find((p) => p.id === tab?.dataset.id);
-    if (key && to && to !== source) {
-      const slot = freeSlot(to, key);
-      if (to.kind !== 'keys') notice = 'That page fills itself';
-      else if (slot === null) {
-        notice = key.w * key.h > 1 ? 'No room for this size on that page' : 'That page is full';
-      } else change(() => moveKey(source, key, to, slot));
-    }
-    render();
+    if (!source?.keys.some((k) => k.id === id)) render();
+    else if (!tab) pages.removeKeys(source, [id]);
+    else pages.moveKeys([id], tab.dataset.id, source);
   }
 
   // A drag that was given up.
@@ -1277,13 +1334,25 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (command || addDrawer.isOpen) return;
     if (e.key === 'Escape') {
       if (control?.type === 'search' && control.value) return;
-      const key = selectedKey();
       const inPanel = panel.contains(document.activeElement);
-      select(null);
+      let key = selectedKey();
+      if (selection?.type === 'keys') {
+        // First the choice of several ends: the key with the keyboard stays chosen.
+        const at = e.target.closest?.('.cell');
+        const held = at && keyAt(Number(at.dataset.slot));
+        key = chosenKeys().find((k) => k === held) ?? chosenKeys()[0];
+        pages.choose([key.id]);
+      } else select(null);
       if (key && inPanel) cells[key.slot].focus();
       return;
     }
     const cell = e.target.closest?.('.cell');
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'keys'
+      && !control && (cell || e.target === document.body)) {
+      e.preventDefault();
+      pages.removeKeys(page(), selection.ids);
+      return;
+    }
     if (control || (!cell && e.target !== document.body) || page().kind !== 'keys') return;
     const at = cell ? Number(cell.dataset.slot) : selectedKey()?.slot;
     if (at === undefined) return;
@@ -1295,6 +1364,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       // Right: two wide, Left: one wide, Down: two high, Up: one high.
       const [dx, dy] = by;
       resize(key, dx ? (dx > 0 ? 2 : 1) : key.w, dy ? (dy > 0 ? 2 : 1) : key.h);
+    } else if (by && e.shiftKey) {
+      e.preventDefault();
+      pages.extend(at, by);
     } else if (by && !e.altKey) {
       e.preventDefault();
       const next = beyond(at, key ?? ONE, by);
@@ -1325,8 +1397,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       cells[spot.slot].focus();
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && key) {
       e.preventDefault();
-      if (key !== draft?.key) dropDraft();
-      removeKey(page(), key.id);
+      pages.removeKeys(page(), [key.id]);
     } else if (e.key === 'Enter' && cell) {
       e.preventDefault();
       select(key ? { type: 'key', id: key.id } : null);
@@ -1349,18 +1420,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     markInvalid();
   }
 
-  picker.addEventListener('change', () => {
-    profileId = picker.value;
-    pageId = null;
-    select({ type: 'profile', id: profileId });
-  });
-  // Clicking the profile's name shows its panel.
-  const nameClicked = () => select({ type: 'profile', id: profile().id });
-  picker.addEventListener('mousedown', nameClicked);
-  picker.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') nameClicked();
-  });
-
   const listeners = {
     keydown: onKeydown,
     dragover: onDragover,
@@ -1371,7 +1430,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   };
   for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
 
-  tools.append(pick, newProfile, templates);
+  tools.append(pick, follows);
   // In a very low window the whole view scrolls, not the panel.
   box.addEventListener('scroll', lookAtGates, { passive: true });
   root.append(box);
@@ -1409,6 +1468,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       typing = null;
       draft = null;
       invalid = null;
+      hush();
       endSizing();
       render();
     },
@@ -1418,6 +1478,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       panelSize.disconnect();
       keys.destroy();
       addDrawer.destroy();
+      profileMenu.close();
       clearTimeout(waiting);
       leaveTab();
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);

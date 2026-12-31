@@ -3,7 +3,7 @@
 // is shown, added and removed with their requests.
 
 import { el } from '/s/shared/dom.js';
-import { policies } from './claude.js';
+import { FORBIDS, policies, UNWRITTEN } from './claude.js';
 import { sect } from './parts.js';
 
 const WHAT = 'Send a stored prompt from the phone to a Claude session that has finished. '
@@ -34,12 +34,13 @@ export function followPart({ api, ui, reload }) {
   let plan = null; // what "Turn on" would write, once shown
   let planAsked = 0;
   let reviewing = false; // the panel is this part's
+  let refused = null; // what the panel says of a refusal, while that is the case
   let backup = ''; // where "Turn on" kept the file as it was
   let backupOf = ''; // the scope of that file
 
   const hooksOff = el('p', {}, HOOKS_OFF);
   const tooOld = el('p', {}, TOO_OLD);
-  const policy = el('p', { class: 'ag-why' });
+  const policy = el('p', { class: 'ag-why', id: 'ag-cl-follow-why' });
   // The backup's path can be longer than the column.
   const message = el('p', { class: 'path', role: 'status' });
   const on = el('p', { role: 'status' }, ON);
@@ -56,10 +57,12 @@ export function followPart({ api, ui, reload }) {
   const then = ui.after('Restart open Claude sessions.');
   const backupLine = el('p', { class: 'path' });
   const changed = sect(null,
-    el('p', { class: 'ag-lead' }, `${product} added its handlers to one settings file of Claude Code.`), backupLine);
+    el('p', { class: 'ag-lead' }, `${product} added its lines to one settings file of Claude Code.`), backupLine);
   const cancel = ui.cancel(() => { fail(''); ui.close(part); });
   const turnOn = el('button', { type: 'button', class: 'btn end', 'data-main': true, onClick: install }, 'Turn on');
   const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: uninstall }, 'Turn off');
+  const noHook = ui.failed('bad', policies.blocked, FORBIDS, check);
+  const close = ui.closer(() => ui.close(part));
 
   function fail(text) {
     error.textContent = text;
@@ -69,11 +72,12 @@ export function followPart({ api, ui, reload }) {
   // would add them.
   const waits = () => !!status?.installed && status.follow;
   const off = () => !!status?.installed && knows(status.version) && !status.follow;
+  const forbidden = () => off() && status.policy === 'blocked';
 
   function render() {
     const known = !!status && knows(status.version);
     const blocked = status?.policy === 'blocked';
-    row.set(waits(), waits() || (off() && !blocked));
+    row.set(waits(), waits() || (off() && !blocked), forbidden() ? policy.id : '');
     hooksOff.hidden = !(status?.found && !status.installed);
     tooOld.textContent = waits() ? TOO_OLD_ON : TOO_OLD;
     tooOld.hidden = !status || known || !hooksOff.hidden;
@@ -99,6 +103,7 @@ export function followPart({ api, ui, reload }) {
   function dropPlan() {
     planAsked++;
     plan = null;
+    refused = null;
     render();
   }
 
@@ -110,14 +115,21 @@ export function followPart({ api, ui, reload }) {
       const next = await api.post('/admin/claude/plan', { ...scope, follow: true });
       if (!alive || mine !== planAsked) return;
       plan = next;
+      refused = null;
     } catch (err) {
       if (!alive || mine !== planAsked) return;
-      fail(err.message);
-      ui.close(part);
+      refused = ui.failed('bad', err.message, UNWRITTEN, check);
+      render();
       reload(); // the state may be another one by now
       return;
     }
     render();
+  }
+
+  // "Check again": the state is read, and after it the plan, if one can be made.
+  async function check() {
+    await reload();
+    if (alive && reviewing && off() && !forbidden()) await showPlan();
   }
 
   async function copy() {
@@ -147,7 +159,12 @@ export function followPart({ api, ui, reload }) {
       }
       render();
     } catch (err) {
-      if (alive) {
+      if (alive && reviewing && err.code !== 'failed') {
+        planAsked++;
+        plan = null;
+        refused = ui.failed('warn', err.message, UNWRITTEN, check);
+        render();
+      } else if (alive) {
         fail(err.message);
         ui.close(part); // so that it can be shown anew
       }
@@ -182,13 +199,15 @@ export function followPart({ api, ui, reload }) {
     rows: [row],
     panel() {
       if (waits()) return { title: 'What was changed', body: [changed], foot: [turnOff] };
+      if (forbidden()) return { title: "Follow-up prompts can't be turned on", body: [noHook], foot: [close] };
+      if (refused) return { title: 'Review the change', body: [refused], foot: [close] };
       if (!plan || !off()) return null;
       return { title: 'Review the change', body: [head, added, stays, then], foot: [cancel, turnOn] };
     },
     opened() {
       reviewing = true;
       render();
-      if (!waits()) showPlan();
+      if (!waits() && !forbidden()) showPlan();
     },
     closed() {
       reviewing = false;
@@ -197,7 +216,10 @@ export function followPart({ api, ui, reload }) {
     // Shows how the scope stands.
     show(next, body) {
       const nextKey = JSON.stringify(body);
-      if (nextKey !== key) fail('');
+      if (nextKey !== key) {
+        fail('');
+        refused = null;
+      }
       status = next;
       scope = body;
       key = nextKey;
@@ -205,6 +227,8 @@ export function followPart({ api, ui, reload }) {
       if (!status?.installed || status.follow) {
         planAsked++;
         plan = null;
+        // A state that could not be read says nothing against a refusal.
+        if (status) refused = null;
       }
       if (!waits()) message.textContent = '';
       render();

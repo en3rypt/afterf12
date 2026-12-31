@@ -2,15 +2,23 @@
 
 import { el } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
-import { sect, toggle } from './parts.js';
+import { icon } from './icons.js';
+import { sect, note, pill, menu } from './parts.js';
+import { askFor, openAt } from './open.js';
 import { scriptTest } from './script.js';
-import { offBlock } from './templates.js';
-import { MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutPicture, sendsKeys } from './typing.js';
-import { SYSTEM, TYPES, WIDGETS, RUNS, TOO_MANY, isWidget, short, appList, named, newAction, autoHold } from './kinds.js';
+import { offList } from './templates.js';
+import { STEP_TYPES, CONTROLS } from './macros.js';
+import { needs } from './needs.js';
+import {
+  MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutPicture, shortcutSpoken, pressedMods, pressedKey,
+} from './typing.js';
+import {
+  SYSTEM, TYPES, WIDGETS, RUNS, TOO_MANY, isWidget, short, appList, named, newAction, autoHold, runsCommand,
+  missing, hasRoom,
+} from './kinds.js';
 
 const PASSWORDS = "Don't store passwords here: the text is in your configuration. In a terminal, Return runs "
   + 'what was typed.';
-const NOT_USABLE = "Not usable yet. See Settings, 'Keyboard'.";
 
 // The agents whose usage limits a widget can show.
 const AGENTS = [['claude', 'Claude'], ['codex', 'Codex']];
@@ -22,8 +30,85 @@ const WHEN = 'Runs only while a phone is connected that may run macros. Such pho
 // The sizes of a key, as width x height.
 const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
 
-// Whether macOS let keys be sent when it was last asked about; undefined at first.
-let allowed;
+// Under a key's fields: what it does. A function gives it where it depends on a
+// choice; '' is nothing.
+const DOES = {
+  app: 'Opens the app on this computer, or brings it to the front.',
+  url: 'Opens on this computer. Start it with http://, https:// or similar.',
+  macro: 'Runs its steps one after the other.',
+  system: ({ op }) => (op === 'mic.mute'
+    ? 'Each tap mutes or unmutes the microphone. While it is muted, the key on the phone shows it.' : ''),
+  'input.text': ({ app }) => (app && app !== '*' ? 'It types only while this app is in front.' : ''),
+  clipboard: 'Puts the text on this computer\'s clipboard, ready to paste.',
+  shortcut: 'Runs a shortcut made in the Shortcuts app. It does not press keys on the keyboard. '
+    + 'Type the name as it is there.',
+  page: 'Turns the phone to this page of the same profile.',
+  profile: 'The phone changes to this profile and stays on it, until you choose “Follow the front app” there.',
+  'claude.approvals': 'Shows how many requests from agents are waiting. A tap opens the oldest one.',
+  'claude.new': 'In the background, it needs a prompt.',
+  'claude.prompt': 'You pick a session on the phone. Hold one that is waiting to send it. '
+    + 'Tap another to copy it there. Prompts are written in Shared.',
+  'slider.volume': 'Sets the volume of this computer. Drag up or down on the phone. A tap does nothing.',
+  'widget.sessions': 'Counts agent sessions that are waiting, working, failed or done. '
+    + 'A tap opens a waiting request or session.',
+  'widget.git': 'It shows the session in this project that needs you most. The tile takes the project\'s name, '
+    + 'so it has no name of its own.',
+  'widget.clock': 'Shows the time and the date, taken from the phone\'s own clock. '
+    + 'It has nothing to set, not even a name.',
+  'widget.usage': 'Shows how much of the plan\'s limits is used. The agent gives the tile its name. '
+    + 'Until there is a reading, it says “Unknown”.',
+};
+// The fields of a shortcut speak for themselves, and a script has PRINTS and WHEN.
+const NO_SENTENCE = ['input.keys', 'widget.script'];
+
+// Under "Tap" and "Hold": what a tap does. A tile that is only looked at has no
+// such choice.
+const TAPS = {
+  app: 'A tap opens it at once.',
+  url: 'A tap opens it at once.',
+  macro: 'A tap starts it.',
+  system: ({ op }) => (op === 'mic.mute' ? 'A tap switches it at once.' : 'A tap does it at once.'),
+  'input.keys': 'A tap presses the shortcut once.',
+  clipboard: 'A tap copies it at once.',
+  shortcut: 'A tap runs it at once.',
+  page: 'A tap goes there at once.',
+  profile: 'A tap switches at once.',
+  'claude.approvals': 'You answer on the screen it opens.',
+  'claude.new': 'A tap starts the session at once.',
+  'claude.prompt': 'A tap opens the list of sessions.',
+  'widget.script': 'A tap runs it.',
+};
+const HELD = 'A hold of 0.6 seconds.';
+const WITH_RETURN = 'With Return on, it asks for a hold.';
+const ASKS_HOLD = 'A key that runs a command asks for a hold unless you change it.';
+
+// What a field that is still empty asks for.
+const WANTED = {
+  url: 'Enter an address. It starts with http:// or https://.',
+  text: 'Enter the text.',
+  app: 'Choose an app.',
+  script: 'Enter a command.',
+  name: 'Enter the shortcut\'s name.',
+  keys: 'Choose a key.',
+  macro: 'Choose a macro.',
+};
+const NOT_SAVED = 'It isn\'t saved until then.';
+
+const LISTENING = 'Press the keys together. Esc alone stops.';
+const KEPT = 'The browser kept that one for itself. Choose it with the buttons.';
+
+// The picture of a row of "What this key needs", and the word that is read out
+// for it. A row that is not known says so in its small line.
+const STATES = {
+  true: ['check', 'yes', 'Met: '],
+  false: ['warn', 'no', 'Not met: '],
+  null: ['help', 'unknown', ''],
+};
+
+const sentence = (table, action) => {
+  const text = table[action.type];
+  return (typeof text === 'function' ? text(action) : text) ?? '';
+};
 
 // A section of a panel, if anything is in it.
 export const part = (title, ...kids) => {
@@ -70,11 +155,18 @@ export function drawArt(art) {
 export function createKeyPanel(ed) {
   const {
     api, change, field, errorLine, textField, selectField, button, clearInvalid, render, renderBar, renderGrid,
-    unfit, noScript, keyName, showOff, selectedKey,
+    unfit, noScript, keyName, selectedKey,
   } = ed;
   let tester = null; // the test of the script key in the panel
-  let usableLine = null; // "Not usable yet", in the panel of a key that sends keys
-  let looked = false; // whether the permission was read for the panel on screen
+  let view = null; // the parts of the panel on screen that follow the key
+  let unfinished = null; // the key of the panel that is new and still lacks its value
+  let recording = null; // ends the listening for a shortcut
+  const unfinishedPill = pill('warn', 'Not finished'); // stands in the header
+  let gates = []; // each looks whether what is above its "Turn on" has been in view
+  const look = () => gates.forEach((gate) => gate());
+  const resized = new ResizeObserver(look);
+  document.addEventListener('scroll', look, { capture: true, passive: true });
+  window.addEventListener('resize', look);
 
   // --- The panel of a key ---
 
@@ -123,37 +215,8 @@ export function createKeyPanel(ed) {
     return [kind];
   }
 
-  // Says under a key that sends keys that it can't yet: the switch is off, or
-  // macOS doesn't allow it. The second is read once for each panel.
-  // fresh: another panel than before, so the permission is read again.
-  function paintUsable(fresh) {
-    if (fresh) looked = false;
-    if (!usableLine) return;
-    const key = selectedKey();
-    const sends = !!key && sendsKeys(key.action);
-    const { on } = ed.config.settings.input;
-    usableLine.hidden = !(sends && (!on || allowed === false));
-    if (sends && on && !looked) {
-      looked = true;
-      lookUp();
-    }
-  }
-
-  async function lookUp() {
-    try {
-      ({ allowed } = await api.get('/admin/input'));
-    } catch {
-      return; // nothing is said of what isn't known
-    }
-    if (ed.alive) paintUsable();
-  }
-
-  function usable() {
-    usableLine = el('p', { class: 'dim', hidden: true }, NOT_USABLE);
-    return usableLine;
-  }
-
-  // A shortcut is chosen with four buttons and a field or a list, not recorded.
+  // A shortcut is chosen with four buttons and a field or a list, or recorded
+  // from the keyboard.
   function shortcutFields(key) {
     const { action } = key;
     const now = () => parseKeys(action.keys);
@@ -161,28 +224,36 @@ export function createKeyPanel(ed) {
       clearInvalid('action.keys');
       renderBar();
       renderGrid();
+      paint();
     };
+    const light = (mods) => buttons.forEach((node, i) => {
+      const held = mods.includes(MODIFIERS[i][0]);
+      node.toggleAttribute('data-on', held);
+      node.setAttribute('aria-pressed', String(held));
+    });
     const buttons = MODIFIERS.map(([name, sign, spoken]) => {
-      const held = now().mods.includes(name);
       const node = el('button', {
-        type: 'button', 'aria-label': spoken, 'aria-pressed': String(held), 'data-on': held, 'data-focus': `mod:${name}`,
+        type: 'button', 'aria-label': spoken, 'data-focus': `mod:${name}`,
       }, sign);
       node.addEventListener('click', () => {
         const { mods, key: one } = now();
         const on = !mods.includes(name);
         change(() => { action.keys = joinKeys(on ? [...mods, name] : mods.filter((m) => m !== name), one); });
-        node.toggleAttribute('data-on', on);
-        node.setAttribute('aria-pressed', String(on));
+        light(now().mods);
         shown();
       });
       return node;
     });
-    const start = now().key;
+    light(now().mods);
     const input = el('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
-    input.value = namedKey(start) ? '' : start;
     const list = el('select', { 'data-focus': 'action.keys.named' },
       el('option', { value: '' }), NAMED.map(([v, text]) => el('option', { value: v }, text)));
-    list.value = namedKey(start) ? start : '';
+    const fill = () => {
+      const start = now().key;
+      input.value = namedKey(start) ? '' : start;
+      list.value = namedKey(start) ? start : '';
+    };
+    fill();
     const step = `${ed.selection.id} action.keys`;
     input.addEventListener('input', () => {
       // One character, in lower case as it is stored.
@@ -208,7 +279,61 @@ export function createKeyPanel(ed) {
     const both = el('div', { class: 'l-key' });
     input.replaceWith(both);
     both.append(input, list);
-    return [el('div', { class: 'l-symbols', role: 'group', 'aria-label': 'Modifiers' }, buttons), keyField];
+
+    const heard = el('p', { class: 'k-heard', id: 'l-heard', role: 'status' });
+    const record = el('button', {
+      type: 'button', class: 'btn', 'data-focus': 'record', 'aria-describedby': heard.id,
+      onClick: () => (recording ? recording() : listen()),
+    }, 'Record');
+    const mods = el('div', { class: 'l-symbols', role: 'group', 'aria-label': 'Modifiers' }, buttons);
+    const row = el('div', { class: 'k-mods' }, mods, record);
+
+    // While it listens, every key belongs to the shortcut and to nothing else.
+    function listen() {
+      const take = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const held = pressedMods(e);
+        const one = pressedKey(e);
+        light(held);
+        if (e.type !== 'keydown' || e.repeat || !one) return;
+        if (one === 'escape' && !held.length) {
+          end();
+          return;
+        }
+        change(() => { action.keys = joinKeys(held, one); });
+        fill();
+        shown();
+        // Space would press the button with the focus as it is let go.
+        window.addEventListener('keyup', (up) => up.preventDefault(), { capture: true, once: true });
+        end(el('span', { class: 'k-sr' }, `Recorded ${shortcutSpoken(action.keys)}.`));
+      };
+      const away = () => end(KEPT);
+      // The focus went elsewhere on the page. A window that loses it keeps it here.
+      const left = () => { if (document.activeElement !== record) end(); };
+      function end(say = '') {
+        recording = null;
+        window.removeEventListener('keydown', take, true);
+        window.removeEventListener('keyup', take, true);
+        window.removeEventListener('blur', away);
+        record.removeEventListener('blur', left);
+        row.removeAttribute('data-esc');
+        record.textContent = 'Record';
+        heard.replaceChildren(say);
+        light(now().mods);
+      }
+      recording = end;
+      record.textContent = 'Stop';
+      heard.textContent = LISTENING;
+      row.setAttribute('data-esc', '');
+      record.focus();
+      window.addEventListener('keydown', take, true);
+      window.addEventListener('keyup', take, true);
+      window.addEventListener('blur', away);
+      record.addEventListener('blur', left);
+    }
+
+    return [row, heard, keyField];
   }
 
   function enterField(key) {
@@ -221,7 +346,7 @@ export function createKeyPanel(ed) {
       });
       clearInvalid('action.enter');
       clearInvalid('action.text'); // a line break may be allowed now
-      render(); // "Hold to run" may have turned on
+      render(); // "Hold" may have turned on
     });
     const error = errorLine('action.enter');
     return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, 'Press Return at the end')), error);
@@ -247,26 +372,21 @@ export function createKeyPanel(ed) {
         }, { rebuild: true })];
       case 'system':
         return [selectField('action.op', 'Control', action.op,
-          Object.entries(SYSTEM).map(([op, [name]]) => [op, name]), (value) => {
-            action.op = value;
-            paintUsable(); // only a media key needs the permission
-          }), usable()];
+          Object.entries(SYSTEM).map(([op, [name]]) => [op, name]), (value) => { action.op = value; })];
       case 'input.keys':
         return [
           ...shortcutFields(key),
           selectField('action.app', 'Only in', action.app === '*' ? '' : action.app ?? '',
             [['', 'Any app'], ...appList(ed.apps)], setOptional('app')),
-          usable(),
         ];
       case 'input.text': {
         const text = textField('action.text', 'Text', action.text ?? '', set('text'), { multiline: true });
-        text.append(el('p', { class: 'dim' }, PASSWORDS));
+        text.append(note('warn', PASSWORDS));
         return [
           text,
           enterField(key),
           selectField('action.app', 'Only in', action.app ?? '',
             [['', 'Choose where it may type'], ['*', 'Any app'], ...appList(ed.apps)], setOptional('app')),
-          usable(),
         ];
       }
       case 'clipboard':
@@ -337,27 +457,80 @@ export function createKeyPanel(ed) {
     return [command, folder, runs, tester.node];
   }
 
-  // What stands above the fields of a key that is switched off, by its own
-  // switch, by its macro's or prompt's, or both.
-  function offBlocks(key) {
+  // What a key that is switched off would do, whole, above its fields: by its
+  // own switch, by its macro's or prompt's, or both. Each is the row of the list
+  // "Switched off" for that one thing, with its "Turn on".
+  function offSection(key) {
+    const { config } = ed;
     const { type, macro, prompt } = key.action;
-    let its = null;
-    if (type === 'macro' && ed.config.macros.find((m) => m.id === macro)?.off) its = ['macro', macro];
-    else if (type === 'claude.prompt' && ed.config.prompts.find((p) => p.id === prompt)?.off) its = ['prompt', prompt];
-    return [
-      key.off && offBlock('Switched off', 'look', () => showOff(key.id)),
-      its && offBlock(`Its ${its[0]} is switched off`, 'look-its', () => showOff(its[1])),
-    ].filter(Boolean);
+    const its = (type === 'macro' && config.macros.find((m) => m.id === macro && m.off))
+      || (type === 'claude.prompt' && config.prompts.find((p) => p.id === prompt && p.off));
+    if (!key.off && !its) return null;
+    const turnOn = (items, row) => {
+      const panel = row.closest('.l-side');
+      change(() => {
+        for (const item of items) delete item.off;
+      });
+      render();
+      // Not on a button, so that a key held down turns on nothing more.
+      const next = ['.off-item', '[data-focus="label"]', '[data-focus="action.type"]']
+        .map((at) => panel?.querySelector(at)).find(Boolean);
+      next?.focus();
+    };
+    // The list shows what is off in what it is given: here one thing alone.
+    const only = (profiles, macros, prompts) => offList({
+      config: { projects: config.projects, profiles, macros, prompts },
+      apps: ed.appsError ? null : ed.apps,
+      keyName,
+      stepTypes: STEP_TYPES,
+      controls: CONTROLS,
+      runs: RUNS,
+      turnOn,
+      gates,
+    });
+    const rows = [];
+    if (key.off) {
+      rows.push(only([{ name: ed.profile.name, pages: [{ name: ed.page.name, keys: [key] }] }], [], []));
+    }
+    if (its) {
+      // Where it is used is found in the keys, of which none is listed here.
+      const places = config.profiles.map((p) => ({
+        name: p.name,
+        pages: p.pages.map((g) => ({ name: g.name, keys: g.keys.map((k) => ({ ...k, off: false })) })),
+      }));
+      rows.push(only(places, type === 'macro' ? [its] : [], type === 'macro' ? [] : [its]));
+    }
+    const made = rows.flat();
+    const warning = made.map((node) => node.querySelector('.note')).find(Boolean);
+    const node = sect('Switched off',
+      el('p', {}, 'Phones show it as not usable.'),
+      its && el('p', {}, `Its ${type === 'macro' ? 'macro' : 'prompt'} is switched off.`),
+      warning,
+      el('ul', { class: 'list' }, made.flatMap((part) => [...part.querySelectorAll('.off-item')])));
+    node.classList.add('k-off');
+    resized.observe(node);
+    return node;
   }
 
-  function holdField(key) {
-    const input = toggle({ id: 'l-hold', checked: key.hold, 'data-focus': 'hold' });
-    input.addEventListener('change', () => {
-      change(() => { key.hold = input.checked; });
-      clearInvalid('hold');
-    });
-    const error = errorLine('hold');
-    return el('div', {}, el('div', { class: 'line' }, input, el('label', { for: input.id }, 'Hold to run')), error);
+  // "Tap" or "Hold", and under them what that means for this key.
+  function pressField(key) {
+    const choice = (hold, focus, text) => el('button', {
+      type: 'button',
+      'data-focus': focus,
+      onClick: () => {
+        if (key.hold === hold) return;
+        change(() => { key.hold = hold; });
+        clearInvalid('hold');
+        paint();
+      },
+    }, text);
+    view.press = [choice(false, 'tap', 'Tap'), choice(true, 'hold', 'Hold')];
+    view.pressed = el('p', {});
+    return [
+      el('div', { class: 'seg wide', role: 'group', 'aria-label': 'How it is pressed' }, view.press),
+      errorLine('hold'),
+      view.pressed,
+    ];
   }
 
   // Four buttons, each with a picture of the size. The section's title names them.
@@ -398,14 +571,142 @@ export function createKeyPanel(ed) {
     return true;
   }
 
+  // The label, and how much of the 40 it takes.
+  function nameField(key) {
+    const node = textField('label', 'Name', key.label, (value) => { key.label = value; }, { max: 40 });
+    // Hidden in the label, so that the field is called "Name"; read as its description.
+    view.count = el('span', { id: 'l-label-count', 'aria-hidden': 'true' });
+    node.querySelector('label').append(view.count);
+    node.querySelector('input').setAttribute('aria-describedby', view.count.id);
+    return node;
+  }
+
+  // Under each field that the key cannot be saved without, a line while it is empty.
+  function wantedLines(key, section) {
+    const names = key.action.type === 'input.keys' ? ['keys'] : ['app', 'url', 'text', 'name', 'script', 'macro'];
+    for (const name of names) {
+      const control = section.querySelector(`[data-focus="action.${name}"]`);
+      const holder = control?.closest('.field');
+      if (!holder) continue;
+      const line = el('p', { class: 'k-why', id: `l-why-${name}`, role: 'status' });
+      holder.lastChild.before(line);
+      view.wanted.push({ name, line, control });
+    }
+  }
+
+  function needRow(row, at) {
+    const [picture, kind, spoken] = STATES[row.ok];
+    const who = (name) => name && el('span', { class: 'k-name', title: name }, name);
+    const { go } = row;
+    return el('li', { class: kind },
+      icon(picture),
+      el('div', {},
+        spoken && el('span', { class: 'k-sr' }, spoken),
+        who(row.name),
+        row.text,
+        (row.small || row.smallName) && el('small', {}, who(row.smallName), row.small)),
+      go && row.ok !== true && el('a', {
+        class: 'link',
+        href: `#${go.page}`,
+        'aria-label': go.label ?? `${go.text}: ${row.text}`,
+        'data-focus': `need:${at}`,
+        onClick: () => { if (go.what) askFor(go.page, go.what); },
+      }, go.text));
+  }
+
+  const inConfig = (id) => ed.config.profiles.some((p) => p.pages.some((g) => g.keys.some((k) => k.id === id)));
+
+  // What follows the key: it is called after every change in the panel.
+  function paint() {
+    const key = selectedKey();
+    if (!view || key?.id !== view.id) {
+      unfinishedPill.remove();
+      return;
+    }
+    const { action } = key;
+    const lacks = missing(action);
+    unfinished = lacks.length && !inConfig(key.id) ? key : null;
+    const header = view.first.closest('.l-side')?.querySelector('header h2');
+    if (lacks.length && header) header.after(unfinishedPill);
+    else unfinishedPill.remove();
+    if (view.count) view.count.textContent = `${Array.from(key.label).length} of 40`;
+    for (const { name, line, control } of view.wanted) {
+      const text = lacks.includes(name) ? `${WANTED[name]} ${NOT_SAVED}` : '';
+      if (line.textContent !== text) line.replaceChildren(...(text ? [icon('warn'), el('span', {}, text)] : []));
+      if (text) control.setAttribute('aria-describedby', line.id);
+      else control.removeAttribute('aria-describedby');
+    }
+    const does = NO_SENTENCE.includes(action.type) ? '' : sentence(DOES, action);
+    view.does.textContent = does;
+    view.does.hidden = !does;
+    view.open?.setAttribute('aria-label',
+      `Open the macro ${ed.config.macros.find((m) => m.id === action.macro)?.name ?? ''}`);
+    if (view.press) {
+      const [tap, hold] = view.press;
+      tap.setAttribute('aria-pressed', String(!key.hold));
+      hold.setAttribute('aria-pressed', String(key.hold));
+      const first = action.type === 'input.text' ? WITH_RETURN : sentence(TAPS, action);
+      view.pressed.textContent = [
+        key.hold && HELD,
+        (!key.hold || action.type === 'input.text') && first,
+        runsCommand(action, ed.config) && ASKS_HOLD,
+      ].filter(Boolean).join(' ');
+    }
+    // A key that is not saved has nothing to move or to copy.
+    for (const node of view.saved) {
+      if (lacks.length) node.setAttribute('aria-disabled', 'true');
+      else node.removeAttribute('aria-disabled');
+    }
+    const rows = needs(action, { facts: ed.facts.now, config: ed.config });
+    const mark = JSON.stringify(rows);
+    if (mark !== view.mark) {
+      view.mark = mark;
+      view.needs.replaceChildren(...rows.map(needRow));
+    }
+  }
+
+  // "Move to…", "Duplicate" and "Remove". What the view cannot do yet has no button.
+  function footButtons(key) {
+    const moveTo = () => {
+      const others = ed.profile.pages.filter((p) => p.kind === 'keys' && p.id !== ed.page.id);
+      if (!others.length) return [{ text: 'No other page', disabled: true, why: 'Add a page first' }];
+      return others.map((p) => ({
+        text: p.name,
+        disabled: !hasRoom(p, selectedKey()),
+        why: 'That page is full',
+        run: () => ed.moveTo(selectedKey(), p.id),
+      }));
+    };
+    const move = ed.moveTo && button('move', 'Move to…', undefined);
+    const copy = ed.duplicate && button('duplicate', 'Duplicate', () => {
+      if (!copy.hasAttribute('aria-disabled')) ed.duplicate(selectedKey());
+    });
+    view.saved = [move, copy].filter(Boolean);
+    return [
+      move && menu(move, moveTo, 'Move to').node,
+      copy,
+      button('remove', 'Remove', () => {
+        unfinished = null; // it is taken away, not left
+        if (ed.remove) ed.remove(key);
+        else ed.removeKey(key.id);
+      }, { class: 'btn end', 'data-danger': true }),
+    ].filter(Boolean);
+  }
+
   function build(key) {
-    usableLine = null;
+    recording?.();
+    gates = [];
+    resized.disconnect();
     const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
     const labelled = !['widget.git', 'widget.clock', 'widget.usage'].includes(key.action.type);
-    const off = part(null, offBlocks(key));
+    view = { id: key.id, wanted: [], saved: [] };
+    const off = offSection(key);
     const looks = part(null,
-      labelled && textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 }),
+      labelled && nameField(key),
       !widget && iconFields(key));
+    view.does = el('p', {});
+    view.open = key.action.type === 'macro'
+      ? button('open-macro', 'Open', () => openAt('macros', { macro: key.action.macro })) : null;
     const does = part('What it does',
       selectField('action.type', 'Action', key.action.type,
         Object.entries(TYPES).filter(([type]) => type === key.action.type || hasChoice(type, key))
@@ -422,21 +723,42 @@ export function createKeyPanel(ed) {
           cleared: 'action',
           refuse: (type) => type === 'widget.script' && noScript(key) && TOO_MANY,
         }),
-      actionFields(key));
+      actionFields(key),
+      view.does,
+      view.open);
+    wantedLines(key, does);
     // A tap on a script key runs a command, so it can ask for a hold.
-    const held = part('How it is pressed', (!widget || key.action.type === 'widget.script') && holdField(key));
+    const held = (!widget || key.action.type === 'widget.script') && part('How it is pressed', pressField(key));
     const size = part('Size', sizeField(key));
     size.firstChild.id = 'l-size-title';
+    view.needs = el('ul', { class: 'k-needs' });
+    const wants = part('What this key needs', view.needs);
+    view.first = does;
     return {
       title: keyName(key),
-      body: [off, looks, does, held, size],
-      foot: [button('remove', 'Remove key', () => ed.removeKey(key.id), { class: 'btn end', 'data-danger': true })],
+      body: [off, looks, does, held, size, wants],
+      foot: footButtons(key),
     };
   }
 
-  // The test of a key that is left goes, and a run under way with it.
+  // Called after build, once the panel is in the page. fresh: another panel than
+  // before. What the program says about itself is then read, at most once in 5 s.
+  function paintUsable(fresh) {
+    if (!fresh || !selectedKey()) return;
+    ed.facts.get().then(() => { if (ed.alive) paint(); });
+  }
+
+  // The test of a key that is left goes, and a run under way with it. A new key
+  // that is left unfinished is not on the deck, which is said.
   function dropTest() {
+    recording?.();
     const key = selectedKey();
+    if (unfinished && key?.id !== unfinished.id) {
+      if (!inConfig(unfinished.id)) {
+        ed.done?.(`${keyName(unfinished)} wasn't finished, so it isn't on your deck.`);
+      }
+      unfinished = null;
+    }
     if (key?.id === tester?.id && key?.action.type === 'widget.script' && !key.off) return;
     tester?.destroy();
     tester = null;
@@ -445,8 +767,17 @@ export function createKeyPanel(ed) {
   return {
     build,
     paintUsable,
-    paintTest: () => tester?.paint(),
+    paintTest: () => {
+      tester?.paint();
+      paint();
+    },
     dropTest,
-    destroy: () => tester?.destroy(),
+    destroy: () => {
+      recording?.();
+      resized.disconnect();
+      document.removeEventListener('scroll', look, { capture: true });
+      window.removeEventListener('resize', look);
+      tester?.destroy();
+    },
   };
 }

@@ -1,8 +1,10 @@
 // The own-certificate connection on the Phones page: the choice between the two
 // private kinds, the plan, the guided setup, the "on" view, the states in which
 // the certificate can't be used, and the reminder to remove it from the phone.
+// Also the questions before phones are removed, which both kinds use.
 
 import { el, clear } from '/s/shared/dom.js';
+import { ask } from './parts.js';
 
 const POLL = 1000;
 const TICK = 250;
@@ -43,19 +45,84 @@ export const button = (label, onClick, attrs) => el('button', {
   type: 'button', class: 'btn', onClick, ...attrs,
 }, label);
 
-// "Go back to Wi-Fi" removes every paired phone, so it acts on the second click.
-export function goBack(act) {
-  let armed = false;
-  const node = button('Go back to Wi-Fi', () => {
-    if (armed) {
-      act();
+// A button whose act is asked first. The question comes into a place of its own,
+// for under the buttons; its way out, or the button once more, takes it back.
+export function questioned(node, question) {
+  const place = el('div', { class: 'ask-place' });
+  const hush = () => {
+    place.replaceChildren();
+    node.setAttribute('aria-expanded', 'false');
+  };
+  hush();
+  node.addEventListener('click', () => {
+    if (place.firstChild) {
+      hush();
       return;
     }
-    armed = true;
-    node.textContent = 'Go back? Phones must be paired again.';
-  }, { 'data-danger': true });
-  return node;
+    const { onGo, ...rest } = question();
+    const card = node.closest('.card');
+    node.setAttribute('aria-expanded', 'true');
+    place.append(ask({
+      ...rest,
+      onGo: async () => {
+        await onGo();
+        // What had the focus is drawn anew.
+        if (document.activeElement !== document.body) return;
+        [...card.querySelectorAll('button')]
+          .find((each) => !each.disabled && each.getClientRects().length > 0)?.focus();
+      },
+      onStay: () => {
+        hush();
+        node.focus();
+      },
+    }));
+  });
+  return [node, place];
 }
+
+// What a change of the connection does to the paired phones, as lines of a
+// question. names is null if the list couldn't be read.
+function removed(names) {
+  if (!names) return ['Every paired phone is removed.'];
+  if (names.length === 0) return [];
+  const all = names.slice(0, 4).map((name) => el('span', { class: 'ph-who' }, name));
+  if (names.length > all.length) all.push(`${names.length - all.length} more`);
+  const joined = all.flatMap((each, i) => {
+    if (i === 0) return [each];
+    return [i === all.length - 1 ? ' and ' : ', ', each];
+  });
+  return [['Every paired phone is removed: ', ...joined, '.']];
+}
+
+// "Go back to Wi-Fi" removes every paired phone, so it asks first. phones gives
+// their names. tag is given with the own certificate, which stays on the phones.
+export function goBack(act, { phones, tag }) {
+  return questioned(button('Go back to Wi-Fi', null, { 'data-danger': true }), () => ({
+    title: 'Go back to plain Wi-Fi?',
+    lost: [
+      ...removed(phones()),
+      'What the phones and this computer send can be read again by anyone on this network.',
+      'Keys that type, reading conversations and notifications stop working.',
+    ],
+    kept: ['Your deck, macros and settings stay as they are.'],
+    after: tag === undefined ? null : [
+      'Afterwards, remove the certificate ', tag ? [el('code', {}, tag), ' '] : null,
+      'from each phone. It is of no use any more, and Android keeps warning about it.',
+    ],
+    stay: 'Stay private',
+    go: 'Go back to Wi-Fi',
+    onGo: act,
+  }));
+}
+
+// Switching over closes the Wi-Fi port, which removes every paired phone too.
+export const switchOver = (node, act, phones) => questioned(node, () => ({
+  title: 'Switch over now?',
+  lost: removed(phones()),
+  stay: 'Not yet',
+  go: 'Switch now',
+  onGo: act,
+}));
 
 // Four lines of eight pairs.
 function inLines(fingerprint) {
@@ -71,7 +138,7 @@ function inLines(fingerprint) {
 let differed = null; // {tag}
 
 export function createOwn({
-  api, product, onRender, onError, onTailscale, onSwitching, onSwitched, onConnect,
+  api, product, phones, onRender, onError, onTailscale, onSwitching, onSwitched, onConnect,
 }) {
   let alive = true;
   let view = null; // the last OwnView; null until the program was asked
@@ -88,9 +155,11 @@ export function createOwn({
   const text = el('div', { role: 'status' });
   const steps = el('div', {});
   const actions = el('div', { class: 'row' });
+  const questions = el('div', { class: 'ask-place' });
   const reminder = el('div', {});
   const failure = el('p', { class: 'error', role: 'alert' });
-  const node = el('div', { class: 'own fill', hidden: true }, text, steps, actions, reminder, failure);
+  const node = el('div', { class: 'own fill', hidden: true },
+    text, steps, actions, questions, reminder, failure);
 
   // What is shown in place of the Wi-Fi view, or null.
   function screen() {
@@ -153,8 +222,13 @@ export function createOwn({
     onRender();
   }
 
-  function disable() {
-    for (const each of node.querySelectorAll('button')) each.disabled = true;
+  // Switches the buttons off and gives those it did. A question keeps its way
+  // out while what it sent is under way.
+  function disable(sparing = false) {
+    const held = [...node.querySelectorAll('button:enabled')]
+      .filter((each) => !(sparing && each.closest('.e-ask')));
+    for (const each of held) each.disabled = true;
+    return held;
   }
 
   // Asks for the state, on a click.
@@ -176,23 +250,33 @@ export function createOwn({
   }
 
   // Sends one action. then runs if it was answered, also after the page is left.
-  // connect says that a pairing code is wanted if the mode is then on.
-  async function act(what, then, connect = false) {
+  // connect says that a pairing code is wanted if the mode is then on. question
+  // says that a question sent it: a failure is thrown, for the question to say.
+  async function act(what, then, connect = false, question = false) {
     const switches = what === 'switch' || what === 'off';
-    disable();
+    const held = disable(question);
     stop();
     asked++;
     message = '';
     onError('');
     if (switches) onSwitching();
     let next = null;
+    let why = null;
     try {
       next = await api.post('/admin/own', { do: what });
     } catch (err) {
-      if (alive) onError(err.message);
+      why = err;
     }
     if (next) then?.();
     if (!alive) return;
+    // Nothing is drawn anew, so that the question stays.
+    if (why && question && node.querySelector('.e-ask')) {
+      for (const each of held) each.disabled = false;
+      schedule();
+      if (switches) onSwitched();
+      throw why;
+    }
+    if (why) onError(why.message);
     if (next) {
       take(next);
       message = next.message ?? '';
@@ -204,7 +288,10 @@ export function createOwn({
     if (connect && next?.state === 'on' && !next.message) onConnect();
   }
 
-  const off = () => act('off', () => { differed = null; });
+  const back = () => goBack(
+    () => act('off', () => { differed = null; }, false, true),
+    { phones, tag: view.tag },
+  );
 
   function differ() {
     const { state, tag } = view;
@@ -257,6 +344,7 @@ export function createOwn({
 
   function onView() {
     const ends = day.format(view.ends);
+    const [leave, place] = back();
     return [[
       el('p', {}, ON),
       view.address ? el('p', { class: 'address' }, view.address) : null,
@@ -268,11 +356,12 @@ export function createOwn({
         : null,
     ], [
       button('Install on another phone', () => act('open', () => { adding = true; })),
-      goBack(off),
-    ]];
+      leave,
+    ], place];
   }
 
-  // The texts and buttons of every view but the open setup.
+  // The texts and buttons of every view but the open setup, and the place of a
+  // question where a button has one.
   function parts(name) {
     switch (name) {
       case 'choice':
@@ -304,10 +393,12 @@ export function createOwn({
       case 'on':
         return onView();
       case 'moved':
-        return [[el('p', {}, UNUSABLE.moved)], [button('Check again', () => look()), goBack(off)]];
       case 'ended':
-      case 'broken':
-        return [[el('p', {}, UNUSABLE[name])], [goBack(off)]];
+      case 'broken': {
+        const [leave, place] = back();
+        const again = name === 'moved' ? [button('Check again', () => look())] : [];
+        return [[el('p', {}, UNUSABLE[name])], [...again, leave], place];
+      }
       default:
         return [[], []];
     }
@@ -357,9 +448,10 @@ export function createOwn({
       el('li', {}, compare, fingerprint),
       el('li', {}, status));
     const added = () => { adding = false; };
-    const confirm = state === 'on'
-      ? button('Numbers match, show code', () => act('done', added, true))
-      : button('Numbers match, switch now', () => act('switch', () => { differed = null; }, true));
+    const [confirm, place] = state === 'on'
+      ? [button('Numbers match, show code', () => act('done', added, true))]
+      : switchOver(button('Numbers match, switch now'),
+        () => act('switch', () => { differed = null; }, true, true), phones);
     const buttons = [confirm, button('Numbers differ', differ),
       state === 'on'
         ? button('Cancel', () => act('done', added))
@@ -394,7 +486,9 @@ export function createOwn({
       countdown();
     }
 
-    return { state, list, buttons, update, countdown };
+    return {
+      state, list, buttons, place, update, countdown,
+    };
   }
 
   // The reminder to remove the certificate. After "Numbers differ" it says why.
@@ -424,14 +518,16 @@ export function createOwn({
         clear(text);
         clear(steps).append(setup.list);
         clear(actions).append(...setup.buttons);
+        clear(questions).append(...(setup.place ? [setup.place] : []));
       }
       setup.update();
     } else {
       setup = null;
-      const [texts, buttons] = parts(name);
+      const [texts, buttons, place] = parts(name);
       clear(text).append(...texts.filter(Boolean));
       clear(steps);
       clear(actions).append(...buttons);
+      clear(questions).append(...(place ? [place] : []));
     }
     // The reminder is for the Wi-Fi view. A warning also stays while the mode is on.
     const reminds = name === null ? wifi : !GUIDED.includes(name);
