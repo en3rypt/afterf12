@@ -50,6 +50,10 @@
    lower in a low window, down to 62 px. */
 .layout .canvas { gap: var(--s2); overflow: auto; padding: var(--s3); justify-content: safe center; }
 .layout .canvas > * { flex: none; }
+/* In a low window the line under the grid fits only with less room between. */
+@media (max-height: 647.98px) {
+  .layout .canvas { gap: 4px; padding-block: 4px; }
+}
 .layout .device { display: flex; flex: 1 1 0; min-height: 444px; max-height: 624px; }
 .layout .device .screen { display: flex; width: auto; height: auto; padding: 12px; }
 .layout .l-board { container-type: size; width: 370px; }
@@ -180,10 +184,6 @@
   justify-content: center;
   gap: var(--s3);
 }
-
-/* The keyboard scrolls a control to the edge of its box, and its line needs room
-   there. */
-.layout :is(.l-side, .l-off) :is(button, input, select, textarea, pre) { scroll-margin-block: var(--s1); }
 
 /* The panel of what is chosen: the four sizes, each with a picture of it */
 .layout .sizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: var(--s2); }

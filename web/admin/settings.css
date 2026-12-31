@@ -1,8 +1,5 @@
 /* The Settings view: cards in two columns, one below 1,200 px. */
 
-/* A control that the page scrolls to keeps the line around it in sight. */
-.settings { scroll-padding-block: var(--s4); }
-
 .set-columns {
   display: grid;
   gap: var(--s4);

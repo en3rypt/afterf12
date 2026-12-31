@@ -1,10 +1,6 @@
 /* The Claude and Codex pages. */
 
-/* A long line of text is hard to follow, and a path may have no place to break. */
-:is(.claude, .codex) :is(p, .note) {
-  max-width: 800px;
-}
-
+/* A path may have no place to break. */
 :is(.claude, .codex) {
   overflow-wrap: anywhere;
 }

@@ -40,7 +40,7 @@
   text-align: left; text-overflow: ellipsis; white-space: nowrap;
 }
 .m-menu button:hover { background: var(--e-raise-2); }
-.m-menu button:active { background: var(--e-press); }
+.m-menu button:active { background: var(--e-tint); }
 .m-menu button:focus-visible { outline-offset: -2px; }
 
 @media (min-width: 1370px) {
@@ -55,6 +55,8 @@
 
 /* The macro */
 .m-editor > .bar > h2 { font: var(--e-t-l); }
+/* Why it was not deleted: under the bar, in sight however far the page is scrolled. */
+.m-refusal { flex: none; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--e-line); }
 /* A macro that is switched off has no "Test": no line stands before nothing. */
 .m-test > .sep:has(+ .m-start[hidden] + .m-stop[hidden]) { display: none; }
 .m-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--s5); }

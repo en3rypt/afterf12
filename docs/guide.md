@@ -42,7 +42,7 @@ Installation is optional. You can keep using the deck in a browser tab.
 
 ## Make a deck
 
-Choose **Open editor → Layout** on the Mac. Drag an app, action, or widget onto a 24-slot page. The grid rotates from 4 × 6 in portrait to 6 × 4 in landscape. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically.
+Choose **Open editor → Layout** on the Mac. Drag an app, action, or widget onto a 24-slot page. The grid rotates from 4 × 6 in portrait to 6 × 4 in landscape. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
 
 ![The Mac editor beside a paired deck and an agent request, using demo data.](images/hero.png)
 

@@ -7,11 +7,6 @@
   gap: var(--s4);
 }
 
-/* A control that the keyboard scrolls to keeps room for its focus line. */
-.phones :is(button, input, select) {
-  scroll-margin: var(--s2);
-}
-
 /* The parts of a card stand in a column. */
 .phones .card > .body {
   display: flex;

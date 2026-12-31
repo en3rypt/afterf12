@@ -66,8 +66,6 @@
   height: 100%;
   opacity: 0;
   cursor: pointer;
-  /* When the panel scrolls to it, the line around its box comes with it. */
-  scroll-margin: var(--s2);
 }
 
 /* The chosen one, in the editor's colour for "chosen". */

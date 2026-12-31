@@ -99,11 +99,13 @@ export function mount(root, { api, config, save, whenSaved }) {
   const addresses = el('ul', {});
   const version = el('p', {});
   const error = el('p', { class: 'error', role: 'alert' });
+  const talkError = el('p', { class: 'error', role: 'alert' });
+  const menuError = el('p', { class: 'error', role: 'alert' });
   login.input.disabled = true; // until its state is known
   const answer = el('button', { type: 'button', class: 'btn', onClick: release }, 'Answer at the computer');
   const quit = el('button', { type: 'button', class: 'btn', 'data-danger': true, onClick: quitApp }, `Quit ${name}`);
 
-  // The error stands above both columns, whichever card it comes from.
+  // This line is for the first card. Every other card has its own.
   const box = el('div', { class: 'page settings' },
     error,
     el('div', { class: 'set-columns' },
@@ -115,13 +117,14 @@ export function mount(root, { api, config, save, whenSaved }) {
           el('h3', {}, 'Addresses'),
           addresses),
         card('Git', {}, gitShow.row, gitHub.row, gitState),
-        card('Conversations', {}, talk.row, readers)),
+        card('Conversations', {}, talk.row, readers, talkError)),
       el('div', { class: 'column' },
         card('Keyboard', {}, typing.row, inputState, askRow, addIt, again, inputError),
         card('Menu bar', {},
           el('p', {}, `If you can't see the icon in the menu bar, there is no room for it. Open ${name} again `
             + 'to get back here, or hold Command and drag the icon to the right to keep it visible.'),
-          el('div', { class: 'row' }, answer, quit)),
+          el('div', { class: 'row' }, answer, quit),
+          menuError),
         card('Version', {}, version))));
   root.append(box);
 
@@ -152,13 +155,14 @@ export function mount(root, { api, config, save, whenSaved }) {
   }
 
   async function loadPhones() {
+    talkError.textContent = '';
     try {
       const list = await api.get('/admin/devices');
       if (!alive) return;
       phones = list;
       showReaders();
     } catch (err) {
-      if (alive) error.textContent = err.message;
+      if (alive) talkError.textContent = err.message;
     }
   }
 
@@ -268,7 +272,7 @@ export function mount(root, { api, config, save, whenSaved }) {
   }
 
   async function release() {
-    error.textContent = '';
+    menuError.textContent = '';
     try {
       await api.post('/admin/release');
       if (!alive) return;
@@ -276,7 +280,7 @@ export function mount(root, { api, config, save, whenSaved }) {
       answer.textContent = 'Sent to the computer';
       sentTimer = setTimeout(() => { answer.textContent = 'Answer at the computer'; }, SENT_FOR);
     } catch (err) {
-      if (alive) error.textContent = err.message;
+      if (alive) menuError.textContent = err.message;
     }
   }
 
@@ -287,7 +291,7 @@ export function mount(root, { api, config, save, whenSaved }) {
       return;
     }
     quit.disabled = true;
-    error.textContent = '';
+    menuError.textContent = '';
     try {
       await api.post('/admin/quit');
       // Nothing works any more, so this replaces the page even if it has changed.
@@ -296,7 +300,7 @@ export function mount(root, { api, config, save, whenSaved }) {
     } catch (err) {
       if (!alive) return;
       quit.disabled = false;
-      error.textContent = err.message;
+      menuError.textContent = err.message;
     }
   }
 

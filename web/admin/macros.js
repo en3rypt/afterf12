@@ -183,7 +183,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const bar = el('div', { class: 'bar' });
   const flow = el('div', { class: 'm-flow' });
   const flowScroll = el('div', { class: 'm-scroll' }, flow);
-  const editor = el('section', { class: 'm-editor' }, bar, flowScroll);
+  const refusedLine = el('p', { class: 'error m-refusal', role: 'alert' });
+  const editor = el('section', { class: 'm-editor' }, bar, refusedLine, flowScroll);
   const box = el('div', { class: 'work macros' }, side, editor);
   const undo = iconButton('undo', 'Undo', () => travel(past, future), { 'data-focus': 'undo' });
   const redo = iconButton('redo', 'Redo', () => travel(future, past), { 'data-focus': 'redo' });
@@ -1027,7 +1028,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         (value) => { macro.icon = { type: 'app', value }; });
     }
     if (own.type === 'symbol') {
-      const grid = el('div', { class: 'm-symbols' }, Object.keys(SYMBOLS).map((name) => el('button', {
+      const grid = el('div', { class: 'm-symbols', role: 'group', 'aria-label': 'Symbol' }, Object.keys(SYMBOLS).map((name) => el('button', {
         type: 'button',
         'aria-label': name,
         'aria-pressed': String(own.value === name),
@@ -1054,6 +1055,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function renderEditor() {
     const macro = current();
+    const why = macro && refused?.id === uid(macro) ? refused.message : '';
+    if (refusedLine.textContent !== why) refusedLine.textContent = why;
     if (!macro) {
       bar.replaceChildren(el('div', { class: 'end m-test' }, undo, redo));
       flow.replaceChildren(el('div', { class: 'e-empty' }, el('b', {}, 'No macros yet'),
@@ -1088,7 +1091,6 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         button('stop', 'Stop', () => stopTest(macro.id), { class: 'btn m-stop', hidden: true })));
     flow.replaceChildren(...[
       switchedOff(macro),
-      refusal(macro),
       errorFor(macro, '*'),
       el('div', { class: 'card' }, el('div', { class: 'body' },
         el('div', { class: 'm-head-fields' }, name, project, picture), iconValue(macro))),

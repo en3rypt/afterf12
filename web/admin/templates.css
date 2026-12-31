@@ -10,12 +10,6 @@
 .tpl ul { overflow-wrap: anywhere; }
 .tpl-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tpl .row { flex-wrap: wrap; }
-/* The keyboard scrolls a control to the edge of the panel, and its line needs
-   room there. */
-.tpl :is(.btn, input, select, textarea, pre),
-.off-item > .btn,
-.list:has(> .off-item) + .btn { scroll-margin-block: var(--s1); }
-
 /* A file that is shown scrolls in its own box. A marked line has a "!" beside its
    colour. */
 .tpl-file { counter-reset: line; }

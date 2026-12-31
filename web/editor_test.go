@@ -10,6 +10,72 @@ import (
 
 const editorTheme = "admin/theme.css"
 
+// comingUp are the scripts, pictures and colours whose first user is still to
+// come. Each is taken out by the task that uses it.
+var comingUp = map[string]string{}
+
+// editorIcons are the names of the pictures that icons.js draws.
+func editorIcons(t *testing.T) map[string]bool {
+	t.Helper()
+	_, rest, found := strings.Cut(readFile(t, "admin/icons.js"), "const ICONS = {")
+	block, _, closed := strings.Cut(rest, "\n};")
+	if !found || !closed {
+		t.Fatal("ICONS object not found")
+	}
+	icons := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^\s*'?([a-z-]+)'?:\s*\[`).FindAllStringSubmatch(block, -1) {
+		icons[m[1]] = true
+	}
+	if len(icons) == 0 {
+		t.Fatal("ICONS has no names")
+	}
+	return icons
+}
+
+// shownIcons are the names that the editor asks a picture by: as the first
+// argument of a part that draws one, in the table of pages, and in the table of
+// the pictures of steps.
+func shownIcons(t *testing.T) map[string]bool {
+	t.Helper()
+	shown := map[string]bool{}
+	first := regexp.MustCompile(`\b(?:icon|iconButton|tile|empty)\(\s*([^,)]*)`)
+	quoted := regexp.MustCompile(`'([a-z-]+)'`)
+	for _, name := range files(t, "admin") {
+		if path.Ext(name) != ".js" || name == "admin/icons.js" {
+			continue
+		}
+		for _, call := range first.FindAllStringSubmatch(readFile(t, name), -1) {
+			for _, m := range quoted.FindAllStringSubmatch(call[1], -1) {
+				shown[m[1]] = true
+			}
+		}
+	}
+	for _, m := range regexp.MustCompile(`(?m)^\s*\['[a-z]+', '[^']*', '([a-z-]+)'`).FindAllStringSubmatch(readFile(t, "admin/admin.js"), -1) {
+		shown[m[1]] = true
+	}
+	_, rest, found := strings.Cut(readFile(t, "admin/macros.js"), "const PICTURES = {")
+	block, _, closed := strings.Cut(rest, "\n};")
+	if !found || !closed {
+		t.Fatal("PICTURES not found")
+	}
+	for _, m := range regexp.MustCompile(`:\s*'([a-z-]+)'`).FindAllStringSubmatch(block, -1) {
+		shown[m[1]] = true
+	}
+	return shown
+}
+
+// inUse fails for a name that nothing uses, unless it is in comingUp, and for
+// one in comingUp that is used by now.
+func inUse(t *testing.T, what, name string, used bool) {
+	t.Helper()
+	switch _, coming := comingUp[name]; {
+	case !used && !coming:
+		t.Errorf("nothing uses the %s %s", what, name)
+	case used && coming:
+		t.Errorf("comingUp has the %s %s, which is used", what, name)
+	}
+}
+
 // editorSheets are the stylesheets of the editor that may use its colours but
 // name none.
 func editorSheets(t *testing.T) []string {
@@ -57,7 +123,8 @@ func themeBlocks(t *testing.T) (dark, light map[string]string, first, changed []
 
 // The editor's colours are only in theme.css, with the same names in both
 // versions, and never orange. No other stylesheet of the editor names a colour,
-// or a colour of the deck but for a key that it draws.
+// or a colour of the deck but for a key that it draws. Every colour and every
+// picture is used.
 func TestRule114(t *testing.T) {
 	dark, light, first, changed := themeBlocks(t)
 	defined := map[string]bool{}
@@ -91,6 +158,19 @@ func TestRule114(t *testing.T) {
 		}
 	}
 	used := regexp.MustCompile(`var\(\s*(--e-[\w-]*)`)
+	// The colours and the measures of the editor: theme.css does not count as a
+	// user of its own.
+	named := map[string]bool{}
+	for _, name := range first {
+		named[name] = false
+	}
+	for _, rule := range cssFile(t, "admin/editor.css") {
+		if rule.selector == ":root" {
+			for _, decl := range rule.decls {
+				named[decl[0]] = false
+			}
+		}
+	}
 	for _, name := range sheets {
 		src := cssComments.ReplaceAllString(readFile(t, name), "")
 		if found := colours.FindString(src); found != "" {
@@ -100,6 +180,9 @@ func TestRule114(t *testing.T) {
 			t.Errorf("%s has %q", name, found)
 		}
 		for _, m := range used.FindAllStringSubmatch(src, -1) {
+			if _, ours := named[m[1]]; ours {
+				named[m[1]] = true
+			}
 			if !defined[m[1]] {
 				t.Errorf("%s uses %s, which is not defined", name, m[1])
 			}
@@ -114,6 +197,16 @@ func TestRule114(t *testing.T) {
 				}
 			}
 		}
+	}
+
+	for name, is := range named {
+		if strings.HasPrefix(name, "--e-") {
+			inUse(t, "colour or measure", name, is)
+		}
+	}
+	shown := shownIcons(t)
+	for name := range editorIcons(t) {
+		inUse(t, "picture", name, shown[name])
 	}
 }
 
@@ -291,9 +384,12 @@ func TestRule116(t *testing.T) {
 		}
 	}
 	for _, name := range scripts {
-		// parts.js holds what the views take as each gets its new form; until
-		// the first one does, nothing imports it.
-		if name != "admin/admin.js" && name != "admin/parts.js" && !imported[name] {
+		if name == "admin/admin.js" {
+			continue
+		}
+		if _, coming := comingUp[name]; coming && imported[name] {
+			t.Errorf("comingUp has the script %s, which is imported", name)
+		} else if !coming && !imported[name] {
 			t.Errorf("no script imports %s", name)
 		}
 	}
@@ -347,18 +443,7 @@ func TestRule119(t *testing.T) {
 // A button with only a picture has a name, and every picture that is asked for
 // exists.
 func TestRule117(t *testing.T) {
-	_, rest, found := strings.Cut(readFile(t, "admin/icons.js"), "const ICONS = {")
-	block, _, closed := strings.Cut(rest, "\n};")
-	if !found || !closed {
-		t.Fatal("ICONS object not found")
-	}
-	icons := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?m)^\s*'?([a-z-]+)'?:\s*\[`).FindAllStringSubmatch(block, -1) {
-		icons[m[1]] = true
-	}
-	if len(icons) == 0 {
-		t.Fatal("ICONS has no names")
-	}
+	icons := editorIcons(t)
 	unnamed := regexp.MustCompile("\\biconButton\\(\\s*(?:'[^']*'|\"[^\"]*\"|`[^`]*`)\\s*,\\s*(?:''|\"\"|``)")
 	asked := regexp.MustCompile("\\b(?:icon|iconButton)\\(\\s*(?:'([^']*)'|\"([^\"]*)\"|`([^`]*)`)")
 	for _, name := range files(t, "admin") {

@@ -226,7 +226,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
   // The panel at the right: what is chosen, or else the page.
   const kind = el('span', { class: 'tag' });
   const heading = el('h2');
-  const close = iconButton('close', 'Close', () => select(null));
+  // As Escape does: the focus goes to the key that was open, else to the page's tab.
+  const close = iconButton('close', 'Close', () => {
+    const key = selectedKey();
+    select(null);
+    (cells[key?.slot] ?? tabs.querySelector('[aria-current]'))?.focus();
+  });
   const inner = el('div', { class: 'scroll', 'data-scroll': true });
   const foot = el('div', { class: 'foot' });
   const panel = el('aside', { class: 'panel l-side' },

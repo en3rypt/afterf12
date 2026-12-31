@@ -593,10 +593,10 @@ phone    M7 2h10v20H7z M11 18h2
 adjust   M4 7h10 M18 7h2 M16 4v6 M4 17h2 M10 17h10 M8 14v6
 ```
 
-### 4.10 Desktop editor (same tokens, minimum width 960)
+### 4.10 Desktop editor (see 98, minimum width 960)
 
-- **Left rail, 200 px:** Layout, Macros, Phones, Claude, Settings. Text only; the current item has a 3 px lamp on its left edge.
-- **Layout:** centre is the phone page at real proportions (4×6), pages as tabs above, profiles in a dropdown. Right panel, 320 px: the selected key's fields, or the library when nothing is selected (Apps with search, Actions, Macros, Starters).
+- **Left rail:** Layout, Macros, Phones, Claude, Settings. See 98.
+- **Layout:** centre is the phone page at real proportions (4×6), pages as tabs above, profiles in a dropdown. Right panel, 320 px: the selected key's fields, or the library when nothing is selected (Apps with search, Actions, Macros, Starters). Under 1,370 px; from there on both, see 98.
 - **Drag:** library to slot places; key to key **swaps**; key out of the grid removes. Drop target shows a 2 px `--text` outline. Keyboard: arrows move selection, Alt+arrows move the key, Delete removes.
 - **Saving:** automatic, 400 ms after the last change; "Saved" in the header. Undo with Cmd+Z, 50 steps in memory. Conflict: "Changed in another window. Reload."
 - **Macros:** list on the left; steps as numbered rows, one line each, expanding on click to their fields; drag to reorder; "Add step" menu; "Test" shows progress on each row's left lamp and the output below.
@@ -635,7 +635,7 @@ adjust   M4 7h10 M18 7h2 M16 4v6 M4 17h2 M10 17h10 M8 14v6
 - *Owns:* `go.mod`, `Makefile`, `.gitignore`, `internal/brand`, `internal/model`, `internal/platform/platform.go`, `internal/platform/windows.go`, `internal/platform/fake`, `web/embed.go`, `web/shared` (`tokens.css`, `symbols.js`, `sha256.js`, `sign.js`, `dom.js`), `cmd/mockdeck`, placeholder `index.html` files.
 - *Contracts:* 3.1–3.7, 4.1, 4.9. Fixtures in `model/testdata`: one JSON file per event and per approval kind.
 - *mockdeck:* serves `web/` from disk on `127.0.0.1:47900` (phone at `/`, editor at `/admin/`), accepts any signature, replays fixtures, answers actions after 300 ms; keys `1`–`5` in its terminal inject an approval, question, disconnect, macro run and failure.
-- *Make targets:* `build`, `test`, `check` (vet, test, Windows build, banned-pattern grep, size check), `app`, `mock`.
+- *Make targets:* `build`, `test`, `check` (vet, test, Windows build, banned-pattern grep, size check), `app`, `mock`. Since 98, `lint-web` names the two files that may hold colours and `size-web` counts `web/admin`.
 - *Accept:* `make check` passes; the vectors in 3.4 pass in Go, and in JS at `/admin/vectors.html` under mockdeck.
 
 **Integration gate 1:** coordinator reviews F1 and commits. Contracts are frozen.
@@ -7132,7 +7132,7 @@ New entry "Look" after "Layout" (`web/admin/look.js`, `web/admin/look.css`). It 
 
 - **Left:** the preview, a box of 360 px with 12 real keys (4 across, 92 px high, gap and padding as on the phone). Class `deck wall`, with the chosen `data-style` and `data-theme`; its text colour is `var(--text)`.
 - **Right:** two groups of four choices, "Style" and "Theme". Each choice is a radio button drawn as one real key in a small box of 112×104 px, with its name and a dim line below. Style choices show the present theme; theme choices show the present style.
-- **Chosen:** a 2 px outline in `var(--text)`, 2 px outside the box. Keyboard focus shows the usual outline on the same box.
+- **Chosen:** a line in the editor's own colour, see 98. Keyboard focus shows the usual outline on the same box.
 - A click saves like every other setting, and all phones change at once.
 
 | Style | Line | Theme | Line |
@@ -7171,7 +7171,7 @@ Rules 1–50 are unchanged. The test of rule 37 now expects `admin`, `extra`, `p
 |---|---|---|
 | **51** | The first load consists of `web/phone` and `web/shared` only. Nothing there names a file in `web/extra` outside a dynamic `import()` or the look's link | `TestRule51` |
 | **52** | In every theme and style, all text reaches 4.5:1 against the worst point behind it | `TestRule52`: calculates it from `tokens.css` and `look.css`, with the pairs below |
-| **53** | Gradients, shadows and blur are only in `look.css`, and colour values only there and in `tokens.css`. `look.css` has no `url(`, `@import` or address | `TestRule53`; `make lint-web` as well |
+| **53** | Gradients, shadows and blur are only in `look.css`, and colour values only there and in `tokens.css`. `look.css` has no `url(`, `@import` or address. For `web/admin` see rule 114 | `TestRule53`; `make lint-web` as well |
 | **54** | A look can't hide or fake anything. `look.css` uses only custom properties and these: `color-scheme`, `background`, `background-image`, `box-shadow`, `border-top`, `border-radius`, `backdrop-filter` with its prefix, `font-weight`, `transform`. It never names a class of the approval screen (`.ap…`, `.opt`, `.ln`) | `TestRule54` |
 | **55** | Only the fixed words are accepted as a look. The phone treats anything else as the default look | `TestRule55`, `internal/store`; the phone's part in Chrome |
 
@@ -17247,3 +17247,110 @@ Rules that were allowed earlier with `*` hold only for their session. Whoever wa
 - **Misses:** the binary is 10,116,322 bytes, 144 over the line of 97.9 and under the limit of 10,485,760.
 - **The coder's notes, accepted as they are:** the rule 48 recording holds no network request, so nothing in it changed; the list of rules for rule 109 is the coder's own, from 97.2 and the old list of commands; rule 112 asks for the answer at exactly 10 s and the close half a second later, as Go's server does it; one suggestion that holds the same rule twice shows its label twice.
 - **Still open:** the hand check of 97.10, and the two stores named in 97.7 as left for later.
+
+## 98. The editor's new look
+
+The editor was designed anew in 125 pictures (`docs/design-handoff/looks/editor/`). This section brings the look into the product and changes nothing that the editor does. **No Go code changes, and the phone's files stay as they are, byte for byte.** What the pictures show beyond today's product waits for decisions of its own.
+
+### 98.1 Decisions in short
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **The editor never wears the deck's look.** Its colours have names of their own, `--e-…`, all in `web/admin/theme.css` | A deck that is hard to read can't make the editor hard to read. The keys that the editor draws keep the colours of `tokens.css` and `look.css` |
+| 2 | **Dark or light, as the computer is set.** No switch | One setting less |
+| 3 | A rail with a picture and a word for each of today's seven pages. **Names and addresses stay** | The names of the design are not decided |
+| 4 | **From 1,370 px the library stays in sight** at the left of the grid. Below that, one panel shows the library or what is chosen, as before | The library used to go away with every click on a key |
+| 5 | Under 960 px the one sentence stays | The narrow form needs parts that the editor doesn't have |
+| 6 | Lines are drawn with shadows, so rule 53 no longer holds for `web/admin`. Rule 114 takes its place there | The phone's limits on effects are for the phone |
+| 7 | One line shows where the keyboard is, and nothing else looks like it | |
+| 8 | Texts stay word for word. The new ones are in 98.4 | |
+
+### 98.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 4.10, "same tokens", the rail of 200 px, "text only" | "See 98" |
+| 4.10, "Right panel: the selected key's fields, or the library" | "Under 1,370 px. From there on both, see 98" |
+| 46.5, the outline of the chosen look | "A line in the editor's own colour, see 98" |
+| Rule 53 | "… For `web/admin` see rule 114" |
+| Make targets | `lint-web` names the two files that may hold colours; `size-web` counts `web/admin` |
+
+### 98.3 The files
+
+| File | Holds |
+|---|---|
+| `theme.css` | Every colour, for both versions. Three groups: what changes with the version, what is the same in both, the light values |
+| `editor.css` | Type, distances, the shell and the parts of every page |
+| `layout.css`, `templates.css`, `macros.css`, `look.css`, `phones.css`, `agents.css`, `settings.css` | What only that page has |
+| `icons.js` | The pictures of the editor, as strokes in a 24 × 24 box. The symbols of keys stay in `shared/symbols.js` |
+| `parts.js` | A button with only a picture, a card, a section, a note, a switch, a setting |
+
+- `data-theme` is never set on the page itself: `look.css` would answer to it.
+- A value that is worked out may be set with `style.setProperty`. A fixed one is a class. No `style` attribute, as before.
+- A switch is a checkbox with `role="switch"`.
+
+### 98.4 New texts
+
+| Where | Text |
+|---|---|
+| Layout | "Add a key"; "Drag onto the deck, or press Enter to add it to the first free place."; "What it does"; "How it is pressed"; "Where it sits"; "page"; "profile"; "starter"; "Undo"; "Redo"; "Close" |
+| Macros | "No macros yet", "A macro runs several steps from one key."; "off"; "Passed", "Failed", "Running" |
+| Look | "Style and theme" |
+| Phones | "Add a phone"; "Paired phones" |
+| Claude, Settings | "Claude Code"; "This computer" |
+| Top line | "run on this computer, with all your rights"; "who may control this computer"; "how AfterF12 behaves on this computer" |
+
+### 98.5 Behaviour that is new, and all of it
+
+| | |
+|---|---|
+| The library beside the chosen key | Decision 4. With nothing chosen, the right panel shows the page. Escape, Delete, the arrows and dropping work as before |
+| Undo and Redo as buttons | They do what ⌘Z and ⇧⌘Z do |
+| A close button on the right panel | It does what Escape does |
+| Enter on an empty place | Goes to the search field of the library, as before; it is now in the other panel |
+| Errors of Settings | In the card whose control caused them; for the first card at the top of the page |
+| The refusal to delete a macro | Under the bar, so it is seen wherever the page is scrolled |
+
+### 98.6 Rules
+
+| Rule | Statement | Test (package `web`) |
+|---|---|---|
+| **114** | The editor's colours are only in `theme.css`, with the same names in both versions, and never orange. No other stylesheet of the editor names a colour, or a colour of the deck but for a key that it draws. No blur. Every colour and every picture is used | `TestRule114`, `TestRule53`; `make lint-web` |
+| **115** | In both versions all text reaches 4.5:1 on every surface it stands on. Red that doesn't is used for marks only, at 3:1 | `TestRule115`: calculated from `theme.css` |
+| **116** | The editor has exactly its seven pages, Layout first, under the addresses that the menu uses. It loads only files of its own and of `web/shared` | `TestRule116` |
+| **117** | A button with only a picture has a name | `TestRule117` |
+| **118** | Where the keyboard is, one line shows it. Nothing takes the line away and nothing else looks like it | `TestRule118` |
+| **119** | The editor asks the program for nothing that it didn't ask for before | `TestRule119`: the list of addresses, and that only `api.js` sends |
+
+A browser checks what a text search can't: the same clicks in the old and the new editor give the same requests and the same saved configuration.
+
+### 98.7 Sizes
+
+| | Before | Measured | Line |
+|---|---|---|---|
+| `web/admin`, packed | 89,558 | 103,760 after T8, 103,781 after T9 | 114,688 (`MAX_ADMIN`, new) |
+| Binary | 10,116,322 | 10,132,946 | 10,149,090 |
+| First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
+
+### 98.8 Left out, and why
+
+The table "Where the design goes beyond today's product" in the design's README. None of its rows is built here. Also: Overview, Shared and Agents as pages, and the narrow form.
+
+### 98.9 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open the editor from the menu bar icon | The new rail at the left. Dark if your Mac is dark, light if it is light. Your keys as before |
+| 2 | System Settings, Appearance: change between Dark and Light with the editor open | The editor follows at once. The keys in the grid keep their colours |
+| 3 | Make the window full size on Layout, click a key | The things to add stay at the left, the key's settings open at the right |
+| 4 | Drag an app onto an empty place, drag it to another page's tab, drag it off the phone, then click Undo three times | Each step as before. "Release to remove" shows under the phone. Your page is as it was |
+| 5 | Choose a key and press the arrows, ⌥ with an arrow, then Escape | The line moves, the key moves, nothing is chosen. **Note it if you lose sight of where you are** |
+| 6 | Make the window about 1,200 px wide, then under 960 px | One panel at the right, as you know it. Then the sentence "Make this window wider to edit." |
+| 7 | Macros: open a step, run "Test" on a harmless macro | A word at each step: Running, then Passed or Failed |
+| 8 | Look: choose another theme with the phone in view, then the old one again | The preview and the phone change, the editor doesn't |
+| 9 | Phones: "Show code", scan it with a phone, in the light and in the dark version | The phone connects both times. **This is the row that matters most** |
+| 10 | Phones: "Change…" on that phone, one tick, "Save" | The line under its name changes |
+| 11 | Claude and Codex: only look. Don't turn anything on or off | The same sentences as before, in cards |
+| 12 | Settings: switch "Keep the phone awake" off and on | "Saved" at the top each time |
+| 13 | Press only Tab for a while on any page | One clear line always shows where you are |
+| 14 | Quit this build and start your usual copy | Your deck as you left it |
