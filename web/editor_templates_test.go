@@ -10,8 +10,12 @@ import (
 // gate looks at the box that scrolls, and no text above it scrolls by itself.
 func TestGateSeesAll(t *testing.T) {
 	script := readFile(t, "admin/templates.js")
-	if n := strings.Count(script, "closest('[data-scroll]')"); n != 2 {
-		t.Errorf("templates.js has closest('[data-scroll]') %d times, want 2", n)
+	// scrollerOf finds it, and the gate asks it twice: to look, and to scroll.
+	if n := strings.Count(script, "closest('[data-scroll]')"); n != 1 {
+		t.Errorf("templates.js has closest('[data-scroll]') %d times, want 1", n)
+	}
+	if n := strings.Count(script, "= scrollerOf(box)"); n != 2 {
+		t.Errorf("templates.js asks scrollerOf(box) %d times, want 2", n)
 	}
 	if strings.Contains(script, "closest('.panel')") {
 		t.Error("templates.js has closest('.panel'): the box that scrolls has data-scroll")

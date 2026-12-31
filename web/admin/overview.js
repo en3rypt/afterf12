@@ -3,7 +3,7 @@
 
 import { el } from '/s/shared/dom.js';
 import { icon } from './icons.js';
-import { empty, pill } from './parts.js';
+import { empty, lastSeen, pill } from './parts.js';
 import { openAt } from './open.js';
 import { LEVELS, levelOf, rightOf } from './rights.js';
 import { offCount, offText } from './templates.js';
@@ -19,18 +19,6 @@ const CONNECTIONS = {
   tailscale: ['Tailscale', 'Encrypted anywhere', ''],
   switching: ['Switching', 'Phones can\'t connect', 'idle'],
 };
-
-const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
-
-// As the Phones page says it.
-function lastSeen(ms) {
-  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  const [size, unit] = s >= 86400 ? [86400, 'day']
-    : s >= 3600 ? [3600, 'hour']
-      : s >= 60 ? [60, 'minute']
-        : [1, 'second'];
-  return `Last seen ${relative.format(-Math.floor(s / size), unit)}`;
-}
 
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 // A name that a person typed.

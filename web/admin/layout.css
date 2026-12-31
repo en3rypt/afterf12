@@ -12,7 +12,8 @@
 @media (min-width: 960px) and (max-width: 1369.98px) {
   .work.layout:has(> .p-side:not([hidden])) { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 320px; }
   .work.layout > .p-side { grid-area: 1 / 2; border-top: 0; border-left: 1px solid var(--e-line); }
-  .layout > .p-side > .scroll { columns: auto; }
+  .layout > .p-side > .scroll { display: block; }
+  .layout > .p-side > .scroll > * { border-left: 0; }
 }
 
 .l-pick { display: flex; position: relative; }

@@ -33,7 +33,7 @@ func TestPhonesPaper(t *testing.T) {
 // A right is given at once, from one place, and a right is not shown as given
 // before the program has said so: the controls are drawn again from what it last
 // said before and after the request.
-func TestRightsAtOnce(t *testing.T) {
+func TestRule123(t *testing.T) {
 	src := readFile(t, "admin/phones.js")
 	send := regexp.MustCompile(`api\.patch\([^;]*\bmay\b[^;]*;`)
 	if n := len(send.FindAllString(src, -1)); n != 1 {

@@ -42,7 +42,7 @@ Installation is optional. You can keep using the deck in a browser tab.
 
 ## Make a deck
 
-Choose **Open editor → Layout** on the Mac. Drag an app, action, or widget onto a 24-slot page. The grid rotates from 4 × 6 in portrait to 6 × 4 in landscape. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
+Choose **Open editor** on the Mac, then **Deck**. Drag an app, action, or widget onto a 24-slot page. The grid rotates from 4 × 6 in portrait to 6 × 4 in landscape. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
 
 ![The Mac editor beside a paired deck and an agent request, using demo data.](images/hero.png)
 
@@ -56,13 +56,13 @@ Start with app launchers, links, media controls, or a key that locks the Mac. Ad
 
 ### Change the look
 
-In **Look**, mix four key styles with four color themes. Preview the combination before you apply it.
+In **Style**, mix four key styles with four color themes. Preview the combination before you apply it.
 
 ![Previewing Matte, Soft, Glass, and Contrast styles with Graphite, Midnight, Moss, and Paper themes.](images/look.png)
 
 ### Put command output on a key
 
-In **Layout → Widgets**, drag **Script** onto the grid. For a teammate’s local time, paste this into **Command**:
+In **Deck → Widgets**, drag **Script** onto the grid. For a teammate’s local time, paste this into **Command**:
 
 ```sh
 TZ=America/Los_Angeles date '+%H:%M %Z'
@@ -76,9 +76,9 @@ Export just the pages you want as a template and reconnect them to projects on a
 
 ## Claude Code and Codex
 
-Both integrations are optional. To connect one, open **Claude** or **Codex** in the editor, choose **Show what will be added**, review the hook changes, then select **Turn on**. In Codex, use `/hooks` to review and trust the entries.
+Both integrations are optional. To connect one, open **Agents**, choose one, press its first switch, read the change, then **Turn on**. In Codex, use `/hooks` to review and trust the entries.
 
-AfterF12 adds a **Sessions** page if it detects an agent on first launch. You can also add **Sessions** and **Approvals** keys in **Layout**. Grant **Answer requests** only to phones you trust with commands and proposed changes.
+AfterF12 adds a **Sessions** page if it detects an agent on first launch. You can also add **Sessions** and **Approvals** keys in **Deck**. Grant **Answer requests** only to phones you trust with commands and proposed changes.
 
 Open a pending request to review the command or change, answer a question, or deny a request with a reason. Some approvals require a hold. To take back pending requests, choose **Answer at the computer** from the menu bar.
 
@@ -99,7 +99,7 @@ The editor listens only on the Mac’s loopback address. Pairing gives each phon
 
 Two permissions are separate even from **Full control** and require HTTPS:
 
-- **Read titles, names and conversations** unlocks pull request titles, check names, and optional conversation history. History is off by default. When it’s enabled, AfterF12 keeps the last 50 entries per session in memory until it quits.
+- **Read titles, names and conversations** unlocks pull request titles, check names, and optional conversation history. History is off by default; turn it on under **Agents** with **Keep conversations for your phones**. When it’s enabled, AfterF12 keeps the last 50 entries per session in memory until it quits.
 - **Press shortcuts and type stored text** allows only shortcuts and text configured on the Mac. Launch `AfterF12.app`, enable **Settings → Keyboard** in the editor, then choose **Ask macOS**. Media keys also need that Mac permission, but use the phone’s ordinary **Press keys** permission.
 
 AfterF12 stores settings, device keys, and certificates in `~/Library/Application Support/AfterF12` unless you specify a folder with `-data`. Keep that folder private. Back it up with AfterF12 closed before you upgrade, because older builds may reject newer settings.

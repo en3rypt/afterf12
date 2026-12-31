@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// Overview says what isn't known, claims nothing that the program doesn't keep,
-// and changes nothing.
+// Overview says what isn't known, and claims nothing that the program doesn't
+// keep.
 func TestOverviewHonest(t *testing.T) {
 	src := readFile(t, "admin/overview.js")
 	if !strings.Contains(src, "Not known") {
@@ -22,7 +22,18 @@ func TestOverviewHonest(t *testing.T) {
 			t.Errorf(`overview.js has "ago" outside "Last seen": %s`, strings.TrimSpace(line))
 		}
 	}
-	if found := regexp.MustCompile(`\bapi\.(put|post|patch|del)\b`).FindString(src); found != "" {
-		t.Errorf("overview.js calls %s", found)
+}
+
+// Overview and what it is told by only read: nothing is written, and the facts
+// are read only when a page asks, without a timer of their own.
+func TestRule122(t *testing.T) {
+	writes := regexp.MustCompile(`\bapi\.(put|post|patch|del)\b|\bsave\(`)
+	for _, name := range []string{"admin/facts.js", "admin/overview.js"} {
+		if found := writes.FindString(readFile(t, name)); found != "" {
+			t.Errorf("%s calls %s", name, found)
+		}
+	}
+	if found := regexp.MustCompile(`\bset(Timeout|Interval)\b`).FindString(readFile(t, "admin/facts.js")); found != "" {
+		t.Errorf("facts.js has %s", found)
 	}
 }

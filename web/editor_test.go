@@ -14,24 +14,8 @@ const editorTheme = "admin/theme.css"
 
 // comingUp are the scripts, pictures and colours whose first user is still to
 // come, with the task or view that brings it. An entry is taken out once it is
-// used, by a change that has this file to itself; until then it is only logged.
-var comingUp = map[string]string{
-	"admin/rights.js": "Overview and Phones",
-	"type":            "a view to come",
-	"key":             "a view to come",
-	"chev":            "a view to come",
-	"arrow":           "a view to come",
-	"more":            "a view to come",
-	"lock":            "a view to come",
-	"clock":           "a view to come",
-	"git":             "a view to come",
-	"vol":             "a view to come",
-	"mic":             "a view to come",
-	"x":               "a view to come",
-	"--e-lit-soft":    "a view to come",
-	"--e-bad-line":    "a view to come",
-	"--e-on-bad":      "a view to come",
-}
+// used; it is empty between the phases of a build.
+var comingUp = map[string]string{}
 
 // editorIcons are the names of the pictures that icons.js draws.
 func editorIcons(t *testing.T) map[string]bool {
@@ -83,7 +67,7 @@ func shownIcons(t *testing.T) map[string]bool {
 	return shown
 }
 
-// inUse fails for a name that nothing uses, unless it is in comingUp, and logs
+// inUse fails for a name that nothing uses, unless it is in comingUp, and for
 // one in comingUp that is used by now.
 func inUse(t *testing.T, what, name string, used bool) {
 	t.Helper()
@@ -91,7 +75,7 @@ func inUse(t *testing.T, what, name string, used bool) {
 	case !used && !coming:
 		t.Errorf("nothing uses the %s %s", what, name)
 	case used && coming:
-		t.Logf("comingUp has the %s %s, which is used", what, name)
+		t.Errorf("comingUp has the %s %s, which is used", what, name)
 	}
 }
 
@@ -434,7 +418,7 @@ func TestRule116(t *testing.T) {
 			continue
 		}
 		if _, coming := comingUp[name]; coming && imported[name] {
-			t.Logf("comingUp has the script %s, which is imported", name)
+			t.Errorf("comingUp has the script %s, which is imported", name)
 		} else if !coming && !imported[name] {
 			t.Errorf("no script imports %s", name)
 		}

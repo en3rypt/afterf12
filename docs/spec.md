@@ -17354,3 +17354,67 @@ The table "Where the design goes beyond today's product" in the design's README.
 | 12 | Settings: switch "Keep the phone awake" off and on | "Saved" at the top each time |
 | 13 | Press only Tab for a while on any page | One clear line always shows where you are |
 | 14 | Quit this build and start your usual copy | Your deck as you left it |
+
+## 99. The editor's new map
+
+Phase 2 of the new editor. No Go code changes. The owner took the decisions on 31 December 2026.
+
+### 99.1 Decisions in short
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **Eight pages:** Overview; Deck, Style, Macros, Shared; Phones, Agents; Settings | Ordered by what a person is doing. Layout is now Deck, Look is Style, Claude and Codex are Agents. Projects, prompts and reasons have a page |
+| 2 | **Overview is the first page.** A first run still opens Phones | It answers "does everything work" |
+| 3 | **Old addresses keep working** | The menu, the guide and bookmarks |
+| 4 | **From 720 px.** Under 1,370 px a list is a drawer and a panel is a sheet. Deck keeps its panel at the right from 960 px until the new deck is there | Half a laptop screen |
+| 5 | **A phone's rights act at once,** one request for each change | A list with "Save" could be left half done. What the program refuses goes back |
+| 6 | **A switch that changes an agent's file only opens the change.** It turns when the program says so | Rules 49, 73 and 82 |
+| 7 | What isn't known is called "Not known" | Never a fault that wasn't seen |
+
+### 99.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| Rule 116 | "… exactly its eight pages, Overview first" |
+| 41, the box of rights with "Save" | "Each switch sends the whole list. See 99" |
+| 43, 55, 65: the pages "Claude" and "Codex" | "The page Agents, see 99" |
+| 55, "Keep conversations" and 4.10, "Answer at the computer" | "Under Agents" |
+| 98.1, decision 5 | "Under 720 px" |
+| 98.7, `MAX_ADMIN` | "163,840: the whole editor is built" |
+
+### 99.3 The parts
+
+`open.js` (from one page to a thing on another), `facts.js` (what the program is asked for Overview and for a key's needs; no timer), `rights.js` (rights, levels, which right a key needs), `drawer` in `parts.js`. `layout.js` is split: `library.js`, `keypanel.js`, `pages.js`, `kinds.js`.
+
+### 99.4 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **120** | Every address the editor has had leads to a page | `TestRule120`, `web` |
+| **121** | A drawer or sheet over the page keeps the focus inside, makes the rest unreachable, and gives the focus back. Escape closes it | `TestRule121`, `web`; the behaviour in Chrome |
+| **122** | Overview and a key's needs only read. What couldn't be read is "Not known" | `TestRule122`, `web`: `facts.js` and `overview.js` write nothing, and `facts.js` holds no timer. What a key needs comes with 100 |
+| **123** | A right is shown as given only after the program has said so | `TestRule123`, `web`; a refused request in Chrome |
+| **124** | A click on a switch that stands for a change to an agent's file writes nothing | `TestRule124`, `web`: `install` is named only where "Turn on" calls it; in Chrome the click sends only the plan |
+
+### 99.5 Sizes and hand check
+
+| | After phase 1 | Measured | Line |
+|---|---|---|---|
+| `web/admin`, packed | 103,781 | 135,312 | 163,840 (`MAX_ADMIN`) |
+| Binary | 10,132,946 | 10,165,842 | 10,485,760 |
+| First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
+
+No file of `web/shared`, `web/phone`, `web/extra` or `internal` changed.
+
+**Hand check by the user.** You start and stop the program yourself. Quit your running copy first. Your settings can be opened by your old copy afterwards.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open the editor from the menu bar | Overview: is it ready, what needs a look. **Note anything it says that isn't true** |
+| 2 | Press a button in "Worth a look" | The page and the thing it names |
+| 3 | Menu bar, "Connect a phone…" | Phones, as before |
+| 4 | Make the window half as wide as the screen, on each page | Everything can still be reached. On Deck "Add a key" opens a drawer; Escape closes it |
+| 5 | Phones: choose your phone, switch one right off and on | The key on the phone turns unusable and back, within a second |
+| 6 | Shared: open a project | What uses it, and "Found." beside the folder |
+| 7 | Agents: press the first switch of Codex, or of Claude, and then "Cancel" | The change to the file at the right. **The switch has not moved** |
+| 8 | Zoom the page to 200% | One column that scrolls. Nothing is lost |

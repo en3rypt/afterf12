@@ -4,7 +4,8 @@
 import { el, clear } from '/s/shared/dom.js';
 import { button, createOwn, goBack } from './own.js';
 import { icon } from './icons.js';
-import { card, drawer, empty, iconButton, note, option, pill, tile, toggle, twoLines } from './parts.js';
+import { card, drawer, empty, iconButton, lastSeen, note, option, pill, tile, toggle, twoLines } from './parts.js';
+import { takeAsked } from './open.js';
 import { FULL, LEVELS, RIGHTS, levelOf, rightOf, summary, withLevel } from './rights.js';
 import { ago } from './settings.js';
 
@@ -71,17 +72,6 @@ function plan({ address, command }, product) {
     el('li', {}, 'The name ', code(host),
       ' will appear in public certificate logs. Rename the Mac in Tailscale first if it says too much.'),
     el('li', {}, 'Others in your tailnet can open the page, but can\'t use it without pairing.'));
-}
-
-const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
-
-function lastSeen(ms) {
-  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  const [size, unit] = s >= 86400 ? [86400, 'day']
-    : s >= 3600 ? [3600, 'hour']
-      : s >= 60 ? [60, 'minute']
-        : [1, 'second'];
-  return `Last seen ${relative.format(-Math.floor(s / size), unit)}`;
 }
 
 // The card "Notifications": the switch, and the phones that have signed up.
@@ -350,6 +340,7 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
   let pending = false; // a code has been asked for and is not here yet
   let devices = null; // the paired phones as the program last said; null until read
   let chosen = null; // the ID of the phone that the panel is about
+  let asking = takeAsked('phones')?.phone ?? null; // another view wants this phone shown
   let panel = null; // {id, update}: the panel of that phone
   let sheet = null; // the drawer, in a narrow window
   let secured = false; // phones connect through a connection that is private
@@ -1054,6 +1045,12 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
         drawRows();
         if (chosen && !find(chosen)) unchoose();
         else drawSide();
+        // As a click on its row, once the list is there.
+        if (asking && find(asking)) {
+          pick(asking);
+          if (!sheet) rows.get(asking).node.focus();
+        }
+        asking = null;
       }
     }
     if (mine !== listAsked) return; // the newer reading arranges the next

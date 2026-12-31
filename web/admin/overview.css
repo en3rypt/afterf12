@@ -4,7 +4,7 @@
 .ov-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
 .ov-head .grow { flex: 1; min-width: 0; }
 .ov-head .right { margin-left: auto; }
-.ov-head h2 { margin: 0; font: 600 22px/28px var(--font); }
+.ov-head h2 { margin: 0; font: var(--e-t-xl); }
 :where(.ov-head) p { margin: var(--s1) 0 0; color: var(--e-ink-2); }
 .ov-lamp { align-self: flex-start; flex: none; width: 10px; height: 10px; margin: 9px 0 0 var(--s1); border-radius: 50%; background: var(--e-ink-3); }
 .ov-lamp.ok { background: var(--e-lit-ink); box-shadow: 0 0 0 4px var(--e-lit-soft); }

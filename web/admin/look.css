@@ -87,9 +87,7 @@
 @media (max-width: 1369.98px) {
   /* In a low window the preview scrolls in its own place. */
   .look .canvas { overflow: auto; justify-content: safe center; }
-  /* A grid, not columns of text: it grows downwards, where it can be scrolled to. */
-  .look .look-side > .scroll { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; columns: auto; }
-  .look .look-side .sect + .sect { border-left: 1px solid var(--e-line); }
   .look .look-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
-  .look .look-box { padding: 12px 6px; }
+  /* Little room at the sides, so that "Contrast" and "Midnight" are not cut at 720 px. */
+  .look .look-box { padding: 12px 2px; }
 }

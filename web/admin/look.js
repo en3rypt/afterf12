@@ -140,7 +140,7 @@ export function mount(root, { config, save }) {
         el('div', { class: 'look-notes' },
           note('', 'Orange means that something needs you, in every look.'),
           glass))),
-    el('aside', { class: 'panel look-side p-side', 'aria-label': 'Look' },
+    el('aside', { class: 'panel look-side p-side', 'aria-label': 'Style' },
       el('header', {}, el('h2', {}, 'Style and theme')),
       el('div', { class: 'scroll' },
         group('style', 'Style', STYLES),

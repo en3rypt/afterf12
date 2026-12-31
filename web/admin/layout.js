@@ -1075,6 +1075,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     kind.textContent = made.kind ?? '';
     kind.hidden = !made.kind;
     close.hidden = !selection;
+    // Lists that are read from top to bottom are not put side by side (editor.css).
+    inner.toggleAttribute('data-long', type === 'off' || type === 'templates');
     inner.replaceChildren(...made.body.filter(Boolean), el('div', { class: 'sect' }, other));
     foot.replaceChildren(...made.foot ?? []);
     foot.hidden = !made.foot;

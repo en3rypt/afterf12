@@ -6,6 +6,7 @@
   --e-t-s: 400 12px/16px var(--font);     /* a hint, a caption */
   --e-t-m: 400 13px/18px var(--font);     /* everything else */
   --e-t-l: 600 15px/20px var(--font);     /* the title of a panel */
+  --e-t-xl: 600 22px/28px var(--font);    /* the title of a view */
   --e-t-tag: 500 11px/14px var(--mono);   /* a key's number, a shortcut, a value */
   --e-t-code: 400 12px/18px var(--mono);
 
@@ -326,8 +327,13 @@ input:disabled { opacity: .45; cursor: default; }
   .work:has(> .p-side:not([hidden])) { grid-template-rows: minmax(0, 1fr) minmax(260px, 44%); }
   .work > * { grid-column: 1; }
   .work > .p-side { grid-row: 2; border-left: 0; border-top: 1px solid var(--e-line); }
-  .p-side > .scroll { columns: 2; column-gap: 0; column-rule: 1px solid var(--e-line); }
-  .p-side > .scroll > * { break-inside: avoid; }
+  /* In two columns. A grid, not columns of text: it grows downwards, where it can be scrolled
+     to, and columns of text in a box of a set height go on to the side. What is long to read
+     (data-long) stays in one. */
+  .p-side > .scroll { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  .p-side > .scroll > :nth-child(even) { border-left: 1px solid var(--e-line); }
+  .p-side > .scroll[data-long] { display: block; }
+  .p-side > .scroll[data-long] > * { border-left: 0; }
 
   /* Or it rises over the page. */
   .p-over:not([data-open]) { display: none; }

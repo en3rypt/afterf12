@@ -44,6 +44,18 @@ export const empty = (name, title, text, action) => el('div', { class: 'e-empty'
 export const twoLines = (title, text) => el('span', { class: 'two' },
   el('b', { title }, title), el('small', { title: text }, text));
 
+const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
+
+// When a phone that isn't online was there last, in words.
+export function lastSeen(ms) {
+  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  const [size, unit] = s >= 86400 ? [86400, 'day']
+    : s >= 3600 ? [3600, 'hour']
+      : s >= 60 ? [60, 'minute']
+        : [1, 'second'];
+  return `Last seen ${relative.format(-Math.floor(s / size), unit)}`;
+}
+
 let shown = null; // the drawer that is open
 
 // A panel that, in a narrow window, lies over the page: a 'list' from the left,

@@ -6,7 +6,7 @@ import { STARTERS } from './starters.js';
 import { icon } from './icons.js';
 import { iconButton, tile, drawer } from './parts.js';
 import { openAt, takeAsked } from './open.js';
-import { offBlock, wantOff } from './templates.js';
+import { offBlock } from './templates.js';
 
 const MAX_MACROS = 64;
 const MAX_STEPS = 30;
@@ -524,10 +524,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     render();
   }
 
-  const switchedOff = (item) => item.off && offBlock('Switched off', `${uid(item)}.off`, () => {
-    wantOff(item.id);
-    location.hash = 'layout';
-  });
+  const switchedOff = (item) => item.off && offBlock('Switched off', `${uid(item)}.off`,
+    () => openAt('deck', { off: item.id }));
 
   function renderSide() {
     const shown = current();

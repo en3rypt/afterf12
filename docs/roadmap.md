@@ -32,10 +32,10 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 | Limit | Allowed | Used | Left |
 |---|---|---|---|
 | The phone's first load, download | 32,768 bytes | 29,830 | 2,938 |
-| The editor, packed | 114,688 bytes | 103,781 | 10,907 |
+| The editor, packed | 163,840 bytes | 135,312 | 28,528 |
 | One file loaded on demand, download | 8,192 bytes | | |
 | All files loaded on demand together | 40,960 bytes | 36,035 | 4,925 |
-| The program | 10,485,760 bytes | 10,132,946 | 352,814 |
+| The program | 10,485,760 bytes | 10,165,842 | 319,918 |
 
 The numbers are from the build of 31 December 2026. Most planned features don't fit in what is left of the last two limits, so the [size decision](#open-decisions) comes before any of them.
 

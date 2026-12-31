@@ -3,7 +3,6 @@
 // template holds is only ever shown, as text.
 
 import { el, clear, newId } from '/s/shared/dom.js';
-import { askFor, takeAsked } from './open.js';
 import { note, sect } from './parts.js';
 import { shortcutText } from './typing.js';
 
@@ -51,13 +50,16 @@ export function offBlock(text, focus, onClick) {
   return el('div', { class: 'off-block' }, el('strong', {}, text), button(focus, 'Look at it', once(onClick)));
 }
 
-// Something switched off that another view wants to be shown in the Deck's list.
-export const wantOff = (id) => askFor('deck', { off: id });
-export const takeWanted = () => takeAsked('deck')?.off ?? null;
-
 // How far what stands above each "Turn on" has been in view. It is kept, because
 // the list is built anew after each change.
 const seen = new Map(); // data-focus of the button to {mark, width, read, done}
+
+// The box that scrolls what is above a button. In a very low window the panel is
+// as high as what it holds (editor.css), and the whole view scrolls instead.
+function scrollerOf(box) {
+  const panel = box.closest('[data-scroll]');
+  return getComputedStyle(panel).overflowY === 'visible' ? panel.closest('.work') : panel;
+}
 
 // A button below the content of box, for items. It acts only once all that is
 // above it has been in view without a gap; before, it leads to what has not.
@@ -75,7 +77,7 @@ function gate(box, focus, label, items, act, gates) {
       act();
       return;
     }
-    const panel = box.closest('[data-scroll]');
+    const panel = scrollerOf(box);
     // One line of what was seen is shown again.
     const from = box.getBoundingClientRect().top + Math.max(0, state.read - 24);
     panel.scrollTop += from - panel.getBoundingClientRect().top;
@@ -89,7 +91,7 @@ function gate(box, focus, label, items, act, gates) {
       state.width = box.clientWidth; // the lines break elsewhere now
       state.read = 0;
     }
-    const view = box.closest('[data-scroll]').getBoundingClientRect();
+    const view = scrollerOf(box).getBoundingClientRect();
     const { top } = box.getBoundingClientRect();
     const first = Math.max(view.top, 0) - top;
     const last = Math.min(view.bottom, innerHeight) - top;

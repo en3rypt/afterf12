@@ -32,8 +32,6 @@
   --e-warn-ink: #F2C66D;
   --e-warn-line: #F2C66D59;
   --e-lit-soft: #CAFA4729;
-  --e-bad-line: #FF625773;
-  --e-on-bad: #1C0503;
   --e-veil: #00000099;
 
   /* Light and shade on a control */
@@ -84,8 +82,6 @@
     --e-warn-ink: #7D4E00;
     --e-warn-line: #96620080;
     --e-lit-soft: #6EAA0A2E;
-    --e-bad-line: #C832288C;
-    --e-on-bad: #FFFFFF;
     --e-veil: #16161A4D;
     --e-edge: #16161A33;
     --e-gloss: #FFFFFF00;
