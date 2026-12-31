@@ -39,3 +39,23 @@ func TestRule122(t *testing.T) {
 		}
 	}
 }
+
+// "Recent changes" lists what the program keeps and restores nothing itself:
+// "Restore" hands the entry and the page to Deck.
+func TestOverviewRecentChanges(t *testing.T) {
+	src := readFile(t, "admin/overview.js")
+	for _, want := range []string{
+		"api.get('/admin/history')",
+		"openAt('deck', { history: { entry:",
+		"Restoring one page leaves the other pages and your phones as they are.",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("overview.js does not have %q", want)
+		}
+	}
+	for _, path := range []string{"/admin/history/back", "/admin/history/page", "/admin/backup", "/admin/reset"} {
+		if strings.Contains(src, path) {
+			t.Errorf("overview.js has %q", path)
+		}
+	}
+}

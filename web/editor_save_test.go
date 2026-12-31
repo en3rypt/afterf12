@@ -1,0 +1,70 @@
+package web
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// Rule 138: a value that was refused is never saved, and the person is told
+// which it was. What is sent after a refusal is a copy in which the refused
+// thing is as it was last saved, made without the page; the page's own
+// configuration keeps what was typed.
+func TestRule138(t *testing.T) {
+	salvage := bodyOf(t, "admin/save.js", "export function salvage(")
+	if !strings.Contains(salvage, "structuredClone(config)") {
+		t.Error("salvage does not work on a copy")
+	}
+	for _, page := range []string{"document", "window", "el(", "config."} {
+		if strings.Contains(salvage, page) {
+			t.Errorf("salvage has %q: it is pure and leaves the page's configuration", page)
+		}
+	}
+	src := readFile(t, "admin/save.js")
+	for _, want := range []string{
+		"const MOST = 5;",
+		"refusals.length <= MOST ? salvage(body, accepted, err.path) : null",
+		// What was sent is what counts as saved, not what the page holds.
+		"accepted = body;",
+		"invalid: refusals[0]",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("save.js does not have %s", want)
+		}
+	}
+	shell := readFile(t, "admin/admin.js")
+	if !strings.Contains(shell, "new CustomEvent('deck:invalid'") {
+		t.Error("admin.js does not tell the views what was refused")
+	}
+}
+
+// Rule 139: a newer version from another window is overwritten only after a
+// question. Nothing is sent while the choice is open, and only the answer to
+// the question takes the newer version's revision.
+func TestRule139(t *testing.T) {
+	if !strings.Contains(bodyOf(t, "admin/save.js", "function flush("), "conflict") {
+		t.Error("flush sends although the other window's version has not been answered for")
+	}
+	src := readFile(t, "admin/save.js")
+	for _, head := range []string{"function start(", "async function overwrite("} {
+		if !strings.Contains(bodyOf(t, "admin/save.js", head), "conflict = false;") {
+			t.Errorf("save.js: %s does not end the conflict", head)
+		}
+	}
+	// The declaration and those two.
+	if n := strings.Count(src, "conflict = false"); n != 3 {
+		t.Errorf("save.js ends a conflict in %d places, want 3", n)
+	}
+
+	calls := 0
+	for _, name := range files(t, "admin") {
+		if strings.HasSuffix(name, ".js") && name != "admin/save.js" {
+			calls += len(regexp.MustCompile(`\boverwrite\(`).FindAllString(readFile(t, name), -1))
+		}
+	}
+	shell := readFile(t, "admin/admin.js")
+	question := regexp.MustCompile(`(?s)ask\(\{\s*title: 'Overwrite the newer version\?'.{0,400}?onGo: \(\) => saver\.overwrite\(\)`)
+	if calls != 1 || !question.MatchString(shell) {
+		t.Errorf("overwrite is called in %d places; want only as the answer to the question in admin.js", calls)
+	}
+}

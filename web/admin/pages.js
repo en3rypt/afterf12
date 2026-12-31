@@ -143,7 +143,6 @@ export function createDrag(ed, pages) {
     hover = {
       id,
       timer: setTimeout(() => {
-        ed.dropDraft();
         ed.turnTo(ed.profile.id, id);
         ed.renderBar();
         ed.renderGrid();
@@ -200,7 +199,6 @@ export function createDrag(ed, pages) {
     const dropped = drag;
     const { area, key, spot } = aim(e);
     end();
-    ed.dropDraft();
     if (dropped.type === 'item') {
       // An item is grabbed at its first cell, so the area starts in the grid.
       ed.place(dropped.item, area.y * ed.limits.columns + area.x);
@@ -251,7 +249,6 @@ export function createDrag(ed, pages) {
       if (!tab && !removes(e.target)) return;
       const { id, from } = drag;
       end();
-      ed.dropDraft();
       const source = ed.profile.pages.find((p) => p.id === from);
       if (!source?.keys.some((k) => k.id === id)) ed.render();
       else if (!tab) pages.removeKeys(source, [id]);
@@ -385,9 +382,8 @@ export function createPages(ed) {
     const there = ed.keyOver(next);
     if (!there || there === start) return;
     const ids = new Set(ed.chosenIds);
-    if (start && start !== ed.draft?.key) ids.add(start.id);
+    if (start) ids.add(start.id);
     ids.add(there.id);
-    ed.dropDraft();
     choose([...ids].filter(onPage));
     ed.focusCell(there.slot);
   }
@@ -410,7 +406,6 @@ export function createPages(ed) {
   const large = (keys) => keys.some((k) => k.w * k.h > 1);
 
   function removeKeys(on, ids) {
-    ed.dropDraft();
     const gone = on.keys.filter((k) => ids.includes(k.id));
     const held = ed.holdsFocus();
     if (gone.length) change(() => { on.keys = on.keys.filter((k) => !ids.includes(k.id)); });
@@ -423,7 +418,6 @@ export function createPages(ed) {
 
   // A copy of each, in the first free place. A macro is shared, not copied.
   function duplicateKeys(keys) {
-    ed.dropDraft();
     const on = ed.page;
     const originals = keys.map((k) => on.keys.find((x) => x.id === k.id)).filter(Boolean);
     const slots = places(on, originals);
@@ -443,7 +437,6 @@ export function createPages(ed) {
 
   // To the first free places of another page.
   function moveKeys(ids, toId, from = ed.page) {
-    ed.dropDraft();
     const to = ed.profile.pages.find((p) => p.id === toId);
     const keys = from.keys.filter((k) => ids.includes(k.id));
     if (!to || to === from || !keys.length) {
@@ -475,7 +468,6 @@ export function createPages(ed) {
   const emptyPage = () => ({ id: newId('pg'), name: 'New page', kind: 'keys', keys: [] });
 
   function addPage() {
-    ed.dropDraft();
     const owner = ed.profile;
     if (owner.pages.length >= ed.limits.pages) return;
     const added = emptyPage();
@@ -484,7 +476,6 @@ export function createPages(ed) {
   }
 
   function addProfile() {
-    ed.dropDraft();
     if (ed.config.profiles.length >= ed.limits.profiles) return;
     const added = { id: newId('pf'), name: 'New profile', apps: [], pages: [emptyPage()] };
     change(() => ed.config.profiles.push(added));
@@ -504,7 +495,6 @@ export function createPages(ed) {
   const movePage = (by) => movePageTo(ed.page.id, ed.profile.pages.indexOf(ed.page) + by);
 
   function duplicatePage() {
-    ed.dropDraft();
     const { pages } = ed.profile;
     const current = ed.page;
     if (pages.length >= ed.limits.pages) return;
@@ -519,7 +509,6 @@ export function createPages(ed) {
   }
 
   function duplicateProfile() {
-    ed.dropDraft();
     const current = ed.profile;
     if (ed.config.profiles.length >= ed.limits.profiles) return;
     if (!ed.scriptRoom(current.pages.flatMap((p) => p.keys))) {
@@ -712,6 +701,7 @@ export function createPages(ed) {
         sect(['Pages', count(pages.length, ed.limits.pages)],
           el('ul', { class: 'l-pages' }, pages.map((page, at) => pageRow(page, at, pages.length))),
           pages.length > 1 && el('p', { class: 'hint' }, 'Drag, or press ⌥ with an arrow, to change the order.')),
+        ed.deletedPages(fresh),
       ],
       foot: [
         button('duplicate', 'Duplicate profile', duplicateProfile,

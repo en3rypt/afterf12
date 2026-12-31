@@ -1,7 +1,7 @@
 // The Settings view.
 
 import { el, clear } from '/s/shared/dom.js';
-import { cannot, card, note, option, toggle } from './parts.js';
+import { ask, cannot, card, note, option, toggle } from './parts.js';
 import { questioned } from './own.js';
 
 const GIT_POLL = 5000; // ms between two questions about Git and GitHub
@@ -48,12 +48,327 @@ function gitLine({ git, github, at }) {
   return GIT_STATES[github] ?? '';
 }
 
+// The card "Backup".
+const HOLDS = 'Your deck, macros, styles and settings in one file. Paired phones are not part of it.';
+const PRIVATE = 'It holds your commands and stored texts as you wrote them. Keep it where only you can read it.';
+const KEPT_DAYS = 'What was changed is kept for 30 days, on this computer only. That includes what you have '
+  + 'deleted since.';
+const ASIDE = 'Everything that can start something arrives switched off, as with a template. '
+  + 'Your own settings stay.';
+const MAX_BACKUP = 4 * 1024 * 1024; // bytes; the program takes no larger file
+const TOO_LARGE = 'This file is too large for a backup.';
+const NOT_ONE = 'This isn\'t a backup.';
+// What the program could not do when starting again, and what shows it while the
+// page is on screen. Kept outside mount, so that it is said even if the page was
+// left meanwhile.
+let resetLeft = '';
+let sayReset = null;
+
+const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const thisYear = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
+const anyYear = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const dayOf = (ms) => (new Date(ms).getFullYear() === new Date().getFullYear() ? thisYear : anyYear).format(ms);
+const isToday = (ms) => new Date(ms).toDateString() === new Date().toDateString();
+// The time of a change; its day as well, if that was not today.
+const timeOf = (ms) => (isToday(ms) ? time.format(ms) : `${time.format(ms)} on ${dayOf(ms)}`);
+
+const many = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+// "a, b and c"
+const joined = (list) => (list.length < 2 ? list.join('')
+  : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+
+// What starting again removes, with numbers and names. phones is null if the
+// list couldn't be read.
+function removedByReset({ profiles, macros, prompts, reasons }, phones) {
+  const pages = profiles.flatMap((profile) => profile.pages);
+  const keys = pages.reduce((n, page) => n + (page.keys?.length ?? 0), 0);
+  const lines = [`Your deck: ${many(pages.length, 'page')} and ${many(keys, 'key')}`];
+  const stored = [[macros, 'macro'], [prompts, 'stored prompt'], [reasons, 'reason']]
+    .filter(([list]) => list?.length).map(([list, what]) => many(list.length, what));
+  if (stored.length) lines.push(joined(stored));
+  if (!phones) lines.push('Every paired phone');
+  else if (phones.length) {
+    const names = phones.slice(0, 4).map((phone) => phone.name);
+    if (phones.length > names.length) names.push(`${phones.length - names.length} more`);
+    lines.push(`${many(phones.length, 'paired phone')}: ${joined(names)}`);
+  }
+  return lines;
+}
+
+// Saving the deck in a file, restoring it, the way back and starting again.
+// reload has the shell load the configuration anew.
+function backupCard({ api, name, whenSaved, reload }) {
+  let alive = true;
+  let open = null; // the place of the question or the refusal on screen
+  let asked = 0; // counts what was asked for, so that a late answer shows nothing
+  let historyAsked = 0;
+  let loading = false; // the configuration is loaded anew
+
+  const button = (text, onClick, attrs) => el('button', { type: 'button', class: 'btn', onClick, ...attrs }, text);
+
+  // A row and, in its place, the question about what its button does.
+  const item = (about, control) => {
+    const row = el('div', { class: 'opt' }, el('div', { class: 'grow' }, about), control);
+    const place = el('div', { class: 'ask-place' });
+    return { node: el('div', { class: 'sv-item' }, row, place), row, place, control };
+  };
+
+  const error = el('p', { class: 'error', role: 'alert' });
+  const chooser = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  const saveButton = button('Save a backup', async () => {
+    error.textContent = '';
+    try {
+      await saveFile();
+    } catch (err) {
+      if (alive) error.textContent = err.message;
+    }
+  });
+  const restoreButton = button('Restore from a file', () => {
+    chooser.value = ''; // the same file may be chosen again
+    chooser.click();
+  });
+  // What is said about a chosen file.
+  const file = { place: el('div', { class: 'sv-under' }), control: restoreButton, refused: refuse };
+
+  const since = el('p', {});
+  const back = item([el('b', {}, 'The state before your last change'), since],
+    button('Go back to it', () => question(back, askBack)));
+  const forget = item(el('p', {}, KEPT_DAYS),
+    button('Delete the history', () => question(forget, askForget), { 'data-danger': true }));
+  const reset = item([el('b', {}, 'Start again'),
+    el('p', {}, 'Removes your deck, macros and settings, and every paired phone.')],
+  button('Reset', () => question(reset, askReset), { 'data-danger': true }));
+  const resetSaid = el('div', { class: 'sv-said', role: 'status' });
+  back.node.hidden = true; // until it is known that there is a way back
+  forget.control.hidden = true;
+
+  const node = card('Backup', {},
+    el('p', {}, HOLDS),
+    el('p', {}, PRIVATE),
+    el('div', { class: 'row sv-buttons' }, saveButton, restoreButton, chooser),
+    error,
+    file.place,
+    el('div', { class: 'sv-ruled' }, back.node, forget.node, reset.node),
+    resetSaid);
+
+  const showReset = () => resetSaid.replaceChildren(...(resetLeft ? [note('warn', el('p', {}, resetLeft))] : []));
+
+  // at: when the last change was made, or 0 if there is no way back.
+  function showHistory(at, kept) {
+    back.node.hidden = !at;
+    if (at) since.textContent = `Kept by itself. From ${timeOf(at)}${isToday(at) ? ' today' : ''}.`;
+    forget.control.hidden = !kept;
+  }
+
+  async function readHistory() {
+    const mine = ++historyAsked;
+    try {
+      const { previous, entries } = await api.get('/admin/history');
+      if (alive && mine === historyAsked) showHistory(previous?.at, entries.length > 0);
+    } catch (err) {
+      if (alive && mine === historyAsked) error.textContent = err.message;
+    }
+  }
+
+  // Takes away the question or the refusal.
+  function close() {
+    asked++;
+    if (!open) return;
+    open.place.replaceChildren();
+    if (open.row) open.row.hidden = false;
+    open = null;
+  }
+
+  // Asks in the place of at, once what the question says has been read. read
+  // gives the question, or nothing if there is nothing left to ask.
+  async function question(at, read) {
+    close();
+    error.textContent = '';
+    const mine = asked;
+    let props;
+    try {
+      await whenSaved(); // what is said must hold for what is saved
+    } catch (err) {
+      if (alive && mine === asked) error.textContent = err.message;
+      return;
+    }
+    try {
+      props = await read();
+    } catch (err) {
+      if (!alive || mine !== asked) return;
+      if (at.refused && err.code === 'invalid') at.refused(err.message);
+      else error.textContent = err.message;
+      return;
+    }
+    if (!alive || mine !== asked) return;
+    if (!props) {
+      if (!at.control.getClientRects().length) saveButton.focus();
+      return;
+    }
+    const { extra, also = [], ...rest } = props;
+    const asks = ask({
+      ...rest,
+      onStay: () => {
+        close();
+        at.control.focus();
+      },
+    });
+    if (extra) asks.querySelector('.acts').lastChild.before(extra);
+    if (at.row) at.row.hidden = true;
+    at.place.replaceChildren(asks, ...also);
+    open = at;
+  }
+
+  // Makes the change, then has the shell load the configuration anew. A change
+  // that fails stands in the question.
+  async function anew(change) {
+    await change();
+    loading = true;
+    // The change is made. If it can't be read, the next save says that the
+    // configuration is another one by now.
+    const unread = await reload().then(() => '', (err) => err.message);
+    loading = false;
+    if (!alive) return;
+    close();
+    error.textContent = unread;
+    readHistory();
+    [...node.querySelectorAll('button')].find((each) => each.getClientRects().length > 0)?.focus();
+  }
+
+  async function saveFile() {
+    await whenSaved(); // the file holds what is saved
+    const backup = await api.get('/admin/backup');
+    const url = URL.createObjectURL(new Blob([backup.text], { type: 'application/json' }));
+    el('a', { href: url, download: backup.name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  function refuse(message) {
+    const other = button('Choose another file', () => restoreButton.click());
+    file.place.replaceChildren(
+      cannot({ kind: 'bad', title: 'This file can\'t be used', text: `${message} Nothing was changed.`, acts: other }),
+      el('p', { class: 'hint' }, `A file is also refused when it is not a backup of ${name}, when it is damaged, `
+        + 'or when it is larger than a backup can be.'));
+    open = file;
+    other.focus();
+  }
+
+  async function readFile(chosen) {
+    if (chosen.size > MAX_BACKUP) throw { code: 'invalid', message: TOO_LARGE };
+    // The text goes to the program as it is, so bytes that are no text do not pass.
+    let text;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await chosen.arrayBuffer());
+    } catch {
+      throw { code: 'invalid', message: NOT_ONE };
+    }
+    // The revision first: what another window saves after this is not overwritten.
+    const { rev } = await api.get('/admin/config');
+    const { at, own, changes, off } = await api.post('/admin/backup/read', { text });
+    return {
+      title: 'Restore from this file?',
+      text: `${chosen.name}, saved on ${dayOf(at)}${own ? ' on this computer' : ''}.`,
+      lost: changes?.length ? [`What you changed since then: ${joined(changes)}`] : [],
+      kept: ['Your paired phones stay paired', 'The state as it is now is kept, so you can go back to it.'],
+      stay: 'Cancel',
+      go: 'Restore',
+      onGo: () => anew(() => api.post('/admin/backup/restore', { text, rev })),
+      also: own ? [] : [note('warn',
+        el('b', {}, `This file was not made by this copy of ${name}.`),
+        el('p', {}, ASIDE),
+        off > 0 && el('p', {}, `${many(off, 'thing')} will be switched off`))],
+    };
+  }
+
+  async function askBack() {
+    const { rev } = await api.get('/admin/config');
+    const { previous, entries } = await api.get('/admin/history');
+    historyAsked++; // an older answer changes nothing
+    showHistory(previous?.at, entries.length > 0);
+    if (!previous) return null;
+    return {
+      title: 'Go back one change?',
+      lost: [`The change of ${timeOf(previous.at)}: ${joined(previous.what ?? [])}`],
+      kept: ['Everything else stays as it is'],
+      stay: 'Keep it',
+      go: 'Go back',
+      onGo: () => anew(() => api.post('/admin/history/back', { rev })),
+    };
+  }
+
+  const askForget = () => ({
+    title: 'Delete the history?',
+    lost: ['The states of the last 30 days', 'Going back one change'],
+    stay: 'Keep it',
+    go: 'Delete',
+    onGo: () => anew(() => api.del('/admin/history')),
+  });
+
+  async function askReset() {
+    const { rev, config } = await api.get('/admin/config');
+    const phones = await api.get('/admin/devices').catch(() => null);
+    const first = button('Save a backup first', async () => {
+      const line = first.closest('.e-ask').querySelector('.error');
+      line.textContent = '';
+      try {
+        await saveFile();
+      } catch (err) {
+        line.textContent = err.message;
+      }
+    });
+    return {
+      title: 'Start again?',
+      text: 'This can\'t be taken back.',
+      lost: removedByReset(config, phones),
+      kept: ['A backup file, if you save one first'],
+      stay: 'Keep everything',
+      extra: first,
+      go: 'Reset',
+      onGo: () => anew(async () => {
+        const { message } = await api.post('/admin/reset', { rev });
+        resetLeft = message;
+        sayReset?.();
+      }),
+    };
+  }
+
+  chooser.addEventListener('change', () => {
+    const [chosen] = chooser.files;
+    if (chosen) question(file, () => readFile(chosen));
+  });
+  sayReset = showReset;
+  showReset();
+
+  return {
+    node,
+    read: readHistory,
+    // A setting of this page was changed: what a question says may hold no more,
+    // and the last change is this one.
+    changed() {
+      close();
+      historyAsked++;
+      showHistory(Date.now(), true);
+    },
+    // The configuration was loaded anew.
+    refresh() {
+      if (loading) return; // anew does it
+      close();
+      readHistory();
+    },
+    destroy() {
+      alive = false;
+      sayReset = null;
+      if (resetSaid.childElementCount) resetLeft = ''; // it has been said
+    },
+  };
+}
+
 // Why the program has not quit, where no question was open to say it. Kept
 // outside mount, so that it is said even if the page was left meanwhile.
 let quitFailure = '';
 let sayQuit = null; // shows it, while the page is on screen
 
-export function mount(root, { api, config, save, whenSaved }) {
+export function mount(root, { api, config, save, whenSaved, reload }) {
   const name = document.documentElement.dataset.name;
   let alive = true;
   let current = config;
@@ -70,9 +385,14 @@ export function mount(root, { api, config, save, whenSaved }) {
     input.addEventListener('change', () => onChange(input.checked));
     return { input, row: option(id, input, label, ...about.map((text) => el('p', {}, text))) };
   };
+  const backup = backupCard({ api, name, whenSaved, reload });
+  const store = () => {
+    save(current);
+    backup.changed();
+  };
   const setting = (name) => (on) => {
     current.settings[name] = on;
-    save(current);
+    store();
   };
 
   const login = check('Start at login', setLogin, 'set-login');
@@ -80,7 +400,7 @@ export function mount(root, { api, config, save, whenSaved }) {
   const awake = check('Keep the phone awake', setting('keepAwake'), 'set-awake');
   const gitSetting = (name) => (on) => {
     current.settings.git[name] = on;
-    save(current);
+    store();
   };
   const gitShow = check('Show the Git status of sessions\' folders', gitSetting('show'), 'set-git');
   const gitHub = check('Ask GitHub about pull requests', gitSetting('github'), 'set-github', gitHubAsks(name));
@@ -143,6 +463,7 @@ export function mount(root, { api, config, save, whenSaved }) {
         note('', 'Conversations and waiting requests are under ', el('a', { href: '#agents' }, 'Agents'), ' now.')),
       el('div', { class: 'column' },
         card('Keyboard', {}, typing.row, inputState, askRow, addIt, again, inputError),
+        backup.node,
         card('Menu bar', {},
           el('p', {}, `If you can't see the icon in the menu bar, there is no room for it. Open ${name} again `
             + 'to get back here, or hold Command and drag the icon to the right to keep it visible.'),
@@ -211,7 +532,7 @@ export function mount(root, { api, config, save, whenSaved }) {
   function setTyping(on) {
     current.settings.input.on = on;
     inputError.textContent = '';
-    save(current);
+    store();
     showInput();
     if (on) readInput();
   }
@@ -291,11 +612,13 @@ export function mount(root, { api, config, save, whenSaved }) {
   load();
   askGit();
   if (waitsForMac()) readInput();
+  backup.read();
 
   return {
     update(next) {
       current = next;
       fill();
+      backup.refresh();
     },
     destroy() {
       alive = false;
@@ -304,6 +627,7 @@ export function mount(root, { api, config, save, whenSaved }) {
       clearTimeout(gitTimer);
       clearTimeout(inputTimer);
       document.removeEventListener('visibilitychange', seen);
+      backup.destroy();
       box.remove();
     },
   };

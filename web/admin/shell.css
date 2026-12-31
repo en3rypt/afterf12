@@ -1,0 +1,48 @@
+/* What the shell says when the work is not safe, and the pages that stand in
+   place of the editor or of a view. */
+
+/* In the top line */
+.saved .pill .ic { color: var(--e-warn-ink); }
+.saved .faint { color: var(--e-ink-3); }
+
+/* Under the top line, over the page: why the last change is not saved, or the
+   choice between two versions */
+.main:not([data-away]):has(> .er-under) { grid-template-rows: 52px auto minmax(0, 1fr); }
+.er-under { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; min-width: 0; padding: var(--s3) var(--s4) 0; }
+.er-under > .e-failed { width: 100%; max-width: 727px; }
+.er-under > .e-failed > .acts { align-self: center; }
+.er-under > .e-ask { width: 100%; max-width: 480px; margin-bottom: var(--s3); }
+.er-under:has(> .er-bar) { padding: 0; }
+.er-bar { display: flex; flex-wrap: wrap; align-items: center; justify-self: stretch; gap: var(--s2); min-height: 44px; padding: 6px var(--s4); background: var(--e-raise); border-bottom: 1px solid var(--e-line); }
+.er-bar > .ic { color: var(--e-warn-ink); }
+:where(.er-bar) p { margin: 0; color: var(--e-ink-2); }
+.er-bar b { font-weight: 600; color: var(--e-ink); }
+.er-choices { display: flex; flex-wrap: wrap; gap: var(--s2); margin-left: auto; }
+
+/* A block in the middle of an empty area. It stays in reach when the window is
+   too low for it. */
+.er-middle { display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 0; overflow: auto; padding: var(--s5); }
+.er-middle > * { flex: none; width: 100%; max-width: 480px; margin-block: auto; }
+.er-nokey { box-sizing: border-box; height: 100%; }
+.er-block { display: flex; flex-direction: column; align-items: flex-start; }
+.er-block > h2 { margin: var(--s4) 0 0; font: var(--e-t-xl); }
+:where(.er-block) > p { margin: var(--s2) 0 0; color: var(--e-ink-2); }
+.er-warn { color: var(--e-warn-ink); }
+.er-warn > .ic { width: 24px; height: 24px; }
+.er-mark { width: 40px; height: 40px; fill: var(--e-lit-ink); }
+.er-steps { align-self: stretch; display: flex; flex-direction: column; gap: var(--s3); margin: var(--s5) 0 0; padding: var(--s4); list-style: none; }
+.er-steps li { display: flex; align-items: flex-start; gap: var(--s3); }
+.er-steps li > span:last-child { min-width: 0; padding-top: 1px; }
+.er-num { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--e-raise-2); font: var(--e-t-tag); }
+.er-retry { align-self: stretch; display: flex; align-items: center; gap: var(--s2); margin-top: var(--s4); }
+.er-retry > .dot { --d: var(--e-busy); }
+.er-retry > span { font: var(--e-t-s); color: var(--e-ink-2); }
+.er-retry > .btn { margin-left: auto; }
+.er-block > .note { align-self: stretch; margin-top: var(--s4); }
+.er-block b { font-weight: 600; color: var(--e-ink); }
+
+/* While the program does not answer, its page stands in place of the view and
+   of what belongs to it. The view stays as it was. */
+.main[data-away] > .er-under,
+.main[data-away] .view > .screen,
+.main[data-away] .top :is(.tools, .about) { display: none; }

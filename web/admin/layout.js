@@ -2,7 +2,8 @@
 // beside it. The two views of templates (templates.js) stand in its place while
 // they are open. library.js holds what can be added, keypanel.js the panel of a key,
 // pages.js the rest of the panels and what is done to pages, profiles and
-// several keys, and kinds.js the kinds of keys.
+// several keys, history.js what was changed lately, and kinds.js the kinds of
+// keys.
 
 import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
@@ -14,6 +15,7 @@ import { TYPES, RUNS, TOO_MANY, short, autoHold, missing, putKey } from './kinds
 import { createLibrary } from './library.js';
 import { createKeyPanel, artOf, drawArt } from './keypanel.js';
 import { createPages, createDrag, moveKey, pageLimit } from './pages.js';
+import { createHistory } from './history.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -81,14 +83,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   let pageId = last.page;
   // null shows the library. Else {type: 'key'|'page'|'profile', id}, or
   // {type: 'project', starter, slot, name, path} while a starter asks for one,
-  // or {type: 'off'}: the list of what is off.
+  // {type: 'off'}: the list of what is off, or {type: 'history'}: that of the page.
   let selection = null;
   let templates = null; // the view of templates that stands in place of the deck
   let past = [];
   let future = [];
   let typing = null; // the field whose typing is the newest undo step
-  let lost = null; // the step that fell out when the present edit began
-  let draft = null; // {key, page}: a key that lacks its value, kept out of config
   let invalid = null; // {type, id, field, message} of the last refused save
   let newest = 0; // counts the changes
   let waiting = 0; // the timer that asks whether the newest change was saved
@@ -119,6 +119,11 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
   const board = el('div', { class: 'l-board' }, grid, sessions);
   const full = el('p', { class: 'error l-say', role: 'alert' });
+  // Under the phone while the page has a key that is not finished, and the count
+  // of them in the whole deck, in the top line.
+  const draftLine = el('p', { class: 'hint l-drafts', hidden: true },
+    'A key that is not finished stays on your deck as a draft. Phones show it as not usable.');
+  const unfinished = el('span', { class: 'pill warn', hidden: true }, icon('warn'), el('span'));
   const message = said(); // what was done, with the way back
   const tally = el('span', { class: 'l-tally', role: 'status' }); // how many keys are chosen
   const offCounted = el('span', { role: 'status' });
@@ -130,8 +135,10 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // As Escape does: the focus goes to the key that was open, else to the page's tab.
   const close = iconButton('close', 'Close', () => {
     const key = selectedKey() ?? chosenKeys()[0];
+    const listed = selection?.type === 'history';
     select(null);
-    (cells[key?.slot] ?? tabs.querySelector('[aria-current]'))?.focus();
+    if (listed) historyButton.focus();
+    else (cells[key?.slot] ?? tabs.querySelector('[aria-current]'))?.focus();
   });
   const inner = el('div', { class: 'scroll', 'data-scroll': true });
   const foot = el('div', { class: 'foot' });
@@ -156,7 +163,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     get page() { return page(); },
     get selection() { return selection; },
     get chosen() { return chosen(); },
-    get draft() { return draft; },
     selectedKey: () => selectedKey(),
     change,
     endTyping: () => { typing = null; },
@@ -165,9 +171,17 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     renderGrid,
     select,
     place: add,
-    startDrag: (e, payload) => drags.start(e, payload),
+    startDrag: (e, payload) => {
+      // What is dragged in lands on the page as it is. Drawn once the browser has
+      // taken its picture.
+      if (timeline.keys()) setTimeout(() => alive && timeline.back());
+      return drags.start(e, payload);
+    },
     addStarter,
+    // library.js: chooses a key that is about to be put on the page. It still
+    // drops the drafts of before, of which there are none.
     openDraft: (id) => { selection = { type: 'key', id }; },
+    dropDraft: () => {},
     focusPanel: () => panel.querySelector('input, select')?.focus(),
     sayReplaced: (old, key) => sayReplaced(old, key),
     // What pages.js needs while something is dragged.
@@ -204,13 +218,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       return true;
     },
     // What pages.js reads and does.
-    limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, columns: COLUMNS, slots: SLOTS },
+    limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, columns: COLUMNS, slots: SLOTS, scripts: MAX_SCRIPTS },
     get chosenKeys() { return chosenKeys(); },
     get chosenIds() { return chosenIds(); },
     keyAt: (slot) => keyAt(slot),
     keyOver: (slot) => keyOver(slot),
     beyond: (slot, size, by) => beyond(slot, size, by),
-    dropDraft: () => dropDraft(),
     freeSlot,
     scriptRoom: (copied) => scriptRoom(copied),
     holdsFocus: () => grid.contains(document.activeElement) || panel.contains(document.activeElement),
@@ -225,7 +238,18 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     refuse,
     undoLast: () => undoLast(),
     undoTo,
+    // What history.js reads and does.
+    whenSaved,
+    done,
+    deletedPages: (fresh) => timeline.deletedSection(profile().id, fresh),
+    historyRead: () => { if (selection?.type === 'history') renderPanel(); },
+    showEarlier: () => { renderGrid(); renderPanel(); },
+    focusHistory: () => historyButton.focus(),
   };
+  const timeline = createHistory(ed);
+  const historyButton = el('button', {
+    type: 'button', class: 'btn', 'aria-pressed': 'false', 'data-focus': 'history', onClick: () => timeline.toggle(),
+  }, icon('history'), 'History');
   const library = createLibrary(ed);
   const keys = createKeyPanel(ed);
   const pages = createPages(ed);
@@ -233,6 +257,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const drags = createDrag(ed, pages);
   // Under the phone. Its room is always there, so that nothing jumps.
   const below = el('div', { class: 'l-under' }, drags.note, limitPages.node, full);
+  const bar = el('div', { class: 'end l-undo' }, undo, redo, el('span', { class: 'sep' }), historyButton);
 
   // In a narrow window the library is a drawer, opened from the bar.
   const adder = el('button', { type: 'button', class: 'btn for-narrow', onClick: openLibrary }, icon('plus'), 'Add a key');
@@ -241,9 +266,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const box = el('div', { class: 'work layout' },
     library.node,
     el('section', { class: 'stage', 'aria-label': 'Page' },
-      el('div', { class: 'bar l-bar' }, adder, el('span', { class: 'sep for-narrow' }), tabs, newPage, el('div', { class: 'end l-undo' }, undo, redo)),
+      el('div', { class: 'bar l-bar' }, adder, el('span', { class: 'sep for-narrow' }), tabs, newPage, bar),
       el('div', { class: 'canvas' },
+        timeline.banner,
         el('div', { class: 'device' }, el('div', { class: 'screen deck' }, board)),
+        timeline.keeps,
+        draftLine,
         offLine,
         below),
       message.node,
@@ -254,22 +282,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   const profile = () => config.profiles.find((p) => p.id === profileId) ?? config.profiles[0];
   const page = () => profile().pages.find((p) => p.id === pageId) ?? profile().pages[0];
-  // The keys of the page on screen. A draft is drawn in its place, over what
-  // the configuration has there.
-  const shownKeys = () => {
-    const on = page();
-    const keys = on.kind === 'keys' ? on.keys : [];
-    if (draft?.page !== on.id) return keys;
-    return [...keys.filter((k) => k.slot !== draft.key.slot), draft.key];
-  };
+  // The keys on screen: those of the page, or of an earlier state of it.
+  const shownKeys = () => timeline.keys() ?? (page().kind === 'keys' ? page().keys : []);
   // The key that starts at a slot, and the one that covers it.
   const keyAt = (slot) => shownKeys().find((k) => k.slot === slot);
   const keyOver = (slot) => touched(shownKeys(), areaOf(slot, ONE))[0];
-  const selectedKey = () => {
-    if (selection?.type !== 'key') return undefined;
-    if (draft?.key.id === selection.id) return draft.key;
-    return page().keys.find((k) => k.id === selection.id);
-  };
+  const selectedKey = () => (selection?.type === 'key' ? page().keys.find((k) => k.id === selection.id) : undefined);
   const keyName = (key) => key.label || TYPES[key.action.type]?.[0] || key.action.type;
   // What the right panel shows. With nothing chosen that is the page, and
   // selection stays null, so that Escape, Delete and the arrows do as before.
@@ -317,22 +335,22 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   const lacks = (key) => missing(key.action).length > 0;
 
-  function dropDraft(keepId) {
-    if (!draft || draft.key.id === keepId) return;
-    draft = null;
-    typing = null;
+  // A key that lacks its value is a draft: it is saved, and phones show it as
+  // not usable.
+  function judge(key) {
+    if (lacks(key)) key.draft = true;
+    else delete key.draft;
   }
 
-  // Returns the step that fell out of a full history.
   function remember(projects) {
     past.push(snapshot(projects));
     future = [];
-    return past.length > MAX_UNDO ? past.shift() : null;
+    if (past.length > MAX_UNDO) past.shift();
   }
 
   // Not disabled, so that the focus of the keyboard stays.
   function paintHistory() {
-    for (const [node, none] of [[undo, !draft && !past.length], [redo, !future.length]]) {
+    for (const [node, none] of [[undo, !past.length], [redo, !future.length]]) {
       if (none) node.setAttribute('aria-disabled', 'true');
       else node.removeAttribute('aria-disabled');
     }
@@ -344,11 +362,14 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     inUse = '';
     clearTimeout(waiting);
     const mine = ++newest;
+    timeline.changed();
     save(config);
     // A save that succeeds takes the red lamp away. whenSaved sends at once,
     // so the autosave goes first.
     waiting = setTimeout(() => whenSaved().then(() => {
-      if (mine === newest) clearMark();
+      if (mine !== newest) return;
+      clearMark();
+      timeline.saved();
     }, () => {}), SAVED_AFTER);
   }
 
@@ -379,61 +400,22 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // Every change goes through here. Typing in one field is one step until blur.
   function change(apply, field = null) {
     hush();
-    notice = '';
-    inUse = '';
-    if (draft) {
-      apply(); // it edits the draft, which is not in config
-      typing = field;
-      if (lacks(draft.key)) return;
-      const { key, page: id } = draft;
-      draft = null;
-      lost = remember();
-      const on = profile().pages.find((p) => p.id === id);
-      const there = on.keys.find((k) => k.slot === key.slot && k.id !== key.id);
-      putKey(on, key);
-      commit();
-      sayReplaced(there, key);
-      return;
-    }
-    const redo = future;
-    const first = !field || field !== typing;
-    if (first) lost = remember();
+    if (!field || field !== typing) remember();
     typing = field;
     apply();
     const key = selectedKey();
-    if (key && lacks(key)) {
-      // Config goes back to before this edit; the key waits outside it.
-      draft = { key, page: pageId };
-      Object.assign(config, past.pop());
-      if (lost) past.unshift(lost);
-      lost = null;
-      future = redo;
-      if (!first) save(config); // earlier letters of this edit may have been saved
-      paintHistory();
-      return;
-    }
+    if (key) judge(key);
     commit();
   }
 
   function travel(from, to) {
     hush();
-    if (draft) {
-      draft = null;
-      typing = null;
-      // The first undo closes the draft. A redo with nothing to redo shows that it is gone.
-      if (from === past || !from.length) {
-        render();
-        return;
-      }
-    }
     if (!from.length) return;
     to.push(snapshot('projects' in from.at(-1)));
     Object.assign(config, from.pop());
     typing = null;
     invalid = null;
-    notice = '';
-    inUse = '';
-    save(config);
+    commit();
     render();
   }
 
@@ -467,7 +449,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // and returns the profile and page to show; text says what was done.
   function addTemplate(apply, text) {
     closeTemplates();
-    lost = remember(true);
+    remember(true);
     typing = null;
     const shownNext = apply();
     commit();
@@ -498,6 +480,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     box.hidden = true;
     pick.remove();
     follows.remove();
+    unfinished.remove();
     tools.append(...view.top);
     root.append(view.node);
     view.refresh();
@@ -511,7 +494,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     templates = null;
     view.destroy();
     for (const node of [view.node, ...view.top]) node.remove();
-    tools.append(pick, follows);
+    tools.append(pick, follows, unfinished);
     box.hidden = false;
     inView = null;
     render();
@@ -580,6 +563,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       action: made.action,
     };
     change(() => {
+      judge(key);
       if (project) config.projects.push(project);
       if (made.macro) config.macros.push(made.macro);
       if (made.prompt) config.prompts.push(made.prompt);
@@ -617,7 +601,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // --- Selection ---
 
   function select(next) {
-    dropDraft(next?.id);
+    if (next?.type !== 'history') timeline.leave();
     selection = next;
     typing = null;
     notice = '';
@@ -630,7 +614,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     for (const owner of config.profiles) {
       const on = owner.pages.find((p) => p.keys.some((k) => k.id === id));
       if (!on) continue;
-      dropDraft(id);
       profileId = owner.id;
       pageId = on.id;
       select({ type: 'key', id });
@@ -677,8 +660,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       else selection = left.length ? { type: 'key', id: left[0] } : null;
       return;
     }
-    const there = (type === 'key' && (page().keys.some((k) => k.id === id)
-      || (draft?.key.id === id && draft.page === pageId)))
+    const there = (type === 'key' && page().keys.some((k) => k.id === id))
+      || type === 'history'
       || (type === 'page' && id === pageId)
       || (type === 'profile' && id === profileId)
       || type === 'project'
@@ -724,6 +707,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     });
     limitPages.paint(tabbed.length);
     paintHistory();
+    historyButton.setAttribute('aria-pressed', String(selection?.type === 'history'));
     writeHeading();
     markLamps();
     if (current !== inView && !drags.going) {
@@ -855,14 +839,14 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     });
     cell.addEventListener('click', (e) => {
       const key = keyAt(slot);
+      if (timeline.keys()) return; // an earlier state is only looked at
       if (e.metaKey || e.ctrlKey || e.shiftKey) {
         if (key) pages.toggleChosen(key.id);
       } else select(key ? { type: 'key', id: key.id } : null);
     });
     cell.addEventListener('dragstart', (e) => {
       const key = keyAt(slot);
-      // A draft cannot be moved.
-      if (key && key !== draft?.key) {
+      if (key && !timeline.keys()) {
         const started = drags.start(e, { type: 'key', id: key.id, from: page().id, grab: grabbed });
         // Only this one is dragged, which ends a choice of several.
         if (started && selection?.type === 'keys' && selection.ids.includes(key.id)) {
@@ -884,6 +868,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     grid.hidden = !keys;
     sessions.hidden = keys;
     paintSay();
+    const earlier = !!timeline.keys();
+    const marked = timeline.marks();
     cells.forEach((cell, slot) => {
       const key = keyAt(slot);
       cell.hidden = !key && !!keyOver(slot); // a larger key covers it
@@ -897,10 +883,15 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       cell.toggleAttribute('data-many', selected && selection.type === 'keys');
       cell.toggleAttribute('data-key', !!key);
       cell.toggleAttribute('data-off', !!key && isOff(config, key));
+      cell.toggleAttribute('data-draft', !!key?.draft);
+      cell.toggleAttribute('data-differs', marked.has(slot));
+      if (earlier) cell.setAttribute('aria-disabled', 'true');
+      else cell.removeAttribute('aria-disabled');
       cell.toggleAttribute('data-selected', selected);
       if (selected) cell.setAttribute('aria-current', 'true');
       else cell.removeAttribute('aria-current');
-      cell.setAttribute('aria-label', key ? key.label || TYPES[key.action.type]?.[0] : `Empty slot ${slot + 1}`);
+      const name = key ? key.label || TYPES[key.action.type]?.[0] : `Empty slot ${slot + 1}`;
+      cell.setAttribute('aria-label', `${name}${key?.draft ? ', not finished' : ''}${marked.has(slot) ? ', differs from now' : ''}`);
       const view = key ? { art: artOf(ed, key), label: key.label } : null;
       const mark = JSON.stringify(view);
       if (cell.dataset.view === mark) return;
@@ -917,8 +908,14 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     const counted = off ? offText(off) : '';
     if (offCounted.textContent !== counted) offCounted.textContent = counted;
     const held = selectedKey();
-    corner.hidden = !held || held === draft?.key;
+    corner.hidden = !held;
     if (!corner.hidden) corner.style.gridArea = gridArea(areaOf(held.slot, held));
+    draftLine.hidden = earlier || !(keys && page().keys.some((k) => k.draft));
+    const drafts = allKeys().filter((k) => k.draft).length;
+    unfinished.hidden = !drafts;
+    const counts = drafts ? `${drafts} key${drafts === 1 ? '' : 's'} not finished` : '';
+    if (unfinished.lastChild.textContent !== counts) unfinished.lastChild.textContent = counts;
+    timeline.paint();
     markLamps();
   }
 
@@ -1037,6 +1034,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       profile: () => pages.profilePanel(!same),
       project: pages.projectForm,
       off: () => ({ title: 'Switched off', body: offPanel() }),
+      history: timeline.panel,
     };
     const made = build[type]();
     heading.textContent = made.title;
@@ -1044,7 +1042,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     kind.hidden = !made.kind;
     close.hidden = !selection;
     // Lists that are read from top to bottom are not put side by side (editor.css).
-    inner.toggleAttribute('data-long', type === 'off');
+    inner.toggleAttribute('data-long', type === 'off' || type === 'history');
     inner.replaceChildren(...made.body.filter(Boolean), el('div', { class: 'sect' }, other));
     foot.replaceChildren(...made.foot ?? []);
     foot.hidden = !made.foot;
@@ -1110,6 +1108,15 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     }
     // Behind the open drawer no key of the deck is moved or removed.
     if (command || addDrawer.isOpen) return;
+    // Nothing of an earlier state is moved or removed; Escape ends looking at it.
+    if (timeline.keys() && !control) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        timeline.back();
+        historyButton.focus();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (control?.type === 'search' && control.value) return;
       const inPanel = panel.contains(document.activeElement);
@@ -1148,9 +1155,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     } else if (by && !e.altKey) {
       e.preventDefault();
       const next = beyond(at, key ?? ONE, by);
-      // A draft that is left goes, and what it lay over shows again.
-      dropDraft(keyOver(next)?.id);
-      renderGrid();
       const there = keyOver(next);
       cells[there?.slot ?? next].focus();
       select(there ? { type: 'key', id: there.id } : null);
@@ -1159,8 +1163,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       const x = column(at) + by[0];
       const y = row(at) + by[1];
       // By one cell; a key at the grid's edge stays.
-      if (!key || key === draft?.key || x < 0 || x >= COLUMNS || y < 0 || y >= ROWS) return;
-      dropDraft();
+      if (!key || x < 0 || x >= COLUMNS || y < 0 || y >= ROWS) return;
       const on = page();
       const moved = keyAt(at);
       const spot = landing(on, { x, y, w: moved.w, h: moved.h }, moved);
@@ -1205,7 +1208,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   };
   for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
 
-  tools.append(pick, follows);
+  tools.append(pick, follows, unfinished);
   // In a very low window the whole view scrolls, not the panel.
   box.addEventListener('scroll', lookAtGates, { passive: true });
   root.append(box);
@@ -1216,6 +1219,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   if (wish?.off) showOff(asked);
   else if (wish?.key) openKey(wish.key);
   else if (wish?.profile) openProfile(wish.profile);
+  else if (wish?.history) timeline.show(wish.history);
 
   // The names of the apps make the rows higher, so the one asked for is shown
   // again, unless the user has gone on meanwhile.
@@ -1241,14 +1245,13 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       past = [];
       future = [];
       typing = null;
-      draft = null;
+      timeline.changed();
       invalid = null;
       hush();
       endSizing();
       render();
     },
     destroy() {
-      dropDraft();
       alive = false;
       panelSize.disconnect();
       keys.destroy();

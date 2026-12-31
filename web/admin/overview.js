@@ -1,9 +1,9 @@
-// The Overview view: whether everything works, and what deserves a look. It only
-// reads.
+// The Overview view: whether everything works, what deserves a look and what was
+// changed lately. It only reads.
 
 import { el } from '/s/shared/dom.js';
 import { icon } from './icons.js';
-import { empty, lastSeen, pill } from './parts.js';
+import { cannot, empty, lastSeen, pill } from './parts.js';
 import { openAt } from './open.js';
 import { LEVELS, levelOf, rightOf } from './rights.js';
 import { offCount, offText } from './templates.js';
@@ -11,6 +11,7 @@ import { offCount, offText } from './templates.js';
 const NAME = document.documentElement.dataset.name;
 const EVERY = 10000; // between two readings, while the page is visible
 const ROWS = 8; // at most, in "Worth a look"
+const RECENT = 4; // at most, in "Recent changes"
 const AGENTS = [['claude', 'Claude Code'], ['codex', 'Codex']];
 // Each way to connect: its name, the line below it and the kind of its pill.
 const CONNECTIONS = {
@@ -19,6 +20,26 @@ const CONNECTIONS = {
   tailscale: ['Tailscale', 'Encrypted anywhere', ''],
   switching: ['Switching', 'Phones can\'t connect', 'idle'],
 };
+
+const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+
+// When a change was: the time if today, else "Yesterday" or the date.
+function timeOf(at) {
+  const then = new Date(at);
+  const day = new Date();
+  if (then.toDateString() === day.toDateString()) return clock.format(then);
+  day.setDate(day.getDate() - 1);
+  return then.toDateString() === day.toDateString() ? 'Yesterday' : date.format(then);
+}
+
+// How long since the last change, counted as for a phone that was last seen.
+const changedAt = (at) => (Date.now() - at < 60000
+  ? 'Changed just now' : lastSeen(at).replace('Last seen', 'Changed'));
+
+// The page that "Restore" brings back: there must be just one, and it must have
+// been there before the change.
+const restorable = ({ pages }) => (pages.length === 1 && !pages[0].made ? pages[0] : null);
 
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 // A name that a person typed.
@@ -75,13 +96,12 @@ function agentsOf(facts) {
   return [facts.claude && facts.codex ? 'None connected' : 'Not known', ''];
 }
 
-function deckOf({ profiles }) {
+// last: the newest change, if one is kept.
+function deckOf({ profiles }, last) {
   const pages = profiles.flatMap((profile) => profile.pages);
   const keys = pages.reduce((sum, page) => sum + page.keys.length, 0);
-  return [
-    `${many(pages.length, 'page')}, ${many(keys, 'key')}`,
-    profiles.length === 1 ? 'in one profile' : `in ${profiles.length} profiles`,
-  ];
+  const where = profiles.length === 1 ? 'in one profile' : `in ${profiles.length} profiles`;
+  return [`${many(pages.length, 'page')}, ${many(keys, 'key')}`, last ? changedAt(last.at) : where];
 }
 
 // What deserves a look, the most pressing first. What isn't known is no fault.
@@ -148,12 +168,14 @@ function factCard(picture, name, page) {
   return { node, strong, below, link };
 }
 
-export function mount(root, { config: first, tools, facts }) {
+export function mount(root, { api, config: first, tools, facts, whenSaved }) {
   let config = first;
   let known = null; // the last reading; nothing is said before there is one
+  let recent = null; // {entries} or {error} of the history, once it was asked for
   let alive = true;
   let timer = 0;
   const rows = new Map(); // by finding: {node, title, line, button, finding}
+  const changed = new Map(); // by entry of the history: {node, time, what, restore, entry}
 
   const lamp = el('span', { 'aria-hidden': 'true' });
   const heading = el('h2');
@@ -174,12 +196,25 @@ export function mount(root, { config: first, tools, facts }) {
   const nothing = empty('check', 'Nothing needs a look',
     'When something stops working, it is listed here with a way to fix it.');
 
+  const all = el('a', { class: 'link act', href: '#deck' }, 'All history');
+  const changes = el('ul', { class: 'rows ov-changes', 'aria-labelledby': 'ov-recent', hidden: true });
+  const after = el('p', { class: 'ov-after faint', hidden: true },
+    'Restoring one page leaves the other pages and your phones as they are.');
+  const unchanged = empty('undo', 'No changes yet',
+    'What you change is kept here for 30 days, on this computer only.');
+  unchanged.hidden = true;
+  const unread = el('div', { class: 'ov-unread' });
+
   const column = el('div', { class: 'column', hidden: true },
     el('section', { class: 'ov-head' },
       lamp, el('div', { class: 'grow' }, heading, sentence), el('div', { class: 'right' }, add)),
     el('div', { class: 'ov-facts' }, connection.node, phones.node, agents.node, deck.node),
-    el('section', { class: 'card' },
-      el('header', {}, el('h2', {}, 'Worth a look'), count), list, more, nothing));
+    el('div', { class: 'ov-lists' },
+      el('section', { class: 'card' },
+        el('header', {}, el('h2', {}, 'Worth a look'), count), list, more, nothing),
+      el('section', { class: 'card' },
+        el('header', {}, el('h2', { id: 'ov-recent' }, 'Recent changes'), el('div', { class: 'right' }, all)),
+        changes, after, unchanged, unread)));
   const node = el('div', { class: 'page' }, column);
   root.append(node);
 
@@ -221,6 +256,76 @@ export function mount(root, { config: first, tools, facts }) {
     nothing.hidden = found.length > 0;
   }
 
+  function newChange() {
+    const row = { time: el('time'), what: el('span', { class: 'grow' }) };
+    row.restore = el('a', {
+      class: 'link act',
+      href: '#deck',
+      onClick: (e) => {
+        e.preventDefault();
+        openAt('deck', { history: { entry: row.entry.id, page: restorable(row.entry).page } });
+      },
+    }, 'Restore');
+    row.node = el('li', {}, row.time, row.what);
+    return row;
+  }
+
+  function drawChange(row, entry) {
+    row.entry = entry;
+    const time = timeOf(entry.at);
+    const what = entry.what[0] ?? 'Changed';
+    put(row.time, time);
+    row.time.dateTime = new Date(entry.at).toISOString();
+    put(row.what, what);
+    const only = restorable(entry);
+    if (!only) {
+      row.restore.remove();
+      return;
+    }
+    // Every row's link says "Restore": the name says which page and which change.
+    row.restore.setAttribute('aria-label', `Restore ${only.name}: ${what}, ${time}`);
+    row.restore.title = `Restore the page ${only.name}`;
+    if (!row.restore.parentNode) row.node.append(row.restore);
+  }
+
+  function drawChanges() {
+    const entries = recent?.entries?.slice(0, RECENT) ?? [];
+    const gone = new Set(changed.keys());
+    entries.forEach((entry, i) => {
+      gone.delete(entry.id);
+      if (!changed.has(entry.id)) changed.set(entry.id, newChange());
+      const row = changed.get(entry.id);
+      drawChange(row, entry);
+      // Moved only when it is out of place, so that it keeps the focus.
+      if (changes.children[i] !== row.node) changes.insertBefore(row.node, changes.children[i] ?? null);
+    });
+    for (const id of gone) {
+      changed.get(id).node.remove();
+      changed.delete(id);
+    }
+    changes.hidden = !entries.length;
+    after.hidden = !entries.length;
+    unchanged.hidden = !recent?.entries || entries.length > 0;
+    drawUnread(recent?.error);
+  }
+
+  // Why the history can't be shown. Built anew only for another cause, so that
+  // it is said once and its button keeps the focus.
+  function drawUnread(why) {
+    if (unread.dataset.why === why) return;
+    const held = unread.contains(document.activeElement);
+    if (why === undefined) {
+      delete unread.dataset.why;
+      unread.replaceChildren();
+      if (held) all.focus();
+      return;
+    }
+    unread.dataset.why = why;
+    const retry = el('button', { type: 'button', class: 'btn', onClick: () => readHistory() }, 'Try again');
+    unread.replaceChildren(cannot({ kind: 'warn', title: 'Recent changes can\'t be read', text: why, acts: retry }));
+    if (held) retry.focus();
+  }
+
   function draw() {
     if (!known) return;
     const [light, title] = headline(known);
@@ -237,11 +342,12 @@ export function mount(root, { config: first, tools, facts }) {
     if (state.textContent !== said) state.replaceChildren(pill(kind, said));
     put(version, known.system ? `Version ${known.system.version}` : '');
 
-    for (const [card, [strong, below]] of [[phones, phonesOf(known)], [agents, agentsOf(known)], [deck, deckOf(config)]]) {
+    for (const [card, [strong, below]] of [[phones, phonesOf(known)], [agents, agentsOf(known)], [deck, deckOf(config, recent?.entries?.[0])]]) {
       put(card.strong, strong);
       put(card.below, ...[below].flat());
     }
     drawRows(findings(config, known));
+    drawChanges();
     column.hidden = false;
   }
 
@@ -254,9 +360,26 @@ export function mount(root, { config: first, tools, facts }) {
     if (!document.hidden) timer = setTimeout(read, EVERY);
   }
 
+  // Not one of the facts, and not read by the timer: the history changes only
+  // with a save.
+  async function readHistory() {
+    // A change that is still on its way belongs to the history, so it goes first.
+    await whenSaved().catch(() => {});
+    if (!alive) return;
+    const next = await api.get('/admin/history').then(
+      ({ entries }) => ({ entries }), (err) => ({ error: err.message }));
+    if (!alive) return;
+    recent = next;
+    draw();
+  }
+
   function seen() {
-    if (document.hidden) clearTimeout(timer);
-    else read();
+    if (document.hidden) {
+      clearTimeout(timer);
+      return;
+    }
+    read();
+    readHistory();
   }
   document.addEventListener('visibilitychange', seen);
 
@@ -265,11 +388,13 @@ export function mount(root, { config: first, tools, facts }) {
     draw();
   }
   read();
+  readHistory();
 
   return {
     update(next) {
       config = next;
       draw();
+      readHistory();
     },
     destroy() {
       alive = false;

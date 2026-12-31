@@ -30,3 +30,29 @@ func TestSettingsTitles(t *testing.T) {
 		}
 	}
 }
+
+// The card Backup asks before each loss with ask of parts.js, and has the shell
+// load the configuration anew after each of its four changes.
+func TestBackupCard(t *testing.T) {
+	src := readFile(t, "admin/settings.js")
+	for _, want := range []string{
+		"card('Backup'",
+		// The shell reads the configuration anew after a change.
+		"await reload()",
+		"api.get('/admin/backup')", "'/admin/backup/read'", "'/admin/backup/restore'",
+		"'/admin/history/back'", "api.del('/admin/history')", "'/admin/reset'",
+		// The program takes no larger file, so none is sent.
+		"MAX_BACKUP = 4 * 1024 * 1024",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("settings.js does not have %q", want)
+		}
+	}
+	if strings.Contains(src, "fill-bad") {
+		t.Error("settings.js has a red button of its own: ask with ask of parts.js")
+	}
+	// Its own definition, then restore, go back, delete and reset.
+	if n := strings.Count(src, "anew("); n != 5 {
+		t.Errorf("settings.js has %d calls of anew, want 5", n)
+	}
+}

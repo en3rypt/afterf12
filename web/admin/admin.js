@@ -1,8 +1,11 @@
-// The editor shell: sign-in, the rail, the pages and the autosave.
+// The editor shell: sign-in, the rail, the pages, and what is said when the work
+// is not safe.
 
 import { el, clear } from '/s/shared/dom.js';
 import { createApi } from './api.js';
 import { icon, mark } from './icons.js';
+import { ask, cannot, note, pill } from './parts.js';
+import { createSaver } from './save.js';
 import { askFor } from './open.js';
 import { createFacts } from './facts.js';
 import * as overview from './overview.js';
@@ -28,16 +31,24 @@ const PAGES = [
 ];
 // The addresses of before, and where they lead now.
 const OLD = { layout: 'deck', look: 'style', claude: 'agents', codex: 'agents' };
-const SAVE_DELAY = 400; // ms after the last change
-const SIGNED_OUT = { code: 'auth', message: 'Open the editor from the menu bar icon', path: '' };
+// How long after the program stopped answering it is asked again, and then.
+const FIRST_LOOK = 3000; // ms
+const NEXT_LOOK = 10000; // ms
+// The program's message for a settings file that it can't write. It says no more
+// than the sentence it would follow.
+const UNWRITABLE = 'The settings file can\'t be written';
 
 const root = document.getElementById('app');
-const api = createApi({ onSignedOut });
+const api = createApi({ onSignedOut, onNewer: loadFailed, onAnswer });
+const saver = createSaver({ api, onStatus, onReplaced });
 
-let config;
-let rev;
 let facts; // what the program says about itself, read when a page asks
-let signedOut = false;
+let status = { kind: 'idle' }; // how the last save went, as save.js tells it
+let gone = false; // the sign-in has ended
+let blocked = ''; // why the configuration could not be loaded; no page is mounted then
+let misses = 0; // requests in a row that got no answer
+let away = null; // {node, line, timer, looking} while the program does not answer
+let under = null; // {node, of, text}: what stands under the top line
 
 // The shell's nodes, set by build().
 let links;
@@ -45,107 +56,271 @@ let title;
 let about;
 let tools; // the place in the top line for the controls of a page
 let saved;
-let reload;
+let main;
 let view;
-let page = null; // {id, handle} of the page on screen
+let page = null; // {id, handle, screen, whileAway} of the page on screen
 
-// Autosave.
-let timer = 0;
-let sending = false;
-let unsent = false;
-let conflict = false;
-let failure = null; // why the last save failed
-let waiters = [];   // callers of whenSaved
+// --- The top line, and what stands under it ---
 
-function whenSaved() {
-  if (signedOut) return Promise.reject(SIGNED_OUT);
-  if (conflict) return Promise.reject(failure);
-  if (!sending && !unsent) return failure ? Promise.reject(failure) : Promise.resolve();
-  const done = new Promise((resolve, reject) => { waiters.push({ resolve, reject }); });
-  clearTimeout(timer);
-  flush();
-  return done;
+function topLine() {
+  if (blocked) return [pill('warn', 'Not loaded')];
+  if (away) return [pill('warn', 'Not connected')];
+  const words = (text) => el('span', { title: text }, text);
+  const faint = (text) => el('span', { class: 'faint', title: text }, text);
+  const { kind, count } = status;
+  if (kind === 'saving') return [el('i', { class: 'dot' }), words('Saving')];
+  if (kind === 'saved') return [icon('check'), words('Saved')];
+  if (kind === 'refused') {
+    return [pill('warn', count === 1 ? '1 thing to fix' : `${count} things to fix`), faint('Everything else is saved')];
+  }
+  if (kind === 'failed') return [pill('warn', 'Not saved')];
+  if (kind === 'conflict') return [faint('Not saving until you choose')];
+  return [];
 }
 
-function settle() {
-  const list = waiters;
-  waiters = [];
-  const why = failure ?? (signedOut ? SIGNED_OUT : null);
-  for (const w of list) {
-    if (why) w.reject(why);
-    else w.resolve();
+function notSaved(error) {
+  if (error.away) return `${NAME} did not answer. The change is still in this window.`;
+  const why = error.message.charAt(0).toLowerCase() + error.message.slice(1).replace(/\.$/, '');
+  let cause = `${NAME} didn't take the change: ${why}.`;
+  if (error.code === 'failed') {
+    cause = `${NAME} couldn't write its settings file${error.message === UNWRITABLE ? '' : `: ${why}`}.`;
+  }
+  return `${cause} The change is still in this window, and your phones show the deck as it was.`;
+}
+
+// Puts one thing in the place under the top line, or takes the place away.
+function place(child, text = '') {
+  if (!child) {
+    under?.node.remove();
+    under = null;
+    return;
+  }
+  if (!under) {
+    under = { node: el('div', { class: 'er-under' }) };
+    view.before(under.node);
+  }
+  under.node.replaceChildren(child);
+  under.text = text;
+}
+
+function conflictBar() {
+  const error = el('span', { class: 'error', role: 'alert' });
+  const newer = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: () => {
+    reload().catch((err) => { error.textContent = err.message; });
+  } }, 'Show the newer version');
+  return el('div', { class: 'er-bar', role: 'alert' }, icon('warn'),
+    el('p', {}, el('b', {}, 'This deck was changed in another window.'), ' What you see here is older.'),
+    error,
+    el('div', { class: 'er-choices' }, newer,
+      el('button', { type: 'button', class: 'btn quiet', onClick: askOverwrite }, 'Keep mine and overwrite')));
+}
+
+function askOverwrite() {
+  place(ask({
+    title: 'Overwrite the newer version?',
+    lost: ['What was changed in the other window'],
+    kept: ['It stays in the history, so you can go back to it'],
+    stay: 'Cancel',
+    go: 'Overwrite',
+    onStay: () => {
+      place(conflictBar());
+      under.node.querySelector('.er-choices .quiet').focus();
+    },
+    onGo: () => saver.overwrite(),
+  }));
+}
+
+function paintUnder() {
+  // While a save is under way, what stands there stays until the outcome.
+  if (status.kind === 'saving' || under?.of === status) return;
+  if (status.kind === 'failed') {
+    const text = notSaved(status.error);
+    // The same box stays, so that it is not read out at every try.
+    if (under?.text !== text) {
+      place(cannot({ kind: 'warn', title: 'Your last change is not saved', text, acts:
+        el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: () => saver.retry() }, 'Try again') }),
+      text);
+    }
+  } else if (status.kind === 'conflict') place(conflictBar());
+  else place(null);
+  if (under) under.of = status;
+}
+
+function paint() {
+  if (gone || !saved) return;
+  saved.replaceChildren(...topLine());
+  if (!blocked) paintUnder();
+}
+
+function onStatus(next) {
+  status = next;
+  paint();
+  if (next.invalid) {
+    const detail = { path: next.invalid.path, message: next.invalid.message };
+    document.dispatchEvent(new CustomEvent('deck:invalid', { detail }));
   }
 }
 
-function onSignedOut() {
-  if (signedOut) return;
-  signedOut = true;
-  clearTimeout(timer);
+// --- The configuration ---
+
+// Reads it anew and gives it to the page on screen.
+async function reload() {
+  const { config, rev } = await api.get('/admin/config');
+  saver.start(config, rev);
+}
+
+function onReplaced(config) {
+  if (!page) return;
+  if (page.handle.update) {
+    page.handle.update(config);
+    return;
+  }
   unmount();
-  clear(root).append(el('p', { class: 'notice' }, 'Open the editor from the menu bar icon.'));
+  show();
 }
 
-// kind: 'busy', 'ok' or 'bad'.
-function status(text, kind) {
-  // A long message is cut with three dots; the pointer shows it whole.
-  saved.replaceChildren(
-    kind === 'busy' ? el('i', { class: 'dot' }) : icon(kind === 'ok' ? 'check' : 'warn'),
-    el('span', { title: text }, text));
-  saved.toggleAttribute('data-bad', kind === 'bad');
-}
+// --- Pages that stand in place of the editor or of a view ---
 
-function save(next) {
-  config = next;
-  if (conflict || signedOut) return;
-  unsent = true;
-  failure = null;
-  status('Saving', 'busy');
-  clearTimeout(timer);
-  timer = setTimeout(flush, SAVE_DELAY);
-}
+const steps = (...lines) => el('ol', { class: 'card er-steps' }, lines.map((text, i) => el('li', {},
+  el('span', { class: 'er-num', 'aria-hidden': 'true' }, String(i + 1)), el('span', {}, text))));
 
-// Sends the configuration. One PUT at a time; what changes meanwhile goes after it.
-async function flush() {
-  timer = 0;
-  if (sending || !unsent || conflict || signedOut) return;
-  sending = true;
-  failure = null;
-  unsent = false;
-  status('Saving', 'busy');
-  try {
-    ({ rev } = await api.put('/admin/config', { rev, config }));
-    if (!unsent) status('Saved', 'ok');
-  } catch (err) {
-    failure = err;
-    if (err.code === 'conflict') {
-      conflict = true;
-      clearTimeout(timer);
-      status('Changed in another window', 'bad');
-      reload.hidden = false;
-    } else {
-      status(err.message, 'bad');
-      if (err.path) {
-        const detail = { path: err.path, message: err.message };
-        document.dispatchEvent(new CustomEvent('deck:invalid', { detail }));
-      }
-    }
+// The page of a window that is signed in no more, without the rail.
+function onSignedOut(start) {
+  if (gone) return;
+  const token = sessionStorage.getItem('deck.token');
+  const was = sessionStorage.getItem('deck.start');
+  gone = true;
+  clearTimeout(away?.timer);
+  away = null;
+  unmount();
+  saver.stop();
+  let heading = `Open the editor from the ${NAME} menu`;
+  let text = 'The editor opens only from the program\'s menu on this computer. That way nothing on the network can reach it.';
+  if (token && was && start && was !== start) {
+    heading = `${NAME} was started again`;
+    text = 'This window was signed in before the restart, so it can\'t go on by itself. '
+      + 'A change that was not saved yet is not on this computer. Make it again after you open the editor.';
+  } else if (token) {
+    heading = 'This window was signed in for 12 hours';
+    text = 'Open the editor again to go on. A change that was not saved yet is not on this computer.';
   }
-  sending = false;
-  if (unsent && !conflict && !signedOut) {
-    if (!timer || waiters.length) {
-      clearTimeout(timer);
-      flush();
-    }
-  } else {
-    settle();
-  }
+  const h2 = el('h2', { tabindex: '-1' }, heading);
+  const sign = mark(NAME);
+  sign.classList.add('er-mark');
+  clear(root).append(el('main', { class: 'er-middle er-nokey' }, el('div', { class: 'er-block' }, sign, h2,
+    el('p', {}, text),
+    steps(`Find the ${NAME} icon in the menu bar, at the top right of the screen.`, 'Choose “Open editor”.'),
+    note('help', el('b', {}, 'No icon?'),
+      ` The menu bar is full. Open ${NAME} again from your apps, and the editor opens by itself.`))));
+  h2.focus();
 }
+
+// The deck could not be loaded, most of all because the settings are of a newer
+// version. The rail stays, and no page is mounted.
+function loadFailed(message) {
+  if (gone || blocked === message) return;
+  blocked = message;
+  clearTimeout(away?.timer);
+  away = null;
+  unmount();
+  saver.stop();
+  if (view) delete main.dataset.away;
+  else build();
+  about.hidden = true;
+  place(null);
+  const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: async () => {
+    if (again.hasAttribute('aria-disabled')) return;
+    again.setAttribute('aria-disabled', 'true'); // not disabled: the focus stays
+    try {
+      const { config, rev } = await api.get('/admin/config');
+      blocked = '';
+      clear(view);
+      status = { kind: 'idle' };
+      facts ??= createFacts(api);
+      saver.start(config, rev);
+      show();
+      paint();
+    } catch (err) {
+      again.removeAttribute('aria-disabled');
+      loadFailed(err.message);
+    }
+  } }, 'Try again');
+  view.replaceChildren(el('div', { class: 'er-middle' },
+    cannot({ kind: 'warn', title: 'Your deck couldn\'t be loaded', text: message, acts: again })));
+  paint();
+}
+
+// --- The program does not answer ---
+
+function onAnswer(answered) {
+  if (answered) misses = 0;
+  // A view that was taken off the page, as after "Quit", has nothing to cover.
+  else if (++misses >= 2 && view?.isConnected && !away && !gone && !blocked) goAway();
+}
+
+// Its page stands in place of the view, which stays as it was behind it.
+function goAway() {
+  const line = el('span', { role: 'status' });
+  const node = el('div', { class: 'er-middle er-away' }, el('div', { class: 'er-block' },
+    el('span', { class: 'er-warn' }, icon('warn')),
+    el('h2', {}, `${NAME} is not running`),
+    el('p', {}, 'This page talks to the program on this computer, and the program does not answer. '
+      + 'What was saved is safe. A change from the last moment may not be.'),
+    steps(`Open ${NAME} from your apps, then open the editor from its icon.`,
+      'If the program was only busy, this page goes on by itself. After a new start it can\'t: '
+      + 'each start gives the editor a new key.'),
+    el('div', { class: 'er-retry' }, el('i', { class: 'dot' }), line,
+      el('button', { type: 'button', class: 'btn', onClick: () => askAgain() }, 'Try now'))));
+  away = { node, line, timer: 0, looking: false };
+  main.dataset.away = '';
+  view.append(node);
+  lookIn(FIRST_LOOK);
+  paint();
+}
+
+function lookIn(ms) {
+  clearTimeout(away.timer);
+  away.line.textContent = `Trying again in ${ms / 1000} seconds`;
+  away.timer = setTimeout(askAgain, ms);
+}
+
+// Asks for the configuration. Once the program answers, what is not saved goes
+// first, and then the page comes back.
+async function askAgain() {
+  const mine = away;
+  if (!mine || mine.looking) return;
+  mine.looking = true;
+  clearTimeout(mine.timer);
+  const read = await api.get('/admin/config').catch(() => null);
+  // Signed out or blocked meanwhile.
+  if (away !== mine) return;
+  if (!misses && saver.unsaved) await saver.retry();
+  if (away !== mine) return;
+  mine.looking = false;
+  if (misses) {
+    lookIn(NEXT_LOOK);
+    return;
+  }
+  away.node.remove();
+  away = null;
+  delete main.dataset.away;
+  if (page?.whileAway) {
+    unmount();
+    show();
+  }
+  paint();
+  // Another window may have saved meanwhile. What was read before a save of
+  // this window is the older one.
+  if (read && !saver.unsaved && read.rev > saver.rev) saver.start(read.config, read.rev);
+}
+
+// --- The pages ---
 
 function unmount() {
   if (!page) return;
   page.handle.destroy();
+  page.screen.remove();
   page = null;
-  clear(view);
   clear(tools);
 }
 
@@ -174,11 +349,14 @@ function show() {
   }
   title.textContent = name;
   about.textContent = text;
-  about.hidden = !text;
+  about.hidden = !text || Boolean(blocked);
+  if (blocked) return;
   const screen = el('div', { class: 'screen' });
   view.append(screen);
   view.scrollTop = 0;
-  page = { id, handle: module.mount(screen, { api, config, save, whenSaved, tools, facts }) };
+  const { config, save, whenSaved } = saver;
+  const handle = module.mount(screen, { api, config, save, whenSaved, tools, facts, reload });
+  page = { id, handle, screen, whileAway: away !== null };
 }
 
 function build() {
@@ -192,8 +370,10 @@ function build() {
   about = el('span', { class: 'about faint' });
   tools = el('div', { class: 'tools' });
   saved = el('div', { class: 'saved', role: 'status' });
-  reload = el('button', { type: 'button', class: 'btn', hidden: true, onClick: () => location.reload() }, 'Reload');
   view = el('section', { class: 'view' });
+  main = el('div', { class: 'main' },
+    el('header', { class: 'top' }, title, about, tools, el('div', { class: 'right' }, saved)),
+    view);
   clear(root).append(
     el('div', { class: 'shell' },
       el('nav', { class: 'nav', 'aria-label': 'Views' },
@@ -205,9 +385,7 @@ function build() {
         links.slice(5, 7),
         el('div', { class: 'grow' }),
         links.slice(7)),
-      el('div', { class: 'main' },
-        el('header', { class: 'top' }, title, about, tools, el('div', { class: 'right' }, saved, reload)),
-        view)),
+      main),
     el('p', { class: 'narrow' }, 'Make this window wider to edit.'),
   );
   show();
@@ -221,10 +399,13 @@ async function start() {
     const known = PAGES.some(([id]) => id === asked);
     const target = known ? `#${asked}` : '';
     history.replaceState(null, '', location.pathname + location.search + target);
-    const { token } = await api.post('/admin/login', { code: link[1] });
-    sessionStorage.setItem('deck.token', token);
+    const answer = await api.post('/admin/login', { code: link[1] });
+    sessionStorage.setItem('deck.token', answer.token);
+    // The name of the program's start, which tells a restart from an old sign-in.
+    sessionStorage.setItem('deck.start', answer.start ?? '');
   }
-  ({ rev, config } = await api.get('/admin/config'));
+  const { config, rev } = await api.get('/admin/config');
+  saver.start(config, rev);
   facts = createFacts(api);
   build();
 }
@@ -238,11 +419,19 @@ for (const type of ['dragover', 'drop']) {
   });
 }
 
-addEventListener('hashchange', () => {
-  if (location.hash.startsWith('#c=')) location.reload();
-  else if (view && !signedOut) show();
+// The view behind the page that says the program is gone takes no keys.
+addEventListener('keydown', (e) => {
+  if (away && !away.node.contains(e.target)) e.stopPropagation();
+}, true);
+
+// Closing asks only while something is in no file.
+addEventListener('beforeunload', (e) => {
+  if (saver.unsaved) e.preventDefault();
 });
 
-start().catch((err) => {
-  if (!signedOut) clear(root).append(el('p', { class: 'notice error' }, err.message));
+addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#c=')) location.reload();
+  else if (view && !gone) show();
 });
+
+start().catch((err) => loadFailed(err.message));

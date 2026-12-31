@@ -80,11 +80,12 @@ func TestLayoutParts(t *testing.T) {
 	}
 }
 
-// The Deck view is in five files. Its state is in layout.js, which the other
-// four never read or write.
+// The Deck view is in six files. Its state is in layout.js, which the other
+// five never read or write.
 func TestLayoutSplit(t *testing.T) {
 	for name, limit := range map[string]int{
 		"layout.js": 1300, "library.js": 900, "keypanel.js": 900, "pages.js": 900, "kinds.js": 900,
+		"history.js": 900,
 	} {
 		src := readFile(t, "admin/"+name)
 		if n := strings.Count(src, "\n"); n >= limit {
@@ -161,7 +162,6 @@ func TestLayoutSaid(t *testing.T) {
 	for _, c := range [][2]string{
 		{"admin/library.js", "function place("},
 		{"admin/layout.js", "function addStarter("},
-		{"admin/layout.js", "function change("},
 	} {
 		if !strings.Contains(bodyOf(t, c[0], c[1]), "sayReplaced(") {
 			t.Errorf("%s: %s does not say which key was replaced", c[0], c[1])
@@ -197,5 +197,62 @@ func TestRule130Deck(t *testing.T) {
 		if !strings.Contains(bodyOf(t, "admin/pages.js", head), call) {
 			t.Errorf("pages.js: %s does not copy with %s", head, call)
 		}
+	}
+}
+
+// Rule 137 in the editor: a key that lacks its value is put into the
+// configuration as a draft, is judged by what kinds.js says it lacks, and is
+// kept out of nothing. Nothing drops it when it is left.
+func TestLayoutDrafts(t *testing.T) {
+	layout := readFile(t, "admin/layout.js")
+	judge := bodyOf(t, "admin/layout.js", "function judge(")
+	for _, want := range []string{"lacks(key)", "key.draft = true", "delete key.draft"} {
+		if !strings.Contains(judge, want) {
+			t.Errorf("layout.js: judge has no %q", want)
+		}
+	}
+	if !strings.Contains(layout, "const lacks = (key) => missing(key.action).length > 0;") {
+		t.Error("layout.js judges what a key lacks by something else than missing()")
+	}
+	for _, head := range []string{"function change(", "function addStarter("} {
+		if !strings.Contains(bodyOf(t, "admin/layout.js", head), "judge(key)") {
+			t.Errorf("layout.js: %s does not judge the key", head)
+		}
+	}
+	if regexp.MustCompile(`\blet draft\b`).MatchString(layout) {
+		t.Error("layout.js keeps a draft outside the configuration")
+	}
+	if strings.Contains(readFile(t, "admin/keypanel.js"), "on your deck.`") {
+		t.Error("keypanel.js still says that an unfinished key is not on the deck")
+	}
+}
+
+// Looking back changes nothing until "Restore this page", which is one step
+// with a way back and names every key that it leaves out.
+func TestLayoutHistory(t *testing.T) {
+	restore := bodyOf(t, "admin/history.js", "function restore(")
+	if n := strings.Count(restore, "ed.change("); n != 1 {
+		t.Errorf("history.js: restore changes %d times, want 1", n)
+	}
+	if !strings.Contains(restore, "ed.done(") || !strings.Contains(restore, "ed.undoLast") {
+		t.Error("history.js: restore does not say what it did with a way back")
+	}
+	left := bodyOf(t, "admin/history.js", "function returning(")
+	for _, want := range []string{"was left out: its", "newId('k')"} {
+		if !strings.Contains(left, want) {
+			t.Errorf("history.js: returning has no %q", want)
+		}
+	}
+	lost := bodyOf(t, "admin/history.js", "function lost(")
+	for _, kind := range []string{"'macro'", "'prompt'", "'project'", "'page'", "'profile'"} {
+		if !strings.Contains(lost, "return "+kind) {
+			t.Errorf("history.js: a key whose %s is gone would come back", kind)
+		}
+	}
+	// Looking at an earlier state, the keyboard moves and removes nothing.
+	keys := bodyOf(t, "admin/layout.js", "function onKeydown(")
+	at, moves := strings.Index(keys, "timeline.keys()"), strings.Index(keys, "const by = ARROWS[e.key];")
+	if at < 0 || moves < at {
+		t.Error("layout.js: an earlier state can be changed with the keyboard")
 	}
 }

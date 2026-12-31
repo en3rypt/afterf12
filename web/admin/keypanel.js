@@ -13,8 +13,8 @@ import {
   MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutPicture, shortcutSpoken, pressedMods, pressedKey,
 } from './typing.js';
 import {
-  SYSTEM, TYPES, WIDGETS, RUNS, TOO_MANY, isWidget, short, appList, named, newAction, autoHold, runsCommand,
-  missing,
+  SYSTEM, TYPES, WIDGETS, RUNS, TOO_MANY, NEEDS, isWidget, short, appList, named, newAction, autoHold,
+  runsCommand, missing,
 } from './kinds.js';
 
 const PASSWORDS = "Don't store passwords here: the text is in your configuration. In a terminal, Return runs "
@@ -91,8 +91,22 @@ const WANTED = {
   name: 'Enter the shortcut\'s name.',
   keys: 'Choose a key.',
   macro: 'Choose a macro.',
+  project: 'Choose a project.',
+  prompt: 'Choose a prompt.',
 };
-const NOT_SAVED = 'It isn\'t saved until then.';
+
+// The same, as a row of "What this key needs".
+const LACKING = {
+  url: 'An address',
+  text: 'A text',
+  app: 'An app',
+  script: 'A command',
+  name: 'A shortcut\'s name',
+  keys: 'A key for the shortcut',
+  macro: 'A macro',
+  project: 'A project',
+  prompt: 'A prompt',
+};
 
 const LISTENING = 'Press the keys together. Esc alone stops.';
 const KEPT = 'The browser kept that one for itself. Choose it with the buttons.';
@@ -159,7 +173,6 @@ export function createKeyPanel(ed) {
   } = ed;
   let tester = null; // the test of the script key in the panel
   let view = null; // the parts of the panel on screen that follow the key
-  let unfinished = null; // the key of the panel that is new and still lacks its value
   let recording = null; // ends the listening for a shortcut
   const unfinishedPill = pill('warn', 'Not finished'); // stands in the header
   let gates = []; // each looks whether what is above its "Turn on" has been in view
@@ -568,9 +581,9 @@ export function createKeyPanel(ed) {
     return node;
   }
 
-  // Under each field that the key cannot be saved without, a line while it is empty.
+  // Under each field that the key is not finished without, a line while it is empty.
   function wantedLines(key, section) {
-    const names = key.action.type === 'input.keys' ? ['keys'] : ['app', 'url', 'text', 'name', 'script', 'macro'];
+    const names = key.action.type === 'input.keys' ? ['keys'] : [NEEDS[key.action.type] ?? []].flat();
     for (const name of names) {
       const control = section.querySelector(`[data-focus="action.${name}"]`);
       const holder = control?.closest('.field');
@@ -601,8 +614,6 @@ export function createKeyPanel(ed) {
       }, go.text));
   }
 
-  const inConfig = (id) => ed.config.profiles.some((p) => p.pages.some((g) => g.keys.some((k) => k.id === id)));
-
   // What follows the key: it is called after every change in the panel.
   function paint() {
     const key = selectedKey();
@@ -612,13 +623,12 @@ export function createKeyPanel(ed) {
     }
     const { action } = key;
     const lacks = missing(action);
-    unfinished = lacks.length && !inConfig(key.id) ? key : null;
     const header = view.first.closest('.l-side')?.querySelector('header h2');
     if (lacks.length && header) header.after(unfinishedPill);
     else unfinishedPill.remove();
     if (view.count) view.count.textContent = `${Array.from(key.label).length} of 40`;
     for (const { name, line, control } of view.wanted) {
-      const text = lacks.includes(name) ? `${WANTED[name]} ${NOT_SAVED}` : '';
+      const text = lacks.includes(name) ? WANTED[name] : '';
       if (line.textContent !== text) line.replaceChildren(...(text ? [icon('warn'), el('span', {}, text)] : []));
       if (text) control.setAttribute('aria-describedby', line.id);
       else control.removeAttribute('aria-describedby');
@@ -639,12 +649,10 @@ export function createKeyPanel(ed) {
         runsCommand(action, ed.config) && ASKS_HOLD,
       ].filter(Boolean).join(' ');
     }
-    // A key that is not saved has nothing to move or to copy.
-    for (const node of view.saved) {
-      if (lacks.length) node.setAttribute('aria-disabled', 'true');
-      else node.removeAttribute('aria-disabled');
-    }
-    const rows = needs(action, { facts: ed.facts.now, config: ed.config });
+    const rows = [
+      ...lacks.map((name) => ({ ok: false, text: LACKING[name], small: 'Missing.' })),
+      ...needs(action, { facts: ed.facts.now, config: ed.config }),
+    ];
     const mark = JSON.stringify(rows);
     if (mark !== view.mark) {
       view.mark = mark;
@@ -665,15 +673,11 @@ export function createKeyPanel(ed) {
       }));
     };
     const move = ed.moveTo && button('move', 'Move to…', undefined);
-    const copy = ed.duplicate && button('duplicate', 'Duplicate', () => {
-      if (!copy.hasAttribute('aria-disabled')) ed.duplicate(selectedKey());
-    });
-    view.saved = [move, copy].filter(Boolean);
+    const copy = ed.duplicate && button('duplicate', 'Duplicate', () => ed.duplicate(selectedKey()));
     return [
       move && menu(move, moveTo, 'Move to').node,
       copy,
       button('remove', 'Remove', () => {
-        unfinished = null; // it is taken away, not left
         if (ed.remove) ed.remove(key);
         else ed.removeKey(key.id);
       }, { class: 'btn end', 'data-danger': true }),
@@ -686,7 +690,7 @@ export function createKeyPanel(ed) {
     resized.disconnect();
     const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
     const labelled = !['widget.git', 'widget.clock', 'widget.usage'].includes(key.action.type);
-    view = { id: key.id, wanted: [], saved: [] };
+    view = { id: key.id, wanted: [] };
     const off = offSection(key);
     const looks = part(null,
       labelled && nameField(key),
@@ -735,17 +739,10 @@ export function createKeyPanel(ed) {
     ed.facts.get().then(() => { if (ed.alive) paint(); });
   }
 
-  // The test of a key that is left goes, and a run under way with it. A new key
-  // that is left unfinished is not on the deck, which is said.
+  // The test of a key that is left goes, and a run under way with it.
   function dropTest() {
     recording?.();
     const key = selectedKey();
-    if (unfinished && key?.id !== unfinished.id) {
-      if (!inConfig(unfinished.id)) {
-        ed.done?.(`${keyName(unfinished)} wasn't finished, so it isn't on your deck.`);
-      }
-      unfinished = null;
-    }
     if (key?.id === tester?.id && key?.action.type === 'widget.script' && !key.off) return;
     tester?.destroy();
     tester = null;
