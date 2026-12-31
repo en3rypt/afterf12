@@ -485,6 +485,13 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 		life = auth.TypedLife
 	}
 	id, secret, expires := a.d.Pairing.New(req.May, life)
+	// A setup may have begun since the first look. With the call in setOwn,
+	// whichever of the two comes last ends the code.
+	if req.Typed && a.settingUp() {
+		a.d.Pairing.EndTyped()
+		noCodeFor(w, msgScanCode, "")
+		return
+	}
 	url := base + "/#p=" + id + "." + secret
 	matrix, err := a.d.Platform.QRMatrix(url)
 	if err != nil {

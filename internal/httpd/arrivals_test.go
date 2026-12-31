@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -178,6 +179,109 @@ func TestRule142(t *testing.T) {
 		if strings.Contains(written, form) {
 			t.Errorf("the log holds the code or its ID, form %d", i)
 		}
+	}
+}
+
+// Rule 142: a code that was typed before a certificate is set up ends when the
+// setup begins, as the phone could send it to a false setup page. A picture's
+// code stays.
+func TestRule142TypedEndsAtSetup(t *testing.T) {
+	own := newOwn(t, lanIP)
+	r := newRig(t, withOwn(own), func(d *Deps) {
+		d.PhoneURL = func() (string, error) { return "http://" + phoneHost, nil }
+	})
+	offer := func(body string) model.PairOffer {
+		t.Helper()
+		w := r.editor("POST", "/admin/pair", body)
+		wantOK(t, w)
+		return decode[model.PairOffer](t, w)
+	}
+	// act does an action of the certificate, after which it is as view says.
+	act := func(do string, view model.OwnView) {
+		t.Helper()
+		own.view = view
+		wantOK(t, r.editor("POST", "/admin/own", `{"do":"`+do+`"}`))
+	}
+	pair := func(id string, secret []byte) *httptest.ResponseRecorder {
+		req := phoneRequest("POST", "/api/pair", pairBody(id, "Phone"))
+		req.Header.Set("X-Deck-Auth",
+			signature(id, secret, "POST", "/api/pair", pairBody(id, "Phone"), time.Now()))
+		return serve(r.phone, req)
+	}
+	told := func(w *httptest.ResponseRecorder) string { return fmt.Sprint(w.Code, w.Header(), w.Body.String()) }
+	setup := model.OwnView{State: "setup", Setup: &model.OwnSetup{}}
+
+	// What any code that has run out is told.
+	old, oldSecret := r.offer()
+	r.offer() // ends the one before
+	expired := pair(old, oldSecret)
+	wantError(t, expired, http.StatusUnauthorized, "auth", msgNotPaired)
+
+	// An action after which no setup is open leaves the typed code.
+	typed := offer(`{"may":[],"typed":true}`)
+	act("dismiss", model.OwnView{State: "off"})
+	if status, _ := r.pairing.Status(typed.PairID); status != "waiting" {
+		t.Fatalf("without a setup the typed code is %s", status)
+	}
+
+	act("prepare", setup)
+	got := pair(typed.PairID, typedSecret(t, typed.Code))
+	if told(got) != told(expired) {
+		t.Errorf("a typed code after the setup began: %s, an expired one: %s", told(got), told(expired))
+	}
+	if newest := r.arrivals()[0]; newest.What != "expired" || newest.Made == 0 {
+		t.Errorf("arrival = %+v", newest)
+	}
+
+	// The picture opens the encrypted address itself, so its code still pairs.
+	act("cancel", model.OwnView{State: "off"})
+	pictured := offer(`{"may":[]}`)
+	_, encoded, _ := strings.Cut(pictured.URL, "#p="+pictured.PairID+".")
+	secret, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	act("prepare", setup)
+	wantOK(t, pair(pictured.PairID, secret))
+}
+
+// Rule 142: a setup that begins while a code to type is being made ends that
+// code too.
+func TestRule142SetupBeginsWhileACodeIsMade(t *testing.T) {
+	own := newOwn(t, lanIP)
+	r := newRig(t, withOwn(own), func(d *Deps) {
+		// The setup lands between the first look and the making of the code.
+		d.PhoneURL = func() (string, error) {
+			own.view = model.OwnView{State: "setup", Setup: &model.OwnSetup{}}
+			return "http://" + phoneHost, nil
+		}
+	})
+
+	w := r.editor("POST", "/admin/pair", `{"may":[],"typed":true}`)
+	wantError(t, w, http.StatusUnprocessableEntity, "invalid", msgScanCode)
+	if strings.Contains(w.Body.String(), `"code"`) {
+		t.Error("the refusal holds a code")
+	}
+	// A refusal names no offer, so the newest is read from the Pairing itself.
+	offers := reflect.ValueOf(r.pairing).Elem().FieldByName("offers")
+	if offers.Len() != 1 {
+		t.Fatalf("%d offers: the code was not refused after it was made", offers.Len())
+	}
+	newest := offers.Index(0).Elem().FieldByName("id").String()
+	if status, _ := r.pairing.Status(newest); status == "waiting" {
+		t.Error("the refused code can still be used")
+	}
+
+	// A picture's code is given all the same.
+	own.view = model.OwnView{State: "off"}
+	w = r.editor("POST", "/admin/pair", `{"may":[]}`)
+	wantOK(t, w)
+	pictured := decode[model.PairOffer](t, w)
+	if pictured.QR == "" || pictured.Code != "" {
+		t.Error("no picture's code alone")
+	}
+	if status, _ := r.pairing.Status(pictured.PairID); status != "waiting" {
+		t.Errorf("the picture's code is %s", status)
 	}
 }
 

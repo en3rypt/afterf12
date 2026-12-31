@@ -141,5 +141,9 @@ func (a *admin) setOwn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.ErrConflict, msgChanged)
 		return
 	}
+	// A code typed from now on could go to a false setup page.
+	if a.settingUp() {
+		a.d.Pairing.EndTyped()
+	}
 	writeJSON(w, http.StatusOK, a.drawn(view))
 }

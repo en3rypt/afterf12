@@ -130,6 +130,20 @@ func (p *Pairing) End(id string) {
 	}
 }
 
+// EndTyped ends every offer that was made to be typed and is not used yet, for
+// when the setup of the certificate begins: its page is not encrypted, so a false
+// one could collect a code that was made before. Such an offer is one that lives
+// longer than a picture's.
+func (p *Pairing) EndTyped() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, o := range p.offers {
+		if o.exp.Sub(o.made) > PairLife {
+			o.end()
+		}
+	}
+}
+
 // Secret returns the secret of a live and unused offer. It is the key lookup of
 // the Verifier that checks the pairing request.
 func (p *Pairing) Secret(id string) ([]byte, bool) {

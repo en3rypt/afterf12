@@ -148,6 +148,39 @@ func TestEndOffer(t *testing.T) {
 	wantDead(t, p, used)
 }
 
+// A code that was made to be typed can be ended on its own. A picture's code and
+// a used one stay as they are.
+func TestEndTyped(t *testing.T) {
+	p := NewPairing(nil)
+	wantWhy := func(id, what string) {
+		t.Helper()
+		if got, _ := p.Why(id); got != what {
+			t.Errorf("Why = %q, want %q", got, what)
+		}
+	}
+
+	typed, _, _ := p.New(model.FullControl(), TypedLife)
+	p.EndTyped()
+	wantStatus(t, p, typed, "expired", "")
+	wantDead(t, p, typed)
+	wantWhy(typed, "expired")
+
+	pictured, _, _ := p.New(model.FullControl(), PairLife)
+	p.EndTyped()
+	wantStatus(t, p, pictured, "waiting", "")
+	if _, _, err := p.Complete(pictured, testDevice); err != nil {
+		t.Errorf("a picture's code: %v", err)
+	}
+
+	used, _, _ := p.New(model.FullControl(), TypedLife)
+	if _, _, err := p.Complete(used, testDevice); err != nil {
+		t.Fatal(err)
+	}
+	p.EndTyped()
+	wantStatus(t, p, used, "paired", testDevice)
+	wantWhy(used, "used")
+}
+
 // Why tells the editor what a phone was refused for: only an offer that is still
 // kept is called expired or used.
 func TestWhy(t *testing.T) {
