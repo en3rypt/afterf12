@@ -1,8 +1,9 @@
-// The part "Usage limits" of the Claude page: our command around the user's
+// The row "Show usage limits" of Claude Code: our command around the user's
 // status line.
 
 import { el } from '/s/shared/dom.js';
-import { note } from './parts.js';
+import { policies } from './claude.js';
+import { sect } from './parts.js';
 import { ago } from './settings.js';
 
 const POLL = 5000; // ms between two questions while the page is open
@@ -31,8 +32,8 @@ function reading(windows) {
   return `On. ${used.join(', ')}. Read ${ago(Math.max(...windows.map((w) => w.at)))}.`;
 }
 
-// policies holds the sentences of the policies "blocked" and "managed".
-export function usagePart({ api, policies }) {
+export function usagePart({ api, ui }) {
+  const product = document.documentElement.dataset.name;
   let alive = true;
   let status = null; // the server's last answer
   let plan = null; // what "Turn on" would write, once shown
@@ -40,39 +41,34 @@ export function usagePart({ api, policies }) {
   let planAsked = 0;
   let timer = 0;
   let unread = false; // the error shown is why the last asking failed
+  let reviewing = false; // the panel is this part's
+  let backup = ''; // where "Turn on" kept the file as it was
 
-  const code = () => el('pre', { class: 'code wrap', tabindex: '0' });
-
-  const policyText = el('span');
-  const policy = note('warn', policyText);
+  const policy = el('p', { class: 'ag-why' });
   const noLine = el('p', {}, NO_LINE);
-  const show = el('button', { type: 'button', class: 'btn', onClick: showPlan }, 'Show the change');
-
-  const path = el('p', { class: 'path' });
-  const before = code();
-  const none = el('p', {}, 'None');
-  const after = code();
-  const turnOn = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: install }, 'Turn on');
-  const planBox = el('div', { class: 'plan stack fill' },
-    path,
-    el('div', { class: 'field fill' }, el('label', {}, 'Now'), before, none),
-    el('div', { class: 'field fill' }, el('label', {}, 'After'), after),
-    el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'btn', onClick: copy }, 'Copy'),
-      el('button', { type: 'button', class: 'btn', onClick: () => { fail(''); dropPlan(); } }, 'Cancel'),
-      turnOn));
-
   // The backup's path can be longer than the column.
   const message = el('p', { class: 'path', role: 'status' });
   const state = el('p', { role: 'status' });
   const error = el('p', { class: 'error', role: 'alert' });
-  const turnOff = el('button', { type: 'button', class: 'btn', onClick: uninstall }, 'Turn off');
+  const row = ui.fileRow('ag-cl-usage', 'Show usage limits', [tells(product), PLANS], () => part,
+    policy, noLine, message, state, error);
 
-  const node = el('div', { class: 'claude usage stack' },
-    el('div', { class: 'field' },
-      el('p', {}, tells(document.documentElement.dataset.name)),
-      el('p', { class: 'dim' }, PLANS)),
-    policy, noLine, show, planBox, message, state, error, turnOff);
+  const code = () => el('pre', { class: 'code wrap', tabindex: '0' });
+  const planPath = el('p', { class: 'path' });
+  const before = code();
+  const none = el('p', {}, 'None');
+  const after = code();
+  const head = el('div', { class: 'sect' }, ui.path(planPath, copy));
+  const lines = sect(null,
+    el('div', { class: 'field' }, el('label', {}, 'Now'), before, none),
+    el('div', { class: 'field' }, el('label', {}, 'After'), after));
+  const stays = ui.stays();
+  const backupLine = el('p', { class: 'path' });
+  const changed = sect(null,
+    el('p', { class: 'ag-lead' }, `${product} added its handlers to one settings file of Claude Code.`), backupLine);
+  const cancel = ui.cancel(() => { fail(''); ui.close(part); });
+  const turnOn = el('button', { type: 'button', class: 'btn end', 'data-main': true, onClick: install }, 'Turn on');
+  const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: uninstall }, 'Turn off');
 
   function fail(text) {
     unread = false;
@@ -82,27 +78,32 @@ export function usagePart({ api, policies }) {
   function render() {
     const wrap = status?.wrap;
     const blocked = status?.policy === 'blocked';
-    policyText.textContent = policies[status?.policy] ?? '';
+    policy.textContent = policies[status?.policy] ?? '';
     policy.hidden = !(blocked || (status?.policy === 'managed' && wrap !== 'on'));
+    row.set(wrap === 'on', wrap === 'on' || (wrap === 'off' && !blocked));
 
     // It says what turning on does, so it goes where that can't be done.
     noLine.hidden = !(wrap === 'off' && !status.line && !blocked);
-    show.hidden = wrap !== 'off' || plan !== null || blocked;
-    planBox.hidden = wrap !== 'off' || plan === null || blocked;
     if (plan) {
-      path.textContent = plan.path;
+      planPath.textContent = plan.path;
       before.textContent = plan.before;
       before.hidden = !plan.before;
       none.hidden = !!plan.before;
       after.textContent = plan.after;
     }
-    message.hidden = message.textContent === '';
-
     const line = wrap === 'on' ? reading(status.windows) : LEFT_ALONE[wrap] ?? '';
     // Written only when it changes, so that it isn't read out at every asking.
     if (state.textContent !== line) state.textContent = line;
     state.hidden = line === '';
-    turnOff.hidden = wrap !== 'on';
+    backupLine.textContent = backup ? `A backup is at ${backup}.` : '';
+    backupLine.hidden = !backup;
+
+    // The line of errors stands in the panel while that is shown.
+    let errorAt = row.text;
+    if (reviewing && wrap === 'on') errorAt = changed;
+    else if (reviewing && plan) errorAt = head;
+    if (error.parentNode !== errorAt) errorAt.append(error);
+    ui.changed();
   }
 
   function dropPlan() {
@@ -147,7 +148,9 @@ export function usagePart({ api, policies }) {
     } catch (err) {
       if (!alive || mine !== planAsked) return;
       fail(err.message);
+      ui.close(part);
       load(); // the state may be another one by now
+      return;
     }
     render();
   }
@@ -165,16 +168,17 @@ export function usagePart({ api, policies }) {
     fail('');
     turnOn.disabled = true;
     try {
-      const { backup } = await api.post('/admin/usage/install', { planId: plan.id });
+      const { backup: kept } = await api.post('/admin/usage/install', { planId: plan.id });
       if (!alive) return;
       // A file that did not exist has no backup.
-      message.textContent = backup ? `Added. A backup is at ${backup}.` : 'Added.';
-      plan = null;
+      backup = kept ?? '';
+      message.textContent = kept ? `Added. A backup is at ${kept}.` : 'Added.';
+      ui.close(part);
       await load();
     } catch (err) {
       if (alive) {
         fail(err.message);
-        dropPlan(); // so that it can be shown anew
+        ui.close(part); // so that it can be shown anew
       }
     }
     turnOn.disabled = false;
@@ -187,6 +191,8 @@ export function usagePart({ api, policies }) {
       await api.post('/admin/usage/uninstall');
       if (!alive) return;
       message.textContent = '';
+      backup = '';
+      ui.close(part);
       await load();
     } catch (err) {
       if (alive) {
@@ -197,15 +203,28 @@ export function usagePart({ api, policies }) {
     turnOff.disabled = false;
   }
 
-  render();
-  load();
-
-  return {
-    node,
+  const part = {
+    rows: [row],
+    panel() {
+      if (status?.wrap === 'on') return { title: 'What was changed', body: [changed], foot: [turnOff] };
+      if (!plan || status.wrap !== 'off' || status.policy === 'blocked') return null;
+      return { title: 'Review the change', body: [head, lines, stays], foot: [cancel, turnOn] };
+    },
+    opened() {
+      reviewing = true;
+      render();
+      if (status?.wrap !== 'on') showPlan();
+    },
+    closed() {
+      reviewing = false;
+      dropPlan();
+    },
+    refresh: load,
     destroy() {
       alive = false;
       clearTimeout(timer);
-      node.remove();
     },
   };
+  render();
+  return part;
 }

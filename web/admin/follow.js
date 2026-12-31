@@ -1,13 +1,14 @@
-// The part "Follow-ups" of the Claude page: the hook that waits for a stored
-// prompt. It goes into the same settings file as the other hooks, so it is
-// shown, added and removed with their requests.
+// The row "Take follow-up prompts" of Claude Code: the hook that waits for a
+// stored prompt. It goes into the same settings file as the other hooks, so it
+// is shown, added and removed with their requests.
 
 import { el } from '/s/shared/dom.js';
-import { note } from './parts.js';
+import { policies } from './claude.js';
+import { sect } from './parts.js';
 
 const WHAT = 'Send a stored prompt from the phone to a Claude session that has finished. '
   + 'Claude then works on it with the permissions that session has, perhaps without asking.';
-const HOOKS_OFF = 'Turn Claude on above first.';
+const HOOKS_OFF = 'Needs the first one.';
 const TOO_OLD = 'Needs Claude Code 2.1.333 or newer.';
 const TOO_OLD_ON = `${TOO_OLD} Turn it off, or Claude may wait after every answer.`;
 const ON = 'On. A session that has finished waits up to 8 hours for a prompt.';
@@ -23,73 +24,76 @@ function knows(version) {
   return at < 0 || Number(parts[at + 1]) > FIRST[at];
 }
 
-// policies holds the sentences of the policies "blocked" and "managed". reload
-// asks how Claude stands, after a change.
-export function followPart({ api, policies, reload }) {
+// reload asks how Claude stands, after a change.
+export function followPart({ api, ui, reload }) {
+  const product = document.documentElement.dataset.name;
   let alive = true;
   let status = null; // the answer of GET /admin/claude, null while there is none
   let scope = null; // what the requests name, as that answer was asked
   let key = ''; // the scope as a string
   let plan = null; // what "Turn on" would write, once shown
   let planAsked = 0;
+  let reviewing = false; // the panel is this part's
+  let backup = ''; // where "Turn on" kept the file as it was
+  let backupOf = ''; // the scope of that file
 
   const hooksOff = el('p', {}, HOOKS_OFF);
   const tooOld = el('p', {}, TOO_OLD);
-  const policyText = el('span');
-  const policy = note('warn', policyText);
-  const show = el('button', { type: 'button', class: 'btn', onClick: showPlan }, 'Show what will be added');
-
-  const path = el('p', { class: 'path' });
-  const events = el('p', { class: 'dim' });
-  const code = el('pre', { class: 'code fill', tabindex: '0' });
-  const turnOn = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: install }, 'Turn on');
-  const planBox = el('div', { class: 'plan stack fill' },
-    path,
-    events,
-    code,
-    el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'btn', onClick: copy }, 'Copy'),
-      el('button', { type: 'button', class: 'btn', onClick: () => { fail(''); dropPlan(); } }, 'Cancel'),
-      turnOn));
-
+  const policy = el('p', { class: 'ag-why' });
   // The backup's path can be longer than the column.
   const message = el('p', { class: 'path', role: 'status' });
   const on = el('p', { role: 'status' }, ON);
   const error = el('p', { class: 'error', role: 'alert' });
-  const turnOff = el('button', { type: 'button', class: 'btn', onClick: uninstall }, 'Turn off');
+  const row = ui.fileRow('ag-cl-follow', 'Take follow-up prompts', [WHAT], () => part,
+    hooksOff, tooOld, policy, message, on, error);
 
-  const node = el('div', { class: 'claude follow stack' },
-    el('p', {}, WHAT),
-    hooksOff, tooOld, policy, show, planBox, message, on, error, turnOff);
+  const planPath = el('p', { class: 'path' });
+  const events = el('p', {});
+  const code = el('pre', { class: 'code', tabindex: '0' });
+  const head = el('div', { class: 'sect' }, ui.path(planPath, copy));
+  const added = sect('What is added', events, code);
+  const stays = ui.stays();
+  const then = ui.after('Restart open Claude sessions.');
+  const backupLine = el('p', { class: 'path' });
+  const changed = sect(null,
+    el('p', { class: 'ag-lead' }, `${product} added its handlers to one settings file of Claude Code.`), backupLine);
+  const cancel = ui.cancel(() => { fail(''); ui.close(part); });
+  const turnOn = el('button', { type: 'button', class: 'btn end', 'data-main': true, onClick: install }, 'Turn on');
+  const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: uninstall }, 'Turn off');
 
   function fail(text) {
     error.textContent = text;
   }
 
-  function render() {
-    const installed = !!status?.installed;
-    // Without the other hooks there is nothing to turn off: the plan that does
-    // it would add them.
-    const waits = installed && status.follow;
-    const known = !!status && knows(status.version);
-    const off = installed && known && !waits;
-    const blocked = status?.policy === 'blocked';
+  // Without the other hooks there is nothing to turn off: the plan that does it
+  // would add them.
+  const waits = () => !!status?.installed && status.follow;
+  const off = () => !!status?.installed && knows(status.version) && !status.follow;
 
-    hooksOff.hidden = !(status?.found && !installed);
-    tooOld.textContent = waits ? TOO_OLD_ON : TOO_OLD;
+  function render() {
+    const known = !!status && knows(status.version);
+    const blocked = status?.policy === 'blocked';
+    row.set(waits(), waits() || (off() && !blocked));
+    hooksOff.hidden = !(status?.found && !status.installed);
+    tooOld.textContent = waits() ? TOO_OLD_ON : TOO_OLD;
     tooOld.hidden = !status || known || !hooksOff.hidden;
-    policyText.textContent = policies[status?.policy] ?? '';
-    policy.hidden = !(off && policyText.textContent);
-    show.hidden = !off || plan !== null || blocked;
-    planBox.hidden = !off || plan === null || blocked;
+    policy.textContent = policies[status?.policy] ?? '';
+    policy.hidden = !(off() && policy.textContent);
     if (plan) {
-      path.textContent = plan.path;
+      planPath.textContent = plan.path;
       events.textContent = plan.added.join(', ');
       code.textContent = plan.after;
     }
-    message.hidden = message.textContent === '';
-    on.hidden = !waits || !known;
-    turnOff.hidden = !waits;
+    on.hidden = !waits() || !known;
+    backupLine.textContent = backup && backupOf === key ? `A backup is at ${backup}.` : '';
+    backupLine.hidden = !backupLine.textContent;
+
+    // The line of errors stands in the panel while that is shown.
+    let errorAt = row.text;
+    if (reviewing && waits()) errorAt = changed;
+    else if (reviewing && plan && off()) errorAt = head;
+    if (error.parentNode !== errorAt) errorAt.append(error);
+    ui.changed();
   }
 
   function dropPlan() {
@@ -109,7 +113,9 @@ export function followPart({ api, policies, reload }) {
     } catch (err) {
       if (!alive || mine !== planAsked) return;
       fail(err.message);
+      ui.close(part);
       reload(); // the state may be another one by now
+      return;
     }
     render();
   }
@@ -128,18 +134,22 @@ export function followPart({ api, policies, reload }) {
     fail('');
     turnOn.disabled = true;
     try {
-      const { backup } = await api.post('/admin/claude/install', { planId: plan.id });
+      const { backup: kept } = await api.post('/admin/claude/install', { planId: plan.id });
       if (!alive) return;
-      plan = null;
+      ui.close(part);
       await reload();
       // A file that did not exist has no backup.
-      const kept = backup ? ` A backup is at ${backup}.` : '';
-      if (asked === key) message.textContent = `Added.${kept} Restart open Claude sessions.`;
+      const where = kept ? ` A backup is at ${kept}.` : '';
+      if (asked === key) {
+        backup = kept ?? '';
+        backupOf = asked;
+        message.textContent = `Added.${where} Restart open Claude sessions.`;
+      }
       render();
     } catch (err) {
       if (alive) {
         fail(err.message);
-        dropPlan(); // so that it can be shown anew
+        ui.close(part); // so that it can be shown anew
       }
     }
     turnOn.disabled = false;
@@ -156,6 +166,8 @@ export function followPart({ api, policies, reload }) {
       await api.post('/admin/claude/install', { planId: id });
       if (!alive) return;
       message.textContent = '';
+      backup = '';
+      ui.close(part);
       await reload();
     } catch (err) {
       if (alive) {
@@ -166,10 +178,22 @@ export function followPart({ api, policies, reload }) {
     turnOff.disabled = false;
   }
 
-  render();
-
-  return {
-    node,
+  const part = {
+    rows: [row],
+    panel() {
+      if (waits()) return { title: 'What was changed', body: [changed], foot: [turnOff] };
+      if (!plan || !off()) return null;
+      return { title: 'Review the change', body: [head, added, stays, then], foot: [cancel, turnOn] };
+    },
+    opened() {
+      reviewing = true;
+      render();
+      if (!waits()) showPlan();
+    },
+    closed() {
+      reviewing = false;
+      dropPlan();
+    },
     // Shows how the scope stands.
     show(next, body) {
       const nextKey = JSON.stringify(body);
@@ -178,17 +202,18 @@ export function followPart({ api, policies, reload }) {
       scope = body;
       key = nextKey;
       // A plan and "Added." are only for as long as the state that they belong to.
-      const waits = !!status?.installed && status.follow;
-      if (!status?.installed || waits) {
+      if (!status?.installed || status.follow) {
         planAsked++;
         plan = null;
       }
-      if (!waits) message.textContent = '';
+      if (!waits()) message.textContent = '';
       render();
     },
+    refresh() {},
     destroy() {
       alive = false;
-      node.remove();
     },
   };
+  render();
+  return part;
 }

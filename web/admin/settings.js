@@ -1,20 +1,14 @@
-// The Settings page.
+// The Settings view.
 
 import { el, clear } from '/s/shared/dom.js';
-import { card, option, toggle } from './parts.js';
+import { card, note, option, toggle } from './parts.js';
 
-const SENT_FOR = 1500; // ms the button says that it has worked
 const GIT_POLL = 5000; // ms between two questions about Git and GitHub
 const INPUT_POLL = 5000; // ms between two looks at whether macOS allows keys by now
 
 const gitHubAsks = (name) => 'The command gh then asks GitHub about the pull request of each session\'s branch, '
   + 'with your own sign-in. GitHub learns the repository, the branch and when you work there. '
   + `Nothing else is sent, and ${name} never sees your sign-in.`;
-
-const keeps = (name) => 'Prompts, answers and which tools ran, never their output. The last 50 entries of '
-  + `each session, in memory only, gone when ${name} quits. Only over an encrypted connection.`;
-const AT_WORK = 'Before you turn this on for a work computer, check that your company allows it on your phone.';
-const NO_READER = 'No phone can read them yet. Allow it on the Phones page.';
 
 // The part "Keyboard".
 const TYPE_AND_PRESS = 'Let keys type and press shortcuts';
@@ -57,9 +51,7 @@ export function mount(root, { api, config, save, whenSaved }) {
   let alive = true;
   let current = config;
   let armed = false; // "Quit" has been clicked once
-  let sentTimer = 0;
   let gitTimer = 0;
-  let phones = null; // the paired phones, once they are known
   let input = null; // what the Mac last said about sending keys
   let inputTimer = 0;
   let inputAsked = 0; // counts readings, so that an older answer changes nothing
@@ -87,8 +79,6 @@ export function mount(root, { api, config, save, whenSaved }) {
   const gitShow = check('Show the Git status of sessions\' folders', gitSetting('show'), 'set-git');
   const gitHub = check('Ask GitHub about pull requests', gitSetting('github'), 'set-github', gitHubAsks(name));
   const gitState = el('p', { role: 'status' });
-  const talk = check('Keep conversations for your phones', setTalk, 'set-talk', keeps(name), AT_WORK);
-  const readers = el('p', { role: 'status' });
   const typing = check(TYPE_AND_PRESS, setTyping, 'set-typing', canPress(name));
   const inputState = el('p', { role: 'status' });
   const askRow = el('div', { class: 'row' },
@@ -99,10 +89,8 @@ export function mount(root, { api, config, save, whenSaved }) {
   const addresses = el('ul', {});
   const version = el('p', {});
   const error = el('p', { class: 'error', role: 'alert' });
-  const talkError = el('p', { class: 'error', role: 'alert' });
   const menuError = el('p', { class: 'error', role: 'alert' });
   login.input.disabled = true; // until its state is known
-  const answer = el('button', { type: 'button', class: 'btn', onClick: release }, 'Answer at the computer');
   const quit = el('button', { type: 'button', class: 'btn', 'data-danger': true, onClick: quitApp }, `Quit ${name}`);
 
   // This line is for the first card. Every other card has its own.
@@ -117,13 +105,13 @@ export function mount(root, { api, config, save, whenSaved }) {
           el('h3', {}, 'Addresses'),
           addresses),
         card('Git', {}, gitShow.row, gitHub.row, gitState),
-        card('Conversations', {}, talk.row, readers, talkError)),
+        note('', 'Conversations and waiting requests are under ', el('a', { href: '#agents' }, 'Agents'), ' now.')),
       el('div', { class: 'column' },
         card('Keyboard', {}, typing.row, inputState, askRow, addIt, again, inputError),
         card('Menu bar', {},
           el('p', {}, `If you can't see the icon in the menu bar, there is no room for it. Open ${name} again `
             + 'to get back here, or hold Command and drag the icon to the right to keep it visible.'),
-          el('div', { class: 'row' }, answer, quit),
+          el('div', { class: 'row' }, quit),
           menuError),
         card('Version', {}, version))));
   root.append(box);
@@ -133,37 +121,7 @@ export function mount(root, { api, config, save, whenSaved }) {
     awake.input.checked = current.settings.keepAwake;
     gitShow.input.checked = current.settings.git.show;
     gitHub.input.checked = current.settings.git.github;
-    talk.input.checked = current.settings.talk.keep;
-    showReaders();
     showInput();
-  }
-
-  // Which phones can read the conversations. Nothing is said while none are kept.
-  function showReaders() {
-    readers.hidden = !current.settings.talk.keep || !phones;
-    if (readers.hidden) return;
-    const able = phones.filter((phone) => phone.may.includes('read')).map((phone) => phone.name);
-    const line = able.length ? `Phones that can read them: ${able.join(', ')}` : NO_READER;
-    if (readers.textContent !== line) readers.textContent = line;
-  }
-
-  function setTalk(on) {
-    current.settings.talk.keep = on;
-    save(current);
-    showReaders();
-    if (on) loadPhones();
-  }
-
-  async function loadPhones() {
-    talkError.textContent = '';
-    try {
-      const list = await api.get('/admin/devices');
-      if (!alive) return;
-      phones = list;
-      showReaders();
-    } catch (err) {
-      if (alive) talkError.textContent = err.message;
-    }
   }
 
   // macOS may allow it at any time, so it is looked at again while it doesn't.
@@ -271,19 +229,6 @@ export function mount(root, { api, config, save, whenSaved }) {
     }
   }
 
-  async function release() {
-    menuError.textContent = '';
-    try {
-      await api.post('/admin/release');
-      if (!alive) return;
-      clearTimeout(sentTimer);
-      answer.textContent = 'Sent to the computer';
-      sentTimer = setTimeout(() => { answer.textContent = 'Answer at the computer'; }, SENT_FOR);
-    } catch (err) {
-      if (alive) menuError.textContent = err.message;
-    }
-  }
-
   async function quitApp() {
     if (!armed) {
       armed = true;
@@ -326,7 +271,6 @@ export function mount(root, { api, config, save, whenSaved }) {
   document.addEventListener('visibilitychange', seen);
   fill();
   load();
-  loadPhones();
   askGit();
   if (waitsForMac()) readInput();
 
@@ -337,7 +281,6 @@ export function mount(root, { api, config, save, whenSaved }) {
     },
     destroy() {
       alive = false;
-      clearTimeout(sentTimer);
       clearTimeout(gitTimer);
       clearTimeout(inputTimer);
       document.removeEventListener('visibilitychange', seen);

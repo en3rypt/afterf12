@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-// The deck view has room for three parts from 1,370 px, its grid is the phone's
+// The deck view has room for three parts from 1,370 px and keeps the right
+// panel at the right from 960 px, its grid is the phone's
 // 4 x 6 in the script and in the stylesheet, and what the right panel shows with
 // nothing chosen is said in one place.
 func TestLayoutParts(t *testing.T) {
@@ -31,6 +32,16 @@ func TestLayoutParts(t *testing.T) {
 	wide := "@media (min-width: 1370px)"
 	if got := value(wide, ".layout", "grid-template-columns"); got != "272px minmax(0, 1fr) 320px" {
 		t.Errorf("layout.css: from 1,370 px .layout has the columns %q", got)
+	}
+	middle := "@media (min-width: 960px) and (max-width: 1369.98px)"
+	if got := value(middle, ".work.layout:has(> .p-side:not([hidden]))", "grid-template"); got != "minmax(0, 1fr) / minmax(0, 1fr) 320px" {
+		t.Errorf("layout.css: from 960 to 1,369 px .layout has the grid %q", got)
+	}
+	// Outside a media rule it would undo the narrow form of editor.css.
+	for _, property := range []string{"grid-template", "grid-template-columns"} {
+		if got := value("", ".layout", property); got != "" {
+			t.Errorf("layout.css: .layout has %s: %q for every width", property, got)
+		}
 	}
 
 	script := readFile(t, "admin/layout.js")
@@ -61,5 +72,23 @@ func TestLayoutParts(t *testing.T) {
 
 	if n := strings.Count(script, "selection ?? { type: 'page'"); n != 1 {
 		t.Errorf("layout.js says %d times what stands for no selection, want 1", n)
+	}
+}
+
+// The Deck view is in five files. Its state is in layout.js, which the other
+// four never read or write.
+func TestLayoutSplit(t *testing.T) {
+	// The plan asks for fewer than 1,300 lines of layout.js. What it says stays
+	// there is longer than that.
+	for name, limit := range map[string]int{
+		"layout.js": 1500, "library.js": 900, "keypanel.js": 900, "pages.js": 900, "kinds.js": 900,
+	} {
+		src := readFile(t, "admin/"+name)
+		if n := strings.Count(src, "\n"); n >= limit {
+			t.Errorf("%s has %d lines, want fewer than %d", name, n, limit)
+		}
+		if name != "layout.js" && strings.Contains(src, "'./layout.js'") {
+			t.Errorf("%s imports layout.js", name)
+		}
 	}
 }

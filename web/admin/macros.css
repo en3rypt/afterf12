@@ -1,12 +1,20 @@
-/* Styles of the macro editor: the list, the macro, and what macros share. */
+/* Styles of the macro editor: the list and the macro. */
 
-/* The list above what is shared, and the macro beside them. With room, what is
-   shared stands at the right. */
-.macros { grid-template: minmax(0, 2fr) minmax(0, 3fr) / 304px minmax(0, 1fr); }
-.m-side { display: contents; }
-.m-macros { grid-area: 1 / 1; border-right: 1px solid var(--e-line); }
-.m-shared { grid-area: 2 / 1; border-top: 1px solid var(--e-line); border-right: 1px solid var(--e-line); }
-.m-editor { display: flex; grid-area: 1 / 2 / 3; flex-direction: column; min-width: 0; min-height: 0; }
+.m-editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* With room, the list stands beside the macro. In a narrow window it is a drawer. */
+@media (min-width: 1370px) {
+  .work.macros { grid-template: minmax(0, 1fr) / 304px minmax(0, 1fr); }
+  .m-macros { border-right: 1px solid var(--e-line); }
+}
+
+/* In a narrow window the button of the list says the name, in place of the title. */
+.m-editor > .bar > .m-pick { flex: 0 1 auto; min-width: 0; padding-left: var(--s1); }
+.m-pick > .tile { width: 24px; height: 24px; }
+.m-pick > span:not(.tile) { overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+@media (max-width: 1369.98px) {
+  .m-editor > .bar > h2 { display: none; }
+}
 
 /* The list of macros, and the form of a starter under it */
 .m-list { padding: var(--s2); }
@@ -14,15 +22,6 @@
 /* In a low window the form is taller than what is left for it, so it scrolls. */
 .m-macros > .sect { min-height: 0; overflow: auto; border-top: 1px solid var(--e-line); border-bottom: 0; }
 .m-form { display: flex; flex-direction: column; gap: var(--s3); }
-
-/* Projects, prompts and reasons */
-.m-shared > header > .seg { flex: 1; }
-.m-shared > .scroll { padding: 0 var(--s4); }
-.m-shared > .scroll > p { padding-top: var(--s3); }
-.m-items li { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) 0; }
-
-/* The box of a reason grows with its text, where the browser can do that. */
-.m-items textarea[rows="2"] { min-height: 60px; field-sizing: content; }
 
 /* Lists that open from a button, upward from the foot of a panel */
 .m-add { position: relative; }
@@ -32,9 +31,6 @@
   box-shadow: inset 0 0 0 1px var(--e-line-2), 0 16px 40px -16px var(--e-shade-2);
 }
 .foot .m-menu { top: auto; bottom: 36px; }
-/* The list of macros has two fifths of the height, and the view cuts what is above
-   it: no taller than what is between the top line and the button. */
-.m-macros .m-menu { max-height: min(320px, calc(40vh - 73px)); }
 .m-menu button {
   display: block; width: 100%; height: 32px; overflow: hidden; padding: 0 var(--s2); border-radius: var(--e-r-s);
   text-align: left; text-overflow: ellipsis; white-space: nowrap;
@@ -42,16 +38,6 @@
 .m-menu button:hover { background: var(--e-raise-2); }
 .m-menu button:active { background: var(--e-tint); }
 .m-menu button:focus-visible { outline-offset: -2px; }
-
-@media (min-width: 1370px) {
-  .macros { grid-template: minmax(0, 1fr) / 272px minmax(0, 1fr) 344px; }
-  .m-shared { grid-area: 1 / 3; border-top: 0; border-right: 0; border-left: 1px solid var(--e-line); }
-  .m-editor { grid-area: 1 / 2; }
-  .m-macros .m-menu { max-height: 320px; }
-}
-
-/* What the keyboard reaches is scrolled to with room for its line. */
-.m-macros > :is(.scroll, .sect), .m-shared > .scroll, .m-scroll, .m-menu { scroll-padding-block: var(--s1); }
 
 /* The macro */
 .m-editor > .bar > h2 { font: var(--e-t-l); }

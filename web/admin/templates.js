@@ -3,6 +3,7 @@
 // template holds is only ever shown, as text.
 
 import { el, clear, newId } from '/s/shared/dom.js';
+import { askFor, takeAsked } from './open.js';
 import { note, sect } from './parts.js';
 import { shortcutText } from './typing.js';
 
@@ -50,14 +51,9 @@ export function offBlock(text, focus, onClick) {
   return el('div', { class: 'off-block' }, el('strong', {}, text), button(focus, 'Look at it', once(onClick)));
 }
 
-// Something switched off that another page wants to be shown in the list.
-let wanted = null;
-export const wantOff = (id) => { wanted = id; };
-export function takeWanted() {
-  const id = wanted;
-  wanted = null;
-  return id;
-}
+// Something switched off that another view wants to be shown in the Deck's list.
+export const wantOff = (id) => askFor('deck', { off: id });
+export const takeWanted = () => takeAsked('deck')?.off ?? null;
 
 // How far what stands above each "Turn on" has been in view. It is kept, because
 // the list is built anew after each change.

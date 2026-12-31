@@ -1,16 +1,15 @@
-// The Macros page: the macros, the steps of one and its test run, the projects
-// and prompts that macros and keys use, and the reasons for a denial.
+// The Macros page: the macros, the steps of one and its test run.
 
 import { el, clamp, newId } from '/s/shared/dom.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
 import { STARTERS } from './starters.js';
 import { icon } from './icons.js';
-import { iconButton } from './parts.js';
+import { iconButton, tile, drawer } from './parts.js';
+import { openAt, takeAsked } from './open.js';
 import { offBlock, wantOff } from './templates.js';
 
 const MAX_MACROS = 64;
 const MAX_STEPS = 30;
-const MAX_REASONS = 12;
 const MAX_UNDO = 50;
 const POLL = 500; // ms between two looks at a test run
 
@@ -57,20 +56,11 @@ const SYSTEM = {
   'media.back': 'Previous track',
 };
 
-export { TYPES as STEP_TYPES, SYSTEM as CONTROLS };
-
-const OFFERED = 'Offered when you deny a request on the phone. The agent gets your reason and goes on.';
-const EXAMPLES = [
-  'Explain first what this does and why.',
-  'Find a way that changes fewer files.',
-  "Don't install anything new.",
-];
+export { TYPES as STEP_TYPES, SYSTEM as CONTROLS, KEY_NAMES };
 
 // The fields of a step that are under "More".
 const MORE = ['label', 'timeoutMs', 'onError', 'detach', 'unlessPort'];
 
-// The fields without which a new project, prompt or reason is not saved.
-const NEEDED = { projects: ['name', 'path'], prompts: ['name', 'text'], reasons: ['text'] };
 const lacks = (item, names) => names.some((name) => !item[name]);
 const needs = (step) => [step.type === 'claude.new' ? 'project' : TYPES[step.type]?.[1]];
 
@@ -149,8 +139,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let alive = true;
   let apps = null; // null until /admin/apps has answered
   let appsError = '';
-  let selected = null; // ID of the macro on the right
-  let tab = 'projects';
+  let selected = takeAsked('macros')?.macro ?? null; // ID of the macro on the right
   let asking = null; // {starter, name, path, project} while a starter asks for a project
   let past = [];
   let future = [];
@@ -162,30 +151,31 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let dragged = null; // number of the step being dragged
   const open = new Set(); // numbers of the expanded steps
   const more = new Set(); // and of those with "More" open
-  const fresh = new Set(); // numbers of items added since the page was opened
-  let sent; // the items of the last save, in its order
+  const fresh = new Set(); // numbers of steps added since the page was opened
+  let sent; // the macros of the last save, in its order
 
-  // The three parts are built once; render() fills them.
+  // The two parts are built once; render() fills them.
   const macroList = el('ul', { class: 'm-list' });
   const macroScroll = el('div', { class: 'scroll' }, macroList);
   const fullLine = el('p', { class: 'error', role: 'alert' });
   const asks = el('div', { class: 'sect', hidden: true });
   const macroFoot = el('div', { class: 'foot' });
-  const tabs = el('div', { class: 'seg wide', role: 'group' });
-  const sharedScroll = el('div', { class: 'scroll' });
-  const sharedFoot = el('div', { class: 'foot' });
-  // The two panels at the sides are one element to search in, and none to lay out.
-  const side = el('div', { class: 'm-side' },
-    el('aside', { class: 'panel m-macros', 'aria-label': 'Macros' },
-      el('header', {}, el('h2', {}, 'Macros')), macroScroll, fullLine, asks, macroFoot),
-    el('aside', { class: 'panel m-shared', 'aria-label': 'Projects, prompts and reasons' },
-      el('header', {}, tabs), sharedScroll, sharedFoot));
+  const close = iconButton('close', 'Close', () => shelf.close());
+  close.classList.add('for-narrow');
+  const side = el('aside', { class: 'panel m-macros', 'aria-label': 'Macros' },
+    el('header', {}, el('h2', {}, 'Macros'), el('div', { class: 'right' }, close)),
+    macroScroll, fullLine, asks, macroFoot);
+  // In a narrow window the list is behind this button.
+  const picker = el('button', {
+    type: 'button', class: 'btn for-narrow m-pick', 'data-focus': 'picker', onClick: () => shelf.open(),
+  });
   const bar = el('div', { class: 'bar' });
   const flow = el('div', { class: 'm-flow' });
   const flowScroll = el('div', { class: 'm-scroll' }, flow);
   const refusedLine = el('p', { class: 'error m-refusal', role: 'alert' });
   const editor = el('section', { class: 'm-editor' }, bar, refusedLine, flowScroll);
   const box = el('div', { class: 'work macros' }, side, editor);
+  const shelf = drawer(side, { name: 'Macros', opener: picker, kind: 'list' });
   const undo = iconButton('undo', 'Undo', () => travel(past, future), { 'data-focus': 'undo' });
   const redo = iconButton('redo', 'Redo', () => travel(future, past), { 'data-focus': 'redo' });
 
@@ -215,23 +205,15 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   // --- Items that are not filled in ---
 
-  // A new step, project or prompt stays on screen, but is not saved yet.
+  // A new step stays on screen, but is not saved yet.
   const heldStep = (step) => fresh.has(uid(step)) && lacks(step, needs(step));
-  const heldItem = (list, item) => fresh.has(uid(item)) && lacks(item, NEEDED[list])
-    && userOf(list, item) === undefined;
-  // The projects that can be chosen.
-  const listed = () => config.projects.filter((p) => !heldItem('projects', p));
 
-  // Saves everything but the new items that are not filled in yet.
+  // Saves everything but the new steps that are not filled in yet.
   function publish() {
     const macros = config.macros.map((m) => ({ item: m, steps: m.steps.filter((s) => !heldStep(s)) }));
-    const keep = (list) => config[list].filter((item) => !heldItem(list, item));
-    sent = { macros, projects: keep('projects'), prompts: keep('prompts'), reasons: keep('reasons') };
+    sent = macros;
     save({
       ...config,
-      projects: sent.projects,
-      prompts: sent.prompts,
-      reasons: sent.reasons,
       macros: macros.map(({ item, steps }) => (steps.length === item.steps.length ? item : { ...item, steps })),
     });
   }
@@ -239,11 +221,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // --- Undo ---
 
   const snapshot = () => ({
-    data: structuredClone({
-      macros: config.macros, projects: config.projects, prompts: config.prompts, reasons: config.reasons,
-    }),
+    // A starter may add a project or a prompt, which undo takes away with the rest.
+    data: structuredClone({ macros: config.macros, projects: config.projects, prompts: config.prompts }),
     steps: config.macros.map((m) => m.steps.map(uid)),
-    items: [...config.macros, ...config.projects, ...config.prompts, ...config.reasons].map(uid),
+    items: [...config.macros, ...config.projects, ...config.prompts].map(uid),
   });
 
   // Every change goes through here. Typing in one field is one step until blur.
@@ -270,7 +251,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     to.push(snapshot());
     const before = scripted();
     const { data, steps, items } = from.pop();
-    [...data.macros, ...data.projects, ...data.prompts, ...data.reasons]
+    [...data.macros, ...data.projects, ...data.prompts]
       .forEach((item, i) => uids.set(item, items[i]));
     data.macros.forEach((m, i) => m.steps.forEach((step, j) => uids.set(step, steps[i][j])));
     Object.assign(config, data);
@@ -298,21 +279,15 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // Marks the field that the server refused. A field that is out of sight is
   // brought into view once, or whenever a test asks for it.
   function mark(path, message, asked) {
-    const match = /^(macros|projects|prompts|reasons)\[(\d+)\](?:\.steps\[(\d+)\])?(?:\.(\w+))?/.exec(path);
-    // The reasons can be refused as a whole list too.
-    if (!match && path !== 'reasons') return;
-    const [, list = path, i, j, field = ''] = match ?? [];
-    let id = 'list';
-    if (match) {
-      // The indexes count what was sent, which leaves out the items that are held.
-      let item = (sent ?? config)[list][i];
-      // A macro that was sent comes with the steps that went with it.
-      const steps = item?.steps;
-      if (sent && list === 'macros') item = item?.item;
-      if (j !== undefined) item = steps?.[j];
-      if (!item) return;
-      id = uid(item);
-    }
+    const match = /^macros\[(\d+)\](?:\.steps\[(\d+)\])?(?:\.(\w+))?/.exec(path);
+    if (!match) return;
+    const [, i, j, field = ''] = match;
+    // The indexes count what was sent, which leaves out the steps that are held.
+    // A macro that was sent comes with the steps that went with it.
+    const entry = sent ? sent[i] : { item: config.macros[i], steps: config.macros[i]?.steps };
+    const item = j === undefined ? entry?.item : entry?.steps?.[j];
+    if (!item) return;
+    const id = uid(item);
     invalid = { id, field, message };
     let hidden = false;
     if (asked || revealed !== `${path} ${message}`) {
@@ -322,9 +297,6 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         hidden = !open.has(id) || (under && !more.has(id));
         open.add(id);
         if (under) more.add(id);
-      } else if (list !== 'macros' && tab !== list) {
-        hidden = true;
-        tab = list;
       }
     }
     if (hidden) render();
@@ -414,12 +386,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return opener;
   }
 
-  // --- The left column ---
+  // --- The list ---
 
   function pick(id) {
     selected = id;
     typing = null;
     refused = null;
+    shelf.close();
     render();
     flowScroll.scrollTop = 0;
   }
@@ -432,7 +405,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function useStarter(starter) {
-    const projects = listed();
+    const projects = config.projects;
     if (starter.needsProject && projects.length !== 1) {
       asking = { starter, name: '', path: '', project: projects[0]?.id };
       render();
@@ -455,18 +428,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       if (made.macro) config.macros.push(made.macro);
       if (made.prompt) config.prompts.push(made.prompt);
     });
-    if (made.macro) {
-      pick(made.macro.id);
-    } else {
-      tab = 'prompts';
-      render();
-      side.querySelector('.m-items li:last-child input')?.focus();
-    }
+    if (made.macro) pick(made.macro.id);
+    else openAt('shared', { item: made.prompt.id });
   }
 
   // The list of the form that asks which project a starter works in.
   function fillProjects(list) {
-    const projects = listed();
+    const { projects } = config;
     list.replaceChildren(...projects.map((p) => el('option', { value: p.id }, p.name)));
     if (!projects.some((p) => p.id === asking.project)) asking.project = projects[0]?.id;
     list.value = asking.project ?? '';
@@ -489,7 +457,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       render();
     }));
     const formOf = (...kids) => el('form', { class: 'm-form', novalidate: true }, ...kids, buttons);
-    if (listed().length) {
+    if (config.projects.length) {
       const id = 'm-new-project';
       const list = el('select', { id, 'data-focus': id, 'data-local': true });
       fillProjects(list);
@@ -536,76 +504,24 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return form;
   }
 
-  // What still needs the item, in the words of the message, or nothing.
-  function userOf(list, item) {
-    if (list === 'reasons') return undefined; // only the phone's requests offer them
-    const keyName = (key) => key && (key.label || KEY_NAMES[key.action.type]);
-    if (list === 'macros') {
-      return keyName(keys().find((k) => k.action.type === 'macro' && k.action.macro === item.id));
-    }
-    if (list === 'prompts') {
-      return keyName(keys().find((k) => k.action.type === 'claude.prompt' && k.action.prompt === item.id));
-    }
-    const macro = config.macros.find((m) => m.project === item.id || m.steps.some((s) => s.project === item.id));
-    return macro?.name ?? keyName(keys().find((k) => k.action.project === item.id));
+  // The key that still needs the macro, in the words of the message, or nothing.
+  function userOf(macro) {
+    const key = keys().find((k) => k.action.type === 'macro' && k.action.macro === macro.id);
+    return key && (key.label || KEY_NAMES[key.action.type]);
   }
 
-  function remove(list, item) {
-    const user = userOf(list, item);
+  function remove(macro) {
+    const user = userOf(macro);
     if (user !== undefined) {
-      refused = { id: uid(item), message: `Used by ${user}. Remove it there first.` };
+      refused = { id: uid(macro), message: `Used by ${user}. Remove it there first.` };
       render();
       return;
     }
-    const at = config[list].indexOf(item);
-    change(() => config[list].splice(at, 1));
-    if (list === 'macros') {
-      tests.delete(item.id);
-      selected = config.macros[Math.min(at, config.macros.length - 1)]?.id ?? null;
-    }
+    const at = config.macros.indexOf(macro);
+    change(() => config.macros.splice(at, 1));
+    tests.delete(macro.id);
+    selected = config.macros[Math.min(at, config.macros.length - 1)]?.id ?? null;
     render();
-  }
-
-  const refusal = (item) => (refused?.id === uid(item)
-    ? el('p', { class: 'error', role: 'alert' }, refused.message) : null);
-
-  // The hint of a held item goes as soon as the item is complete.
-  const heldHint = (list, item) => el('p', { class: 'hint', 'data-held': uid(item), hidden: !heldItem(list, item) },
-    'Saved once it is filled in');
-  function showHeld(list, item) {
-    const node = side.querySelector(`[data-held="${uid(item)}"]`);
-    if (node) node.hidden = !heldItem(list, item);
-  }
-
-  // A project that is typed in shows its name elsewhere, and may join or leave
-  // the lists of projects.
-  function showProject(project) {
-    showHeld('projects', project);
-    rebuildEditor();
-    const list = side.querySelector('#m-new-project');
-    if (list) fillProjects(list);
-  }
-
-  function addItem(list, item, first = 'name') {
-    fresh.add(uid(item));
-    change(() => config[list].push(item));
-    render();
-    const node = side.querySelector(`[data-focus="${uid(item)}.${first}"]`);
-    node.select();
-    node.scrollIntoView({ block: 'nearest' });
-  }
-
-  function projectItem(project) {
-    return el('li', {},
-      typed(project, 'name', 'Name', line({ maxlength: 40 }), project.name,
-        (value) => { project.name = value; }, () => showProject(project)),
-      typed(project, 'path', 'Folder', line(), project.path, (value) => { project.path = value; },
-        () => showProject(project)),
-      heldHint('projects', project),
-      el('div', {}, button(`${uid(project)}.delete`, 'Delete project', () => remove('projects', project),
-        { 'data-danger': true })),
-      refusal(project),
-      errorFor(project, '*'));
   }
 
   const switchedOff = (item) => item.off && offBlock('Switched off', `${uid(item)}.off`, () => {
@@ -613,67 +529,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     location.hash = 'layout';
   });
 
-  function promptItem(prompt) {
-    return el('li', {},
-      switchedOff(prompt),
-      typed(prompt, 'name', 'Name', line({ maxlength: 40 }), prompt.name, (value) => { prompt.name = value; },
-        () => showHeld('prompts', prompt)),
-      typed(prompt, 'text', 'Text', area(), prompt.text, (value) => { prompt.text = value; },
-        () => showHeld('prompts', prompt)),
-      heldHint('prompts', prompt),
-      el('div', {}, button(`${uid(prompt)}.delete`, 'Delete prompt', () => remove('prompts', prompt),
-        { 'data-danger': true })),
-      refusal(prompt),
-      errorFor(prompt, '*'));
-  }
-
-  function reasonItem(reason) {
-    const box = area({ rows: 2, maxlength: 200 });
-    // A reason is one line: a break that is typed or pasted becomes a blank.
-    box.addEventListener('input', () => {
-      if (!/[\n\u2028\u2029]/.test(box.value)) return;
-      const at = box.selectionEnd;
-      box.value = box.value.replace(/[\n\u2028\u2029]/g, ' ');
-      box.setSelectionRange(at, at);
-    });
-    return el('li', {},
-      typed(reason, 'text', 'Reason', box, reason.text, (value) => { reason.text = value; },
-        () => showHeld('reasons', reason)),
-      heldHint('reasons', reason),
-      el('div', {}, button(`${uid(reason)}.delete`, 'Delete reason', () => remove('reasons', reason),
-        { 'data-danger': true })),
-      errorFor(reason, '*'));
-  }
-
-  function addExamples() {
-    change(() => config.reasons.push(...EXAMPLES.map((text) => ({ id: newId('rs'), text }))));
-    render();
-  }
-
-  // What stands below the list of the current tab.
-  function tabButtons() {
-    if (tab === 'projects') {
-      return [button('new-project', 'New project',
-        () => addItem('projects', { id: newId('pj'), name: 'New project', path: '' }))];
-    }
-    if (tab === 'prompts') {
-      return [button('new-prompt', 'New prompt',
-        () => addItem('prompts', { id: newId('pr'), name: 'New prompt', text: '' }))];
-    }
-    return [
-      ...(config.reasons.length === 0 ? [button('examples', 'Add examples', addExamples)] : []),
-      button('new-reason', 'New reason', () => addItem('reasons', { id: newId('rs'), text: '' }, 'text'),
-        { disabled: config.reasons.length >= MAX_REASONS }),
-    ];
-  }
-
   function renderSide() {
     const shown = current();
-    const tabButton = (id, text) => button(`tab-${id}`, text, () => {
-      tab = id;
-      refused = null;
-      render();
-    }, { class: null, 'aria-pressed': String(tab === id) });
     // A starter is listed if it leaves something here; the others only make a key.
     const starters = STARTERS.filter((s) => {
       const made = s.build({ apps: [], newId });
@@ -694,14 +551,13 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     if (fullLine.textContent !== full) fullLine.textContent = full;
     asks.hidden = !asking;
     asks.replaceChildren(...(asking ? [projectForm()] : []));
-    tabs.replaceChildren(tabButton('projects', 'Projects'), tabButton('prompts', 'Prompts'),
-      tabButton('reasons', 'Reasons'));
-    sharedScroll.replaceChildren(
-      ...(tab === 'reasons' ? [el('p', { class: 'dim' }, OFFERED)] : []),
-      el('ul', { class: 'list m-items' },
-        config[tab].map({ projects: projectItem, prompts: promptItem, reasons: reasonItem }[tab])),
-      ...(tab === 'reasons' ? [el('p', { class: 'error', role: 'alert', 'data-mark': 'list:*' })] : []));
-    sharedFoot.replaceChildren(...tabButtons());
+  }
+
+  // The button that stands for the list in a narrow window.
+  function paintPicker(macro) {
+    const name = macro ? macro.name : 'Macros';
+    picker.replaceChildren(tile('macros'), el('span', { title: name }, name), icon('chev'));
+    picker.setAttribute('aria-label', macro ? `Macro: ${name}` : name);
   }
 
   // --- Steps ---
@@ -731,7 +587,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       case 'system':
         return { type, op: 'mic.mute' };
       case 'claude.new': {
-        const project = macro.project || listed()[0]?.id;
+        const project = macro.project || config.projects[0]?.id;
         return { type, ...(project && { project }), mode: 'terminal' };
       }
       default:
@@ -815,7 +671,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
         ];
       case 'claude.new':
         return [
-          choice(step, 'project', 'Project', step.project ?? '', listed().map((p) => [p.id, p.name]),
+          choice(step, 'project', 'Project', step.project ?? '', config.projects.map((p) => [p.id, p.name]),
             (value) => set(step, 'project', value)),
           text('prompt', 'Prompt', area()),
           choice(step, 'mode', 'Open in', step.mode ?? '',
@@ -1057,8 +913,9 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const macro = current();
     const why = macro && refused?.id === uid(macro) ? refused.message : '';
     if (refusedLine.textContent !== why) refusedLine.textContent = why;
+    paintPicker(macro);
     if (!macro) {
-      bar.replaceChildren(el('div', { class: 'end m-test' }, undo, redo));
+      bar.replaceChildren(picker, el('div', { class: 'end m-test' }, undo, redo));
       flow.replaceChildren(el('div', { class: 'e-empty' }, el('b', {}, 'No macros yet'),
         el('p', {}, 'A macro runs several steps from one key.')));
       return;
@@ -1068,9 +925,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       () => {
         side.querySelector(`[data-id="${CSS.escape(macro.id)}"] > span`).textContent = macro.name;
         bar.querySelector('h2').textContent = macro.name;
+        paintPicker(macro);
       });
     const project = choice(macro, 'project', 'Project', macro.project ?? '',
-      [['', 'None'], ...listed().map((p) => [p.id, p.name])],
+      [['', 'None'], ...config.projects.map((p) => [p.id, p.name])],
       (value) => set(macro, 'project', value));
     const picture = choice(macro, 'icon', 'Icon', macro.icon.type,
       [['auto', 'Automatic'], ['app', 'App'], ['symbol', 'Symbol'], ['text', 'Text']],
@@ -1081,10 +939,11 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
     const sep = () => el('div', { class: 'sep' });
     bar.replaceChildren(
+      picker,
       el('h2', {}, macro.name),
       el('div', { class: 'end m-test' },
         undo, redo, sep(),
-        button('delete-macro', 'Delete macro', () => remove('macros', macro),
+        button('delete-macro', 'Delete macro', () => remove(macro),
           { class: 'btn quiet', 'data-danger': true }),
         sep(),
         button('test', 'Test', () => runTest(macro.id), { class: 'btn m-start' }),
@@ -1104,13 +963,6 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     paint();
   }
 
-  // Rebuilds the middle, for a name that it shows too.
-  function rebuildEditor() {
-    const { scrollTop } = flowScroll;
-    renderEditor();
-    flowScroll.scrollTop = scrollTop;
-  }
-
   // Rebuilds the page and puts the focus, the caret and the scroll back.
   function render() {
     selected = current()?.id ?? null;
@@ -1118,7 +970,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const focused = active?.dataset.focus;
     const caret = active?.matches('textarea, input[type="text"]')
       ? [active.selectionStart, active.selectionEnd] : null;
-    const scrolls = [macroScroll, sharedScroll, flowScroll];
+    const scrolls = [macroScroll, flowScroll];
     const places = scrolls.map((node) => node.scrollTop);
     renderSide();
     renderEditor();
@@ -1203,6 +1055,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       alive = false;
       repaint = null;
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);
+      shelf.destroy();
       box.remove();
     },
   };

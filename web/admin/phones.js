@@ -1,10 +1,11 @@
-// The Phones page: the connection, pairing a phone, the list of paired phones
-// and the notifications on a locked phone.
+// The Phones page: the connection, pairing a phone, the list of paired phones,
+// the panel of the chosen phone and the notifications on a locked phone.
 
 import { el, clear } from '/s/shared/dom.js';
 import { button, createOwn, goBack } from './own.js';
 import { icon } from './icons.js';
-import { card, note, option, toggle } from './parts.js';
+import { card, drawer, empty, iconButton, note, option, pill, tile, toggle, twoLines } from './parts.js';
+import { FULL, LEVELS, RIGHTS, levelOf, rightOf, summary, withLevel } from './rights.js';
 import { ago } from './settings.js';
 
 const POLL = 1000;
@@ -15,6 +16,8 @@ const LIST_FIRST = 5000; // while nobody has signed up yet
 const RESULT_EVERY = 1000; // and after "Send a test", until its result is there
 const RESULT_READS = 12; // at most
 const REFUSED_FOR = 5000; // how long a refused test stands in its row
+const LIST_AGAIN = 10000; // between two readings of the paired phones
+const WIDE = '(min-width: 1370px)'; // from here on the panel stands in the page
 
 const NOTIFY = 'Let phones be notified while they are locked';
 const SERVERS = 'Your Mac then sends a short, encrypted message through the servers of Google, Apple or '
@@ -26,7 +29,7 @@ const ASLEEP = 'While your Mac sleeps, nothing is sent.';
 const NEEDS_PRIVATE = 'This needs a private connection first. Turn one on above.';
 const NOT_NOW = 'Nothing can be sent now: this needs a private connection. Turn one on above.';
 const PHONE_FIRST = 'With \'Phone first\', requests go to the computer while the phone is locked. '
-  + 'To answer them on the phone, choose \'Both at once\' on the Claude page.';
+  + 'To answer them on the phone, choose \'Both at once\' under Agents.';
 const NOBODY = 'On each phone: tap the profile name, then \'Notify when locked\'.';
 const FORGOTTEN = 'Off. The phones forget it the next time they open the deck.';
 
@@ -51,36 +54,10 @@ const BLOCKERS = {
   busy: () => 'Tailscale already uses port 47802 for something else.',
 };
 
-// The rights a phone can have: the name in the data, the tick box, the short
-// name and what it covers.
-const RIGHTS = [
-  ['keys', 'Press keys', 'press keys',
-    'Open apps and links, sound and media keys, lock, copy text, bring a session to the front'],
-  ['macros', 'Run macros and shortcuts', 'run macros',
-    'They can run commands on this Mac. Includes stopping them and seeing their output'],
-  ['approve', 'Answer requests', 'answer requests',
-    'See and answer Claude\'s and Codex\'s requests, with the commands and changes in them'],
-  ['sessions', 'Manage sessions', 'manage sessions', 'Start and stop sessions, send prompts'],
-  ['read', 'Read titles, names and conversations', 'read conversations',
-    'Titles of pull requests, names of checks, and conversations if you keep them. '
-    + 'Only over an encrypted connection.'],
-  ['type', 'Press shortcuts and type stored text', 'type',
-    'Only what you have written in the editor. Only over an encrypted connection.'],
-];
-// "Full control" is every right but the last two, which are only given by themselves.
-const FULL = RIGHTS.slice(0, -2).map(([id]) => id);
 const EVERY_PHONE = 'Every phone sees the deck, which apps run, and the names and states of sessions.';
+const NO_PHONE = 'Scan the code with a phone\'s camera. It appears here as soon as it connects.';
 
-// The line under a phone's name.
-function summary(may) {
-  const names = RIGHTS.filter(([id]) => may.includes(id)).map(([, , short]) => short);
-  if (FULL.every((id) => may.includes(id))) {
-    return ['Full control', ...names.slice(FULL.length)].join(', ');
-  }
-  if (!names.length) return 'View only';
-  const text = names.join(', ');
-  return text[0].toUpperCase() + text.slice(1);
-}
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 // What turning the private connection on would do.
 function plan({ address, command }, product) {
@@ -109,7 +86,9 @@ function lastSeen(ms) {
 
 // The card "Notifications": the switch, and the phones that have signed up.
 // The rows are updated in place, so that reading the list again keeps the focus.
-function createNotify({ api, product, config: first, save, whenSaved }) {
+function createNotify({
+  api, product, config: first, save, whenSaved, onSwitch,
+}) {
   let config = first;
   let alive = true;
   let known = false; // whether the program has said how the connection is
@@ -301,6 +280,7 @@ function createNotify({ api, product, config: first, save, whenSaved }) {
     unticked = !on;
     save(config);
     forget();
+    onSwitch();
     if (!on) return;
     // Which phones have signed up is known once the computer has the switch.
     try {
@@ -357,7 +337,8 @@ function createNotify({ api, product, config: first, save, whenSaved }) {
 // the page and coming back ends as staying would have.
 let turningOn = false;
 
-export function mount(root, { api, config, save, whenSaved }) {
+export function mount(root, { api, config: first, save, whenSaved, tools }) {
+  let config = first;
   const product = document.documentElement.dataset.name;
   let alive = true;
   // The private connection as last answered. The state "wifi" is off: null when
@@ -367,9 +348,22 @@ export function mount(root, { api, config, save, whenSaved }) {
   let asked = 0; // counts codes, so that late answers for an old one are dropped
   let offer = null;
   let pending = false; // a code has been asked for and is not here yet
-  // The one open box of rights: {id, node}. The node moves into the phone's new
-  // row when the list is loaded again, and so keeps its ticks.
-  let editing = null;
+  let devices = null; // the paired phones as the program last said; null until read
+  let chosen = null; // the ID of the phone that the panel is about
+  let panel = null; // {id, update}: the panel of that phone
+  let sheet = null; // the drawer, in a narrow window
+  let secured = false; // phones connect through a connection that is private
+  let isEncrypted = false; // and it works
+  let known = false; // whether the program has said how the connection is
+  let shownState = ''; // the state in the top line
+  let signedFor = null; // the phone whose sign-up for notifications was asked for
+  let signed = null; // whether it has signed up; null until answered
+  let refused = null; // {id, why}: a change of rights that the program refused
+  const busy = new Set(); // phones whose change of rights is under way
+  const rows = new Map(); // by phone: {item, node, name, sum, state}
+  let listAsked = 0; // counts readings of the list
+  let listTaken = 0; // the newest one that was shown, or is out of date
+  let listTimer = 0;
   let pollTimer = 0;
   let tickTimer = 0;
   let askTimer = 0; // asks again while the connection is being switched
@@ -391,7 +385,15 @@ export function mount(root, { api, config, save, whenSaved }) {
   const actions = el('div', { class: 'row' });
   const connectionError = el('p', { class: 'error', role: 'alert' });
   const notify = createNotify({
-    api, product, config, save, whenSaved,
+    api,
+    product,
+    config,
+    save,
+    whenSaved,
+    onSwitch: () => {
+      signedFor = null;
+      drawSide();
+    },
   });
   const own = createOwn({
     api,
@@ -441,18 +443,56 @@ export function mount(root, { api, config, save, whenSaved }) {
   const gets = el('label', { class: 'field' }, el('span', { class: 'dim' }, 'A new phone gets'), choice);
   const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: newCode }, 'Show code');
   const codeError = el('p', { class: 'error', role: 'alert' });
-  const list = el('ul', { class: 'list' });
+  const list = el('ul', { class: 'ph-rows' });
+  const none = empty('phones', 'No phone yet', NO_PHONE);
+  none.hidden = true;
   const listError = el('p', { class: 'error', role: 'alert' });
 
   // Pairing and the phones, hidden while the connection is being chosen or set up.
   const add = card('Add a phone', { class: 'ph-add' }, gets, again, code, paired, codeError);
-  const phones = card('Paired phones', { class: 'ph-list' }, list, listError);
+  const phones = card('Paired phones', { class: 'ph-list' }, none, list, listError);
   const page = el('div', { class: 'page' },
     el('div', { class: 'phones column' },
       el('div', { class: 'ph-pair' }, connection, add),
       phones,
       notify.node));
-  root.append(page);
+  const side = el('aside', { class: 'panel p-over ph-side' });
+  const work = el('div', { class: 'work phones-view' }, page, side);
+  root.append(work);
+
+  // What the panel says while no phone is chosen.
+  const nobody = [
+    el('header', {}, el('h2', {}, 'What a phone can be allowed')),
+    el('div', { class: 'scroll' }, el('div', { class: 'sect' },
+      el('ul', { class: 'ph-rights' }, RIGHTS.map(([, name, , covers]) => el('li', {},
+        name, el('small', { class: 'dim' }, covers)))),
+      el('p', {}, 'Full control is the first four.'),
+      el('p', {}, 'The last two also need an encrypted connection.'))),
+    el('div', { class: 'foot' },
+      el('p', { class: 'hint' }, 'Each phone has its own rights. You can change them at any time.')),
+  ];
+
+  const find = (id) => devices?.find((device) => device.id === id);
+  const pathOf = (id) => `/admin/devices/${encodeURIComponent(id)}`;
+
+  // The state in the top line: [kind, words], or null while it isn't known.
+  function stateNow() {
+    if (own.on) return ['', 'Private on this network'];
+    // Own certificate, and the certificate can't be used.
+    if ((own.shown && !own.guided) || view?.state === 'broken') return ['warn', 'Phones can\'t connect'];
+    if (view === undefined || view?.state === 'working') return null;
+    if (view?.on) return ['', 'Private anywhere'];
+    return ['warn', 'Wi-Fi, not encrypted'];
+  }
+
+  function drawState() {
+    const next = stateNow();
+    const words = next?.[1] ?? '';
+    if (words === shownState) return;
+    shownState = words;
+    clear(tools);
+    if (next) tools.append(pill(...next));
+  }
 
   // The text and the buttons of the connection's state.
   function connectionParts() {
@@ -482,6 +522,9 @@ export function mount(root, { api, config, save, whenSaved }) {
 
   function render() {
     const theirs = own.shown; // the own-certificate views take this place
+    known = view !== undefined;
+    secured = Boolean(view?.on) || own.on || (theirs && !own.guided);
+    isEncrypted = own.on || view?.state === 'on';
     const wifi = !theirs && (view === null || view?.state === 'wifi');
     for (const note of notes) note.hidden = !wifi;
     add.hidden = own.guided;
@@ -495,11 +538,9 @@ export function mount(root, { api, config, save, whenSaved }) {
     own.render(wifi);
     // The own certificate's mode stays on while the certificate can't be used:
     // the phones and their registrations remain.
-    notify.connection({
-      known: view !== undefined,
-      secured: Boolean(view?.on) || own.on || (theirs && !own.guided),
-      working: view?.state === 'working',
-    });
+    notify.connection({ known, secured, working: view?.state === 'working' });
+    drawState();
+    drawSide();
     if (view === undefined) return;
     exposedText.textContent = view?.exposed ? EXPOSED : '';
     exposed.hidden = !view?.exposed;
@@ -610,6 +651,12 @@ export function mount(root, { api, config, save, whenSaved }) {
     const only = device.may.length ? '' : ' It can only view.';
     connected.textContent = `${device.name} is connected.${only}`;
     paired.hidden = false;
+    // It is chosen by itself. The focus stays where it is, so not while it is in
+    // the panel of another phone.
+    if (!sheet?.isOpen && !side.contains(document.activeElement)) {
+      chosen = device.id;
+      listTaken = listAsked; // an answer on its way may not have this phone
+    }
   }
 
   // Ends a code taken off the screen. A phone may have been quicker.
@@ -716,60 +763,197 @@ export function mount(root, { api, config, save, whenSaved }) {
     pollTimer = setTimeout(poll, POLL);
   }
 
-  function closeBox() {
-    editing?.node.remove();
-    editing = null;
+  function newRow(id) {
+    const two = twoLines('', '');
+    const state = el('span', { class: 'ph-state' });
+    const node = el('button', { type: 'button', class: 'item tall ph-row', onClick: () => pick(id) },
+      tile('phones'), two, state, icon('chev'));
+    return {
+      item: el('li', {}, node), node, name: two.firstChild, sum: two.lastChild, state,
+    };
   }
 
-  // The tick boxes of one phone, with its present rights ticked.
-  function rightsBox(device, path) {
-    const ticks = RIGHTS.map(([id]) => el('input', { type: 'checkbox', value: id, checked: device.may.includes(id) }));
-    const tickAll = (on, some = ticks) => () => {
-      for (const tick of some) tick.checked = on;
-    };
-    const error = el('p', { class: 'error', role: 'alert' });
-    const save = button('Save', async () => {
-      save.disabled = true;
-      error.textContent = '';
+  // A text is written only when it changes.
+  function write(target, text) {
+    if (target.textContent !== text) target.textContent = text;
+  }
+
+  // The rows are kept by phone and written in place, so that the focus stays.
+  function drawRows() {
+    const gone = new Set(rows.keys());
+    (devices ?? []).forEach((device, i) => {
+      gone.delete(device.id);
+      if (!rows.has(device.id)) rows.set(device.id, newRow(device.id));
+      const row = rows.get(device.id);
+      for (const [target, text] of [[row.name, device.name], [row.sum, summary(device.may)]]) {
+        write(target, text);
+        target.title = text;
+      }
+      const seen = device.online ? 'Online' : lastSeen(device.lastSeen);
+      if (row.state.textContent !== seen) {
+        row.state.replaceChildren(
+          ...device.online ? [el('span', { class: 'dot', 'aria-hidden': 'true' })] : [], seen);
+      }
+      if (device.id === chosen) row.node.setAttribute('aria-current', 'true');
+      else row.node.removeAttribute('aria-current');
+      if (list.children[i] !== row.item) list.insertBefore(row.item, list.children[i] ?? null);
+    });
+    for (const id of gone) {
+      rows.get(id).item.remove();
+      rows.delete(id);
+    }
+    none.hidden = devices?.length !== 0;
+    list.hidden = !devices?.length;
+  }
+
+  function unchoose() {
+    sheet?.destroy();
+    sheet = null;
+    chosen = null;
+    refused = null;
+    drawRows();
+    drawSide();
+  }
+
+  // A click on a row. In a narrow window the panel rises over the page.
+  function pick(id) {
+    const narrow = !matchMedia(WIDE).matches;
+    if (chosen !== id || narrow) signedFor = null;
+    if (chosen !== id) refused = null;
+    chosen = id;
+    sheet?.destroy();
+    sheet = null;
+    drawRows();
+    drawSide();
+    if (!narrow) return;
+    sheet = drawer(side, { name: find(id).name, opener: rows.get(id).node, kind: 'sheet' });
+    sheet.open();
+  }
+
+  // "Close": a sheet goes; a panel in the page is about no phone again.
+  function dismissPanel() {
+    if (sheet?.isOpen) {
+      sheet.close();
+      return;
+    }
+    const row = rows.get(chosen)?.node;
+    unchoose();
+    row?.focus();
+  }
+
+  // Whether the phone has signed up to be notified, asked once for its panel.
+  async function askSigned(id) {
+    signedFor = id;
+    signed = null;
+    try {
+      const all = await api.get('/admin/push');
+      if (!alive || signedFor !== id) return;
+      signed = all.some((phone) => phone.device === id);
+      drawSide();
+    } catch {
+      // The card "Notifications" says why.
+    }
+  }
+
+  function notified(id) {
+    if (!known) return '';
+    if (!secured) return 'Need an encrypted connection';
+    if (!config.settings.push.on) return 'Off';
+    if (signedFor !== id) askSigned(id);
+    if (signed === null) return '';
+    return signed ? 'On' : 'Off';
+  }
+
+  // How many keys of all profiles a phone with these rights can use.
+  function usable(may) {
+    const keys = config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys);
+    const can = keys.filter((key) => {
+      const right = rightOf(key.action);
+      if (right === '') return true;
+      return may.includes(right) && (isEncrypted || (right !== 'read' && right !== 'type'));
+    });
+    return `${can.length} of ${keys.length}`;
+  }
+
+  // One change of rights: sent at once, with the whole list. A right is not shown
+  // as given before the program has said so.
+  async function allow(id, may, from) {
+    busy.add(id);
+    refused = null;
+    drawSide(); // the controls show what the program last said, and are off
+    try {
+      await api.patch(pathOf(id), { may });
+      const device = find(id);
+      if (device) device.may = may;
+      listTaken = listAsked;
+    } catch (err) {
+      refused = { id, why: err.message };
+    }
+    if (!alive) return;
+    drawRows();
+    drawSide();
+    await loadDevices();
+    busy.delete(id);
+    if (!alive) return;
+    drawSide();
+    // A control that is off loses the focus.
+    if (document.activeElement === document.body && from.isConnected) from.focus();
+  }
+
+  // The panel of one phone. It is built once and then written in place.
+  function buildPanel(id) {
+    const title = el('h2', {});
+    const online = pill('', 'Online');
+    const close = iconButton('close', 'Close', dismissPanel);
+    const name = el('input', {
+      id: 'ph-name', type: 'text', value: find(id).name, 'aria-label': 'Phone name',
+    });
+    let written = find(id).name; // the name that was last put into the field
+    const nameError = el('p', { class: 'error', role: 'alert' });
+    name.addEventListener('change', async () => {
+      const value = name.value;
+      nameError.textContent = '';
       try {
-        await api.patch(path, { may: ticks.filter((tick) => tick.checked).map((tick) => tick.value) });
+        await api.patch(pathOf(id), { name: value });
       } catch (err) {
-        save.disabled = false;
-        error.textContent = err.message;
+        nameError.textContent = err.message;
         return;
       }
-      if (editing?.node === node) closeBox();
-      loadDevices();
+      notify.changed();
+      const device = find(id);
+      if (!alive || !device) return;
+      device.name = value;
+      listTaken = listAsked;
+      drawRows();
+      drawSide();
     });
-    const node = el('div', { class: 'may' },
-      RIGHTS.map(([, name, , covers], i) => el('label', {},
-        ticks[i],
-        el('span', {}, name, el('br'), el('span', { class: 'dim' }, covers)))),
-      el('p', { class: 'dim' }, EVERY_PHONE),
-      el('div', { class: 'row' },
-        save,
-        button('Cancel', closeBox),
-        button('Tick all', tickAll(true, ticks.slice(0, FULL.length)), { class: 'btn quiet' }),
-        button('Untick all', tickAll(false), { class: 'btn quiet' })),
-      error);
-    return node;
-  }
-
-  function row(device) {
-    const path = `/admin/devices/${encodeURIComponent(device.id)}`;
-    const error = el('p', { class: 'error', role: 'alert' });
-    const name = el('input', { type: 'text', value: device.name, 'aria-label': 'Phone name' });
-    name.addEventListener('change', async () => {
-      error.textContent = '';
-      try {
-        await api.patch(path, { name: name.value });
-        notify.changed();
-      } catch (err) {
-        error.textContent = err.message;
-      }
+    const since = el('p', {});
+    const sum = el('span', {});
+    const rightsError = el('p', { class: 'error', role: 'alert' });
+    const levels = LEVELS.map(([level, label]) => {
+      const node = el('button', { type: 'button' }, label);
+      node.addEventListener('click', () => {
+        const { may } = find(id);
+        const next = withLevel(may, level);
+        if (next.length === may.length && next.every((right) => may.includes(right))) return;
+        allow(id, next, node);
+      });
+      return [level, node];
     });
+    const switches = RIGHTS.map(([right]) => {
+      const node = toggle();
+      node.addEventListener('change', () => {
+        const { may } = find(id);
+        allow(id, RIGHTS.map(([each]) => each)
+          .filter((each) => (each === right ? node.checked : may.includes(each))), node);
+      });
+      return [right, node];
+    });
+    const keys = el('span', { class: 'ph-value' });
+    const push = el('span', { class: 'ph-value' });
     let armed = false;
     const remove = el('button', { type: 'button', class: 'btn', 'data-danger': true }, 'Remove');
+    const removeError = el('p', { class: 'error', role: 'alert' });
     remove.addEventListener('click', async () => {
       if (!armed) {
         armed = true;
@@ -777,63 +961,133 @@ export function mount(root, { api, config, save, whenSaved }) {
         return;
       }
       remove.disabled = true;
-      error.textContent = '';
+      removeError.textContent = '';
       try {
-        await api.del(path);
+        await api.del(pathOf(id));
         notify.changed();
+        listTaken = listAsked;
         await loadDevices();
       } catch (err) {
         remove.disabled = false;
-        error.textContent = err.message;
+        removeError.textContent = err.message;
+        return;
       }
+      if (alive && document.activeElement === document.body) list.querySelector('button')?.focus();
     });
-    const change = button('Change…', () => {
-      if (editing?.id === device.id) return;
-      closeBox();
-      editing = { id: device.id, node: rightsBox(device, path) };
-      item.insertBefore(editing.node, error);
-    });
-    const state = device.online
-      ? [el('span', { class: 'dot', 'aria-hidden': 'true' }), 'Online']
-      : lastSeen(device.lastSeen);
-    const item = el('li', { class: 'ph-row' },
-      el('span', { class: 'glyph' }, icon('phones')),
-      name,
-      el('span', { class: 'dim ph-state' }, state),
-      el('span', { class: 'dim ph-sum' }, summary(device.may)),
-      change,
-      remove,
-      editing?.id === device.id ? editing.node : null,
-      error);
-    return item;
+    const line = (label, value) => el('div', { class: 'line' }, el('span', { class: 'grow' }, label), value);
+
+    clear(side).append(
+      el('header', {}, title, online, el('div', { class: 'right' }, close)),
+      el('div', { class: 'scroll' },
+        el('div', { class: 'sect' },
+          el('div', { class: 'field' }, el('label', { for: 'ph-name' }, 'Name'), name, nameError),
+          since),
+        el('div', { class: 'sect' },
+          el('h3', {}, 'What this phone may do', sum),
+          rightsError,
+          el('div', { class: 'seg wide', role: 'group', 'aria-label': 'Level' }, levels.map(([, node]) => node)),
+          el('div', {}, RIGHTS.map(([right, label, , covers], i) => option(
+            `ph-may-${right}`, switches[i][1], label, el('p', {}, covers)))),
+          el('p', {}, EVERY_PHONE)),
+        el('div', { class: 'sect' },
+          el('h3', {}, 'On this phone'),
+          line('Keys it can use', keys),
+          line('Notifications', push))),
+      el('div', { class: 'foot' }, remove, removeError));
+
+    return {
+      id,
+      update(device) {
+        write(title, device.name);
+        title.title = device.name;
+        online.hidden = !device.online;
+        if (device.name !== written && document.activeElement !== name) {
+          written = device.name;
+          name.value = written;
+        }
+        write(since, `Paired on ${day.format(device.createdAt)}.`);
+        write(sum, summary(device.may));
+        write(rightsError, refused?.id === id ? refused.why : '');
+        const at = levelOf(device.may);
+        for (const [level, node] of levels) {
+          node.setAttribute('aria-pressed', String(level === at));
+          node.disabled = busy.has(id);
+        }
+        for (const [right, node] of switches) {
+          node.checked = device.may.includes(right);
+          node.disabled = busy.has(id);
+        }
+        write(keys, usable(device.may));
+        write(push, notified(id));
+      },
+    };
   }
 
-  async function loadDevices() {
-    try {
-      const devices = await api.get('/admin/devices');
-      if (!alive) return;
-      listError.textContent = '';
-      if (editing && !devices.some((device) => device.id === editing.id)) editing = null;
-      clear(list).append(...devices.map(row));
-    } catch (err) {
-      if (alive) listError.textContent = err.message;
+  function drawSide() {
+    const device = find(chosen);
+    if (!device) {
+      if (panel || !side.firstChild) clear(side).append(...nobody);
+      panel = null;
+      return;
     }
+    if (panel?.id !== device.id) panel = buildPanel(device.id);
+    panel.update(device);
   }
 
+  // Reads the list, and again in a while as long as the page is visible.
+  async function loadDevices() {
+    clearTimeout(listTimer);
+    const mine = ++listAsked;
+    let next = null;
+    let why = '';
+    try {
+      next = await api.get('/admin/devices');
+    } catch (err) {
+      why = err.message;
+    }
+    if (!alive) return;
+    if (mine > listTaken) {
+      listTaken = mine;
+      write(listError, why);
+      if (next) {
+        devices = next;
+        drawRows();
+        if (chosen && !find(chosen)) unchoose();
+        else drawSide();
+      }
+    }
+    if (mine !== listAsked) return; // the newer reading arranges the next
+    clearTimeout(listTimer);
+    if (!document.hidden) listTimer = setTimeout(loadDevices, LIST_AGAIN);
+  }
+
+  function seen() {
+    if (document.hidden) clearTimeout(listTimer);
+    else loadDevices();
+  }
+  document.addEventListener('visibilitychange', seen);
+
+  drawRows();
+  drawSide();
   open();
   loadDevices();
 
   return {
     update(next) {
+      config = next;
       notify.update(next);
+      drawSide();
     },
     destroy() {
       alive = false;
       stop();
       clearTimeout(askTimer);
+      clearTimeout(listTimer);
+      document.removeEventListener('visibilitychange', seen);
+      sheet?.destroy();
       own.destroy();
       notify.destroy();
-      page.remove();
+      work.remove();
     },
   };
 }

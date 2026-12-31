@@ -1,4 +1,4 @@
-// The Look page: a preview of the deck in the frame of a phone, and at its side
+// The Style view: a preview of the deck in the frame of a phone, and at its side
 // the styles and the themes.
 // The keys are real ones, dressed by shared/keys.css and extra/look.css.
 
@@ -140,7 +140,7 @@ export function mount(root, { config, save }) {
         el('div', { class: 'look-notes' },
           note('', 'Orange means that something needs you, in every look.'),
           glass))),
-    el('aside', { class: 'panel look-side', 'aria-label': 'Look' },
+    el('aside', { class: 'panel look-side p-side', 'aria-label': 'Look' },
       el('header', {}, el('h2', {}, 'Style and theme')),
       el('div', { class: 'scroll' },
         group('style', 'Style', STYLES),

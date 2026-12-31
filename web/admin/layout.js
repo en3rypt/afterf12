@@ -1,14 +1,19 @@
-// The Layout page: profiles, pages, the grid of keys and the panel beside it.
+// The Deck view (address deck): profiles, pages, the grid of keys and the panel
+// beside it. library.js holds what can be added, keypanel.js the panel of a key,
+// pages.js the other panels and kinds.js the kinds of keys.
 
 import { el, clear, clamp, newId } from '/s/shared/dom.js';
-import { symbol, SYMBOLS } from '/s/shared/symbols.js';
 import { icon } from './icons.js';
-import { iconButton, sect, toggle } from './parts.js';
+import { iconButton, drawer } from './parts.js';
+import { takeAsked } from './open.js';
 import { STARTERS } from './starters.js';
-import { scriptTest } from './script.js';
-import { isOff, offCount, offText, offBlock, offList, templatesView, takeWanted } from './templates.js';
+import { isOff, offCount, offText, offList, templatesView } from './templates.js';
 import { STEP_TYPES, CONTROLS } from './macros.js';
-import { MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutPicture, sendsKeys } from './typing.js';
+import { parseKeys } from './typing.js';
+import { TYPES, WIDGETS, NEEDS, RUNS, TOO_MANY, isWidget, short, autoHold, newAction } from './kinds.js';
+import { createLibrary } from './library.js';
+import { createKeyPanel, artOf, drawArt } from './keypanel.js';
+import { createPages } from './pages.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -18,98 +23,10 @@ const MAX_PROFILES = 8;
 const MAX_PAGES = 10;
 const MAX_MACROS = 64;
 const MAX_SCRIPTS = 16; // script keys, across the configuration
-const TOO_MANY = 'Too many script keys';
 const MAX_UNDO = 50;
 const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const SAVED_AFTER = 600; // ms after a change before asking whether it was saved
-const PASSWORDS = "Don't store passwords here: the text is in your configuration. In a terminal, Return runs "
-  + 'what was typed.';
-const NOT_USABLE = "Not usable yet. See Settings, 'Keyboard'.";
 
-// operation: name, automatic symbol
-const SYSTEM = {
-  'mic.mute': ['Mic mute', 'mic'],
-  'volume.down': ['Quieter', 'vol-down'],
-  'volume.up': ['Louder', 'vol-up'],
-  'volume.mute': ['Mute sound', 'vol-mute'],
-  lock: ['Lock', 'lock'],
-  'media.play': ['Play or pause', 'play'],
-  'media.next': ['Next track', 'track-next'],
-  'media.back': ['Previous track', 'track-back'],
-};
-
-// action type: name, automatic symbol (app, macro and system work it out)
-const TYPES = {
-  app: ['App'],
-  url: ['Open address', 'link'],
-  macro: ['Macro'],
-  system: ['System'],
-  'input.keys': ['Shortcut', 'keyboard'],
-  'input.text': ['Type text', 'keyboard'],
-  clipboard: ['Copy text', 'clip'],
-  shortcut: ['Run shortcut', 'run'],
-  page: ['Go to page', 'grid'],
-  profile: ['Switch profile', 'adjust'],
-  'claude.approvals': ['Approvals', 'ask'],
-  'claude.new': ['New Claude session', 'plus'],
-  'claude.prompt': ['Send prompt', 'terminal'],
-  'slider.volume': ['Volume slider', 'volume'],
-  'widget.sessions': ['Sessions', 'terminal'],
-  'widget.git': ['Git status', 'branch'],
-  'widget.clock': ['Clock', 'clock'],
-  'widget.usage': ['Usage limits', 'adjust'],
-  'widget.script': ['Script', 'terminal'],
-};
-
-// The widgets, and the label of a new one.
-const WIDGETS = {
-  'slider.volume': 'Volume',
-  'widget.sessions': 'Sessions',
-  'widget.git': 'Git status',
-  'widget.clock': 'Clock',
-  'widget.usage': 'Claude limits', // a new one shows Claude's
-  'widget.script': 'Script',
-};
-const isWidget = (type) => Object.hasOwn(WIDGETS, type);
-
-// The actions of the library, in order.
-const ACTIONS = [
-  ...Object.entries(SYSTEM).map(([op, [name]]) => ({ kind: 'action', type: 'system', op, name })),
-  ...['input.keys', 'input.text', 'url', 'clipboard', 'shortcut', 'page', 'profile',
-    'claude.approvals', 'claude.new', 'claude.prompt']
-    .map((type) => ({ kind: 'action', type, name: TYPES[type][0] })),
-];
-const WIDGET_ITEMS = Object.keys(WIDGETS).map((type) => ({ kind: 'action', type, name: TYPES[type][0] }));
-
-// The agents whose usage limits a widget can show.
-const AGENTS = [['claude', 'Claude'], ['codex', 'Codex']];
-
-// How often a script key runs by itself, in seconds; '' only on a tap.
-const RUNS = [
-  ['', 'Only when tapped'], ['30', 'Every 30 seconds'], ['60', 'Every minute'],
-  ['300', 'Every 5 minutes'], ['900', 'Every 15 minutes'], ['3600', 'Every hour'],
-];
-
-const PRINTS = "What it prints is shown on the key. A line '@value 42' draws a bar, "
-  + "'@state ok' or '@state bad' gives it a colour. It may take up to 30 seconds.";
-const WHEN = 'Runs only while a phone is connected that may run macros. Such phones see what it prints.';
-
-// The sizes of a key, as width x height.
-const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
-
-// The fields an action cannot be saved without, where the editor may have none to
-// give. A shortcut needs a key in its "keys", which lacks() looks at.
-const NEEDS = {
-  app: 'app',
-  url: 'url',
-  macro: 'macro',
-  clipboard: 'text',
-  'input.text': ['text', 'app'],
-  shortcut: 'name',
-  'claude.new': 'project',
-  'claude.prompt': 'prompt',
-  'widget.script': 'script',
-};
 
 const ARROWS = {
   ArrowLeft: [-1, 0],
@@ -117,8 +34,6 @@ const ARROWS = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
-
-const short = (text, n) => Array.from(text).slice(0, n).join('');
 
 // True when a validation path is the field or lies inside it.
 const covers = (name, path) => path === name
@@ -160,10 +75,8 @@ function beyond(slot, { w, h }, [dx, dy]) {
 
 // The profile and page shown last, so that the next mount opens on them.
 let last = {};
-// Whether macOS let keys be sent when it was last asked about; undefined at first.
-let allowed;
 
-export function mount(root, { api, config: given, save, whenSaved, tools }) {
+export function mount(root, { api, config: given, save, whenSaved, tools, facts }) {
   let config = given;
   let alive = true;
   let apps = null; // null until /admin/apps has answered
@@ -183,7 +96,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
   let newest = 0; // counts the changes
   let waiting = 0; // the timer that asks whether the newest change was saved
   let removing = false; // a dragged key is where a drop removes it
-  let query = '';
   let notice = ''; // why nothing was placed
   let inUse = ''; // why nothing was deleted
   let drag = null; // {type: 'item', item} or {type: 'key', id, from: page ID, grab}
@@ -193,12 +105,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
   let fields = []; // {name, error} of the panel on screen
   let other = null; // where a message without a field goes
   let shown = ''; // which panel is on screen
-  let listed = ''; // what the groups of the shelf were built from
   let options = ''; // what the profile list was built from
   let inView = ''; // the page whose tab was last scrolled into view
-  let tester = null; // the test of the script key in the panel
-  let usableLine = null; // "Not usable yet", in the panel of a key that sends keys
-  let looked = false; // whether the permission was read for the panel on screen
 
   const picker = el('select', { class: 'l-profile', 'aria-label': 'Profile' });
   const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
@@ -234,7 +142,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
   });
   const inner = el('div', { class: 'scroll', 'data-scroll': true });
   const foot = el('div', { class: 'foot' });
-  const panel = el('aside', { class: 'panel l-side' },
+  const panel = el('aside', { class: 'panel l-side p-side' },
     el('header', {}, kind, heading, el('div', { class: 'right' }, close)), inner, foot);
   let gates = []; // each looks whether what is above its "Turn on" has been in view
   const lookAtGates = () => gates.forEach((look) => look());
@@ -254,37 +162,60 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     selection.view.takeFile(e.dataTransfer.files[0]);
   });
   // The preview of a test follows what is typed or chosen.
-  for (const type of ['input', 'change']) panel.addEventListener(type, () => tester?.paint());
-  // What can be added. The search field stays while the groups below are built anew.
-  const search = el('input', {
-    type: 'search', placeholder: 'Search apps', 'aria-label': 'Search apps', 'data-focus': 'search', 'data-local': true,
-  });
-  search.value = query;
-  const found = el('ul');
-  const foundCount = el('span');
-  const fill = () => {
-    const wanted = query.trim().toLowerCase();
-    const matches = (apps ?? []).filter((a) => a.name.toLowerCase().includes(wanted));
-    clear(found).append(...matches.map((a) => entry({ kind: 'app', id: a.id }, a.name,
-      a.icon && el('img', { src: a.icon, alt: '', draggable: 'false' }))));
-    foundCount.textContent = matches.length;
+  for (const type of ['input', 'change']) panel.addEventListener(type, () => keys.paintTest());
+  // What the parts of the view share. No other file reads or writes its state.
+  const ed = {
+    api,
+    facts,
+    get alive() { return alive; },
+    get config() { return config; },
+    get apps() { return apps; },
+    get appsError() { return appsError; },
+    get profile() { return profile(); },
+    get page() { return page(); },
+    get selection() { return selection; },
+    get chosen() { return chosen(); },
+    get draft() { return draft; },
+    selectedKey: () => selectedKey(),
+    change,
+    endTyping: () => { typing = null; },
+    render,
+    renderBar,
+    renderGrid,
+    select,
+    place: add,
+    startDrag,
+    field,
+    errorLine,
+    textField,
+    selectField,
+    button,
+    clearInvalid,
+    say,
+    unfit,
+    keyName: (key) => keyName(key),
+    noScript: (but) => noScript(but),
+    showOff,
+    openKey,
+    removeKey: (id) => removeKey(page(), id),
+    movePage,
+    deletePage,
+    deleteProfile,
+    addStarter,
+    closeLibrary: () => addDrawer.close(),
   };
-  search.addEventListener('input', () => {
-    query = search.value;
-    fill();
-  });
-  const groups = el('div', { class: 'scroll' });
-  const shelf = el('aside', { class: 'panel l-shelf', 'aria-label': 'Add a key' },
-    el('header', {}, el('h2', {}, 'Add a key')),
-    el('div', { class: 'sect l-search' }, el('div', { class: 'search' }, icon('search'), search)),
-    groups,
-    el('div', { class: 'foot' },
-      el('p', { class: 'hint' }, 'Drag onto the deck, or press Enter to add it to the first free place.')));
+  const library = createLibrary(ed);
+  const keys = createKeyPanel(ed);
+  const pages = createPages(ed);
+
+  // In a narrow window the library is a drawer, opened from the bar.
+  const adder = el('button', { type: 'button', class: 'btn for-narrow', onClick: openLibrary }, icon('plus'), 'Add a key');
+  const addDrawer = drawer(library.node, { name: 'Add a key', opener: adder, kind: 'list' });
 
   const box = el('div', { class: 'work layout' },
-    shelf,
+    library.node,
     el('section', { class: 'stage', 'aria-label': 'Page' },
-      el('div', { class: 'bar l-bar' }, tabs, newPage, el('div', { class: 'end l-undo' }, undo, redo)),
+      el('div', { class: 'bar l-bar' }, adder, el('span', { class: 'sep for-narrow' }), tabs, newPage, el('div', { class: 'end l-undo' }, undo, redo)),
       el('div', { class: 'canvas' },
         el('div', { class: 'device' }, el('div', { class: 'screen deck' }, board)),
         full,
@@ -522,38 +453,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
 
   // --- Keys ---
 
-  function newAction(type, op = 'mic.mute') {
-    const another = (list, mine) => (list.find((item) => item !== mine) ?? mine).id;
-    switch (type) {
-      case 'app': return { type, app: apps?.[0]?.id ?? '' };
-      case 'url': return { type, url: '' };
-      case 'macro': return { type, macro: config.macros[0]?.id ?? '' };
-      case 'system': return { type, op };
-      case 'clipboard': return { type, text: '' };
-      case 'input.keys': return { type, keys: '' };
-      case 'input.text': return { type, text: '' };
-      case 'shortcut': return { type, name: '' };
-      case 'page': return { type, page: another(profile().pages, page()) };
-      case 'profile': return { type, profile: another(config.profiles, profile()) };
-      case 'claude.new': {
-        const project = config.projects[0]?.id;
-        return { type, ...(project && { project }), mode: 'terminal' };
-      }
-      case 'claude.prompt': return { type, prompt: config.prompts[0]?.id ?? '' };
-      case 'widget.usage': return { type, agent: 'claude' };
-      case 'widget.script': return { type, script: '' };
-      default: return { type };
-    }
-  }
-
-  // Hold turns on by itself for a macro that runs a script and for a text that
-  // presses Return.
-  function autoHold(key) {
-    const { type, macro, enter } = key.action;
-    if (type === 'input.text' && enter) key.hold = true;
-    if (type === 'macro' && macroById(macro)?.steps.some((s) => s.type === 'shell')) key.hold = true;
-  }
-
   function newKey(item, slot) {
     let label = item.name;
     let action;
@@ -564,13 +463,13 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
       label = macroById(item.id).name;
       action = { type: 'macro', macro: item.id };
     } else {
-      action = newAction(item.type, item.op);
+      action = newAction(ed, item.type, item.op);
     }
     if (isWidget(item.type)) label = WIDGETS[item.type];
     const key = {
       id: newId('k'), slot, ...sizeOf(item), label: short(label, 40), icon: { type: 'auto' }, hold: false, action,
     };
-    autoHold(key);
+    autoHold(key, config);
     return key;
   }
 
@@ -608,7 +507,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     // These two have nothing that could be typed into the panel.
     if (lacks(key) && (key.action.type === 'claude.new' || key.action.type === 'claude.prompt')) {
       notice = key.action.type === 'claude.new'
-        ? 'Add a project on the Macros page first' : 'Add a prompt on the Macros page first';
+        ? 'Add a project under Shared first' : 'Add a prompt under Shared first';
       render();
       return;
     }
@@ -616,6 +515,24 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     if (lacks(key)) selection = { type: 'key', id: key.id };
     change(() => put(on, key));
     render();
+  }
+
+  // A click on a library entry. Out of the drawer, the new key gets the focus.
+  function add(item, slot) {
+    if (!addDrawer.isOpen) {
+      place(item, slot);
+      return;
+    }
+    const before = new Set(shownKeys().map((k) => k.id));
+    addDrawer.close();
+    place(item, slot);
+    const made = shownKeys().find((k) => !before.has(k.id));
+    if (made) cells[made.slot].focus();
+  }
+
+  function openLibrary() {
+    addDrawer.open(); // nothing where the library stands in the page
+    library.focusSearch();
   }
 
   function placeStarter(id, slot) {
@@ -679,7 +596,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     const why = unfit(key, w, h);
     if (why) {
       notice = why;
-      say();
+      paintSay();
       return;
     }
     change(() => Object.assign(key, { w, h }));
@@ -766,6 +683,28 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     notice = '';
     inUse = '';
     render();
+  }
+
+  // Chooses a key, on whichever page and profile it is.
+  function openKey(id) {
+    for (const owner of config.profiles) {
+      const on = owner.pages.find((p) => p.keys.some((k) => k.id === id));
+      if (!on) continue;
+      dropDraft(id);
+      profileId = owner.id;
+      pageId = on.id;
+      select({ type: 'key', id });
+      cells[selectedKey().slot].focus();
+      return;
+    }
+  }
+
+  function openProfile(id) {
+    if (!config.profiles.some((p) => p.id === id)) return;
+    profileId = id;
+    pageId = null;
+    select({ type: 'profile', id });
+    picker.focus();
   }
 
   function showPage(id) {
@@ -866,47 +805,17 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     pick.toggleAttribute('data-bad', !!owner && (invalid.type === 'profile' || owner !== profile()));
   }
 
+  // Says under the grid why something was not done, until the next change.
+  function say(text) {
+    notice = text;
+    paintSay();
+  }
+
   // The lines under the grid.
   // A save refused for the number of script keys stays said until one is saved.
-  function say() {
+  function paintSay() {
     const text = removing ? 'Release to remove' : notice || (invalid?.message === TOO_MANY ? TOO_MANY : '');
     if (full.textContent !== text) full.textContent = text;
-  }
-
-  // The art of a key, as the phone gets it.
-  function artOf(key) {
-    const letters = () => ({ text: short(key.label, 2) });
-    const app = (id) => {
-      if (appById(id)) return { img: appById(id).icon };
-      return apps ? letters() : {};
-    };
-    const of = (icon, auto) => {
-      if (icon.type === 'symbol') return { symbol: icon.value };
-      if (icon.type === 'text') return { text: icon.value };
-      if (icon.type === 'app') return app(icon.value);
-      return auto();
-    };
-    return of(key.icon, () => {
-      const { action } = key;
-      if (action.type === 'app') return app(action.app);
-      if (action.type === 'system') return { symbol: SYSTEM[action.op]?.[1] };
-      if (action.type === 'macro') {
-        const macro = macroById(action.macro);
-        const run = () => ({ symbol: 'run' });
-        return macro ? of(macro.icon, run) : run();
-      }
-      if (action.type === 'input.keys') {
-        const signs = shortcutPicture(action.keys);
-        if (signs) return { text: signs };
-      }
-      return { symbol: TYPES[action.type]?.[1] };
-    });
-  }
-
-  function drawArt(art) {
-    if (art.img) return el('img', { src: art.img, alt: '', draggable: 'false' });
-    if (art.symbol) return symbol(art.symbol);
-    return el('b', {}, art.text);
   }
 
   // The cell under the pointer, also when that is a gap between cells.
@@ -1006,7 +915,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     const keys = page().kind === 'keys';
     grid.hidden = !keys;
     sessions.hidden = keys;
-    say();
+    paintSay();
     cells.forEach((cell, slot) => {
       const key = keyAt(slot);
       cell.hidden = !key && !!keyOver(slot); // a larger key covers it
@@ -1023,7 +932,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
       if (selected) cell.setAttribute('aria-current', 'true');
       else cell.removeAttribute('aria-current');
       cell.setAttribute('aria-label', key ? key.label || TYPES[key.action.type]?.[0] : `Empty slot ${slot + 1}`);
-      const view = key ? { art: artOf(key), label: key.label } : null;
+      const view = key ? { art: artOf(ed, key), label: key.label } : null;
       const mark = JSON.stringify(view);
       if (cell.dataset.view === mark) return;
       cell.dataset.view = mark;
@@ -1044,13 +953,18 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
 
   // --- Panel controls ---
 
+  // Where the message of a refused save of name stands.
+  function errorLine(name) {
+    const error = el('p', { class: 'error', role: 'alert' });
+    fields.push({ name, error });
+    return error;
+  }
+
   // A labelled control with room for the message of a refused save.
   function field(name, label, control) {
     control.id = `l-${name.replace('.', '-')}`;
     control.dataset.focus = name;
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name, error });
-    return el('div', { class: 'field' }, el('label', { for: control.id }, label), control, error);
+    return el('div', { class: 'field' }, el('label', { for: control.id }, label), control, errorLine(name));
   }
 
   function textField(name, label, value, apply, { multiline = false, max, chars } = {}) {
@@ -1083,7 +997,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
       if (refused) {
         control.value = value ?? '';
         notice = refused;
-        say();
+        paintSay();
         return;
       }
       change(() => apply(control.value));
@@ -1103,7 +1017,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
 
   function markInvalid() {
     markLamps();
-    say();
+    paintSay();
     for (const { error } of fields) error.textContent = '';
     if (other) other.textContent = inUse;
     sayRefused();
@@ -1132,540 +1046,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     markInvalid();
   }
 
-  // --- The panel of a key ---
-
-  function newIcon(type, key) {
-    const art = artOf(key);
-    switch (type) {
-      case 'app': return { type, value: key.action.app || apps?.[0]?.id || '' };
-      case 'symbol': return { type, value: art.symbol ?? Object.keys(SYMBOLS)[0] };
-      case 'text': return { type, value: short(key.label, 2) };
-      default: return { type };
-    }
-  }
-
-  const appList = () => (apps ?? []).map((a) => [a.id, a.name]);
-  const named = (list) => list.map((item) => [item.id, item.name]);
-
-  function symbolGrid(key) {
-    const buttons = Object.keys(SYMBOLS).map((name) => el('button', {
-      type: 'button',
-      'aria-label': name,
-      'aria-pressed': String(key.icon.value === name),
-      'data-on': key.icon.value === name,
-      'data-focus': `symbol:${name}`,
-      onClick: () => {
-        if (key.icon.value === name) return;
-        change(() => { key.icon = { type: 'symbol', value: name }; });
-        clearInvalid('icon');
-        render();
-      },
-    }, symbol(name, 24)));
-    return field('icon.value', 'Symbol',
-      el('div', { class: 'l-symbols', role: 'group', 'aria-label': 'Symbol' }, buttons));
-  }
-
-  function iconFields(key) {
-    const { icon } = key;
-    const kind = selectField('icon', 'Icon', icon.type,
-      [['auto', 'Automatic'], ['app', 'App'], ['symbol', 'Symbol'], ['text', 'Text']],
-      (type) => { key.icon = newIcon(type, key); }, { rebuild: true });
-    if (icon.type === 'app') {
-      return [kind, selectField('icon.value', 'App', icon.value, appList(),
-        (value) => { key.icon = { type: 'app', value }; })];
-    }
-    if (icon.type === 'symbol') return [kind, symbolGrid(key)];
-    if (icon.type === 'text') {
-      return [kind, textField('icon.value', 'Text', icon.value,
-        (value) => { key.icon = { type: 'text', value }; }, { chars: 3 })];
-    }
-    return [kind];
-  }
-
-  // Says under a key that sends keys that it can't yet: the switch is off, or
-  // macOS doesn't allow it. The second is read once for each panel.
-  function paintUsable() {
-    if (!usableLine) return;
-    const key = selectedKey();
-    const sends = !!key && sendsKeys(key.action);
-    const { on } = config.settings.input;
-    usableLine.hidden = !(sends && (!on || allowed === false));
-    if (sends && on && !looked) {
-      looked = true;
-      lookUp();
-    }
-  }
-
-  async function lookUp() {
-    try {
-      ({ allowed } = await api.get('/admin/input'));
-    } catch {
-      return; // nothing is said of what isn't known
-    }
-    if (alive) paintUsable();
-  }
-
-  function usable() {
-    usableLine = el('p', { class: 'dim', hidden: true }, NOT_USABLE);
-    return usableLine;
-  }
-
-  // A shortcut is chosen with four buttons and a field or a list, not recorded.
-  function shortcutFields(key) {
-    const { action } = key;
-    const now = () => parseKeys(action.keys);
-    const shown = () => {
-      clearInvalid('action.keys');
-      renderBar();
-      renderGrid();
-    };
-    const buttons = MODIFIERS.map(([name, sign, spoken]) => {
-      const held = now().mods.includes(name);
-      const node = el('button', {
-        type: 'button', 'aria-label': spoken, 'aria-pressed': String(held), 'data-on': held, 'data-focus': `mod:${name}`,
-      }, sign);
-      node.addEventListener('click', () => {
-        const { mods, key: one } = now();
-        const on = !mods.includes(name);
-        change(() => { action.keys = joinKeys(on ? [...mods, name] : mods.filter((m) => m !== name), one); });
-        node.toggleAttribute('data-on', on);
-        node.setAttribute('aria-pressed', String(on));
-        shown();
-      });
-      return node;
-    });
-    const start = now().key;
-    const input = el('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
-    input.value = namedKey(start) ? '' : start;
-    const list = el('select', { 'data-focus': 'action.keys.named' },
-      el('option', { value: '' }), NAMED.map(([v, text]) => el('option', { value: v }, text)));
-    list.value = namedKey(start) ? start : '';
-    const step = `${selection.id} action.keys`;
-    input.addEventListener('input', () => {
-      // One character, in lower case as it is stored.
-      const first = short(input.value, 1);
-      const low = first.toLowerCase();
-      const one = Array.from(low).length === 1 ? low : first;
-      if (input.value !== one) input.value = one;
-      const next = joinKeys(now().mods, one);
-      if (next === action.keys) return;
-      change(() => { action.keys = next; }, step);
-      list.value = '';
-      shown();
-    });
-    input.addEventListener('blur', () => { typing = null; });
-    list.addEventListener('change', () => {
-      change(() => { action.keys = joinKeys(now().mods, list.value); });
-      input.value = '';
-      shown();
-    });
-    const keyField = field('action.keys', 'Key', input);
-    keyField.firstChild.id = 'l-key-label';
-    list.setAttribute('aria-labelledby', 'l-key-label');
-    const both = el('div', { class: 'l-key' });
-    input.replaceWith(both);
-    both.append(input, list);
-    return [el('div', { class: 'l-symbols', role: 'group', 'aria-label': 'Modifiers' }, buttons), keyField];
-  }
-
-  function enterField(key) {
-    const input = el('input', { type: 'checkbox', checked: !!key.action.enter, 'data-focus': 'action.enter' });
-    input.addEventListener('change', () => {
-      change(() => {
-        if (input.checked) key.action.enter = true;
-        else delete key.action.enter;
-        autoHold(key);
-      });
-      clearInvalid('action.enter');
-      clearInvalid('action.text'); // a line break may be allowed now
-      render(); // "Hold to run" may have turned on
-    });
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name: 'action.enter', error });
-    return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, 'Press Return at the end')), error);
-  }
-
-  function actionFields(key) {
-    const { action } = key;
-    const set = (name) => (value) => { action[name] = value; };
-    // An optional field that is empty is left out.
-    const setOptional = (name) => (value) => {
-      if (value) action[name] = value;
-      else delete action[name];
-    };
-    switch (action.type) {
-      case 'app':
-        return [selectField('action.app', 'App', action.app, appList(), set('app'))];
-      case 'url':
-        return [textField('action.url', 'Address', action.url ?? '', set('url'))];
-      case 'macro':
-        return [selectField('action.macro', 'Macro', action.macro, named(config.macros), (value) => {
-          action.macro = value;
-          autoHold(key);
-        }, { rebuild: true })];
-      case 'system':
-        return [selectField('action.op', 'Control', action.op,
-          Object.entries(SYSTEM).map(([op, [name]]) => [op, name]), (value) => {
-            action.op = value;
-            paintUsable(); // only a media key needs the permission
-          }), usable()];
-      case 'input.keys':
-        return [
-          ...shortcutFields(key),
-          selectField('action.app', 'Only in', action.app === '*' ? '' : action.app ?? '',
-            [['', 'Any app'], ...appList()], setOptional('app')),
-          usable(),
-        ];
-      case 'input.text': {
-        const text = textField('action.text', 'Text', action.text ?? '', set('text'), { multiline: true });
-        text.append(el('p', { class: 'dim' }, PASSWORDS));
-        return [
-          text,
-          enterField(key),
-          selectField('action.app', 'Only in', action.app ?? '',
-            [['', 'Choose where it may type'], ['*', 'Any app'], ...appList()], setOptional('app')),
-          usable(),
-        ];
-      }
-      case 'clipboard':
-        return [textField('action.text', 'Text', action.text ?? '', set('text'), { multiline: true })];
-      case 'shortcut':
-        return [textField('action.name', 'Shortcut name', action.name ?? '', set('name'))];
-      case 'page':
-        return [selectField('action.page', 'Page', action.page, named(profile().pages), set('page'))];
-      case 'profile':
-        return [selectField('action.profile', 'Profile', action.profile, named(config.profiles), set('profile'))];
-      case 'claude.new':
-        return [
-          selectField('action.project', 'Project', action.project, named(config.projects), setOptional('project')),
-          textField('action.prompt', 'Prompt', action.prompt ?? '', setOptional('prompt'),
-            { multiline: true, max: 5000 }),
-          selectField('action.mode', 'Open in', action.mode ?? 'terminal',
-            [['terminal', 'Terminal'], ['background', 'Background']], set('mode')),
-        ];
-      case 'claude.prompt':
-        return [selectField('action.prompt', 'Prompt', action.prompt, named(config.prompts), set('prompt'))];
-      case 'widget.git':
-        return [selectField('action.project', 'Project', action.project ?? '',
-          [['', 'Whichever needs you first'], ...named(config.projects)], setOptional('project'))];
-      case 'widget.usage':
-        return [selectField('action.agent', 'Agent', action.agent, AGENTS, (value) => {
-          action.agent = value;
-          key.label = `${new Map(AGENTS).get(value)} limits`;
-        })];
-      case 'widget.script':
-        return scriptFields(key);
-      default:
-        return [];
-    }
-  }
-
-  // The command of a script key, where and how often it runs, and its test.
-  function scriptFields(key) {
-    const { action } = key;
-    const input = el('textarea', {
-      rows: 6, maxlength: 10000, class: 'l-command', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off',
-    });
-    input.value = action.script ?? '';
-    const step = `${selection.id} action.script`;
-    input.addEventListener('input', () => {
-      change(() => { action.script = input.value; }, step);
-      clearInvalid('action.script');
-      renderGrid();
-    });
-    input.addEventListener('blur', () => { typing = null; });
-    const command = field('action.script', 'Command', input);
-    command.append(el('p', { class: 'dim' }, PRINTS));
-    const folder = selectField('action.project', 'Folder', action.project ?? '',
-      [['', 'Home folder'], ...named(config.projects)], (value) => {
-        if (value) action.project = value;
-        else delete action.project;
-      });
-    const runs = selectField('action.every', 'Runs', String(action.every ?? ''), RUNS, (value) => {
-      if (value) action.every = Number(value);
-      else delete action.every;
-    });
-    runs.append(el('p', { class: 'dim' }, WHEN));
-    // What is switched off is not tried.
-    if (key.off) return [command, folder, runs];
-    if (tester?.id !== key.id) {
-      tester?.destroy();
-      tester = scriptTest({ api, key: selectedKey, look: () => config.settings.look });
-    }
-    return [command, folder, runs, tester.node];
-  }
-
-  // What stands above the fields of a key that is switched off, by its own
-  // switch, by its macro's or prompt's, or both.
-  function offBlocks(key) {
-    const { type, macro, prompt } = key.action;
-    let its = null;
-    if (type === 'macro' && macroById(macro)?.off) its = ['macro', macro];
-    else if (type === 'claude.prompt' && config.prompts.find((p) => p.id === prompt)?.off) its = ['prompt', prompt];
-    return [
-      key.off && offBlock('Switched off', 'look', () => showOff(key.id)),
-      its && offBlock(`Its ${its[0]} is switched off`, 'look-its', () => showOff(its[1])),
-    ].filter(Boolean);
-  }
-
-  function holdField(key) {
-    const input = toggle({ id: 'l-hold', checked: key.hold, 'data-focus': 'hold' });
-    input.addEventListener('change', () => {
-      change(() => { key.hold = input.checked; });
-      clearInvalid('hold');
-    });
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name: 'hold', error });
-    return el('div', {}, el('div', { class: 'line' }, input, el('label', { for: input.id }, 'Hold to run')), error);
-  }
-
-  // Four buttons, each with a picture of the size. The section's title names them.
-  function sizeField(key) {
-    const list = key.action.type === 'slider.volume' ? SIZES.filter(([v]) => v.endsWith('2')) : SIZES;
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name: 'size', error });
-    const buttons = list.map(([v, text]) => {
-      const [w, h] = v.split('x').map(Number);
-      const sign = `${w} × ${h}`;
-      return el('button', {
-        type: 'button',
-        'aria-label': `${sign}, ${text}`,
-        'aria-pressed': String(key.w === w && key.h === h),
-        'data-focus': `size:${v}`,
-        onClick: () => {
-          if (w === key.w && h === key.h) return;
-          const why = unfit(key, w, h);
-          if (why) {
-            error.textContent = why;
-            return;
-          }
-          change(() => Object.assign(key, { w, h }));
-          clearInvalid('size');
-          render();
-        },
-      }, el('i', { 'data-w': w, 'data-h': h }), sign);
-    });
-    return [el('div', { class: 'sizes', role: 'group', 'aria-labelledby': 'l-size-title' }, buttons), error];
-  }
-
-  // False for an action that has nothing to choose from yet.
-  function hasChoice(type, key) {
-    // A slider is offered where the key is two high or could be.
-    if (type === 'slider.volume') return key.h === 2 || !unfit(key, key.w, 2);
-    if (type === 'macro') return config.macros.length > 0;
-    if (type === 'claude.new') return config.projects.length > 0;
-    if (type === 'claude.prompt') return config.prompts.length > 0;
-    return true;
-  }
-
-  // A section of the panel, if anything is in it.
-  const part = (title, ...kids) => {
-    const made = kids.flat().filter(Boolean);
-    return made.length ? sect(title, made) : null;
-  };
-
-  function keyPanel(key) {
-    const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
-    const labelled = !['widget.git', 'widget.clock', 'widget.usage'].includes(key.action.type);
-    const off = part(null, offBlocks(key));
-    const looks = part(null,
-      labelled && textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 }),
-      !widget && iconFields(key));
-    const does = part('What it does',
-      selectField('action.type', 'Action', key.action.type,
-        Object.entries(TYPES).filter(([type]) => type === key.action.type || hasChoice(type, key))
-          .map(([type, [name]]) => [type, name]),
-        (type) => {
-          key.action = newAction(type);
-          if (isWidget(type)) {
-            Object.assign(key, { label: WIDGETS[type], icon: { type: 'auto' }, hold: false });
-            if (type === 'slider.volume') key.h = 2;
-          }
-          autoHold(key);
-        }, {
-          rebuild: true,
-          cleared: 'action',
-          refuse: (type) => type === 'widget.script' && noScript(key) && TOO_MANY,
-        }),
-      actionFields(key));
-    // A tap on a script key runs a command, so it can ask for a hold.
-    const held = part('How it is pressed', (!widget || key.action.type === 'widget.script') && holdField(key));
-    const size = part('Size', sizeField(key));
-    size.firstChild.id = 'l-size-title';
-    return {
-      title: keyName(key),
-      body: [off, looks, does, held, size],
-      foot: [button('remove', 'Remove key', () => removeKey(page(), key.id), { class: 'btn end', 'data-danger': true })],
-    };
-  }
-
-  // --- The panels of a page and of a profile ---
-
-  function pagePanel() {
-    const { pages } = profile();
-    const current = page();
-    const at = pages.indexOf(current);
-    return {
-      title: current.name,
-      kind: 'page',
-      body: [
-        part(null, textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 })),
-        part('Where it sits', el('div', { class: 'row' },
-          button('left', 'Move left', () => movePage(-1), { disabled: at === 0 }),
-          button('right', 'Move right', () => movePage(1), { disabled: at === pages.length - 1 }))),
-      ],
-      foot: [button('delete', 'Delete page', deletePage,
-        { class: 'btn end', 'data-danger': true, disabled: pages.length === 1 })],
-    };
-  }
-
-  function profilePanel() {
-    const current = profile();
-    const listed = [
-      ...appList(),
-      ...current.apps.filter((id) => !appById(id)).map((id) => [id, id]),
-    ];
-    const rows = listed.map(([id, name]) => {
-      const input = el('input', { type: 'checkbox', checked: current.apps.includes(id), 'data-focus': `app:${id}` });
-      input.addEventListener('change', () => {
-        change(() => {
-          current.apps = input.checked ? [...current.apps, id] : current.apps.filter((a) => a !== id);
-        });
-        clearInvalid('apps');
-      });
-      return el('li', {}, el('label', { class: 'row' }, input, el('span', {}, name)));
-    });
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name: 'apps', error });
-    return {
-      title: current.name,
-      kind: 'profile',
-      body: [
-        part(null, textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 })),
-        part('When these apps are in front',
-          el('ul', { class: 'list l-apps' }, rows),
-          el('p', { class: 'error', role: 'alert' }, appsError),
-          error),
-      ],
-      foot: [button('delete', 'Delete profile', deleteProfile,
-        { class: 'btn end', 'data-danger': true, disabled: config.profiles.length === 1 })],
-    };
-  }
-
-  // --- The library ---
-
-  function entry(item, name, picture, note) {
-    return el('li', {}, el('button', {
-      type: 'button',
-      class: 'item l-item',
-      draggable: 'true',
-      title: note || undefined,
-      'data-focus': `${item.kind}:${item.id ?? item.name}`,
-      onClick: () => place(item, null),
-      onDragstart: (e) => startDrag(e, { type: 'item', item }),
-    }, el('span', { class: 'glyph' }, picture), el('span', {}, name)));
-  }
-
-  const group = (title, count, ...rest) => el('div', { class: 'group' }, el('h3', {}, title, count), ...rest);
-  // A group whose entries have a symbol before their name.
-  const listOf = (title, entries) => group(title, el('span', {}, entries.length), el('ul', {}, entries));
-  const mini = (name) => symbol(name, 13);
-  const actionEntry = (item) => entry(item, item.name,
-    mini(item.type === 'system' ? SYSTEM[item.op][1] : TYPES[item.type][1]));
-
-  // Only when what they list has changed, so that the scroll place and the focus stay.
-  function renderShelf() {
-    const mark = JSON.stringify([apps, appsError, config.macros.map((m) => [m.id, m.name])]);
-    if (mark === listed) return;
-    listed = mark;
-    const top = groups.scrollTop;
-    const focused = groups.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
-    fill();
-    groups.replaceChildren(
-      group('Apps', foundCount, found, el('p', { class: 'error', role: 'alert' }, appsError)),
-      listOf('Actions', ACTIONS.map(actionEntry)),
-      listOf('Widgets', WIDGET_ITEMS.map(actionEntry)),
-      listOf('Macros', config.macros.map((m) => entry({ kind: 'macro', id: m.id }, m.name, mini('run')))),
-      listOf('Starters', STARTERS.map((s) => entry({ kind: 'starter', id: s.id }, s.name,
-        mini(s.icon ?? 'terminal'), s.note))));
-    groups.scrollTop = top;
-    if (focused) groups.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-  }
-
-  // Asks which project a starter works in, or for the folder of the first one.
-  function projectForm() {
-    const asked = selection;
-    const starter = STARTERS.find((s) => s.id === asked.starter);
-    const panelOf = (form) => ({ title: starter.name, kind: 'starter', body: [part(null, form)] });
-    const add = el('button', { type: 'submit', class: 'btn', 'data-main': true, 'data-focus': 'add' }, 'Add');
-    const buttons = el('div', { class: 'row' }, add, button('cancel', 'Cancel', () => select(null)));
-    const formOf = (...kids) => el('form', { class: 'l-form', novalidate: true }, ...kids, buttons);
-    if (config.projects.length) {
-      const list = el('select', { 'data-local': true },
-        config.projects.map((p) => el('option', { value: p.id }, p.name)));
-      list.value = asked.project;
-      list.addEventListener('change', () => { asked.project = list.value; });
-      const form = formOf(field('project', 'Project', list));
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        addStarter(starter, asked.slot, asked.project);
-      });
-      return panelOf(form);
-    }
-    const input = (name) => {
-      const node = el('input', { type: 'text', autocomplete: 'off', 'data-local': true });
-      node.value = asked[name];
-      node.addEventListener('input', () => { asked[name] = node.value; });
-      return node;
-    };
-    const name = input('name');
-    name.setAttribute('maxlength', 40);
-    const folder = input('path');
-    const nameField = field('project.name', 'Name', name);
-    const folderField = field('project.path', 'Folder', folder);
-    const [nameError, folderError] = fields.slice(-2).map((f) => f.error);
-    const form = formOf(nameField, folderField);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const project = { id: newId('pj'), name: asked.name.trim(), path: asked.path.trim() };
-      nameError.textContent = project.name ? '' : 'Enter a name';
-      folderError.textContent = '';
-      if (!project.name) return;
-      if (!/^~?\//.test(project.path)) {
-        folderError.textContent = 'Enter a full path';
-        return;
-      }
-      add.disabled = true;
-      let info;
-      try {
-        info = await api.get(`/admin/path?p=${encodeURIComponent(project.path)}`);
-      } catch (err) {
-        folderError.textContent = err.message;
-        add.disabled = false;
-        return;
-      }
-      if (!alive || selection !== asked) return;
-      add.disabled = false;
-      if (!info.exists || !info.dir) {
-        folderError.textContent = 'Folder not found';
-        return;
-      }
-      addStarter(starter, asked.slot, project.id, project);
-    });
-    return panelOf(form);
-  }
-
-  // The test of a key that is left goes, and a run under way with it.
-  function dropTest() {
-    const key = selectedKey();
-    if (key?.id === tester?.id && key?.action.type === 'widget.script' && !key.off) return;
-    tester?.destroy();
-    tester = null;
-  }
-
   function renderPanel() {
     normalize();
-    dropTest();
+    keys.dropTest();
     const { type, id, starter } = chosen();
     const view = `${type} ${id ?? starter}`;
     const same = view === shown;
@@ -1675,14 +1058,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     const focused = same && panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     fields = [];
     gates = [];
-    usableLine = null;
-    if (!same) looked = false;
     other = el('p', { class: 'error', role: 'alert' });
     const build = {
-      key: () => keyPanel(selectedKey()),
-      page: pagePanel,
-      profile: profilePanel,
-      project: projectForm,
+      key: () => keys.build(selectedKey()),
+      page: pages.pagePanel,
+      profile: pages.profilePanel,
+      project: pages.projectForm,
       templates: () => {
         selection.view.refresh();
         return { title: 'Templates', body: [selection.view.node] };
@@ -1694,13 +1075,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     kind.textContent = made.kind ?? '';
     kind.hidden = !made.kind;
     close.hidden = !selection;
-    box.toggleAttribute('data-chosen', !!selection);
     inner.replaceChildren(...made.body.filter(Boolean), el('div', { class: 'sect' }, other));
     foot.replaceChildren(...made.foot ?? []);
     foot.hidden = !made.foot;
     shown = view;
-    tester?.paint();
-    paintUsable();
+    keys.paintTest();
+    keys.paintUsable(!same);
     inner.scrollTop = scroll[0];
     const list = inner.querySelector('.l-apps');
     if (list) list.scrollTop = scroll[1];
@@ -1721,7 +1101,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     const onGrid = cells.includes(document.activeElement);
     renderBar();
     renderGrid();
-    renderShelf();
+    library.render();
     renderPanel();
     // The focus ring follows the selected key.
     const key = selectedKey();
@@ -1731,6 +1111,11 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
   // --- Drag and drop ---
 
   function startDrag(e, payload) {
+    // Nothing is dragged out of the drawer: the deck behind it takes no drop.
+    if (addDrawer.isOpen) {
+      e.preventDefault();
+      return;
+    }
     drag = payload;
     // Some browsers start no drag without data. The payload stays in `drag`.
     e.dataTransfer.setData('text/plain', '');
@@ -1761,7 +1146,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     drag = null;
     removing = false;
     inView = null; // the next render brings the current tab into view
-    say();
+    paintSay();
     leaveTab();
     showFrame(null);
     box.removeAttribute('data-dragging');
@@ -1819,7 +1204,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
     const tab = tabAt(e.target);
     if (!tab) leaveTab();
     removing = removes(e.target);
-    say();
+    paintSay();
     if (!tab && !removing) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
@@ -1829,7 +1214,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
   function onDragleave(e) {
     if (e.relatedTarget) return;
     removing = false;
-    say();
+    paintSay();
   }
 
   function onDrop(e) {
@@ -1886,7 +1271,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
       else travel(past, future);
       return;
     }
-    if (command) return;
+    // Behind the open drawer no key of the deck is moved or removed.
+    if (command || addDrawer.isOpen) return;
     if (e.key === 'Escape') {
       if (control?.type === 'search' && control.value) return;
       const key = selectedKey();
@@ -1943,7 +1329,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
       e.preventDefault();
       select(key ? { type: 'key', id: key.id } : null);
       // Into the key's first field; from an empty place to what can be added.
-      (key ? inner.querySelector('input, select, textarea') : search)?.focus();
+      if (key) inner.querySelector('input, select, textarea')?.focus();
+      else openLibrary();
     }
   }
 
@@ -1983,10 +1370,16 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
   for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
 
   tools.append(pick, newProfile, templates);
+  // In a very low window the whole view scrolls, not the panel.
+  box.addEventListener('scroll', lookAtGates, { passive: true });
   root.append(box);
   render();
-  const asked = takeWanted();
-  if (asked) showOff(asked);
+  // What another view asked to be shown. asked is the ID of a switched-off thing.
+  const wish = takeAsked('deck');
+  const asked = typeof wish?.off === 'string' ? wish.off : null;
+  if (wish?.off) showOff(asked);
+  else if (wish?.key) openKey(wish.key);
+  else if (wish?.profile) openProfile(wish.profile);
 
   // The names of the apps make the rows higher, so the one asked for is shown
   // again, unless the user has gone on meanwhile.
@@ -2021,7 +1414,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools }) {
       dropDraft();
       alive = false;
       panelSize.disconnect();
-      tester?.destroy();
+      keys.destroy();
+      addDrawer.destroy();
       clearTimeout(waiting);
       leaveTab();
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);
