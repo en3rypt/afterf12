@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -163,6 +165,30 @@ func testPhonePort(t *testing.T, lan bool, addrs []netip.Addr) (*phonePort, *fak
 	}
 	t.Cleanup(func() { p.server.Close() })
 	return p, ports, &blocked
+}
+
+// A port that another program has is told apart, in the words of the menu.
+func TestPortCause(t *testing.T) {
+	addrs := []netip.Addr{netip.MustParseAddr("192.168.0.10")}
+	p, ports, _ := testPhonePort(t, true, addrs)
+	p.start(false)
+	a := &app{phone: p}
+	ports.refuse[allAddresses] = fmt.Errorf("listen: %w", syscall.EADDRINUSE)
+	_, err := a.phoneURL()
+	var taken *httpd.PortError
+	if !errors.As(err, &taken) || !errors.Is(err, syscall.EADDRINUSE) ||
+		taken.Message != "Port "+strconv.Itoa(p.port)+" is in use" {
+		t.Errorf("a taken port: %#v", err)
+	}
+	// Anything else that keeps it closed is not called that.
+	ports.refuse[allAddresses] = errors.New("made to fail")
+	if _, err := a.phoneURL(); err == nil || errors.As(err, &taken) {
+		t.Errorf("another error: %#v", err)
+	}
+	delete(ports.refuse, allAddresses)
+	if _, err := a.phoneURL(); err != nil {
+		t.Errorf("a free port: %v", err)
+	}
 }
 
 func TestPhoneURL(t *testing.T) {

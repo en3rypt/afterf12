@@ -34,6 +34,7 @@ import (
 	"deck/internal/native"
 	"deck/internal/platform"
 	"deck/internal/platform/fake"
+	"deck/internal/recent"
 	"deck/internal/repo"
 	"deck/internal/script"
 	"deck/internal/sessions"
@@ -462,6 +463,7 @@ func (a *app) deps() httpd.Deps {
 		Macros:       a.macros,
 		Broker:       a.broker,
 		Pairing:      auth.NewPairing(nil),
+		Recent:       recent.New(time.Now),
 		Admin:        a.admin,
 		Platform:     loginWatcher{a.platform, a.menu.refresh},
 		CLI:          a.cli,
@@ -651,7 +653,11 @@ func (a *app) phoneURL() (string, error) {
 	if _, shut := a.phone.holder(); shut {
 		return a.own.url()
 	}
-	return a.phone.url()
+	url, err := a.phone.url()
+	if err != nil && portTaken(err) {
+		err = &httpd.PortError{Message: portMessage(a.phone.number(), true), Err: err}
+	}
+	return url, err
 }
 
 // connKind is the kind of connection that is on or being set up.

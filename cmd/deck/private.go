@@ -28,6 +28,13 @@ const (
 	stateWorking = "working"
 )
 
+// Why the connection is broken, beside missing, stopped and nohttps.
+const (
+	causeRenamed = "renamed" // this computer has another name than the phones know
+	causeRule    = "rule"    // the rule isn't there
+	causeOther   = "other"   // the port has another rule, or the rules can't be read
+)
+
 // Time limits of the private connection. Tests shorten them.
 var (
 	changeLimit  = 60 * time.Second // a whole change
@@ -283,13 +290,9 @@ func (p *privateConn) state(ctx context.Context, ts tailscaleCLI) (model.Private
 	view := model.PrivateView{On: on, Command: tailnet.Command(port)}
 
 	if on {
-		view.State, view.Address = stateBroken, address(stored)
-		if ts != nil {
-			info, err := ts.Info(ctx)
-			if err == nil && usable(info) && strings.EqualFold(info.Name, stored) &&
-				ruleIs(ctx, ts, stored, port, tailnet.RuleOurs) {
-				view.State = stateOn
-			}
+		view.State, view.Address = stateOn, address(stored)
+		if view.Cause, view.Name = broken(ctx, ts, stored, port); view.Cause != "" {
+			view.State = stateBroken
 		}
 		return view, ""
 	}
@@ -317,6 +320,31 @@ func (p *privateConn) state(ctx context.Context, ts tailscaleCLI) (model.Private
 		view.State = stateReady
 	}
 	return view, info.Name
+}
+
+// broken says why the connection that is on under the name stored does not work,
+// or "" if it does. name is the new name of a computer that was renamed, which is
+// shown and never logged.
+func broken(ctx context.Context, ts tailscaleCLI, stored string, port int) (cause, name string) {
+	if ts == nil {
+		return stateMissing, ""
+	}
+	info, err := ts.Info(ctx)
+	switch {
+	case err != nil || !info.Running:
+		return stateStopped, ""
+	case !usable(info):
+		return stateNoHTTPS, ""
+	case !strings.EqualFold(info.Name, stored):
+		return causeRenamed, info.Name
+	}
+	switch rule, err := ts.Rule(ctx, stored, port); {
+	case err == nil && rule == tailnet.RuleOurs:
+		return "", ""
+	case err == nil && rule == tailnet.RuleNone:
+		return causeRule, ""
+	}
+	return causeOther, ""
 }
 
 // turnOn makes the connection private. The rule is recorded before it is set. If

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"io"
 	"io/fs"
@@ -26,6 +27,7 @@ import (
 	"deck/internal/hookfile"
 	"deck/internal/macro"
 	"deck/internal/model"
+	"deck/internal/recent"
 	"deck/internal/store"
 )
 
@@ -97,6 +99,7 @@ func NewAdmin(d Deps) http.Handler {
 		"GET /admin/pair":              a.pairStatus,
 		"DELETE /admin/pair":           a.endOffer,
 		"GET /admin/devices":           a.listDevices,
+		"GET /admin/arrivals":          a.arrivals,
 		"POST /admin/script/test":      a.scriptTest,
 		"POST /admin/macro/run":        a.macroRun,
 		"POST /admin/macro/cancel":     a.macroCancel,
@@ -393,29 +396,57 @@ func (a *admin) path(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-// offered reads what the phone of a new code may do: everything without a body,
-// else what the body says. It answers itself if it cannot.
-func (a *admin) offered(w http.ResponseWriter, r *http.Request) (model.List[string], bool) {
+// offered reads what a new code is asked for: what its phone may do, and whether
+// it is to be typed. Without a body the phone may do nothing beyond looking. It
+// answers itself if it cannot.
+func (a *admin) offered(w http.ResponseWriter, r *http.Request) (model.PairOfferRequest, bool) {
+	var req model.PairOfferRequest
 	body := bufio.NewReader(r.Body)
 	if _, err := body.Peek(1); errors.Is(err, io.EOF) {
-		return model.FullControl(), true
+		req.May = model.List[string]{}
+		return req, true
 	}
 	r.Body = io.NopCloser(body)
-	var req model.PairOfferRequest
 	if !a.read(w, r, &req) {
-		return nil, false
+		return req, false
 	}
 	if !model.ValidMay(req.May) {
 		writeError(w, model.ErrInvalid, msgBadRequest)
-		return nil, false
+		return req, false
 	}
-	return req.May, true
+	return req, true
+}
+
+// Why there is no code, where the editor says what helps.
+const (
+	causeNetwork = "network"
+	causePort    = "port"
+)
+
+const msgScanCode = "Scan the code while the certificate is being set up"
+
+// noCodeFor answers that no code can be made now, and why.
+func noCodeFor(w http.ResponseWriter, message, cause string) {
+	writeJSON(w, http.StatusUnprocessableEntity,
+		model.ErrorResponse{Error: model.ErrInvalid, Message: message, Cause: cause})
+}
+
+// settingUp reports whether the own certificate is being set up, or its setup
+// page is open. That page is not encrypted, so someone on the network could show
+// a false one and collect what is typed (spec 38.1). The picture opens the
+// encrypted address itself.
+func (a *admin) settingUp() bool {
+	if a.d.Own == nil {
+		return false
+	}
+	view := a.d.Own.View()
+	return view.State == "setup" || view.Setup != nil
 }
 
 // newOffer makes a pairing code. Its address holds the secret and is never
 // logged.
 func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
-	may, ok := a.offered(w, r)
+	req, ok := a.offered(w, r)
 	if !ok {
 		return
 	}
@@ -423,16 +454,21 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 	if message == "" {
 		message = a.noOwnCode()
 	}
+	if message == "" && req.Typed && a.settingUp() {
+		message = msgScanCode
+	}
 	if message != "" {
-		writeJSON(w, http.StatusUnprocessableEntity,
-			model.ErrorResponse{Error: model.ErrInvalid, Message: message})
+		noCodeFor(w, message, "")
 		return
 	}
 	base, err := a.d.PhoneURL()
+	var taken *PortError
 	switch {
 	case errors.Is(err, ErrNoNetwork):
-		writeJSON(w, http.StatusUnprocessableEntity,
-			model.ErrorResponse{Error: model.ErrInvalid, Message: "Connect this computer to Wi-Fi first"})
+		noCodeFor(w, "Connect this computer to Wi-Fi first", causeNetwork)
+		return
+	case errors.As(err, &taken): // the port's owner has logged it
+		noCodeFor(w, taken.Message, causePort)
 		return
 	case err != nil:
 		var detail []any
@@ -444,7 +480,11 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.ErrFailed, "Can't listen on the network")
 		return
 	}
-	id, secret, expires := a.d.Pairing.New(may)
+	life := auth.PairLife
+	if req.Typed {
+		life = auth.TypedLife
+	}
+	id, secret, expires := a.d.Pairing.New(req.May, life)
 	url := base + "/#p=" + id + "." + secret
 	matrix, err := a.d.Platform.QRMatrix(url)
 	if err != nil {
@@ -453,7 +493,19 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.ErrFailed, msgNotDrawn)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)})
+	offer := model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)}
+	if req.Typed {
+		raw, _ := base64.RawURLEncoding.DecodeString(secret) // New has encoded it
+		offer.Code = auth.Spell(raw)
+		// A phone takes an address without a scheme as not encrypted.
+		offer.Address = strings.TrimPrefix(base, "http://")
+	}
+	writeJSON(w, http.StatusOK, offer)
+}
+
+// arrivals tells the editor what phones did lately.
+func (a *admin) arrivals(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, model.List[recent.Arrival](a.d.Recent.Arrivals()))
 }
 
 // noCode says why no code can be shown now because of the private connection,

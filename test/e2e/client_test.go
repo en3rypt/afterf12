@@ -351,8 +351,9 @@ func (d *deck) offerMay(t *testing.T, may ...string) *phone {
 // The pairing address must start with base.
 func (d *deck) offerAt(t *testing.T, base string, client phoneHTTP) *phone {
 	t.Helper()
-	// Without a body, the phone gets full control.
-	return d.offerWith(t, base, client, nil)
+	// Full control, which a code asked for without a body no longer gives.
+	return d.offerWith(t, base, client,
+		map[string]any{"may": []string{"keys", "macros", "approve", "sessions"}})
 }
 
 // offerWith is offerAt with the body of the request for the code.

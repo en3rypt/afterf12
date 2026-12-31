@@ -22,6 +22,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"deck/internal/auth"
 	"deck/internal/claudecli"
 	"deck/internal/model"
 	"deck/web"
@@ -63,6 +64,7 @@ var adminAPI = []struct{ method, path string }{
 	{"POST", "/admin/usage/uninstall"},
 	{"GET", "/admin/push"}, {"POST", "/admin/push/test"},
 	{"GET", "/admin/input"}, {"POST", "/admin/input/ask"},
+	{"GET", "/admin/arrivals"},
 }
 
 // Rule 1: the LAN port serves no admin or hook route.
@@ -450,7 +452,7 @@ func (r *rig) pairWith(id string, secret []byte, body string) (int, []byte) {
 
 func (r *rig) offer() (id string, secret []byte) {
 	r.t.Helper()
-	id, encoded, _ := r.pairing.New(model.FullControl())
+	id, encoded, _ := r.pairing.New(model.FullControl(), auth.PairLife)
 	secret, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		r.t.Fatal(err)
@@ -994,7 +996,7 @@ func TestRule16(t *testing.T) {
 	code := r.tokens.NewCode()
 	w := serve(r.admin, adminRequest("POST", "/admin/login", `{"code":"`+code+`"}`))
 	token := decode[model.LoginResponse](t, w).Token
-	offered := r.editor("POST", "/admin/pair", "")
+	offered := r.editor("POST", "/admin/pair", `{"may":["keys","macros","approve","sessions"]}`)
 	wantOK(t, offered)
 	offer := decode[model.PairOffer](t, offered)
 	_, fragment, _ := strings.Cut(offer.URL, "#p=")

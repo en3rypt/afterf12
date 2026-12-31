@@ -2377,7 +2377,7 @@ func TestOwnBlockedMenu(t *testing.T) {
 	// Nor does a setup that works clear what the plain port reported.
 	other.Close()
 	take(port)
-	if status := m.showCode(); status != http.StatusInternalServerError {
+	if status := m.showCode(); status != http.StatusUnprocessableEntity {
 		t.Fatalf("show code on a taken port: %d", status)
 	}
 	m.wantStatus("the plain port taken", inUse(port))

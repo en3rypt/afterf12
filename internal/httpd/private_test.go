@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"deck/internal/auth"
 	"deck/internal/claudecli"
 	"deck/internal/model"
 )
@@ -403,7 +404,7 @@ func TestRule22(t *testing.T) {
 	} {
 		private := &fakePrivate{host: c.before}
 		r := newRig(t, with(private))
-		id, encoded, _ := r.pairing.New(model.FullControl())
+		id, encoded, _ := r.pairing.New(model.FullControl(), auth.PairLife)
 		secret, err := base64.RawURLEncoding.DecodeString(encoded)
 		if err != nil {
 			t.Fatal(err)

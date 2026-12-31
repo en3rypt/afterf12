@@ -116,4 +116,7 @@ type ErrorResponse struct {
 	// Checks is what was found right in a refused template, in the order it is
 	// looked at, up to the first thing that was not.
 	Checks []bool `json:"checks,omitempty"`
+	// Cause says why there is no code for a phone, so that the editor can say what
+	// helps: network or port.
+	Cause string `json:"cause,omitempty"`
 }

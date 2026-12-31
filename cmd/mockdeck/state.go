@@ -16,6 +16,7 @@ import (
 	"deck/internal/actions"
 	"deck/internal/model"
 	"deck/internal/platform/fake"
+	"deck/internal/recent"
 	"deck/internal/talk"
 )
 
@@ -209,12 +210,14 @@ type mock struct {
 	runStart     string             // the -run flag
 	chooseStart  string             // the -choose flag
 	resetStart   string             // the -reset flag
-	choosing     atomic.Bool        // the window for choosing a folder is open
-	inputAsked   bool               // the permission to send keys was asked for; guarded by mu
-	tapRun       time.Duration      // a tapped script runs this long; tests shorten it
-	slowRun      time.Duration      // with -script slow; tests shorten it
-	reasonsStart int                // the -reasons flag; a reset returns to it
-	seenAfter    time.Duration      // a setup is seen this long after it opens; tests shorten it
+	// The flags -pair, -cause and -arrivals.
+	pairStart, causeStart, arrivalsStart string
+	choosing                             atomic.Bool   // the window for choosing a folder is open
+	inputAsked                           bool          // the permission to send keys was asked for; guarded by mu
+	tapRun                               time.Duration // a tapped script runs this long; tests shorten it
+	slowRun                              time.Duration // with -script slow; tests shorten it
+	reasonsStart                         int           // the -reasons flag; a reset returns to it
+	seenAfter                            time.Duration // a setup is seen this long after it opens; tests shorten it
 
 	story       bool                                 // the -story flag
 	storySecond time.Duration                        // one second of the story; tests shorten it
@@ -255,9 +258,34 @@ type mock struct {
 	subscribers map[*subscriber]struct{}
 }
 
+// The values of -pair, -cause and -arrivals.
+var (
+	pairStates    = []string{"ok", "nonetwork", "port", "expired"}
+	causeStates   = []string{"missing", "stopped", "nohttps", "renamed", "rule", "other"}
+	arrivalStates = []string{"none", recent.Page, recent.Expired, recent.Used, recent.Removed}
+)
+
+// withPhones sets -pair, -cause and -arrivals.
+func withPhones(pair, cause, arrivals string) func(*mock) error {
+	return func(m *mock) error {
+		if !slices.Contains(pairStates, pair) {
+			return fmt.Errorf("-pair must be one of %s, not %q", strings.Join(pairStates, ", "), pair)
+		}
+		if !slices.Contains(causeStates, cause) {
+			return fmt.Errorf("-cause must be one of %s, not %q", strings.Join(causeStates, ", "), cause)
+		}
+		if !slices.Contains(arrivalStates, arrivals) {
+			return fmt.Errorf("-arrivals must be one of %s, not %q", strings.Join(arrivalStates, ", "), arrivals)
+		}
+		m.pairStart, m.causeStart, m.arrivalsStart = pair, cause, arrivals
+		return nil
+	}
+}
+
 // offer is one pairing code shown by the editor.
 type offer struct {
 	created time.Time
+	life    time.Duration // longer for a code that is typed
 	may     model.List[string]
 	device  *model.DeviceView // set once paired
 	ended   bool              // taken back before a phone used it
@@ -276,6 +304,7 @@ func newMock(fx *fixtures, web string) *mock {
 		gitStart: "busy", githubStart: "ok", audioStart: "ok", pushStart: "off",
 		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
 		scriptStart: "ok", inputStart: "off", runStart: "ok", chooseStart: "ok", resetStart: "ok", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
+		pairStart: "ok", causeStart: "missing", arrivalsStart: "none",
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.talk = talk.New(m.keep.Load)

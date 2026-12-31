@@ -16,9 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/model"
 	"deck/internal/platform/fake"
+	"deck/internal/recent"
 )
 
 //go:embed static
@@ -27,10 +29,11 @@ var static embed.FS
 const (
 	maxAdminBody = 1 << 20
 	pairAfter    = 5 * time.Second
-	pairLife     = 2 * time.Minute
 
 	// The mock's name in a tailnet that does not exist.
 	privateAddress = "https://macbook.example-tailnet.ts.net:47802"
+	// The name of a computer that was renamed, with -cause renamed.
+	privateRenamed = "studio.example-tailnet.ts.net"
 	// How long a switch of the private connection takes.
 	switchTime = 2 * time.Second
 	// The program's message while it is off and its rule is still there.
@@ -108,6 +111,7 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("GET /admin/pair", m.pairStatus)
 	mux.HandleFunc("DELETE /admin/pair", m.endOffer)
 	mux.HandleFunc("GET /admin/devices", m.listDevices)
+	mux.HandleFunc("GET /admin/arrivals", m.arrivals)
 	mux.HandleFunc("PATCH /admin/devices/{id}", action(maxAdminBody, m.updateDevice))
 	mux.HandleFunc("DELETE /admin/devices/{id}", delayed(m.deleteDevice))
 	mux.HandleFunc("POST /admin/script/test", action(maxAdminBody, m.testScript))
@@ -298,37 +302,81 @@ func pathInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, model.PathInfo{Exists: err == nil, Dir: err == nil && info.IsDir()})
 }
 
-// newOffer takes what the phone may do as the body. An empty body means full
-// control.
+// noCode answers that there is no code for a phone, and why.
+func noCode(message, cause string) reply {
+	return reply{http.StatusUnprocessableEntity,
+		model.ErrorResponse{Error: model.ErrInvalid, Message: message, Cause: cause}}
+}
+
+// newOffer takes what the phone may do, and whether the code is to be typed, as
+// the body. An empty body means that the phone may do nothing beyond looking.
 func (m *mock) newOffer(w http.ResponseWriter, r *http.Request) reply {
-	may := model.FullControl()
 	var req model.PairOfferRequest
 	switch err := readBody(w, r, maxAdminBody, &req); {
 	case errors.Is(err, io.EOF):
+		req.May = model.List[string]{}
 	case err != nil || !model.ValidMay(req.May):
 		return fail(model.ErrInvalid, "The request body is not valid")
-	default:
-		may = req.May
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	switch m.pairStart {
+	case "nonetwork":
+		return noCode("Connect this computer to Wi-Fi first", "network")
+	case "port":
+		return noCode(fmt.Sprintf("Port %d is in use", m.config.Config.Settings.Port), "port")
+	}
 	base := fmt.Sprintf("http://192.168.0.10:%d", m.config.Config.Settings.Port)
 	switch m.own.state {
 	case "on":
 		base = ownAddress
 	case "moved", "ended", "broken":
-		return reply{http.StatusUnprocessableEntity,
-			model.ErrorResponse{Error: model.ErrInvalid, Message: ownNoCode[m.own.state]}}
+		return noCode(ownNoCode[m.own.state], "")
 	}
-	id := model.NewID("p")
-	url := fmt.Sprintf("%s/#p=%s.%s", base, id, model.NewToken(16))
+	life := auth.PairLife
+	if req.Typed {
+		if m.own.state == "setup" || m.setupOpen() {
+			return noCode("Scan the code while the certificate is being set up", "")
+		}
+		life = auth.TypedLife
+	}
+	// The ID of a code that is typed follows from its secret, as in the program,
+	// so that the mock's phone page can pair with it. A picture holds its ID, so
+	// there the mock keeps the form of its other IDs, which a recording of the
+	// editor's requests can tell apart.
+	id, secret, expires := model.NewID("p"), model.NewToken(16), time.Now().Add(life)
+	if req.Typed {
+		id, secret, expires = auth.NewPairing(nil).New(req.May, life)
+	}
+	url := base + "/#p=" + id + "." + secret
 	matrix, err := fake.New().QRMatrix(url)
 	if err != nil {
 		return fail(model.ErrFailed, "The code could not be drawn")
 	}
-	now := time.Now()
-	m.offers[id] = &offer{created: now, may: may}
-	return ok(model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(now.Add(pairLife))})
+	m.offers[id] = &offer{created: time.Now(), life: life, may: req.May, ended: m.pairStart == "expired"}
+	shown := model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)}
+	if req.Typed {
+		raw, _ := base64.RawURLEncoding.DecodeString(secret) // New has encoded it
+		shown.Code, shown.Address = auth.Spell(raw), strings.TrimPrefix(base, "http://")
+	}
+	return ok(shown)
+}
+
+// arrivals tells what -arrivals says a phone did, a moment ago.
+func (m *mock) arrivals(w http.ResponseWriter, _ *http.Request) {
+	list := model.List[recent.Arrival]{}
+	if m.arrivalsStart != "none" {
+		at := time.Now().Add(-20 * time.Second)
+		a := recent.Arrival{At: model.Ms(at), What: m.arrivalsStart}
+		switch m.arrivalsStart {
+		case recent.Expired:
+			a.Made = model.Ms(at.Add(-3 * time.Minute))
+		case recent.Used:
+			a.Made = model.Ms(at.Add(-time.Minute))
+		}
+		list = append(list, a)
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // qrSVG draws black modules on a white square with a 4-module quiet zone.
@@ -358,7 +406,7 @@ func (m *mock) pairStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	status := model.PairStatus{Status: "waiting"}
 	switch age := time.Since(o.created); {
-	case o.ended || age >= pairLife:
+	case o.ended || age >= o.life:
 		status.Status = "expired"
 	case age >= pairAfter:
 		if o.device == nil {
@@ -585,6 +633,12 @@ func (m *mock) privateView() model.PrivateView {
 	}
 	if m.private == "left" {
 		view.State, view.Message, view.Left = "ready", msgRuleLeft, true
+	}
+	if view.State == "broken" {
+		view.Cause = m.causeStart
+		if view.Cause == "renamed" {
+			view.Name = privateRenamed
+		}
 	}
 	// The plan names the address before it is turned on.
 	if view.On || view.State == "ready" {

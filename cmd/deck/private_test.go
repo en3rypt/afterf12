@@ -697,16 +697,47 @@ func TestPrivateView(t *testing.T) {
 	r.ts.reaches = testAdminPort
 	check("on, with a rule at the editor", model.PrivateView{On: true, State: "on", Address: tailURL, Exposed: true})
 	r.ts.reaches = 0
-	broken := model.PrivateView{On: true, State: "broken", Address: tailURL}
+	broken := func(cause, name string) model.PrivateView {
+		return model.PrivateView{On: true, State: "broken", Address: tailURL, Cause: cause, Name: name}
+	}
 	r.ts.serving = ""
-	check("the rule is gone", broken)
+	check("the rule is gone", broken("rule", ""))
 	r.ts.serving = tailName
 	r.ts.info.Running = false
-	check("Tailscale is off", broken)
+	check("Tailscale is off", broken("stopped", ""))
 	r.ts.info.Running, r.ts.info.Name = true, newTailName
-	check("renamed", broken)
+	check("renamed", broken("renamed", newTailName))
 	r.gone = true
-	check("no Tailscale", broken)
+	check("no Tailscale", broken("missing", ""))
+}
+
+// A connection that is broken says why: the first of these that holds. The new
+// name of this computer is shown and never logged.
+func TestPrivateCause(t *testing.T) {
+	for _, c := range []struct {
+		what        string
+		fail        func(r *privateRig)
+		cause, name string
+	}{
+		{"no Tailscale", func(r *privateRig) { r.gone, r.ts.info.Running = true, false }, "missing", ""},
+		{"no answer", func(r *privateRig) { r.ts.infoErr = errTest }, "stopped", ""},
+		{"not running", func(r *privateRig) { r.ts.info.Running, r.ts.info.HTTPS = false, false }, "stopped", ""},
+		{"no HTTPS", func(r *privateRig) { r.ts.info.HTTPS, r.ts.info.Name = false, newTailName }, "nohttps", ""},
+		{"no name", func(r *privateRig) { r.ts.info.Name = "" }, "nohttps", ""},
+		{"renamed", func(r *privateRig) { r.ts.info.Name, r.ts.serving = newTailName, "" }, "renamed", newTailName},
+		{"no rule", func(r *privateRig) { r.ts.serving = "" }, "rule", ""},
+		{"another rule", func(r *privateRig) { r.ts.foreign = true }, "other", ""},
+		{"rules not read", func(r *privateRig) { r.ts.ruleErr = errTest }, "other", ""},
+	} {
+		r := newPrivateRig(t, 0)
+		r.phone.start(false)
+		r.on()
+		c.fail(r)
+		if view := r.view(); view.State != stateBroken || view.Cause != c.cause || view.Name != c.name {
+			t.Errorf("%s: %q, cause %q, name %q", c.what, view.State, view.Cause, view.Name)
+		}
+		r.wantNoNameInLog()
+	}
 }
 
 // Rule 18: while private the phone port listens on this computer only: after the
@@ -912,7 +943,8 @@ func settled(t *testing.T, g *agent, token string) model.PrivateView {
 
 func pairOffer(t *testing.T, g *agent, token string) model.PairOffer {
 	t.Helper()
-	status, data := call(t, http.MethodPost, g.editor+"/admin/pair", "", "Authorization", "Bearer "+token)
+	status, data := call(t, http.MethodPost, g.editor+"/admin/pair",
+		mustJSON(t, model.PairOfferRequest{May: model.FullControl()}), "Authorization", "Bearer "+token)
 	if status != http.StatusOK {
 		t.Fatalf("pair offer: %d %s", status, data)
 	}

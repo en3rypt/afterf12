@@ -1,0 +1,93 @@
+// Package recent remembers for a short time what phones did, so that the editor can
+// say why something doesn't work. It is kept in memory only.
+package recent
+
+import (
+	"slices"
+	"sync"
+	"time"
+)
+
+// The values of Arrival.What.
+const (
+	Page    = "page"    // the phone's page was asked for
+	Paired  = "paired"  // a phone was paired
+	Expired = "expired" // a code that had run out, or had been ended
+	Used    = "used"    // a code that had paired a phone already
+	Unknown = "unknown" // a code that isn't known here, or a wrong signature for one
+	Removed = "removed" // a phone that isn't paired any more
+	Clock   = "clock"   // a clock that is off
+	Blocked = "blocked" // too many failures from where it came
+)
+
+const (
+	maxKept  = 50
+	maxAge   = time.Hour
+	together = 10 * time.Second // the same thing again within this counts once
+)
+
+// Arrival is one thing a phone did. It never holds the network address, the
+// browser's name, a code or any other text of the request.
+type Arrival struct {
+	At     int64  `json:"at"`
+	What   string `json:"what"`             // page, paired, expired, used, unknown, removed, clock, blocked
+	Device string `json:"device,omitempty"` // ID, if it is known
+	Made   int64  `json:"made,omitempty"`   // when the code it brought was made
+}
+
+// Log holds the latest arrivals. It is safe for concurrent use. A nil Log keeps
+// nothing.
+type Log struct {
+	now func() time.Time
+
+	mu   sync.Mutex
+	kept []Arrival // oldest first
+}
+
+// New returns an empty Log. A nil clock means time.Now.
+func New(now func() time.Time) *Log {
+	if now == nil {
+		now = time.Now
+	}
+	return &Log{now: now}
+}
+
+// Arrived notes a, at the present time. The same What of the same device within
+// 10 seconds counts once, at the time of the latest, so that a phone that tries
+// again and again doesn't push out the rest.
+func (l *Log) Arrived(a Arrival) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	l.drop(now)
+	a.At = now.UnixMilli()
+	l.kept = slices.DeleteFunc(l.kept, func(old Arrival) bool {
+		return old.What == a.What && old.Device == a.Device && a.At-old.At <= together.Milliseconds()
+	})
+	l.kept = append(l.kept, a)
+	if len(l.kept) > maxKept {
+		l.kept = slices.Delete(l.kept, 0, len(l.kept)-maxKept)
+	}
+}
+
+// Arrivals returns what is remembered, newest first.
+func (l *Log) Arrivals() []Arrival {
+	list := []Arrival{}
+	if l == nil {
+		return list
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.drop(l.now())
+	list = append(list, l.kept...)
+	slices.Reverse(list)
+	return list
+}
+
+// drop forgets what is more than an hour old. l.mu is held.
+func (l *Log) drop(now time.Time) {
+	l.kept = slices.DeleteFunc(l.kept, func(a Arrival) bool { return now.UnixMilli()-a.At > maxAge.Milliseconds() })
+}

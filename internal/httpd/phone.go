@@ -2,6 +2,7 @@ package httpd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -21,6 +22,7 @@ import (
 	"deck/internal/actions"
 	"deck/internal/auth"
 	"deck/internal/model"
+	"deck/internal/recent"
 )
 
 const (
@@ -116,8 +118,13 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p.limiter.Blocked(ip) {
+		p.d.Recent.Arrived(recent.Arrival{What: recent.Blocked})
 		writeError(w, model.ErrLimited, "Too many attempts")
 		return
+	}
+	// GET /ping is not noted: the help guide asks that itself.
+	if r.URL.Path == "/" && r.Method == http.MethodGet {
+		p.d.Recent.Arrived(recent.Arrival{What: recent.Page})
 	}
 
 	switch path := r.URL.Path; {
@@ -234,6 +241,7 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 	}
 	device, err := p.devices.Verify(r, body)
 	if err != nil {
+		p.noteRefused(r, err)
 		p.refuse(w, ip, err)
 		return
 	}
@@ -293,6 +301,41 @@ func (p *phone) refuse(w http.ResponseWriter, ip string, err error) {
 	}
 	p.limiter.Fail(ip)
 	writeError(w, model.ErrAuth, msgNotPaired)
+}
+
+// signer is who a request says it is signed by, or "". Nothing of it is proved.
+func signer(r *http.Request) string {
+	if parts := strings.Split(r.Header.Get("X-Deck-Auth"), " "); len(parts) == 5 && parts[0] == "v1" {
+		return parts[1]
+	}
+	return ""
+}
+
+// noteRefused notes for the editor why a phone's signature did not pass; the
+// phone is not told. A wrong clock is only found once the signature is right, so
+// the ID is a paired phone's. The ID of a removed phone is not known any more,
+// and what a request claims is not kept.
+func (p *phone) noteRefused(r *http.Request, err error) {
+	id := signer(r)
+	switch {
+	case errors.Is(err, auth.ErrClock):
+		p.d.Recent.Arrived(recent.Arrival{What: recent.Clock, Device: id})
+	case strings.HasPrefix(id, "d_"):
+		if _, known := p.d.Store.DeviceKey(id); !known {
+			p.d.Recent.Arrived(recent.Arrival{What: recent.Removed})
+		}
+	}
+}
+
+// noteOffer notes what happened to a pairing with the offer id: what, or why the
+// offer could not be used if what is "".
+func (p *phone) noteOffer(id, what, device string) {
+	why, made := p.d.Pairing.Why(id)
+	a := recent.Arrival{What: cmp.Or(what, why), Device: device}
+	if !made.IsZero() {
+		a.Made = model.Ms(made)
+	}
+	p.d.Recent.Arrived(a)
 }
 
 // caller is a phone whose signature passed, with the rights it had then.
@@ -442,6 +485,11 @@ func (p *phone) run(w http.ResponseWriter, r *http.Request, by caller) {
 func (p *phone) pair(w http.ResponseWriter, r *http.Request, ip, was string, body []byte) {
 	offer, err := p.offers.Verify(r, body)
 	if err != nil {
+		what := ""
+		if errors.Is(err, auth.ErrClock) {
+			what = recent.Clock
+		}
+		p.noteOffer(signer(r), what, "")
 		p.refuse(w, ip, err)
 		return
 	}
@@ -451,6 +499,7 @@ func (p *phone) pair(w http.ResponseWriter, r *http.Request, ip, was string, bod
 		return
 	}
 	if req.PairID != offer {
+		p.noteOffer(req.PairID, recent.Unknown, "")
 		p.refuse(w, ip, auth.ErrAuth)
 		return
 	}
@@ -475,6 +524,7 @@ func (p *phone) complete(offer, name, was string) (model.PairResponse, error) {
 	// The rights are those the code was made with; the phone has no say.
 	key, may, err := p.d.Pairing.Complete(offer, id)
 	if err != nil {
+		p.noteOffer(offer, "", "")
 		return none, err
 	}
 	now := model.Ms(time.Now())
@@ -498,6 +548,7 @@ func (p *phone) complete(offer, name, was string) (model.PairResponse, error) {
 		}
 		return none, auth.ErrGone
 	}
+	p.noteOffer(offer, recent.Paired, id)
 	p.log.Info("phone paired", "device", id)
 	return model.PairResponse{DeviceID: id, Name: name, Inst: p.d.Store.Inst()}, nil
 }

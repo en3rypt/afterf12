@@ -42,6 +42,11 @@ type PairOffer struct {
 	URL       string `json:"url"`
 	QR        string `json:"qr"`
 	ExpiresAt int64  `json:"expiresAt"`
+	// Code and Address are there only if the code is to be typed: the secret of
+	// the picture in letters, and where the phone finds this computer, such as
+	// "192.168.1.20:47800", with "https://" before it if it is encrypted.
+	Code    string `json:"code,omitempty"`
+	Address string `json:"address,omitempty"`
 }
 
 // PairStatus says how far a pairing has got.
@@ -81,7 +86,8 @@ type InputStatus struct {
 
 // PairOfferRequest asks for a pairing code and says what its phone may do.
 type PairOfferRequest struct {
-	May List[string] `json:"may"`
+	May   List[string] `json:"may"`
+	Typed bool         `json:"typed,omitempty"` // the code is also to be typed
 }
 
 // DeviceUpdate renames a phone or changes what it may do. Exactly one field is

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"deck/internal/agent"
+	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/model"
 	"deck/internal/platform"
@@ -643,7 +644,7 @@ func TestStatusOf(t *testing.T) {
 func TestOverTheNetwork(t *testing.T) {
 	r := newRig(t)
 	s := server(t, r.phone)
-	id, encoded, _ := r.pairing.New(model.FullControl())
+	id, encoded, _ := r.pairing.New(model.FullControl(), auth.PairLife)
 	secret, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		t.Fatal(err)

@@ -66,6 +66,11 @@ func main() {
 		"how a macro's test goes: ok, running (stays at step 2), failed (at its first wait) or skipped")
 	choose := flag.String("choose", "ok",
 		"the window for choosing a folder: ok, gaveup, slow (3 s), busy or unsupported")
+	pair := flag.String("pair", "ok",
+		"how asking for a phone's code ends: ok, nonetwork, port (taken) or expired (the code has run out)")
+	cause := flag.String("cause", "missing",
+		"why a broken private connection is: missing, stopped, nohttps, renamed, rule or other")
+	arrivals := flag.String("arrivals", "none", "what a phone did lately: none, page, expired, used or removed")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -76,7 +81,7 @@ func main() {
 		withUsage(*usage, *wrap), withTalk(*talk), withFollow(*follow, *reasons), withScript(*scripts),
 		withPush(*notify), withInput(*input),
 		withSafe(*historyState, *backup, *save, *refuse, *signin, *newer), withReset(*reset),
-		withMacros(*runs, *choose))
+		withMacros(*runs, *choose), withPhones(*pair, *cause, *arrivals))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

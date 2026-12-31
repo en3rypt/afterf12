@@ -228,6 +228,12 @@ func (m *mock) pair(_ *http.Request, req model.PairRequest) reply {
 	case "p_expired":
 		return fail(model.ErrGone, "This code has expired")
 	}
+	// A code that the editor shows, also one that was typed.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if o := m.offers[req.PairID]; o != nil && !o.ended && time.Since(o.created) < o.life {
+		return ok(model.PairResponse{DeviceID: pairedPhone, Name: req.Name, Inst: m.fx.hello.Inst})
+	}
 	return fail(model.ErrAuth, "Unknown pairing code")
 }
 

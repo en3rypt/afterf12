@@ -28,6 +28,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/cert"
 	"deck/internal/claudecli"
@@ -1304,7 +1305,18 @@ func rule33(t *testing.T, current string) {
 		open = ports[1]
 	}
 
-	absent := secretForms(secret)
+	// No GET gives out the code that is typed either.
+	spelledCode := auth.Spell(secret)
+	absent := append(secretForms(secret), spelledCode, strings.ReplaceAll(spelledCode, "-", ""))
+	for _, path := range []string{"/admin/pair?id=" + id, "/admin/devices", "/admin/arrivals", "/admin/own"} {
+		w := r.editor("GET", path, "")
+		wantOK(t, w)
+		for _, form := range absent {
+			if strings.Contains(w.Body.String(), form) || strings.Contains(w.Body.String(), `"code"`) {
+				t.Fatalf("GET %s gives out the code", path)
+			}
+		}
+	}
 	asked := 0
 	for _, port := range ports {
 		for _, path := range paths {

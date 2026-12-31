@@ -22,6 +22,7 @@ import (
 	"deck/internal/hub"
 	"deck/internal/macro"
 	"deck/internal/platform"
+	"deck/internal/recent"
 	"deck/internal/store"
 )
 
@@ -125,7 +126,22 @@ type Deps struct {
 	// new one and what could not be done, or "". nil means that it can't be.
 	Reset func(rev int) (int, string, error)
 	Log   *slog.Logger
+	// Recent is where the phones' arrivals are noted for the editor. nil means
+	// that none are kept.
+	Recent *recent.Log
 }
+
+// PortError is PhoneURL's error for a port that another program has. Message is
+// what the user is told.
+type PortError struct {
+	Message string
+	Err     error
+}
+
+func (e *PortError) Error() string { return e.Err.Error() }
+
+// Unwrap returns why the port was not opened.
+func (e *PortError) Unwrap() error { return e.Err }
 
 // NewServer returns a server for h. It has no write timeout, because streams
 // and held hooks stay open.

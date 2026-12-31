@@ -127,6 +127,31 @@ func TestAdminPair(t *testing.T) {
 	}
 }
 
+// A taken port and no network are told apart, and neither answer says more.
+func TestPortCause(t *testing.T) {
+	base, phoneError := "http://"+phoneHost, error(nil)
+	r := pairRig(t, &base, &phoneError)
+	wantOK(t, r.editor("POST", "/admin/pair", ""))
+
+	base, phoneError = "", &PortError{Message: "Port 47800 is in use",
+		Err: fmt.Errorf("listen tcp4 0.0.0.0:47800: %w", syscall.EADDRINUSE)}
+	w := r.editor("POST", "/admin/pair", "")
+	if got := wantError(t, w, 422, "invalid", "Port 47800 is in use"); got.Cause != "port" {
+		t.Errorf("cause = %q", got.Cause)
+	}
+	for _, part := range []string{"listen", "0.0.0.0", syscall.EADDRINUSE.Error()} {
+		if strings.Contains(w.Body.String(), part) {
+			t.Errorf("the answer holds %q: %s", part, w.Body)
+		}
+	}
+
+	phoneError = ErrNoNetwork
+	w = r.editor("POST", "/admin/pair", "")
+	if got := wantError(t, w, 422, "invalid", "Connect this computer to Wi-Fi first"); got.Cause != "network" {
+		t.Errorf("cause = %q", got.Cause)
+	}
+}
+
 // pairRig is a rig whose PhoneURL answers with what base and err point to.
 func pairRig(t *testing.T, base *string, err *error) *rig {
 	t.Helper()
@@ -157,7 +182,10 @@ func TestPairNoNetwork(t *testing.T) {
 
 	for _, err := range []error{ErrNoNetwork, fmt.Errorf("phone port: %w", ErrNoNetwork)} {
 		base, phoneError = "", err
-		wantError(t, r.editor("POST", "/admin/pair", ""), 422, "invalid", "Connect this computer to Wi-Fi first")
+		got := wantError(t, r.editor("POST", "/admin/pair", ""), 422, "invalid", "Connect this computer to Wi-Fi first")
+		if got.Cause != "network" {
+			t.Errorf("cause = %q", got.Cause)
+		}
 	}
 	// A new code would have ended the first one.
 	if status, _ := r.pairing.Status(first.PairID); status != "waiting" {
@@ -172,10 +200,12 @@ func TestPairListenError(t *testing.T) {
 	wantOK(t, w)
 	first := decode[model.PairOffer](t, w)
 
-	base, phoneError = "", fmt.Errorf("listen tcp4 0.0.0.0:47800: %w", syscall.EADDRINUSE)
+	base, phoneError = "", fmt.Errorf("listen tcp4 0.0.0.0:47800: %w", syscall.EACCES)
 	w = r.editor("POST", "/admin/pair", "")
-	wantError(t, w, 500, "failed", "Can't listen on the network")
-	for _, part := range []string{"listen tcp4", "0.0.0.0", syscall.EADDRINUSE.Error()} {
+	if got := wantError(t, w, 500, "failed", "Can't listen on the network"); got.Cause != "" {
+		t.Errorf("cause = %q", got.Cause)
+	}
+	for _, part := range []string{"listen tcp4", "0.0.0.0", syscall.EACCES.Error()} {
 		if strings.Contains(w.Body.String(), part) {
 			t.Errorf("the answer holds %q: %s", part, w.Body)
 		}
