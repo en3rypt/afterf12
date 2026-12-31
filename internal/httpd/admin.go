@@ -15,8 +15,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"deck/internal/actions"
+	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
@@ -56,6 +58,8 @@ type admin struct {
 
 	// policy reads the managed settings of this computer.
 	policy func(ctx context.Context, settingsPath string) string
+	// now names the file of a backup.
+	now func() time.Time
 
 	// codexSeen says that a hook of Codex's has called since the start.
 	codexSeen atomic.Bool
@@ -80,6 +84,7 @@ func NewAdmin(d Deps) http.Handler {
 		hosts:  hosts{d: d, addrs: newAddrCache()},
 		files:  loadStatic(d.Static, "admin", log, "shared", "admin", "extra"),
 		policy: claudecli.Policy,
+		now:    time.Now,
 	}
 	a.routes = map[string]http.HandlerFunc{
 		"GET /admin/config":            a.getConfig,
@@ -121,35 +126,51 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/push/test":        a.testPush,
 		"GET /admin/input":             a.getInput,
 		"POST /admin/input/ask":        a.askInput,
+		"GET /admin/history":           a.getHistory,
+		"GET /admin/history/page":      a.historyPage,
+		"POST /admin/history/back":     a.historyBack,
+		"DELETE /admin/history":        a.forgetHistory,
+		"GET /admin/backup":            a.getBackup,
+		"POST /admin/backup/read":      a.readBackup,
+		"POST /admin/backup/restore":   a.restoreBackup,
+		"POST /admin/reset":            a.reset,
 	}
 	return a
 }
 
-// ServeHTTP checks the addresses of the connection, the Host, the Origin and
-// Sec-Fetch-Site of every request, and refuses whatever came through a proxy.
-// Being on this computer is never enough on its own: each route below the pages
-// asks for its own token.
-func (a *admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// fromThisComputer makes the checks that come before anything else on the
+// editor's port, and sets the headers of every answer there. It checks the
+// addresses of the connection, the Host, the Origin and Sec-Fetch-Site, and
+// refuses whatever came through a proxy. It answers itself if it reports false.
+func fromThisComputer(w http.ResponseWriter, r *http.Request) bool {
 	secure(w.Header(), "")
 	if proxied(r) || !loopbackEnds(r) || !thisComputer(r) {
 		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		return false
+	}
+	// Only a browser sends an Origin, and no browser has a reason to call a hook.
+	hook := strings.HasPrefix(r.URL.Path, "/hook/")
+	if !ownOrigin(r, "") || hook && len(r.Header.Values("Origin")) > 0 || !ownSite(r) {
+		writeError(w, model.ErrForbidden, "This page isn't allowed")
+		return false
+	}
+	return true
+}
+
+// ServeHTTP makes the checks of fromThisComputer first. Being on this computer is
+// never enough on its own: each route below the pages asks for its own token.
+func (a *admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !fromThisComputer(w, r) {
 		return
 	}
 	path := r.URL.Path
-	hook := strings.HasPrefix(path, "/hook/")
-	// Only a browser sends an Origin, and no browser has a reason to call a hook.
-	if !ownOrigin(r, "") || hook && len(r.Header.Values("Origin")) > 0 || !ownSite(r) {
-		writeError(w, model.ErrForbidden, "This page isn't allowed")
-		return
-	}
-
 	switch post := r.Method == http.MethodPost; {
-	case hook:
+	case strings.HasPrefix(path, "/hook/"):
 		a.hook(w, r)
 	case path == "/admin/login" && post:
-		a.login(w, r)
+		signIn(w, r, a.d.Admin)
 	case path == "/admin/open" && post:
-		a.open(w, r)
+		showEditor(w, r, a.d.Store.ControlToken(), a.d.OpenEditor)
 	case path == "/admin" || strings.HasPrefix(path, "/admin/"):
 		a.api(w, r)
 	case strings.HasPrefix(path, iconPrefix):
@@ -211,35 +232,46 @@ func (a *admin) hook(w http.ResponseWriter, r *http.Request) {
 	a.d.Broker.HandleHook(w, r, source, event)
 }
 
-func (a *admin) login(w http.ResponseWriter, r *http.Request) {
+// signIn exchanges the code of the editor's address for a token.
+func signIn(w http.ResponseWriter, r *http.Request, tokens *auth.Admin) {
 	var req model.LoginRequest
-	if !a.read(w, r, &req) {
+	if !readInto(w, r, &req, msgTooLarge) {
 		return
 	}
-	token, ok := a.d.Admin.Login(req.Code)
+	token, ok := tokens.Login(req.Code)
 	if !ok {
 		writeError(w, model.ErrAuth, msgOpenFromMenu)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.LoginResponse{Token: token})
+	writeJSON(w, http.StatusOK, model.LoginResponse{Token: token, Start: tokens.Start()})
 }
 
-// open shows the editor for a second launch.
-func (a *admin) open(w http.ResponseWriter, r *http.Request) {
-	if !same(r.Header.Get(ControlHeader), a.d.Store.ControlToken()) {
+// showEditor shows the editor for a second launch, which has the control token.
+func showEditor(w http.ResponseWriter, r *http.Request, control string, open func()) {
+	if !same(r.Header.Get(ControlHeader), control) {
 		writeError(w, model.ErrAuth, msgOpenFromMenu)
 		return
 	}
-	if a.d.OpenEditor != nil {
-		a.d.OpenEditor()
+	if open != nil {
+		open()
 	}
 	writeJSON(w, http.StatusOK, done)
 }
 
-func (a *admin) api(w http.ResponseWriter, r *http.Request) {
+// signedIn reports whether r has a token of the editor, and answers if not. Only
+// this answer says which start this is.
+func signedIn(w http.ResponseWriter, r *http.Request, tokens *auth.Admin) bool {
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !bearer || !a.d.Admin.Check(token) {
-		writeError(w, model.ErrAuth, msgOpenFromMenu)
+	if bearer && tokens.Check(token) {
+		return true
+	}
+	writeJSON(w, statusOf(model.ErrAuth),
+		model.ErrorResponse{Error: model.ErrAuth, Message: msgOpenFromMenu, Start: tokens.Start()})
+	return false
+}
+
+func (a *admin) api(w http.ResponseWriter, r *http.Request) {
+	if !signedIn(w, r, a.d.Admin) {
 		return
 	}
 	if handle, ok := a.routes[r.Method+" "+r.URL.Path]; ok {
@@ -262,14 +294,19 @@ func (a *admin) api(w http.ResponseWriter, r *http.Request) {
 // read decodes the body into v, refusing unknown fields, and answers if it
 // cannot.
 func (a *admin) read(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readInto(w, r, v, msgTooLarge)
+}
+
+// readInto is read, with what to say of a body that is too large.
+func readInto(w http.ResponseWriter, r *http.Request, v any, tooLarge string) bool {
 	err := model.DecodeStrict(http.MaxBytesReader(w, r.Body, maxAdminBody), v)
 	if err == nil {
 		return true
 	}
 	message := msgBadRequest
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		message = msgTooLarge
+	var large *http.MaxBytesError
+	if errors.As(err, &large) {
+		message = tooLarge
 	}
 	writeError(w, model.ErrInvalid, message)
 	return false
@@ -292,6 +329,11 @@ func (a *admin) putConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rev, err := a.d.Store.SaveConfig(req.Config, req.Rev)
+	a.saved(w, rev, err)
+}
+
+// saved answers a save: with the new revision, or with what is wrong.
+func (a *admin) saved(w http.ResponseWriter, rev int, err error) {
 	var invalid *store.ValidationError
 	if errors.As(err, &invalid) {
 		writeInvalid(w, invalid)

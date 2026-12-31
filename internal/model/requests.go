@@ -13,6 +13,7 @@ const (
 	ErrLimited     = "limited"     // 429
 	ErrUnsupported = "unsupported" // 501
 	ErrFailed      = "failed"      // 500
+	ErrNewer       = "newer"       // 409, the editor's API while the settings are of a newer version
 )
 
 // PingResponse answers /ping.
@@ -111,4 +112,5 @@ type ErrorResponse struct {
 	Message string `json:"message"`
 	Path    string `json:"path,omitempty"`
 	Now     int64  `json:"now,omitempty"`
+	Start   string `json:"start,omitempty"` // only a 401 of the editor's API
 }

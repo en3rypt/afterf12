@@ -1041,24 +1041,20 @@ func TestRule28(t *testing.T) {
 		})
 	}
 
-	// A file of a newer version stops the program before anything is opened.
+	// A file of a newer version opens no port for phones and stays as it was. Only
+	// the editor is served then (TestRule136).
 	t.Run("newer version", func(t *testing.T) {
 		data := prepared(t, makeCert(t, loopback, now), true)
 		file := filepath.Join(data, certificateFile)
 		if err := os.WriteFile(file, []byte(`{"version":2}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		ownHome(t)
 		flags, tlsPort, setupPort := ownFlags(t)
-		port := freePort(t)
-		args := append([]string{"-dev", "-fake", "-lan=off", "-data", data,
-			"-port", strconv.Itoa(port), "-admin-port", strconv.Itoa(freePort(t))}, flags...)
-		if code := run(t.Context(), args, &syncBuffer{}, &syncBuffer{}); code != 1 {
-			t.Errorf("exit %d", code)
-		}
-		for _, p := range []int{port, tlsPort, setupPort} {
+		g := startAgentIn(t, data, flags...)
+		for _, p := range []int{g.port, tlsPort, setupPort} {
 			wantListening(t, "a newer file", p, false)
 		}
+		g.end()
 		if now, err := os.ReadFile(file); err != nil || string(now) != `{"version":2}` {
 			t.Errorf("the file: %q, %v", now, err)
 		}

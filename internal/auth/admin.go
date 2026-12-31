@@ -44,6 +44,7 @@ func (g grants) find(value string, now time.Time) int {
 // Admin holds the login codes and session tokens of the editor.
 type Admin struct {
 	clock func() time.Time
+	start string // tells this start of the program from any other
 
 	mu     sync.Mutex
 	codes  grants
@@ -52,8 +53,13 @@ type Admin struct {
 
 // NewAdmin returns an Admin with no codes or tokens. A nil clock means time.Now.
 func NewAdmin(clock func() time.Time) *Admin {
-	return &Admin{clock: clockOrNow(clock)}
+	return &Admin{clock: clockOrNow(clock), start: model.NewID("s")}
 }
+
+// Start returns a random name of this start of the program. It says nothing but
+// that: a page that sees another one knows that its token is gone with the
+// program that gave it.
+func (a *Admin) Start() string { return a.start }
 
 // NewCode returns a login code that works once within 60 s.
 func (a *Admin) NewCode() string {

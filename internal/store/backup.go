@@ -196,11 +196,16 @@ func switchOff(c *model.Config) {
 }
 
 // hidden reports whether something in c that can run or be sent holds a hidden
-// character: the fields that are searched in a template.
+// character: the fields that are searched in a template, the reasons, which are
+// sent to agents, and the folders of the projects, in which things run.
 func hidden(c model.Config) bool {
 	in := func(texts ...string) bool { return slices.ContainsFunc(texts, model.HasHidden) }
 	appIcon := func(i model.Icon) bool { return i.Type == model.IconApp && in(i.Value) }
 	if slices.ContainsFunc(c.Prompts, func(p model.Prompt) bool { return in(p.Text) }) {
+		return true
+	}
+	if slices.ContainsFunc(c.Reasons, func(r model.Reason) bool { return in(r.Text) }) ||
+		slices.ContainsFunc(c.Projects, func(p model.Project) bool { return in(p.Path) }) {
 		return true
 	}
 	for _, m := range c.Macros {

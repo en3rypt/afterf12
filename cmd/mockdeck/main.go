@@ -52,6 +52,14 @@ func main() {
 	notify := flag.String("push", "off", "notifications on a locked phone: off, on or refused (by the push service)")
 	input := flag.String("input", "off",
 		"keys that type and press shortcuts, as the editor shows them: off, no, asked, ok, adhoc or terminal")
+	historyState := flag.String("history", "full", "what was changed lately, at the start: full or none")
+	backup := flag.String("backup", "own", "what a file for restoring is: own, other, newer or damaged")
+	save := flag.String("save", "ok", "how a save ends: ok, full (disk), denied or slow")
+	refuse := flag.String("refuse", "",
+		"a path of the configuration, such as profiles[0].pages[0].name, that a save may not change")
+	signin := flag.String("signin", "ok",
+		"the editor's sign-in: ok, or ended by the first save with the program restarted or the token old")
+	newer := flag.Bool("newer", false, "the settings are of a newer version: every route of the editor says so")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -60,7 +68,8 @@ func main() {
 	err := run(ctx, *phoneAddr, *adminAddr, *webDir, *dataDir, *policy, *private, *own, *may, *codex,
 		withGit(*git, *github), withAudio(*audio, *lag), withStory(*story),
 		withUsage(*usage, *wrap), withTalk(*talk), withFollow(*follow, *reasons), withScript(*scripts),
-		withPush(*notify), withInput(*input))
+		withPush(*notify), withInput(*input),
+		withSafe(*historyState, *backup, *save, *refuse, *signin, *newer))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

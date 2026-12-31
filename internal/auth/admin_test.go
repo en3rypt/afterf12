@@ -4,6 +4,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"deck/internal/model"
 )
 
 // login makes a code and exchanges it.
@@ -97,4 +99,14 @@ func TestAdminExpiry(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestAdminStart(t *testing.T) {
+	a := NewAdmin(nil)
+	if !model.ValidID(a.Start()) || a.Start() != a.Start() {
+		t.Errorf("start %q", a.Start())
+	}
+	if b := NewAdmin(nil); b.Start() == a.Start() {
+		t.Error("two starts have the same name")
+	}
 }

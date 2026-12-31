@@ -8,6 +8,7 @@ type LoginRequest struct {
 // LoginResponse carries the editor's token.
 type LoginResponse struct {
 	Token string `json:"token"`
+	Start string `json:"start"` // another one after each start of the program
 }
 
 // ConfigEnvelope is a configuration with its revision.
@@ -168,4 +169,81 @@ type SystemInfo struct {
 // SystemUpdate changes system options.
 type SystemUpdate struct {
 	Login bool `json:"login"`
+}
+
+// RevRequest names the revision that a change starts from.
+type RevRequest struct {
+	Rev int `json:"rev"`
+}
+
+// HistoryView is what was changed lately, as the editor sees it, newest first.
+type HistoryView struct {
+	Entries  List[HistoryEntry] `json:"entries"`
+	Previous *HistoryChange     `json:"previous,omitempty"` // the change that going back would take back
+}
+
+// HistoryChange says what was changed, and when.
+type HistoryChange struct {
+	At   int64        `json:"at"`
+	What List[string] `json:"what"`
+}
+
+// HistoryEntry is one change of the history.
+type HistoryEntry struct {
+	ID    string            `json:"id"`
+	From  int64             `json:"from"` // the first save that belongs to it, ms
+	At    int64             `json:"at"`   // the last one
+	What  List[string]      `json:"what"`
+	Pages List[HistoryPage] `json:"pages"` // the pages it changed
+}
+
+// HistoryPage names a page that a change touched.
+type HistoryPage struct {
+	Profile string `json:"profile"` // ID
+	Page    string `json:"page"`    // ID
+	Name    string `json:"name"`    // of the page, as it was
+	Made    bool   `json:"made"`    // the change made the page, so it has no earlier state
+}
+
+// BackupDownload is a backup to be saved as a file.
+type BackupDownload struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// BackupRequest carries the text of a backup that is to be looked at.
+type BackupRequest struct {
+	Text string `json:"text"`
+}
+
+// RestoreRequest carries the text of a backup that is to be restored.
+type RestoreRequest struct {
+	Text string `json:"text"`
+	Rev  int    `json:"rev"`
+}
+
+// BackupView says what restoring a backup would do.
+type BackupView struct {
+	At      int64        `json:"at"`
+	App     string       `json:"app"` // the version that saved it
+	Own     bool         `json:"own"` // made here, and not changed since
+	Changes List[string] `json:"changes"`
+	Holds   BackupHolds  `json:"holds"`
+	Off     int          `json:"off"` // things that arrive switched off, of someone else's
+}
+
+// BackupHolds counts what a backup holds.
+type BackupHolds struct {
+	Profiles int `json:"profiles"`
+	Pages    int `json:"pages"`
+	Keys     int `json:"keys"`
+	Macros   int `json:"macros"`
+	Prompts  int `json:"prompts"`
+	Reasons  int `json:"reasons"`
+}
+
+// ResetResponse answers a start from nothing.
+type ResetResponse struct {
+	Rev     int    `json:"rev"`
+	Message string `json:"message"` // what could not be done, or ""
 }

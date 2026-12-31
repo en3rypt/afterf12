@@ -464,6 +464,10 @@ func TestBackupRefused(t *testing.T) {
 		"a step's script":  func(c *model.Config) { step(c, sShell).Script += zwsp },
 		"a step's folder":  func(c *model.Config) { step(c, sShell).Cwd += "/" + zwsp },
 		"a step's address": func(c *model.Config) { step(c, sURLOpen).URL = "http://x/" + zwsp },
+		"a reason": func(c *model.Config) {
+			c.Reasons = model.List[model.Reason]{{ID: "rs_1", Text: "Not now" + zwsp}}
+		},
+		"a project's folder": func(c *model.Config) { c.Projects[0].Path += zwsp },
 	} {
 		c := full(t)
 		f(&c)

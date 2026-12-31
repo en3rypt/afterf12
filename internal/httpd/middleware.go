@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -44,6 +46,8 @@ const (
 	msgNoName       = "Enter a name"
 	msgNotDrawn     = "The code couldn't be drawn"
 	msgLongName     = "Use at most 40 characters"
+	msgDiskFull     = "The disk is full"
+	msgNotWritable  = "The settings file can't be written"
 )
 
 // apiError is a failure that a page is told about as it is.
@@ -53,8 +57,8 @@ func (e *apiError) Error() string { return e.message }
 
 var errBadRequest = &apiError{model.ErrInvalid, msgBadRequest}
 
-// statusOf returns the status of an error code. PUT /admin/config alone answers
-// invalid with 422.
+// statusOf returns the status of an error code. Only writeInvalid, for a
+// configuration that isn't valid, answers invalid with 422.
 func statusOf(code string) int {
 	switch code {
 	case model.ErrAuth, model.ErrClock:
@@ -63,7 +67,7 @@ func statusOf(code string) int {
 		return http.StatusForbidden
 	case model.ErrNotFound:
 		return http.StatusNotFound
-	case model.ErrHold, model.ErrConflict:
+	case model.ErrHold, model.ErrConflict, model.ErrNewer:
 		return http.StatusConflict
 	case model.ErrGone:
 		return http.StatusGone
@@ -114,6 +118,18 @@ func explain(log *slog.Logger, err error) (code, message string) {
 		return model.ErrConflict, claudecli.ErrEdited.Error()
 	case errors.Is(err, claudecli.ErrUnusable):
 		return model.ErrConflict, sentence(claudecli.ErrUnusable.Error())
+	case errors.Is(err, store.ErrNoPrevious):
+		return model.ErrConflict, "There is nothing to go back to"
+	// The log gets the cause alone: the error itself names a file.
+	case errors.Is(err, syscall.ENOSPC):
+		log.Error("request failed", "err", syscall.ENOSPC)
+		return model.ErrFailed, msgDiskFull
+	case errors.Is(err, fs.ErrPermission):
+		log.Error("request failed", "err", fs.ErrPermission)
+		return model.ErrFailed, msgNotWritable
+	case errors.Is(err, syscall.EROFS):
+		log.Error("request failed", "err", syscall.EROFS)
+		return model.ErrFailed, msgNotWritable
 	}
 	log.Error("request failed", "err", err)
 	return model.ErrFailed, msgSomething

@@ -210,6 +210,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		a.inputNotes = file
 	}
 	fresh, err := a.open(dataDir)
+	if errors.Is(err, store.ErrNewer) {
+		log.Warn("settings of a newer version, only the editor is served", "err", err)
+		if err := a.runNewer(adminListener, dataDir, token); err != nil {
+			log.Error("menu bar item failed", "err", err)
+			return fail(err)
+		}
+		return 0
+	}
 	if err != nil {
 		log.Error("not started", "err", err)
 		return fail(err)
@@ -469,6 +477,7 @@ func (a *app) deps() httpd.Deps {
 		PhoneURL:   a.phoneURL,
 		OpenEditor: func() { a.openEditor("") },
 		Quit:       a.quit,
+		Reset:      a.reset,
 		Private:    a.private,
 		Own:        a.own,
 		Repos:      a.repos,

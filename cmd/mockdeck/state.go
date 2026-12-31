@@ -94,6 +94,8 @@ type mock struct {
 	wrapStart    string             // the -wrap flag; a reset returns to it
 	talkStart    string             // the -talk flag; a reset returns to it
 	followStart  bool               // the -follow flag
+	safeStart    safeFlags          // the flags of safe.go; a reset returns to them
+	safe         safeMock           // guarded by mu
 	scriptStart  string             // the -script flag
 	inputStart   string             // the -input flag; a reset returns to it
 	inputAsked   bool               // the permission to send keys was asked for; guarded by mu
@@ -160,7 +162,7 @@ func newMock(fx *fixtures, web string) *mock {
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		gitStart: "busy", githubStart: "ok", audioStart: "ok", pushStart: "off",
 		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
-		scriptStart: "ok", inputStart: "off", tapRun: scriptTap, slowRun: scriptSlow,
+		scriptStart: "ok", inputStart: "off", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.talk = talk.New(m.keep.Load)
@@ -228,6 +230,7 @@ func (m *mock) reset() {
 	m.resetFollow()
 	m.repos = gitSessions(m.gitStart, now)
 	m.downUntil = time.Time{}
+	m.resetSafe(now)
 }
 
 // startOver returns to the start state, as trigger 0 does. The caller holds the
@@ -553,7 +556,7 @@ func (m *mock) trigger(digit string) bool {
 	case "9": // and has a new key, as after its switch was off while no deck saw it
 		m.push.key = newPushKey()
 	default:
-		return false
+		return m.safeTrigger(digit)
 	}
 	return true
 }

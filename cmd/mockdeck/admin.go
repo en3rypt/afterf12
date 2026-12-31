@@ -143,21 +143,15 @@ func (m *mock) adminHandler() http.Handler {
 	answer := delayed(func(http.ResponseWriter, *http.Request) reply { return done })
 	mux.HandleFunc("POST /admin/release", answer)
 	mux.HandleFunc("POST /admin/quit", answer)
-	return withHeaders(adminGate(mux))
-}
-
-// adminGate asks for a Bearer token. Any token will do.
-func adminGate(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/admin/") && r.URL.Path != "/admin/login" {
-			token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !bearer || token == "" {
-				write(w, fail(model.ErrAuth, "Open the editor from the menu bar icon"))
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
+	mux.HandleFunc("GET /admin/history", m.getHistory)
+	mux.HandleFunc("GET /admin/history/page", m.historyPage)
+	mux.HandleFunc("POST /admin/history/back", action(maxAdminBody, m.historyBack))
+	mux.HandleFunc("DELETE /admin/history", delayed(m.forgetHistory))
+	mux.HandleFunc("GET /admin/backup", m.getBackup)
+	mux.HandleFunc("POST /admin/backup/read", action(maxTemplateBody, m.readBackup))
+	mux.HandleFunc("POST /admin/backup/restore", action(maxTemplateBody, m.restoreBackup))
+	mux.HandleFunc("POST /admin/reset", action(maxAdminBody, m.resetDeck))
+	return withHeaders(m.adminGate(mux))
 }
 
 // delayed answers an action that needs no body.
@@ -233,13 +227,6 @@ func signCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (m *mock) loginCode(_ *http.Request, req model.LoginRequest) reply {
-	if req.Code == "" {
-		return fail(model.ErrAuth, "The code is missing")
-	}
-	return ok(model.LoginResponse{Token: "mock"})
-}
-
 func (m *mock) getConfig(w http.ResponseWriter, _ *http.Request) {
 	m.mu.Lock()
 	config := m.config // replaced as a whole on save, never changed in place
@@ -252,7 +239,10 @@ func invalidConfig(where, message string) reply {
 		model.ErrorResponse{Error: model.ErrInvalid, Message: message, Path: where}}
 }
 
-func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
+func (m *mock) putConfig(r *http.Request, req model.ConfigEnvelope) reply {
+	if no, failed := m.writeFails(r); failed {
+		return no
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if req.Rev != m.config.Rev {
@@ -273,17 +263,10 @@ func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
 	if where, message := reasonProblem(req.Config.Reasons); message != "" {
 		return invalidConfig(where, message)
 	}
-	old, reasons := m.config.Config.Settings, m.config.Config.Reasons
-	m.config = model.ConfigEnvelope{Rev: req.Rev + 1, Config: req.Config}
-	m.relayout()
-	m.followSwitches(old)
-	if !slices.Equal(reasons, m.config.Config.Reasons) {
-		m.publish(false, true) // they come with the requests
+	if no, refused := m.refused(req.Config); refused {
+		return no
 	}
-	if m.config.Config.Settings.Git != old.Git {
-		m.publish(true, false) // the sessions change with it
-	}
-	return ok(model.RevResponse{Rev: m.config.Rev})
+	return ok(model.RevResponse{Rev: m.replace(req.Config, "")})
 }
 
 func apps(w http.ResponseWriter, _ *http.Request) {

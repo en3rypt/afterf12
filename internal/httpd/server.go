@@ -121,7 +121,10 @@ type Deps struct {
 	RunScript func(ctx context.Context, s macro.Script) (macro.Output, error)
 	// Quit ends the program, as the menu's Quit does.
 	Quit func()
-	Log  *slog.Logger
+	// Reset makes the deck new, if rev is the current revision, and returns the
+	// new one and what could not be done, or "". nil means that it can't be.
+	Reset func(rev int) (int, string, error)
+	Log   *slog.Logger
 }
 
 // NewServer returns a server for h. It has no write timeout, because streams
