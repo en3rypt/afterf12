@@ -1,10 +1,12 @@
 // The Overview view: whether everything works, what deserves a look and what was
-// changed lately. It only reads.
+// changed lately. It only reads. While no phone is paired, the first start stands
+// in its place.
 
 import { el } from '/s/shared/dom.js';
 import { icon } from './icons.js';
 import { cannot, empty, lastSeen, pill } from './parts.js';
 import { openAt } from './open.js';
+import { createFirst, endFirstStart, firstStartOver, firstStartShown } from './first.js';
 import { LEVELS, levelOf, rightOf } from './rights.js';
 import { offCount, offText } from './templates.js';
 
@@ -174,11 +176,14 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
   let recent = null; // {entries} or {error} of the history, once it was asked for
   let alive = true;
   let timer = 0;
+  let welcome = null; // the first start, while it stands in the page's place
+  const title = tools.parentElement.querySelector('h1');
+  const name = title.textContent;
   const rows = new Map(); // by finding: {node, title, line, button, finding}
   const changed = new Map(); // by entry of the history: {node, time, what, restore, entry}
 
   const lamp = el('span', { 'aria-hidden': 'true' });
-  const heading = el('h2');
+  const heading = el('h2', { tabindex: '-1' });
   const sentence = el('p');
   const add = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: () => openAt('phones', {}) },
     'Add a phone');
@@ -333,8 +338,38 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
     if (held) retry.focus();
   }
 
+  // Puts the first start or the page on screen, and the top line with it. It
+  // says whether the keyboard was on what goes.
+  function turn(toFirst) {
+    const from = welcome?.node ?? node;
+    const held = from.contains(document.activeElement);
+    welcome?.destroy();
+    welcome = toFirst ? createFirst({ api, onEnded: () => read(true), onSkip: skip }) : null;
+    from.replaceWith(welcome?.node ?? node);
+    title.textContent = toFirst ? 'Welcome' : name;
+    state.hidden = toFirst;
+    return held;
+  }
+
+  function skip() {
+    const held = turn(false);
+    draw();
+    if (held) heading.focus();
+  }
+
   function draw() {
     if (!known) return;
+    put(version, known.system ? `Version ${known.system.version}` : '');
+    // The first start comes while no phone is paired and goes once one is.
+    // While the list isn't known, what is there stays.
+    const paired = known.devices?.length;
+    if (paired && firstStartShown()) endFirstStart();
+    const held = (welcome ? paired > 0 : paired === 0 && !firstStartOver()) && turn(!welcome);
+    if (welcome) {
+      welcome.draw(known);
+      if (held) welcome.focus();
+      return;
+    }
     const [light, title] = headline(known);
     lamp.className = `ov-lamp ${light}`.trim();
     put(heading, title);
@@ -347,7 +382,6 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
     put(connection.link, known.connection === 'wifi' ? 'Make it private' : 'Manage');
     const said = kind === 'bad' ? under : way;
     if (state.textContent !== said) state.replaceChildren(pill(kind, said));
-    put(version, known.system ? `Version ${known.system.version}` : '');
 
     for (const [card, [strong, below]] of [[phones, phonesOf(known)], [agents, agentsOf(known)], [deck, deckOf(config, recent?.entries?.[0])]]) {
       put(card.strong, strong);
@@ -356,10 +390,12 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
     drawRows(findings(config, known));
     drawChanges();
     column.hidden = false;
+    if (held) heading.focus();
   }
 
-  async function read() {
-    const next = await facts.get();
+  // fresh: the facts are asked for anew, however new the last reading is.
+  async function read(fresh) {
+    const next = await (fresh ? facts.load() : facts.get());
     if (!alive) return;
     known = next;
     draw();
@@ -390,11 +426,14 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
   }
   document.addEventListener('visibilitychange', seen);
 
-  if (facts.now.at) {
+  // A phone may have been paired since an earlier reading, and the first start
+  // asks for a code, so it is not begun on one.
+  const again = facts.now.devices?.length === 0 && !firstStartOver();
+  if (facts.now.at && !again) {
     known = facts.now;
     draw();
   }
-  read();
+  read(again);
   readHistory();
 
   return {
@@ -407,7 +446,8 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
       alive = false;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', seen);
-      node.remove();
+      welcome?.destroy();
+      (welcome?.node ?? node).remove();
     },
   };
 }

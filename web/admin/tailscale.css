@@ -1,2 +1,39 @@
-/* The part "Tailscale" of the Phones page. Its own look comes with its steps; so
-   far it has the columns of certificate.css. */
+/* The part "Tailscale" of the Phones page, in the three columns of
+   certificate.css: only what that doesn't have. */
+
+/* The checks are not steps, so no line joins their marks, and what stands in the
+   way is a warning. */
+.ts-steps .st-path li::before { display: none; }
+.ts-steps :is(.st-path, .st-marks) .st-failed .ic, .ts-steps .st-path .st-failed small { color: var(--e-warn-ink); }
+
+/* Under the checks: not a check, so a thin line sets it apart. */
+.ts-phone { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: var(--s3); padding-top: var(--s4); border-top: 1px solid var(--e-line); }
+.ts-phone b { display: block; font-weight: 500; color: var(--e-ink-2); }
+.ts-phone small { display: block; font: var(--e-t-s); color: var(--e-ink-3); }
+.ts-phone .ic { width: 12px; height: 12px; }
+/* With no checks above it, there is nothing to set it apart from. */
+.ts-steps .st-path:empty + .st-under .ts-phone { border-top: 0; }
+
+/* What the person does, and nothing checks. */
+.ts-yours { display: flex; flex-direction: column; gap: var(--s3); }
+.ts-yours li { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: var(--s2); font: var(--e-t-s); color: var(--e-ink-2); }
+.ts-yours .ic { color: var(--e-ink-3); }
+
+.ts-actions { flex-wrap: wrap; }
+.ts-address { font: var(--e-t-s); color: var(--e-ink-3); }
+.ts-address code { margin-left: var(--s2); color: var(--e-ink); }
+
+/* The ways on from a connection that doesn't work. */
+.ts-way { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
+.ts-way + .ts-way { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--e-line); }
+.ts-way > div:first-child { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.ts-way > div:first-child:empty { display: none; }
+.ts-way h3 { font-weight: 500; }
+:where(.ts-way) p { color: var(--e-ink-2); }
+.ts-buttons { display: flex; flex-wrap: wrap; gap: var(--s2); margin-left: auto; }
+.ts-buttons > .btn { min-width: 136px; }
+.ts-command { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+
+/* On the card of the Phones page: the box about a switch that failed shows even
+   where it has a title and nothing else. */
+.ts-notice.ts-notice:has(.e-failed) { display: flex; }

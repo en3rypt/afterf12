@@ -1,1 +1,48 @@
-/* The first start, before a phone is paired. Its rules come with that page. */
+/* The first start, before a phone is paired. The code card is that of the
+   Phones page, with its rules. */
+
+.fs { padding-block: var(--s6); }
+/* Wider than other columns: two cards stand side by side. */
+.fs .column { max-width: 1120px; gap: var(--s5); }
+
+/* The headline */
+.fs-head h2 { margin: 0; font: var(--e-t-xl); }
+:where(.fs-head) p { margin: var(--s1) 0 0; color: var(--e-ink-2); }
+
+/* Three steps */
+.fs-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); margin: 0; padding: 0; list-style: none; }
+.fs-step { min-width: 0; padding: var(--s4); border-radius: var(--e-r-l); background: var(--e-panel); box-shadow: inset 0 0 0 1px var(--e-line); }
+.fs-step.now { box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
+.fs-top { display: flex; align-items: center; justify-content: space-between; }
+.fs-num { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font: var(--e-t-tag); background: var(--e-raise-2); }
+.fs-step.now .fs-num { color: var(--e-on-lit); background: var(--e-lit); }
+.fs-when { display: flex; align-items: center; gap: 6px; font: var(--e-t-s); color: var(--e-ink-3); }
+.fs-step.now .fs-when { color: var(--e-ink); }
+.fs-step h3 { margin: var(--s3) 0 0; font: var(--e-t-l); }
+:where(.fs-step) p { margin: var(--s1) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+
+/* Two cards: the code, and what is good to know */
+.fs-pair { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s4); }
+.fs-pair > * { display: flex; flex-direction: column; min-width: 0; }
+.fs-pair > .phones > .card { flex: 1; }
+
+.fs-know ul { margin: 0; padding: 0; list-style: none; }
+.fs-know li { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3) 0; }
+.fs-know li[hidden] { display: none; }
+.fs-know li:not([hidden]) ~ li { border-top: 1px solid var(--e-line); }
+.fs-know li:last-child { padding-bottom: 0; }
+.fs-know li > .ic { margin-top: 1px; color: var(--e-ink-3); }
+.fs-know li.warn > .ic { color: var(--e-warn-ink); }
+.fs-know .grow { flex: 1; min-width: 0; }
+.fs-know b { display: block; font-weight: 500; }
+.fs-know small { display: block; font: var(--e-t-s); color: var(--e-ink-2); }
+.fs-know .act { flex: none; margin: calc(-1 * var(--s1)) 0; }
+
+/* A way past */
+.fs-past { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.fs-past span { font: var(--e-t-s); }
+
+/* The code needs its width, so the cards stand below each other sooner. */
+@media (max-width: 999.98px) {
+  .fs-pair { grid-template-columns: minmax(0, 1fr); }
+}

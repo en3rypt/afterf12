@@ -40,6 +40,50 @@ func TestRule122(t *testing.T) {
 	}
 }
 
+// The first start stands in the overview's place while no phone is paired and it
+// is not over. A list that isn't known is no empty list, and a reading made
+// before the page came can't begin it, because it asks for a code.
+func TestOverviewFirstStart(t *testing.T) {
+	overview := readFile(t, "admin/overview.js")
+	for _, want := range []string{
+		"const paired = known.devices?.length;",
+		"paired === 0 && !firstStartOver()",
+		"facts.now.devices?.length === 0 && !firstStartOver()",
+	} {
+		if !strings.Contains(overview, want) {
+			t.Errorf("overview.js does not have %q", want)
+		}
+	}
+
+	first := readFile(t, "admin/first.js")
+	for _, want := range []string{
+		"import { codeCard } from './phones.js';",
+		"'Turn your phone into a deck for this computer'",
+		"'Good to know first'",
+		"'Skip to the overview'",
+	} {
+		if !strings.Contains(first, want) {
+			t.Errorf("first.js does not have %q", want)
+		}
+	}
+	// One card and one code, which is the card's to ask for.
+	for _, once := range []string{"codeCard({", "codes.show()"} {
+		if n := strings.Count(first, once); n != 1 {
+			t.Errorf("first.js has %q %d times, want 1", once, n)
+		}
+	}
+	if strings.Contains(first, "api.") || strings.Contains(first, "/admin/") {
+		t.Error("first.js asks the program itself")
+	}
+	// With a blocked storage the page is shown once more, and nothing else goes wrong.
+	for _, call := range []string{"getItem", "setItem"} {
+		guarded := regexp.MustCompile(`try \{[^{}]*localStorage\.` + call + `\([^{}]*\} catch \{`)
+		if !guarded.MatchString(first) {
+			t.Errorf("first.js calls %s outside a try", call)
+		}
+	}
+}
+
 // "Recent changes" lists what the program keeps and restores nothing itself:
 // "Restore" hands the entry and the page to Deck.
 func TestOverviewRecentChanges(t *testing.T) {

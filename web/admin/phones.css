@@ -44,30 +44,133 @@
   overflow-wrap: anywhere;
 }
 
-/* Adding a phone. */
+/* Adding a phone: what stands where the picture goes, and under it the level. */
 .phones .ph-add > .body {
   align-items: flex-start;
 }
 
-.phones .ph-add :is(.field, .ph-scan, [role="status"]) {
+.ph-add .body > :is(.ph-scan, .ph-typed, .ph-wait, .ph-news, .ph-level, .error),
+.ph-add .body > div:has(> .e-failed) {
   align-self: stretch;
+}
+
+/* What is there to be read out takes no room while it is empty. */
+.ph-add .ph-news:empty {
+  position: absolute;
+}
+
+.ph-add :is(.ph-typed, .ph-box, .e-failed, .seg) {
+  max-width: 560px;
 }
 
 .ph-scan {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s4);
 }
 
-.ph-scan > div {
+.ph-pic {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.ph-scan > .ph-words {
+  flex: 1 1 200px;
+}
+
+.ph-words {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--s2);
   min-width: 0;
 }
 
-.ph-scan img {
-  flex: none;
+.ph-typed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+.ph-typed > .ph-words {
+  align-self: stretch;
+  align-items: stretch;
+}
+
+/* The address and the letters are read and typed, so they are larger than code. */
+.phones .ph-typed .code {
+  font: 600 15px/24px var(--mono);
+}
+
+.phones .ph-typed .ph-letters {
+  font-size: 18px;
+}
+
+/* The words link, under the picture and in a note. */
+.ph-link {
+  min-height: 28px;
+  font: var(--e-t-s);
+}
+
+.note .ph-link {
+  min-height: 0;
+  font: inherit;
+}
+
+/* A code that was used, one that ran out, and the place of one that is coming. */
+.ph-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s5) var(--s4);
+  border-radius: var(--e-r-l);
+  background: var(--e-raise);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.ph-box > .ic {
+  width: 20px;
+  height: 20px;
+  color: var(--e-ink-3);
+}
+
+.ph-box.ph-joined > .ic {
+  color: var(--e-ok);
+}
+
+.ph-box > b {
+  font-weight: 600;
+}
+
+.ph-tried {
+  color: var(--e-warn-ink);
+}
+
+.ph-wait {
+  min-height: 240px;
+}
+
+.ph-level {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ph-label {
+  font: var(--e-t-s);
+  color: var(--e-ink-2);
+}
+
+.ph-level .seg button[aria-disabled="true"] {
+  opacity: .45;
+  cursor: default;
 }
 
 /* The ground behind a code is white in both versions: a camera reads it. */
@@ -77,10 +180,6 @@
   padding: 12px;
   border-radius: 10px;
   background: var(--e-paper);
-}
-
-.phones img[data-expired] {
-  opacity: 0.35;
 }
 
 /* A paired phone: its picture, name over rights, state and an arrow to its panel. */
@@ -167,17 +266,70 @@
 .ph-rights > li + li { margin-top: var(--s3); }
 .ph-rights small { display: block; }
 
-/* Notifications: the switch, and the phones that have signed up. */
+/* Notifications: the switch, what is sent, and a line for each paired phone. */
 .notify .opt {
   padding: 0;
 }
 
-.phones .notify .list li {
+.ph-sent h3 {
+  margin: 0 0 var(--s2);
+  font: 500 12px/16px var(--font);
+  color: var(--e-ink-3);
+}
+
+.ph-sent ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-width: 800px;
+}
+
+.ph-sent li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+.ph-sent li .ic {
+  margin-top: 1px;
+  color: var(--e-ok);
+}
+
+.ph-sent > p {
+  margin-top: var(--s2);
+}
+
+/* A phone: its picture, its name, how it stands, and the test. */
+.phones .ph-told > li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.6fr) 112px;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 48px;
   padding: var(--s2) 0;
 }
 
-/* A phone's state can be long. */
-.phones .notify .list .row span {
-  flex: 1;
+.ph-told b {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+/* A problem, as the program words it, can be long. */
+.ph-push {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.ph-push[data-kind="todo"] { color: var(--e-warn-ink); }
+.ph-push[data-kind="bad"] { color: var(--e-bad-ink); }
+.ph-push[data-kind="off"] { color: var(--e-ink-3); }
+
+.ph-told > li > .btn {
+  justify-self: end;
 }

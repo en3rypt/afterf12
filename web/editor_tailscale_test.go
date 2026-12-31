@@ -1,6 +1,7 @@
 package web
 
 import (
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,10 +37,86 @@ func enclosed(src, open string) [][2]int {
 	}
 }
 
+// Each cause that private.go gives for a connection that doesn't work has its row
+// in the part "Tailscale", with the words of the row. "Repair" is offered for two
+// of them: under a new name it removes the phones, so it asks first.
+func TestCauses(t *testing.T) {
+	data, err := os.ReadFile("../cmd/deck/private.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := string(data)
+	values := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^\s+((?:state|cause)\w+)\s*=\s*"(\w+)"`).FindAllStringSubmatch(program, -1) {
+		values[m[1]] = m[2]
+	}
+	_, rest, found := strings.Cut(program, "\nfunc broken(")
+	body, _, _ := strings.Cut(rest, "\n}\n")
+	if !found {
+		t.Fatal("private.go has no func broken")
+	}
+	var causes []string
+	for _, m := range regexp.MustCompile(`return ((?:state|cause)\w+),`).FindAllStringSubmatch(body, -1) {
+		causes = append(causes, values[m[1]])
+	}
+	slices.Sort(causes)
+	causes = slices.Compact(causes)
+
+	rows := map[string]struct{ title, repair string }{
+		"missing": {`Tailscale isn\'t on this computer any more`, ""},
+		"stopped": {`Tailscale isn\'t running`, ""},
+		"nohttps": {`HTTPS is off in your Tailscale network`, ""},
+		"renamed": {`This computer has a new name in Tailscale`, "asks"},
+		"rule":    {"`The rule for ${product} is gone`", "now"},
+		"other":   {`Another program uses port 47802 in Tailscale`, ""},
+	}
+	if len(causes) != len(rows) {
+		t.Errorf("private.go gives the causes %q, the test has %d rows", causes, len(rows))
+	}
+	src := readFile(t, "admin/tailscale.js")
+	_, rest, found = strings.Cut(src, "\nexport const CAUSES = {\n")
+	table, _, _ := strings.Cut(rest, "\n};\n")
+	if !found {
+		t.Fatal("tailscale.js has no CAUSES")
+	}
+	for _, cause := range causes {
+		row, known := rows[cause]
+		if !known {
+			t.Errorf("the cause %q has no row in the test", cause)
+			continue
+		}
+		_, rest, found := strings.Cut("\n"+table, "\n  "+cause+": {")
+		entry, _, _ := strings.Cut(rest, "\n  },")
+		if !found {
+			t.Errorf("CAUSES has no row for %q", cause)
+			continue
+		}
+		title := row.title
+		if !strings.HasPrefix(title, "`") {
+			title = "'" + title + "'"
+		}
+		if !strings.Contains(entry, title) {
+			t.Errorf("the row of %q has not the title %s", cause, title)
+		}
+		repair := regexp.MustCompile(`\brepair: '(\w+)'`).FindStringSubmatch(entry)
+		got := ""
+		if repair != nil {
+			got = repair[1]
+		}
+		if got != row.repair {
+			t.Errorf("the row of %q has the repair %q, want %q", cause, got, row.repair)
+		}
+	}
+	// An answer without a cause has its own words.
+	if !strings.Contains(src, `'Tailscale doesn\'t work as it should'`) {
+		t.Error("tailscale.js has no words for an answer without a cause")
+	}
+}
+
 // Removing a phone, going back to Wi-Fi, switching over, turning an agent off and
 // quitting are asked: what does one of these is written only where a question
 // runs it. "Repair" and "Try again" send the same request, and are not among
-// them.
+// them; "Repair" under a new name removes the phones, and is asked.
 func TestRule128(t *testing.T) {
 	phones, own, settings := readFile(t, "admin/phones.js"), readFile(t, "admin/own.js"), readFile(t, "admin/settings.js")
 	tailscale, connection := readFile(t, "admin/tailscale.js"), readFile(t, "admin/connection.js")
