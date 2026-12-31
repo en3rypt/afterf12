@@ -1,16 +1,20 @@
 // The Phones page: the connection, pairing a phone, the list of paired phones,
-// the panel of the chosen phone and the notifications on a locked phone.
+// the panel of the chosen phone and the notifications on a locked phone. The two
+// private kinds of the connection are parts of the page, each at its own address.
 
 import { el, clear } from '/s/shared/dom.js';
-import { button, createOwn, goBack, switchOver } from './own.js';
+import { button } from './own.js';
+import { mountConnection } from './connection.js';
 import { icon } from './icons.js';
 import {
-  ask, card, drawer, empty, iconButton, lastSeen, note, option, pill, tile, toggle, twoLines,
+  ask, card, drawer, empty, iconButton, lastSeen, option, pill, tile, toggle, twoLines,
 } from './parts.js';
 import { takeAsked } from './open.js';
 import { FULL, LEVELS, RIGHTS, levelOf, rightOf, summary, withLevel } from './rights.js';
 import { ago } from './settings.js';
 
+// The parts, as in #phones/certificate.
+export const PARTS = ['certificate', 'tailscale'];
 const POLL = 1000;
 const TICK = 250;
 const DAY = 24 * 60 * 60 * 1000;
@@ -36,26 +40,9 @@ const PHONE_FIRST = 'With \'Phone first\', requests go to the computer while the
 const NOBODY = 'On each phone: tap the profile name, then \'Notify when locked\'.';
 const FORGOTTEN = 'Off. The phones forget it the next time they open the deck.';
 
-const WIFI = 'Wi-Fi: what the phone shows is sent unencrypted. Use this only on a network you trust.';
-const ON = 'Private: phones connect encrypted, through your tailnet. The Wi-Fi port is closed.';
-const BROKEN = 'Private, but not reachable: Tailscale is off, or its rule is missing. '
-  + 'Phones can\'t connect. The Wi-Fi port stays closed.';
-const EXPOSED = 'A Tailscale rule points at the editor\'s port. '
-  + 'Remove it: the editor is meant for this Mac only.';
-const WORKING = 'Switching the connection. This can take a minute.';
 // Above and below a pairing code while the own-certificate mode is on.
 const ENCRYPTED = 'Scan this with the phone. The deck opens encrypted.';
 const NO_WARNING = 'If the phone shows a warning, stop there: it doesn\'t have this certificate yet.';
-
-// Why the connection can't be made private yet, by state.
-const BLOCKERS = {
-  missing: (product) => 'This needs Tailscale on this Mac and on the phone, signed in to the same account. '
-    + `${product} doesn't install it. Get it from tailscale.com.`,
-  stopped: () => 'Tailscale is installed but not connected. Open it and sign in.',
-  nohttps: () => 'Your tailnet doesn\'t issue HTTPS certificates yet. '
-    + 'Turn on MagicDNS and HTTPS Certificates on the DNS page of Tailscale\'s admin console.',
-  busy: () => 'Tailscale already uses port 47802 for something else.',
-};
 
 const REMOVING = 'It is signed out at once and shows the deck no more. To use it again, pair it again. '
   + 'Its name, what it may do and its notifications are forgotten.';
@@ -63,20 +50,6 @@ const EVERY_PHONE = 'Every phone sees the deck, which apps run, and the names an
 const NO_PHONE = 'Scan the code with a phone\'s camera. It appears here as soon as it connects.';
 
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-
-// What turning the private connection on would do.
-function plan({ address, command }, product) {
-  const host = address.replace(/^https:\/\//, '').replace(/:\d+$/, '');
-  const code = (text) => el('code', {}, text);
-  return el('ul', {},
-    el('li', {}, 'Tailscale will offer ', code(address),
-      ` inside your tailnet and pass it to ${product} on this Mac.`),
-    el('li', {}, 'It runs: ', code(command)),
-    el('li', {}, 'The Wi-Fi port closes. Paired phones are removed and must be paired again, with Tailscale turned on.'),
-    el('li', {}, 'The name ', code(host),
-      ' will appear in public certificate logs. Rename the Mac in Tailscale first if it says too much.'),
-    el('li', {}, 'Others in your tailnet can open the page, but can\'t use it without pairing.'));
-}
 
 // The card "Notifications": the switch, and the phones that have signed up.
 // The rows are updated in place, so that reading the list again keeps the focus.
@@ -327,41 +300,18 @@ function createNotify({
   };
 }
 
-// "Make private" or "Repair" is under way. Kept outside mount, so that leaving
-// the page and coming back ends as staying would have.
-let turningOn = false;
-
-export function mount(root, { api, config: first, save, whenSaved, tools }) {
-  let config = first;
+// The card "Add a phone": what a new phone gets, the code to pair it, and what
+// came of it. The page has one card and so one live code. onPaired is told the
+// phone that has connected; onEnded runs when the list of phones may have changed.
+export function codeCard({ api, onPaired, onEnded }) {
   const product = document.documentElement.dataset.name;
   let alive = true;
-  // The private connection as last answered. The state "wifi" is off: null when
-  // not asked yet, else an answer shown that way, with what is left to say. Until
-  // the program has said which, it is undefined.
-  let view;
   let asked = 0; // counts codes, so that late answers for an old one are dropped
   let offer = null;
   let pending = false; // a code has been asked for and is not here yet
-  let devices = null; // the paired phones as the program last said; null until read
-  let chosen = null; // the ID of the phone that the panel is about
-  let asking = takeAsked('phones')?.phone ?? null; // another view wants this phone shown
-  let panel = null; // {id, update}: the panel of that phone
-  let sheet = null; // the drawer, in a narrow window
-  let secured = false; // phones connect through a connection that is private
-  let isEncrypted = false; // and it works
-  let known = false; // whether the program has said how the connection is
-  let shownState = ''; // the state in the top line
-  let signedFor = null; // the phone whose sign-up for notifications was asked for
-  let signed = null; // whether it has signed up; null until answered
-  let refused = null; // {id, why}: a change of rights that the program refused
-  const busy = new Set(); // phones whose change of rights is under way
-  const rows = new Map(); // by phone: {item, node, name, sum, state}
-  let listAsked = 0; // counts readings of the list
-  let listTaken = 0; // the newest one that was shown, or is out of date
-  let listTimer = 0;
+  let phones = null; // the paired phones as they were last read
   let pollTimer = 0;
   let tickTimer = 0;
-  let askTimer = 0; // asks again while the connection is being switched
 
   const qr = el('img', { alt: 'Pairing code', width: 240, height: 240 });
   const address = el('p', { class: 'address' });
@@ -371,62 +321,6 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
   const code = el('div', { class: 'ph-scan', hidden: true },
     qr,
     el('div', {}, encrypted, address, countdown, noWarning));
-  const connectionText = el('div', { role: 'status' });
-  const exposedText = el('span', {});
-  const exposed = note('warn', exposedText);
-  exposed.setAttribute('role', 'alert');
-  exposed.hidden = true;
-  const message = el('p', { class: 'error', role: 'alert' });
-  const actions = el('div', { class: 'row' });
-  const connectionError = el('p', { class: 'error', role: 'alert' });
-  const notify = createNotify({
-    api,
-    product,
-    config,
-    save,
-    whenSaved,
-    onSwitch: () => {
-      signedFor = null;
-      drawSide();
-    },
-  });
-  // The names of the paired phones, for a question; null if they aren't known.
-  const names = () => (devices && !listError.textContent ? devices.map((device) => device.name) : null);
-  const own = createOwn({
-    api,
-    product,
-    phones: names,
-    onRender: render,
-    onError: (why) => { connectionError.textContent = why; },
-    onTailscale: () => turn(),
-    // Switching changes the address, so a code on screen is of no further use.
-    onSwitching: () => {
-      resetCode();
-      again.disabled = true;
-      notify.switching(true);
-    },
-    onSwitched: () => {
-      again.disabled = false;
-      loadDevices(); // switching removes the paired phones
-      notify.switching(false);
-      notify.switched();
-    },
-    onConnect: newCode,
-  });
-  const notes = [
-    'The first time, macOS asks whether to accept incoming connections. Choose Allow.',
-    'Use this only on a Wi-Fi network you trust. Commands are sent unencrypted.',
-  ].map((text) => el('p', { class: 'dim', hidden: true }, text));
-  const questions = el('div', { class: 'ask-place' }); // of Tailscale's buttons
-  const connection = card('Connection', { class: 'connection' },
-    connectionText,
-    exposed,
-    message,
-    actions,
-    questions,
-    own.node,
-    connectionError,
-    notes);
   const connected = el('p', {});
   const paired = el('div', { role: 'status', hidden: true },
     connected,
@@ -443,218 +337,7 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
   const gets = el('label', { class: 'field' }, el('span', { class: 'dim' }, 'A new phone gets'), choice);
   const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: newCode }, 'Show code');
   const codeError = el('p', { class: 'error', role: 'alert' });
-  const list = el('ul', { class: 'ph-rows' });
-  const none = empty('phones', 'No phone yet', NO_PHONE);
-  none.hidden = true;
-  const listError = el('p', { class: 'error', role: 'alert' });
-
-  // Pairing and the phones, hidden while the connection is being chosen or set up.
-  const add = card('Add a phone', { class: 'ph-add' }, gets, again, code, paired, codeError);
-  const phones = card('Paired phones', { class: 'ph-list' }, none, list, listError);
-  const page = el('div', { class: 'page' },
-    el('div', { class: 'phones column' },
-      el('div', { class: 'ph-pair' }, connection, add),
-      phones,
-      notify.node));
-  const side = el('aside', { class: 'panel p-over ph-side' });
-  const work = el('div', { class: 'work phones-view' }, page, side);
-  root.append(work);
-
-  // What the panel says while no phone is chosen.
-  const nobody = [
-    el('header', {}, el('h2', {}, 'What a phone can be allowed')),
-    el('div', { class: 'scroll' }, el('div', { class: 'sect' },
-      el('ul', { class: 'ph-rights' }, RIGHTS.map(([, name, , covers]) => el('li', {},
-        name, el('small', { class: 'dim' }, covers)))),
-      el('p', {}, 'Full control is the first four.'),
-      el('p', {}, 'The last two also need an encrypted connection.'))),
-    el('div', { class: 'foot' },
-      el('p', { class: 'hint' }, 'Each phone has its own rights. You can change them at any time.')),
-  ];
-
-  const find = (id) => devices?.find((device) => device.id === id);
-  const pathOf = (id) => `/admin/devices/${encodeURIComponent(id)}`;
-
-  // The state in the top line: [kind, words], or null while it isn't known.
-  function stateNow() {
-    if (own.on) return ['', 'Private on this network'];
-    // Own certificate, and the certificate can't be used.
-    if ((own.shown && !own.guided) || view?.state === 'broken') return ['warn', 'Phones can\'t connect'];
-    if (view === undefined || view?.state === 'working') return null;
-    if (view?.on) return ['', 'Private anywhere'];
-    return ['warn', 'Wi-Fi, not encrypted'];
-  }
-
-  function drawState() {
-    const next = stateNow();
-    const words = next?.[1] ?? '';
-    if (words === shownState) return;
-    shownState = words;
-    clear(tools);
-    if (next) tools.append(pill(...next));
-  }
-
-  // The text and the buttons of the connection's state, and the place of a
-  // question where a button has one.
-  function connectionParts() {
-    const state = view === null ? 'wifi' : view.state;
-    switch (state) {
-      case 'working':
-        return [el('p', {}, WORKING), []];
-      case 'wifi':
-        return [el('p', {}, WIFI), [button('Make it private…', own.choose)]];
-      case 'ready': {
-        const [make, place] = switchOver(button('Make private'), () => turn(true, true), names);
-        return [plan(view, product), [
-          make,
-          button('Cancel', () => {
-            view = view.left ? { ...view, state: 'wifi' } : null;
-            connectionError.textContent = '';
-            render();
-          }),
-        ], place];
-      }
-      case 'on':
-      case 'broken': {
-        const [leave, place] = goBack(() => turn(false, true), { phones: names });
-        if (state === 'broken') return [el('p', {}, BROKEN), [button('Repair', () => turn(true)), leave], place];
-        return [[el('p', {}, ON), el('p', { class: 'address' }, view.address)], [leave], place];
-      }
-      default:
-        return [el('p', {}, BLOCKERS[state](product)), [button('Check again', () => turn())]];
-    }
-  }
-
-  function render() {
-    const theirs = own.shown; // the own-certificate views take this place
-    known = view !== undefined;
-    secured = Boolean(view?.on) || own.on || (theirs && !own.guided);
-    isEncrypted = own.on || view?.state === 'on';
-    const wifi = !theirs && (view === null || view?.state === 'wifi');
-    for (const note of notes) note.hidden = !wifi;
-    add.hidden = own.guided;
-    phones.hidden = own.guided;
-    notify.node.hidden = own.guided;
-    encrypted.hidden = !own.on;
-    noWarning.hidden = !own.on;
-    connectionText.hidden = theirs;
-    actions.hidden = theirs;
-    message.hidden = theirs;
-    own.render(wifi);
-    // The own certificate's mode stays on while the certificate can't be used:
-    // the phones and their registrations remain.
-    notify.connection({ known, secured, working: view?.state === 'working' });
-    drawState();
-    drawSide();
-    if (view === undefined) return;
-    exposedText.textContent = view?.exposed ? EXPOSED : '';
-    exposed.hidden = !view?.exposed;
-    if (theirs) {
-      clear(questions);
-      return;
-    }
-    const [text, buttons, place] = connectionParts();
-    // A rule that is left shows on the Wi-Fi view and not on the plan.
-    const onPlan = view?.left && view.state === 'ready';
-    // It only takes the rule away: the phones are gone already.
-    if (view?.left && !onPlan) buttons.push(button('Try again', () => turn(false)));
-    clear(connectionText).append(...[text].flat());
-    clear(actions).append(...buttons);
-    clear(questions).append(...(place ? [place] : []));
-    message.textContent = onPlan ? '' : view?.message ?? '';
-  }
-
-  // Takes an answer about the private connection; null is the state "wifi". While
-  // the connection is being switched, it is asked for again until that is done.
-  function take(next) {
-    const was = view?.state === 'working';
-    const now = next?.state === 'working';
-    clearTimeout(askTimer);
-    if (now && !was) {
-      resetCode();
-      again.disabled = true;
-    } else if (was && !now) {
-      again.disabled = false;
-      loadDevices(); // switching removes the paired phones
-      notify.switched();
-    }
-    view = next;
-    if (now) {
-      askTimer = setTimeout(follow, POLL);
-      return;
-    }
-    if (was && next && !next.on) {
-      // A change that ends off says what is left to say on the Wi-Fi view.
-      if (next.left || next.message) view = { ...next, state: 'wifi' };
-      // Back on Wi-Fi with nothing left to say. After turning on, the state
-      // stays: it says what is missing.
-      else if (!turningOn) view = null;
-    }
-    turningOn = false;
-  }
-
-  async function follow() {
-    let next;
-    try {
-      next = await api.get('/admin/private');
-    } catch (err) {
-      if (!alive) return;
-      connectionError.textContent = err.message;
-      askTimer = setTimeout(follow, POLL);
-      return;
-    }
-    if (!alive) return;
-    connectionError.textContent = '';
-    take(next);
-    // Left as it is while nothing changes, so that it is not announced again.
-    if (next.state !== 'working') render();
-  }
-
-  // Asks for the state of the private connection, or turns it on or off.
-  // question says that a question sent it: a failure is thrown, for it to say.
-  async function turn(on, question = false) {
-    for (const node of actions.children) node.disabled = true;
-    if (!question) clear(questions);
-    connectionError.textContent = '';
-    if (on !== undefined) notify.switching(true);
-    try {
-      const next = on === undefined
-        ? await api.get('/admin/private')
-        : await api.post('/admin/private', { on });
-      if (!alive) return;
-      notify.switching(false);
-      if (on !== undefined) turningOn = on;
-      own.leave(); // the choice leads here
-      take(next);
-    } catch (err) {
-      if (!alive) return;
-      notify.switching(false);
-      // Nothing is drawn anew, so that the question stays.
-      if (question && questions.querySelector('.e-ask')) {
-        for (const node of actions.children) node.disabled = false;
-        throw err;
-      }
-      connectionError.textContent = err.message;
-    }
-    render();
-  }
-
-  // Nothing is asked about either private connection unless the system says that
-  // there is something to know.
-  async function open() {
-    try {
-      const system = await api.get('/admin/system');
-      if (system.own) await own.load();
-      const next = system.private ? await api.get('/admin/private') : null;
-      if (!alive) return;
-      // Off shows as Wi-Fi: the plan comes only after "Make it private…".
-      take(next && !next.on && next.state !== 'working' ? { ...next, state: 'wifi' } : next);
-    } catch (err) {
-      if (!alive) return;
-      connectionError.textContent = err.message;
-    }
-    render();
-  }
+  const node = card('Add a phone', { class: 'ph-add' }, gets, again, code, paired, codeError);
 
   function stop() {
     clearTimeout(pollTimer);
@@ -668,12 +351,7 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     const only = device.may.length ? '' : ' It can only view.';
     connected.textContent = `${device.name} is connected.${only}`;
     paired.hidden = false;
-    // It is chosen by itself. The focus stays where it is, so not while it is in
-    // the panel of another phone.
-    if (!sheet?.isOpen && !side.contains(document.activeElement)) {
-      chosen = device.id;
-      listTaken = listAsked; // an answer on its way may not have this phone
-    }
+    onPaired(device);
   }
 
   // Ends a code taken off the screen. A phone may have been quicker.
@@ -686,7 +364,7 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
       if (!alive) return;
       codeError.textContent = 'The old code may still work for up to 2 minutes';
     }
-    loadDevices();
+    onEnded();
   }
 
   // Takes back a code on screen.
@@ -765,7 +443,7 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
           stop();
           code.hidden = true;
           showConnected(device);
-          loadDevices();
+          onEnded();
           return;
         }
         if (status === 'expired') {
@@ -778,6 +456,128 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
       }
     }
     pollTimer = setTimeout(poll, POLL);
+  }
+
+  return {
+    node,
+    show: newCode,
+    reset: resetCode,
+    // While the connection is being switched there is no code, and none is made.
+    hold(on) {
+      if (on) resetCode();
+      again.disabled = on;
+    },
+    // With the certificate the code opens the deck encrypted, and says so.
+    connection({ kind, encrypted: works }) {
+      const certificate = kind === 'own' && works;
+      encrypted.hidden = !certificate;
+      noWarning.hidden = !certificate;
+    },
+    devices(list) { phones = list; },
+    focus() { again.focus(); },
+    destroy() {
+      alive = false;
+      stop();
+    },
+  };
+}
+
+export function mount(root, {
+  api, config: first, save, whenSaved, tools, part = '', describe,
+}) {
+  let config = first;
+  const product = document.documentElement.dataset.name;
+  let alive = true;
+  // The connection as connection.js last told it.
+  let link = { kind: null, encrypted: false, broken: false, working: false, setup: false };
+  let devices = null; // the paired phones as the program last said; null until read
+  let chosen = null; // the ID of the phone that the panel is about
+  let asking = takeAsked('phones')?.phone ?? null; // another view wants this phone shown
+  let panel = null; // {id, update}: the panel of that phone
+  let sheet = null; // the drawer, in a narrow window
+  let shownState = ''; // the state in the top line
+  let shownPart = ''; // the part on screen, or "" for the page itself
+  let signedFor = null; // the phone whose sign-up for notifications was asked for
+  let signed = null; // whether it has signed up; null until answered
+  let refused = null; // {id, why}: a change of rights that the program refused
+  const busy = new Set(); // phones whose change of rights is under way
+  const rows = new Map(); // by phone: {item, node, name, sum, state}
+  let listAsked = 0; // counts readings of the list
+  let listTaken = 0; // the newest one that was shown, or is out of date
+  let listTimer = 0;
+
+  const notify = createNotify({
+    api,
+    product,
+    config,
+    save,
+    whenSaved,
+    onSwitch: () => {
+      signedFor = null;
+      drawSide();
+    },
+  });
+  // The names of the paired phones, for a question; null if they aren't known.
+  const names = () => (devices && !listError.textContent ? devices.map((device) => device.name) : null);
+  const codes = codeCard({
+    api,
+    // It is chosen by itself. The focus stays where it is, so not while it is in
+    // the panel of another phone.
+    onPaired: (device) => {
+      if (sheet?.isOpen || side.contains(document.activeElement)) return;
+      chosen = device.id;
+      listTaken = listAsked; // an answer on its way may not have this phone
+    },
+    onEnded: loadDevices,
+  });
+  const cards = el('div', { class: 'ph-pair' });
+  const list = el('ul', { class: 'ph-rows' });
+  const none = empty('phones', 'No phone yet', NO_PHONE);
+  none.hidden = true;
+  const listError = el('p', { class: 'error', role: 'alert' });
+
+  const phones = card('Paired phones', { class: 'ph-list' }, none, list, listError);
+  const page = el('div', { class: 'page' },
+    el('div', { class: 'phones column' },
+      cards,
+      phones,
+      notify.node));
+  const side = el('aside', { class: 'panel p-over ph-side' });
+  const work = el('div', { class: 'work phones-view' }, page, side);
+  root.append(work);
+
+  // What the panel says while no phone is chosen.
+  const nobody = [
+    el('header', {}, el('h2', {}, 'What a phone can be allowed')),
+    el('div', { class: 'scroll' }, el('div', { class: 'sect' },
+      el('ul', { class: 'ph-rights' }, RIGHTS.map(([, name, , covers]) => el('li', {},
+        name, el('small', { class: 'dim' }, covers)))),
+      el('p', {}, 'Full control is the first four.'),
+      el('p', {}, 'The last two also need an encrypted connection.'))),
+    el('div', { class: 'foot' },
+      el('p', { class: 'hint' }, 'Each phone has its own rights. You can change them at any time.')),
+  ];
+
+  const find = (id) => devices?.find((device) => device.id === id);
+  const pathOf = (id) => `/admin/devices/${encodeURIComponent(id)}`;
+
+  // The state in the top line: [kind, words], or null while it isn't known.
+  function stateNow() {
+    const { kind, encrypted, broken, working } = link;
+    if (kind === 'own' && encrypted) return ['', 'Private on this network'];
+    if (broken) return ['warn', 'Phones can\'t connect'];
+    if (kind === null || working) return null;
+    if (kind === 'tailscale') return ['', 'Private anywhere'];
+    return ['warn', 'Wi-Fi, not encrypted'];
+  }
+
+  function drawState() {
+    const next = stateNow();
+    const words = next?.[1] ?? '';
+    if (words === shownState) return;
+    shownState = words;
+    clear(stateLine);
+    if (next) stateLine.append(pill(...next));
   }
 
   function newRow(id) {
@@ -874,8 +674,8 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
   }
 
   function notified(id) {
-    if (!known) return '';
-    if (!secured) return 'Need an encrypted connection';
+    if (link.kind === null) return '';
+    if (link.kind === 'wifi') return 'Need an encrypted connection';
     if (!config.settings.push.on) return 'Off';
     if (signedFor !== id) askSigned(id);
     if (signed === null) return '';
@@ -888,7 +688,7 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     const can = keys.filter((key) => {
       const right = rightOf(key.action);
       if (right === '') return true;
-      return may.includes(right) && (isEncrypted || (right !== 'read' && right !== 'type'));
+      return may.includes(right) && (link.encrypted || (right !== 'read' && right !== 'type'));
     });
     return `${can.length} of ${keys.length}`;
   }
@@ -991,7 +791,10 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
           notify.changed();
           listTaken = listAsked;
           await loadDevices();
-          if (alive && document.activeElement === document.body) (list.querySelector('button') ?? again).focus();
+          if (!alive || document.activeElement !== document.body) return;
+          const first = list.querySelector('button');
+          if (first) first.focus();
+          else codes.focus();
         },
       });
       foot.replaceWith(question);
@@ -1074,6 +877,8 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
       write(listError, why);
       if (next) {
         devices = next;
+        codes.devices(next);
+        connection.named();
         drawRows();
         if (chosen && !find(chosen)) unchoose();
         else drawSide();
@@ -1096,12 +901,61 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
   }
   document.addEventListener('visibilitychange', seen);
 
+  // The top line: the state, and behind it what a part has to say.
+  const stateLine = el('span', { class: 'ph-state-line' });
+  const connection = mountConnection(cards, {
+    api,
+    names,
+    reload: loadDevices,
+    describe,
+    onState,
+    onBusy: (on) => notify.switching(on),
+    onSwitching: () => codes.hold(true),
+    onSwitched: () => {
+      codes.hold(false);
+      notify.switched();
+    },
+    onCode: () => codes.show(),
+  });
+  cards.append(codes.node);
+  root.append(connection.page);
+  tools.append(stateLine, connection.tools);
+
+  // One card and one live code: it stands on the page, or in the part on screen
+  // where that has a place for it.
+  function placeCode() {
+    const place = connection.codePlace ?? cards;
+    if (codes.node.parentNode !== place) place.append(codes.node);
+  }
+
+  function onState(state) {
+    link = state;
+    codes.connection(state);
+    const { kind, working } = state;
+    notify.connection({ known: kind !== null, secured: kind === 'own' || kind === 'tailscale', working });
+    drawState();
+    drawSide();
+    placeCode();
+  }
+
+  // Shows the page ("") or one of its parts.
+  function go(next, quiet = false) {
+    if (next === shownPart) return;
+    shownPart = next;
+    sheet?.destroy(); // the choice stays
+    sheet = null;
+    work.hidden = next !== '';
+    connection.go(next, quiet);
+    placeCode();
+  }
+
   drawRows();
   drawSide();
-  open();
+  go(part, true);
   loadDevices();
 
   return {
+    go,
     update(next) {
       config = next;
       notify.update(next);
@@ -1109,12 +963,11 @@ export function mount(root, { api, config: first, save, whenSaved, tools }) {
     },
     destroy() {
       alive = false;
-      stop();
-      clearTimeout(askTimer);
+      codes.destroy();
       clearTimeout(listTimer);
       document.removeEventListener('visibilitychange', seen);
       sheet?.destroy();
-      own.destroy();
+      connection.destroy();
       notify.destroy();
       work.remove();
     },

@@ -1,0 +1,142 @@
+/* The connection of the Phones page: the card with its three kinds (cn-), and the
+   three columns of a setup (st-), with what the certificate's steps draw. */
+
+/* --- The card: three kinds side by side, below each other where there is no room --- */
+
+.cn-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s3); }
+.cn-kind { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; padding: var(--s4); border-radius: var(--e-r-l); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line); }
+.cn-kind > header { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.cn-kind h3 { font: var(--e-t-l); }
+.cn-what { text-wrap: balance; }
+.cn-facts { font: var(--e-t-s); }
+.cn-facts > div { display: flex; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--e-line); }
+.cn-facts dt { flex: none; width: 96px; color: var(--e-ink-3); }
+.cn-facts dd { flex: 1; min-width: 0; margin: 0; }
+.cn-facts dd.cn-open { color: var(--e-warn-ink); }
+.cn-more { font: var(--e-t-s); color: var(--e-ink-2); }
+.cn-more.cn-open { color: var(--e-warn-ink); }
+.cn-more:empty { display: none; }
+/* The buttons sit on the lower edge of the three. */
+.cn-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: auto; }
+.cn-actions > .btn { flex: 1; }
+.cn-kind .btn:not(:disabled) { background-color: var(--e-raise-2); }
+/* A place with nothing in it takes no room. */
+.cn-asked:not(:has(.e-ask)), .connection [role="status"]:empty, .st-reminder:not(:has(.st-warned > *, .e-failed, p:not(:empty))), .ts-notice:not(:has(p:not(:empty), button)) { display: none; }
+.cn-asked .e-ask { max-width: 72ch; }
+.st-reminder, .st-warned, .ts-notice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
+.st-reminder > div:empty, .st-reminder > div[hidden] { display: none; }
+
+/* --- A part in place of the page --- */
+
+.phones-view[hidden], .cn-parts[hidden], .cn-part[hidden] { display: none; }
+.cn-parts { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
+.cn-part { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.cn-part > .error { padding: var(--s2) var(--s4) 0; }
+
+/* What the top line has beside the state. */
+.ph-state-line, .st-tools { display: contents; }
+.st-mono { font-family: var(--mono); color: var(--e-ink); }
+
+/* --- The three columns --- */
+
+/* Narrow: the path is a bar above the middle, and the sides rise over the page. */
+.st { display: grid; flex: 1; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
+.st-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-height: 52px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--e-line); }
+.st-bar > .right { display: flex; gap: var(--s2); margin-left: auto; }
+.st-step { font-weight: 600; }
+.st-marks { display: flex; align-items: center; gap: var(--s1); }
+.st-marks li { display: grid; place-items: center; width: 14px; height: 14px; color: var(--e-ink-3); }
+.st-marks .ic { width: 12px; height: 12px; stroke-width: 2.25; }
+.st-marks i { width: 6px; height: 6px; border-radius: 50%; background: var(--e-ink-3); }
+.st-marks .st-done { color: var(--e-ok); }
+.st-marks .st-failed .ic { color: var(--e-bad); }
+.st-marks .st-now i { width: 10px; height: 10px; background: var(--e-lit-ink); }
+:is(.st-left, .st-right) > header > .right { align-items: center; }
+.st:has(.st-right > .scroll:empty) :is(.st-right, .st-phone-now) { display: none; }
+.st-main { min-width: 0; min-height: 0; overflow: hidden auto; padding: var(--s5); }
+
+@media (min-width: 1370px) {
+  .st { grid-template: minmax(0, 1fr) / 272px minmax(0, 1fr) 344px; }
+  .st:has(.st-right > .scroll:empty) { grid-template-columns: 272px minmax(0, 1fr); }
+  .st-bar { display: none; }
+  .st-left { border-right: 1px solid var(--e-line); }
+  .st-right { border-left: 1px solid var(--e-line); }
+}
+
+/* Where you are. Each step draws its own piece of the line that joins the marks. */
+.st-path { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s4); }
+.st-path:empty { display: none; }
+.st-path li { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: var(--s3); }
+.st-path li::before { content: ""; position: absolute; left: 9.5px; top: calc(var(--s4) * -1); bottom: 0; width: 1px; background: var(--e-line-2); }
+.st-path li:first-child::before { top: 10px; }
+.st-path li:last-child::before { bottom: auto; height: calc(var(--s4) + 10px); }
+.st-path b { display: block; font-weight: 500; }
+.st-path small { display: block; font: var(--e-t-s); color: var(--e-ink-3); }
+.st-path :is(.st-done, .st-next) b { color: var(--e-ink-2); }
+.st-path .st-now small { color: var(--e-ink-2); }
+.st-path .st-failed small { color: var(--e-ink); }
+/* The mark is positioned, so it lies over the line. */
+.st-at { position: relative; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font: var(--e-t-tag); color: var(--e-ink-3); background: var(--e-raise-2); }
+.st-at .ic { width: 12px; height: 12px; stroke-width: 2.25; }
+.st-done .st-at { color: var(--e-ok); }
+.st-failed .st-at .ic { color: var(--e-bad); }
+.st-now .st-at { color: var(--e-on-lit); background: var(--e-lit); }
+.st-under { display: flex; flex-direction: column; gap: var(--s3); padding: 0 var(--s4) var(--s4); }
+
+/* What to do now. */
+.st-column, .st-content { display: flex; flex-direction: column; gap: var(--s4); }
+.st-column { max-width: 640px; margin: 0 auto; }
+.st-column > div:empty { display: none; }
+.st-intro h2 { font: var(--e-t-xl); }
+:where(.st-intro) p { margin-top: var(--s2); color: var(--e-ink-2); }
+.st-column .note { overflow-wrap: anywhere; }
+.st-column code { font: var(--e-t-code); overflow-wrap: anywhere; }
+.st-numbered { display: flex; flex-direction: column; gap: var(--s3); }
+.st-numbered li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: var(--s3); color: var(--e-ink-2); }
+.st-numbered li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.st-numbered b { font-weight: 600; color: var(--e-ink); }
+.st-num { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font: var(--e-t-tag); background: var(--e-raise-2); }
+.st-actions .end { margin-left: auto; }
+.st-content .ask-place:not(:has(.e-ask)) { display: none; }
+
+/* The code of the setup page and its address. */
+.st-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s5); }
+.st-open img { flex: none; }
+.st-open > div { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--s2); min-width: 200px; }
+.st-url { font: 600 16px/24px var(--mono); }
+.st-wait { display: flex; align-items: center; gap: var(--s2); color: var(--e-ink-2); }
+.st-wait[hidden] { display: none; }
+.st-wait > .dot { --d: var(--e-busy); }
+
+/* The fingerprint, row by row. */
+.st-rows { display: flex; flex-direction: column; }
+.st-row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 44px; padding: var(--s1) var(--s3); border-radius: var(--e-r); text-align: left; }
+.st-row:nth-child(odd) { background: var(--e-raise); }
+.st-name { flex: none; width: 48px; font: var(--e-t-s); color: var(--e-ink-3); }
+.st-pairs { display: flex; flex-wrap: wrap; column-gap: var(--s5); min-width: 0; font: 600 18px/26px var(--mono); }
+.st-pairs > span { display: flex; gap: var(--s2); }
+.tick { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-left: auto; border-radius: 50%; color: transparent; box-shadow: inset 0 0 0 1.5px var(--e-ink-3); }
+.tick .ic { width: 14px; height: 14px; stroke-width: 2.5; }
+[aria-checked="true"] > .tick { color: var(--e-on-lit); background: var(--e-lit); box-shadow: inset 0 0 0 1px var(--e-lit-edge); }
+.st-why { margin-top: var(--s1); text-align: right; }
+.st-why:empty { display: none; }
+.card.st-alarm { box-shadow: inset 0 0 0 1px var(--e-bad-line); }
+
+/* "On the phone now": the phone's own pages, in greys. They are no screens of
+   this product. */
+.st-phone { display: flex; flex-direction: column; gap: var(--s3); width: 216px; min-height: 360px; margin: 0 auto var(--s3); padding: var(--s4); border-radius: 24px; background: var(--e-bg); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.st-phone .st-numbered { font: var(--e-t-s); }
+.st-phone .st-numbered li { grid-template-columns: 20px minmax(0, 1fr); }
+.st-where, .st-what { font: var(--e-t-s); color: var(--e-ink-3); }
+.st-title { font: var(--e-t-l); overflow-wrap: anywhere; }
+.st-nothing { margin: auto 0; text-align: center; font: var(--e-t-s); color: var(--e-ink-3); }
+.st-search { display: flex; align-items: center; height: var(--e-row); padding: 0 var(--s3); border-radius: var(--e-r); font: var(--e-t-s); color: var(--e-ink-2); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.st-result b { display: block; font-weight: 600; }
+.st-result small { display: block; font: var(--e-t-s); color: var(--e-ink-3); }
+.st-print { font: 500 11px/18px var(--mono); color: var(--e-ink-2); overflow-wrap: anywhere; }
+.st-press { display: grid; place-items: center; height: var(--e-row); margin-top: auto; border-radius: var(--e-r); font: var(--e-t-s); color: var(--e-ink-2); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.st-press.st-bad { color: var(--e-bad-ink); box-shadow: inset 0 0 0 1px var(--e-bad-line); }
+.st-need { display: flex; flex-direction: column; gap: var(--s2); }
+.st-need li { display: flex; align-items: center; gap: var(--s2); color: var(--e-ink-2); }
+.st-need .ic { color: var(--e-ink-3); }
+.sect > .btn { margin-top: var(--s3); }

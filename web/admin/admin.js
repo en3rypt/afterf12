@@ -370,24 +370,32 @@ function renamed(id) {
   return OLD[id];
 }
 
-// Shows the page named in location.hash.
+// Shows the page named in location.hash, and after a "/" one of its parts. A page
+// stays as it is between its parts.
 function show() {
-  let wanted = location.hash.slice(1);
-  if (Object.hasOwn(OLD, wanted)) {
-    wanted = renamed(wanted);
-    history.replaceState(null, '', '#' + wanted);
-  }
+  let [wanted, part = ''] = location.hash.slice(1).split('/');
+  if (Object.hasOwn(OLD, wanted)) wanted = renamed(wanted);
   const [id, name, , module, text = ''] = PAGES.find(([key]) => key === wanted) ?? PAGES[0];
-  if (wanted && wanted !== id) history.replaceState(null, '', '#' + id);
-  if (page?.id === id) return;
+  if (!module.PARTS?.includes(part)) part = '';
+  const right = part ? `${id}/${part}` : id;
+  if (location.hash.slice(1) && location.hash.slice(1) !== right) history.replaceState(null, '', '#' + right);
+  if (page?.id === id) {
+    page.handle.go?.(part);
+    return;
+  }
   unmount();
   for (const link of links) {
     if (link.dataset.page === id) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   title.textContent = name;
-  about.textContent = text;
-  about.hidden = !text || Boolean(blocked);
+  // What the top line says beside the title: a part of a page has its own words,
+  // and "" puts back those of the page.
+  const describe = (words) => {
+    about.textContent = words || text;
+    about.hidden = !about.textContent || Boolean(blocked);
+  };
+  describe('');
   if (blocked) {
     view.replaceChildren(notLoaded(blocked, retry, id === 'deck'));
     return;
@@ -396,7 +404,7 @@ function show() {
   view.append(screen);
   view.scrollTop = 0;
   const { config, save, whenSaved } = saver;
-  const handle = module.mount(screen, { api, config, save, whenSaved, tools, facts, reload });
+  const handle = module.mount(screen, { api, config, save, whenSaved, tools, facts, reload, part, describe });
   page = { id, handle, screen, whileAway: away !== null };
 }
 
