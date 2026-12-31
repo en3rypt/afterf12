@@ -45,6 +45,7 @@ svg { display: block; flex: none; }
 /* Pressed: the button whose menu, question or panel is open. */
 .btn.pressed, .btn[aria-expanded="true"] { background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line-2); }
 .tag { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font: var(--e-t-tag); white-space: nowrap; color: var(--e-ink-2); background: var(--e-raise-2); }
+.tag.full { color: var(--e-warn-ink); background: none; box-shadow: inset 0 0 0 1px var(--e-warn-line); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--d, var(--e-lit-ink)); flex: none; }
 
 /* One of several: a row of choices of which one is on */
@@ -133,17 +134,17 @@ button.item { width: 100%; text-align: left; }
 /* What the keyboard scrolls to keeps room for its line. It weighs nothing, so a view can say otherwise. */
 :where(button, a, input, select, textarea, summary, [tabindex]) { scroll-margin: var(--s2); }
 /* A pointer makes a control one step lighter. A control that can't be used does not answer. */
-.btn:not([data-main], .quiet, [disabled], [aria-disabled="true"]):hover, .item:hover, .tabs button:not([aria-current]):hover, .nav a:not([aria-current]):hover, .sizes button:hover { background: var(--e-raise-2); }
+.btn:not([data-main], .fill-bad, .quiet, [disabled], [aria-disabled="true"]):hover, .item:hover, .tabs button:not([aria-current]):hover, .nav a:not([aria-current]):hover, .sizes button:hover { background: var(--e-raise-2); }
 .btn.quiet:not([disabled], [aria-disabled="true"]):hover { background: var(--e-raise); }
 .btn.quiet:not([data-danger], [disabled], [aria-disabled="true"]):hover { color: var(--e-ink); }
-.btn[data-main]:not([disabled], [aria-disabled="true"]):hover { filter: brightness(1.06); }
+.btn:is([data-main], .fill-bad):not([disabled], [aria-disabled="true"]):hover { filter: brightness(1.06); }
 /* Held down: one step beyond the pointer. At once, not faded in. */
-.btn:not([data-main], [disabled], [aria-disabled="true"]):active,
+.btn:not([data-main], .fill-bad, [disabled], [aria-disabled="true"]):active,
 .btn.quiet:not([disabled], [aria-disabled="true"]):active { background: var(--e-tint); transition: none; }
-.btn[data-main]:not([disabled], [aria-disabled="true"]):active { filter: brightness(.92); }
+.btn:is([data-main], .fill-bad):not([disabled], [aria-disabled="true"]):active { filter: brightness(.92); }
 .link:hover { text-decoration-color: currentColor; }
 /* A name a person typed may be in a script that runs from right to left. Its own letters decide its direction. */
-.panel > header h2, :is(.stage, .m-editor) > .bar > h2, .item span, .tabs button, .card > header h2 { unicode-bidi: plaintext; }
+.panel > header h2, :is(.stage, .m-editor) > .bar > h2, .item span, .tabs button, .card > header h2, .e-said span, .e-menu b { unicode-bidi: plaintext; }
 
 /* Nothing here, or nothing found. One part for every list and every view: a mark, what is the case, what to do. */
 .e-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s1); padding: var(--s5); text-align: center; }
@@ -197,6 +198,7 @@ body {
 .btn { flex: none; }
 .btn[data-main] { color: var(--e-on-lit); background: var(--e-lit); box-shadow: inset 0 0 0 1px var(--e-lit-edge); font-weight: 600; }
 .btn[data-danger] { color: var(--e-bad-ink); }
+.btn.fill-bad { color: var(--e-on-bad); background: var(--e-bad); box-shadow: none; font-weight: 600; }
 .btn:is(:disabled, [aria-disabled="true"]) { color: var(--e-ink-3); background: none; box-shadow: inset 0 0 0 1px var(--e-line); font-weight: 500; cursor: default; }
 .btn.quiet:is(:disabled, [aria-disabled="true"]) { box-shadow: none; }
 .end { margin-left: auto; }
@@ -216,7 +218,9 @@ select {
 }
 .search { position: relative; }
 .search > .ic { position: absolute; top: 8px; left: 10px; color: var(--e-ink-3); pointer-events: none; }
-.search > input { padding-left: 34px; }
+.search > input { padding-inline: 34px var(--e-row); }
+.search > input::-webkit-search-cancel-button { display: none; } /* search() of parts.js has its own */
+.search > .btn { position: absolute; top: 0; right: 0; }
 
 /* A tick and a choice */
 input:where([type="checkbox"]:not(.sw), [type="radio"]) {
@@ -301,6 +305,66 @@ input:disabled { opacity: .45; cursor: default; }
 .rows > li { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 0; }
 .rows > li + li { border-top: 1px solid var(--e-line); }
 .rows .grow { flex: 1; min-width: 0; }
+/* What was just done, at the lower edge of the middle part, with the way back. Its place is always there
+   and empty, so that a screen reader hears what comes. */
+.stage, .m-editor { position: relative; }
+.e-said-place { position: absolute; z-index: 2; inset: auto 0 var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; pointer-events: none; }
+.e-said { display: flex; align-items: center; gap: var(--s3); max-width: calc(100% - 2 * var(--s4)); min-height: 40px; padding: var(--s1) var(--s2) var(--s1) var(--s4); border-radius: var(--e-r-l); pointer-events: auto; background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line-2), 0 12px 32px -12px var(--e-shade-2); }
+.e-said > .ic { color: var(--e-ok); }
+.e-said > span { min-width: 0; }
+
+/* A question before something is lost: what is lost, what stays, and the way out as the first button */
+.e-ask { padding: var(--s4); border-radius: var(--e-r-l); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-bad-line); }
+.e-ask > b { display: block; font: var(--e-t-l); }
+:where(.e-ask) p { margin: var(--s1) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.e-ask ul { display: flex; flex-direction: column; gap: var(--s2); margin: var(--s3) 0 0; padding: 0; list-style: none; }
+.e-ask li { display: flex; align-items: flex-start; gap: var(--s2); }
+.e-ask li > span { min-width: 0; }
+.e-ask li .ic { margin-top: 1px; }
+.e-ask .lost .ic { color: var(--e-bad); }
+.e-ask .kept .ic { color: var(--e-ok); }
+.e-ask .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: var(--s4); }
+
+/* What can't be done, with its cause and a way on. 'warn': not failed, but not as things are.
+   'stack', in a narrow place: the buttons stand under the text. */
+.e-failed { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--e-r-l); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-bad-line); }
+.e-failed > .ic { margin-top: 2px; color: var(--e-bad); }
+.e-failed > div:first-of-type { flex: 1; min-width: 0; }
+.e-failed b { display: block; font-weight: 600; }
+:where(.e-failed) p { margin: 2px 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.e-failed > .acts { display: flex; align-items: center; gap: var(--s2); }
+.e-failed.warn { box-shadow: inset 0 0 0 1px var(--e-warn-line); }
+.e-failed.warn > .ic { color: var(--e-warn-ink); }
+.e-failed.stack { flex-direction: row; flex-wrap: wrap; }
+.e-failed.stack > .acts { flex-basis: 100%; padding-left: calc(16px + var(--s3)); }
+
+/* A limit that is reached, beside the control that is switched off for it */
+.e-limit { display: flex; align-items: center; gap: var(--s2); font: var(--e-t-s); color: var(--e-warn-ink); }
+.e-limit .ic { width: 14px; height: 14px; }
+
+/* A list of acts under its button, over it at the foot of a panel */
+.e-menu-at { position: relative; display: inline-flex; min-width: 0; }
+.e-menu { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; width: 296px; max-height: min(420px, 60vh); overflow: auto; padding: 4px; border-radius: 10px; background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2), 0 16px 40px -16px var(--e-shade-2); }
+.foot .e-menu { top: auto; bottom: calc(100% + 4px); }
+.e-menu button { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 36px; padding: var(--s1) var(--s2); border-radius: var(--e-r-s); text-align: left; }
+.e-menu button:has(small) { min-height: 48px; }
+.e-menu button > span { flex: 1; min-width: 0; }
+.e-menu b { display: block; font-weight: 400; }
+.e-menu button:has(small) b { font-weight: 500; }
+.e-menu small { display: block; font: var(--e-t-s); color: var(--e-ink-3); text-wrap: balance; }
+.e-menu .ic { color: var(--e-ink-2); }
+.e-menu span + .ic { color: var(--e-lit-ink); } /* the tick of the chosen one */
+.e-menu hr { height: 1px; margin: var(--s1) 0; border: 0; background: var(--e-line); }
+:where(.e-menu) p { margin: 0; padding: var(--s1) var(--s2); font: var(--e-t-s); color: var(--e-ink-3); }
+.e-menu button:not([aria-disabled="true"]):hover { background: var(--e-raise-2); }
+.e-menu button:not([aria-disabled="true"]):active { background: var(--e-tint); }
+.e-menu button:focus-visible { outline-offset: -2px; }
+.e-menu [aria-disabled="true"] { cursor: default; }
+.e-menu [aria-disabled="true"] :is(b, .ic) { color: var(--e-ink-3); }
+
+/* What a search found */
+mark { background: none; color: var(--e-lit-ink); font-weight: 600; }
+
 /* Behind a drawer: the page, out of reach */
 .veil { position: fixed; z-index: 9; inset: 0; background: var(--e-veil); }
 .for-narrow { display: none; }

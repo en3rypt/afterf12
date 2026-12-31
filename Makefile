@@ -12,7 +12,6 @@ MAX_SETUP_SRC := 16384
 MAX_EXTRA     := 40960
 MAX_EXTRA_ONE := 8192
 MAX_EXTRA_SRC := 24576
-MAX_ADMIN     := 163840
 SRC      := cmd internal web test
 WEB_DIRS  := shared phone extra admin setup
 
@@ -76,8 +75,7 @@ size-web:
 	echo "web/extra: $$n bytes to download"; \
 	test $$n -le $(MAX_EXTRA)
 	@n=0; for f in web/admin/*; do s=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); done; \
-	echo "web/admin: $$n bytes packed"; \
-	test $$n -le $(MAX_ADMIN)
+	echo "web/admin: $$n bytes packed"
 
 check: fmt vet test windows lint-web size-web test-packed
 

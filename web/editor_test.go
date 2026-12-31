@@ -67,15 +67,16 @@ func shownIcons(t *testing.T) map[string]bool {
 	return shown
 }
 
-// inUse fails for a name that nothing uses, unless it is in comingUp, and for
-// one in comingUp that is used by now.
+// inUse fails for a name that nothing uses, unless it is in comingUp. One in
+// comingUp that is used by now is only logged while tasks run beside each other;
+// the last task of the phase empties the list and makes it fail again.
 func inUse(t *testing.T, what, name string, used bool) {
 	t.Helper()
 	switch _, coming := comingUp[name]; {
 	case !used && !coming:
 		t.Errorf("nothing uses the %s %s", what, name)
 	case used && coming:
-		t.Errorf("comingUp has the %s %s, which is used", what, name)
+		t.Logf("comingUp has the %s %s, which is used", what, name)
 	}
 }
 
@@ -269,6 +270,7 @@ func TestRule115(t *testing.T) {
 		{4.5, surfaces, text},
 		{4.5, []string{"press"}, []string{"ink", "ink-2"}},
 		{4.5, []string{"lit"}, []string{"on-lit"}},
+		{4.5, []string{"bad"}, []string{"on-bad"}},
 		{3, []string{"bg", "panel", "raise", "raise-2"}, []string{"bad"}},
 	}
 	for _, version := range []struct {
@@ -418,7 +420,7 @@ func TestRule116(t *testing.T) {
 			continue
 		}
 		if _, coming := comingUp[name]; coming && imported[name] {
-			t.Errorf("comingUp has the script %s, which is imported", name)
+			t.Logf("comingUp has the script %s, which is imported", name)
 		} else if !coming && !imported[name] {
 			t.Errorf("no script imports %s", name)
 		}
@@ -621,5 +623,49 @@ func TestRights(t *testing.T) {
 	}
 	if !strings.Contains(rights, "const FULL = RIGHTS.slice(0, -2).map(([id]) => id);") {
 		t.Error("FULL is not the first four of RIGHTS")
+	}
+}
+
+// functionBody is the text of the exported function of that name in parts.js.
+func functionBody(t *testing.T, name string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(readFile(t, "admin/parts.js"), "export function "+name+"(")
+	body, _, closed := strings.Cut(rest, "\n}")
+	if !found || !closed {
+		t.Fatalf("parts.js has no function %s", name)
+	}
+	return body
+}
+
+// A question has the way out first and puts the focus there, and only the
+// question has a button that is filled with red.
+func TestRule125(t *testing.T) {
+	body := functionBody(t, "ask")
+	stay, away := strings.Index(body, "const stayButton = el("), strings.Index(body, "const goButton = el(")
+	if stay < 0 || away < 0 || stay > away {
+		t.Errorf("ask does not make the button that stays before the one that goes")
+	}
+	if !strings.Contains(body, "el('div', { class: 'acts' }, stayButton, goButton)") {
+		t.Errorf("ask does not put the button that stays first")
+	}
+	if n := strings.Count(body, ".focus("); n != 1 || !strings.Contains(body, "stayButton.focus()") {
+		t.Errorf("ask focuses %d times, want only the button that stays", n)
+	}
+	for _, name := range files(t, "admin") {
+		if path.Ext(name) == ".js" && name != "admin/parts.js" && strings.Contains(readFile(t, name), "fill-bad") {
+			t.Errorf("%s has \"fill-bad\": use ask of parts.js", name)
+		}
+	}
+}
+
+// What was done is announced: the place that says it is there before anything is
+// said, and nothing takes a message away by the clock.
+func TestRule126(t *testing.T) {
+	before, after, found := strings.Cut(functionBody(t, "said"), "const say = ")
+	if !found || !strings.Contains(before, "role: 'status'") || strings.Contains(after, "status") {
+		t.Errorf("said does not make role=\"status\" when it is made, and only then")
+	}
+	if strings.Contains(readFile(t, "admin/parts.js"), "setTimeout") {
+		t.Errorf("parts.js has setTimeout")
 	}
 }
