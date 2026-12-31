@@ -44,8 +44,34 @@ export function paint(text) {
   gate.textContent = text;
 }
 
-export const unpaired = () => paint(
-  `Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
+export const unpaired = () => {
+  paint(`Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
+  offerCode();
+};
+
+// Offers to type the code, for a phone without a camera, once the page stays: one
+// that moved to the computer's name afterwards would lose what was typed.
+async function offerCode() {
+  try {
+    const first = await ping('', 3000);
+    if (await toName(first, '')) return;
+  } catch { /* no answer: the page stays */ }
+  import('/s/extra/code.js').then((m) => m.offer(document.querySelector('.gate'), typed)).catch(() => {});
+}
+
+// Takes up the device of a typed code where loadDevice waits for it. After
+// "Disconnect" nothing does, and the page starts again.
+let waiting;
+
+async function typed(id, secret) {
+  const made = await pair(id, secret);
+  if (made) {
+    if (waiting) waiting(made);
+    else history.go(0);
+    waiting = null;
+  }
+  return made;
+}
 
 const ping = async (origin, ms) => {
   const res = await fetch(`${origin}/ping`, { cache: 'no-store', signal: AbortSignal.timeout(ms) });
@@ -66,7 +92,23 @@ function deviceName() {
   return isIOS ? 'iPad' : 'Phone';
 }
 
-// Returns the paired device, {id, key, inst, name}, or null when a message stays up.
+// Goes to the computer's name, which outlives a change of its address, if the
+// page is not on it yet. true: the page is on its way.
+async function toName({ local, inst }, hash) {
+  if (!local || location.hostname.toLowerCase() === local.toLowerCase()) return false;
+  const origin = `${location.protocol}//${local}:${location.port}`;
+  try {
+    // The name must answer twice in a row, else stay on the IP.
+    if ((await ping(origin, 1500)).inst === inst && (await ping(origin, 1500)).inst === inst) {
+      location.replace(`${origin}/${hash}`);
+      return true;
+    }
+  } catch { /* no answer on the name */ }
+  return false;
+}
+
+// Returns the paired device, {id, key, inst, name}, or null when a message stays
+// up. On the unpaired page it waits for a code to be typed.
 export async function loadDevice() {
   const [, mode, id, secret] = /^#([dp])=([^.]+)\.(.+)$/.exec(location.hash) ?? [];
   if (mode === 'd') {
@@ -79,8 +121,10 @@ export async function loadDevice() {
   try {
     if (device) return { ...device, key: b64uDecode(device.key) };
   } catch { /* a damaged key counts as unpaired */ }
-  unpaired();
-  return null;
+  return new Promise((resolve) => {
+    waiting = resolve;
+    unpaired();
+  });
 }
 
 function read() {
@@ -97,19 +141,11 @@ async function pair(pairId, secret) {
   let failure = NETWORK;
   try {
     const first = await ping('', 10000);
-    const { local, inst } = first;
+    const { local } = first;
     const offset = first.now - Date.now();
     if (local) paint(`Connecting to ${local.replace(/\.local$/, '')}`);
-    if (local && location.hostname.toLowerCase() !== local.toLowerCase()) {
-      const origin = `${location.protocol}//${local}:${location.port}`;
-      try {
-        // The name must answer twice in a row, else stay on the IP.
-        if ((await ping(origin, 1500)).inst === inst && (await ping(origin, 1500)).inst === inst) {
-          location.replace(`${origin}/${location.hash}`);
-          return null;
-        }
-      } catch { /* no answer on the name */ }
-    }
+    // A typed code is in no hash and would be lost by a move; the name was asked before.
+    if (location.hash && await toName(first, location.hash)) return null;
     const S = b64uDecode(secret);
     const body = JSON.stringify({ pairId, name: deviceName() });
     const res = await fetch('/api/pair', {

@@ -1,0 +1,156 @@
+package web
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"deck/internal/auth"
+)
+
+// The phone reads a typed code as the program writes it, and names the offer as
+// the program does. The code stays in the field.
+func TestTypedCode(t *testing.T) {
+	src := readFile(t, "extra/code.js")
+	find := func(pattern string) string {
+		t.Helper()
+		m := regexp.MustCompile(pattern).FindStringSubmatch(src)
+		if m == nil {
+			t.Fatalf("code.js has nothing like %s", pattern)
+		}
+		return m[1]
+	}
+
+	// These 20 bytes are the 32 values of a letter, in their order.
+	every, err := hex.DecodeString("00443214c74254b635cf84653a56d7c675be77df")
+	if err != nil {
+		t.Fatal(err)
+	}
+	letters := find(`(?m)^const LETTERS = '([^']*)';$`)
+	if want := strings.ReplaceAll(auth.Spell(every), "-", ""); letters != want {
+		t.Errorf("code.js reads the letters %s, the program writes %s", letters, want)
+	}
+
+	id, secretB64, _ := auth.NewPairing(nil).New(nil, time.Minute)
+	secret, err := base64.RawURLEncoding.DecodeString(secretB64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := find(`(?m)^const LABEL = '([^'\\]*)\\n';$`) + "\n"
+	digits, err := strconv.Atoi(find(`hex\(sha256\(.*\)\)\.slice\(0, (\d+)\)`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(append([]byte(label), secret...))
+	if got := "p_" + hex.EncodeToString(sum[:])[:digits]; got != id {
+		t.Errorf("code.js names the offer %d characters long, unlike the program's %d", len(got), len(id))
+	}
+
+	kept := regexp.MustCompile(`\b(localStorage|sessionStorage|indexedDB|cookie|location|history|console)\b`)
+	for _, found := range kept.FindAllString(src, -1) {
+		t.Errorf("code.js has %q", found)
+	}
+}
+
+// The unpaired page offers to type the code, with the words and the field that
+// the design names, and tells the ways a pairing ends apart by what pair.js
+// paints.
+func TestTypedCodeOnThePhone(t *testing.T) {
+	page, form := readFile(t, "phone/pair.js"), readFile(t, "extra/code.js")
+	offered := jsBody(t, page, "async function offerCode() {")
+	if !strings.Contains(offered, "m.offer(document.querySelector('.gate'), typed)).catch(") {
+		t.Error("offerCode does not give the gate and typed to code.js, or keeps no page without it")
+	}
+	for _, want := range []string{
+		"'Type a code'", "'The code on the computer'", "'Connect'",
+		"autocapitalize: 'characters'", "autocomplete: 'off'", "autocorrect: 'off'", "spellcheck: 'false'",
+		"enterkeyhint: 'go'",
+		`"This code isn't complete. It has 26 letters and digits."`,
+		`"This code doesn't work. Compare it with the computer, or show a new one."`,
+	} {
+		if !strings.Contains(form, want) {
+			t.Errorf("code.js does not have %s", want)
+		}
+	}
+	for said, painted := range map[string]string{
+		"startsWith('Connecting')":  "paint('Connecting to your computer')",
+		`startsWith("Can't reach")`: "const NETWORK = `Can't reach ",
+	} {
+		if !strings.Contains(form, said) || !strings.Contains(page, painted) {
+			t.Errorf("code.js (%s) and pair.js (%s) do not fit", said, painted)
+		}
+	}
+}
+
+// jsBody is the body of the function of src whose first line is head.
+func jsBody(t *testing.T, src, head string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(src, "\n"+head+"\n")
+	body, _, closed := strings.Cut(rest, "\n}")
+	if !found || !closed {
+		t.Fatalf("%s not found", head)
+	}
+	return body
+}
+
+// inOrder checks that src has all of parts, each after the one before.
+func inOrder(t *testing.T, what, src string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		_, rest, found := strings.Cut(src, part)
+		if !found {
+			t.Errorf("%s does not have %s after what comes before it", what, part)
+			return
+		}
+		src = rest
+	}
+}
+
+// A code is typed once: a page that moves to the computer's name would lose it,
+// so the name is asked before the button is there.
+func TestTypedCodeOnce(t *testing.T) {
+	page := readFile(t, "phone/pair.js")
+	inOrder(t, "unpaired", jsBody(t, page, "export const unpaired = () => {"), "paint(", "offerCode();")
+	inOrder(t, "offerCode", jsBody(t, page, "async function offerCode() {"),
+		"await ping('', 3000)", "if (await toName(first, '')) return;", "catch", "import('/s/extra/code.js')")
+	// A typed code has no hash to take along, so pair() does not move with it.
+	if !strings.Contains(page, "if (location.hash && await toName(first, location.hash)) return null;") {
+		t.Error("pair does not stay where the code was typed")
+	}
+	if n := strings.Count(page, "extra/code.js"); n != 1 {
+		t.Errorf("pair.js loads code.js %d times, want once", n)
+	}
+}
+
+// The deck of a typed code starts as that of a picture: loadDevice has waited for
+// it. Only where nobody waits does the page start again.
+func TestTypedCodeStartsWithoutLoad(t *testing.T) {
+	page := readFile(t, "phone/pair.js")
+	load := jsBody(t, page, "export async function loadDevice() {")
+	inOrder(t, "loadDevice", load, "new Promise(", "waiting = resolve;", "unpaired();")
+	if strings.Contains(load, "history.go") {
+		t.Error("loadDevice loads the page again")
+	}
+	inOrder(t, "typed", jsBody(t, page, "async function typed(id, secret) {"),
+		"await pair(id, secret)", "if (waiting) waiting(made);", "else history.go(0);")
+	if n := strings.Count(page, "history.go("); n != 1 {
+		t.Errorf("pair.js loads the page again in %d places, want one", n)
+	}
+}
+
+// For the picture's way the page asks as before, and takes the secret along when
+// it moves to the computer's name.
+func TestPictureAsBefore(t *testing.T) {
+	page := readFile(t, "phone/pair.js")
+	inOrder(t, "pair", jsBody(t, page, "async function pair(pairId, secret) {"),
+		"ping('', 10000)", "paint(`Connecting to ", "await toName(first, location.hash)) return null;",
+		"fetch('/api/pair'")
+	inOrder(t, "toName", jsBody(t, page, "async function toName({ local, inst }, hash) {"),
+		"location.hostname.toLowerCase()", "ping(origin, 1500)", "ping(origin, 1500)",
+		"location.replace(`${origin}/${hash}`)", "return true;", "return false;")
+}
