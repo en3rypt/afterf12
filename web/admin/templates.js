@@ -1,18 +1,19 @@
-// Templates (spec 72.5 and 82.6): the panel that makes one from pages of a
-// profile and adds one, what is switched off, and the list of it. What a
-// template holds is only ever shown, as text.
+// Templates (spec 72.5, 82.6 and 100): the two views that make one from pages of
+// a profile and add one, and what is switched off with the one way to turn it
+// on. What a template holds is only ever shown, as text.
 
 import { el, clear, newId } from '/s/shared/dom.js';
-import { note, sect } from './parts.js';
+import { icon } from './icons.js';
+import { cannot, drawer, empty, iconButton, note, pill, sect, toggle } from './parts.js';
 import { shortcutText } from './typing.js';
+import { RUNS, TYPES } from './kinds.js';
 
 const MAX_BYTES = 256 * 1024; // of a template file
 const TOO_LARGE = 'This file is too large for a template.';
 const NOT_ONE = "This isn't a template.";
 const NEW = '+'; // the choice "New project"; no ID has this sign
 const PAUSE = 300; // ms after the last letter before the pasted text is read
-const DIM = 'Projects are exported without name and folder. '
-  + 'Read the file before you pass it on, above all commands and labels.';
+const SHOWN = 8; // keys of a page of a file, until all are asked for
 const RIGHTS = 'These run with all your rights on this Mac. Turn on only what you understand.';
 
 // --- What is switched off ---
@@ -61,10 +62,16 @@ function scrollerOf(box) {
   return getComputedStyle(panel).overflowY === 'visible' ? panel.closest('.work') : panel;
 }
 
-// A button below the content of box, for items. It acts only once all that is
-// above it has been in view without a gap; before, it leads to what has not.
-// gates gets the function that looks at this.
-function gate(box, focus, label, items, act, gates) {
+// The one place that takes "off" away (rule 129). Only a gate calls it.
+function unswitch(items) {
+  for (const item of items) delete item.off;
+}
+
+// A button below the content of box, for items. It turns them on only once all
+// that is above it has been in view without a gap; before, it leads to what has
+// not. write takes the change and makes it: as a step of the editor, or to a
+// file that is not added yet. gates gets the function that looks at this.
+function gate(box, focus, label, items, write, gates) {
   const mark = JSON.stringify(items);
   let state = seen.get(focus);
   if (state?.mark !== mark) {
@@ -74,7 +81,7 @@ function gate(box, focus, label, items, act, gates) {
   const word = () => (state.done ? label : 'Show the rest');
   const node = button(focus, word(), once(() => {
     if (state.done) {
-      act();
+      write(() => unswitch(items));
       return;
     }
     const panel = scrollerOf(box);
@@ -151,10 +158,12 @@ const part = (label, ...kids) => el('div', { class: 'off-field' }, el('span', { 
 const wholeText = (value) => el('div', { class: 'off-text' }, String(value));
 const command = (value) => el('pre', { class: 'code wrap off-text' }, value);
 
-// apps is null until it is known which there are. keyName, stepTypes, controls
-// and runs are the editor's own names. turnOn takes what is to be turned on and
-// the row where it was asked for. gates gets the looks of the buttons.
-export function offList({ config, apps, keyName, stepTypes, controls, runs, turnOn, gates }) {
+// What the rows of the list are made of. apps is null until it is known which
+// there are. keyName, stepTypes, controls and runs are the editor's own names.
+// turnOn takes the change and the row where it was asked for. gates gets the
+// looks of the buttons. prefix keeps what was seen of a file that is not added
+// yet apart from what was seen of the deck.
+function offRows({ config, apps, keyName, stepTypes, controls, runs, turnOn, gates, prefix = '' }) {
   const projectName = (id) => config.projects.find((p) => p.id === id)?.name ?? id;
   // Name and ID, and whether this Mac has the app.
   const appLines = (id) => {
@@ -243,149 +252,266 @@ export function offList({ config, apps, keyName, stepTypes, controls, runs, turn
         && part('Mic', wholeText('Toggle')));
   }
 
-  const entries = new Map(HEADINGS.map((heading) => [heading, []]));
-  const add = (heading, item, name, where, details) => entries.get(heading).push({ item, name, where, details });
-  for (const { key, where } of places) {
-    if (!key.off) continue;
-    add(HEADING_OF[key.action.type] ?? 'Other keys', key, keyName(key), [where], keyDetails(key));
-  }
-  for (const macro of config.macros.filter((m) => m.off)) {
-    add('Macros', macro, macro.name, whereUsed((a) => a.type === 'macro' && a.macro === macro.id), [
-      macro.project && part('Project', wholeText(projectName(macro.project))),
-      el('ol', { class: 'off-steps' }, macro.steps.map(stepRow)),
-    ]);
-  }
-  for (const prompt of config.prompts.filter((p) => p.off)) {
-    add('Prompts', prompt, prompt.name, whereUsed((a) => a.type === 'claude.prompt' && a.prompt === prompt.id),
-      [part('Text', wholeText(prompt.text))]);
-  }
+  const entry = (heading, item, name, where, details) => ({ heading, item, name, where, details });
 
   // "Turn on" stands below the whole of what it turns on.
   function row({ item, name, where, details }) {
-    const node = el('li', { class: 'off-item', tabindex: '-1', 'data-focus': `off:${item.id}` },
+    const node = el('li', { class: 'off-item', tabindex: '-1', 'data-focus': `${prefix}off:${item.id}` },
       el('strong', {}, name),
       where.map((text) => el('div', { class: 'dim' }, text)),
       details.filter(Boolean));
-    node.append(gate(node, `on:${item.id}`, 'Turn on', [item], () => turnOn([item], node), gates));
+    node.append(gate(node, `${prefix}on:${item.id}`, 'Turn on', [item], (change) => turnOn(change, node), gates));
     return node;
   }
 
+  return {
+    row,
+    // where is the profile and page, in words.
+    key: (key, where) => entry(HEADING_OF[key.action.type] ?? 'Other keys', key, keyName(key), [where], keyDetails(key)),
+    macro: (macro) => entry('Macros', macro, macro.name, whereUsed((a) => a.type === 'macro' && a.macro === macro.id), [
+      macro.project && part('Project', wholeText(projectName(macro.project))),
+      el('ol', { class: 'off-steps' }, macro.steps.map(stepRow)),
+    ]),
+    prompt: (prompt) => entry('Prompts', prompt, prompt.name,
+      whereUsed((a) => a.type === 'claude.prompt' && a.prompt === prompt.id), [part('Text', wholeText(prompt.text))]),
+    places,
+  };
+}
+
+// What needs a word on the rights before it is turned on.
+const RUNS_WITH_RIGHTS = ['Commands', 'Macros', 'Keyboard shortcuts', 'Typed texts'];
+
+// The list "Switched off". With warns false the caller says the word on the
+// rights itself.
+export function offList({ warns = true, ...options }) {
+  const { config, turnOn, gates, prefix = '' } = options;
+  const make = offRows(options);
+  const entries = new Map(HEADINGS.map((heading) => [heading, []]));
+  const all = [
+    ...make.places.filter(({ key }) => key.off).map(({ key, where }) => make.key(key, where)),
+    ...config.macros.filter((m) => m.off).map(make.macro),
+    ...config.prompts.filter((p) => p.off).map(make.prompt),
+  ];
+  for (const one of all) entries.get(one.heading).push(one);
+
   function section(heading) {
     const listed = entries.get(heading);
-    const rows = listed.map(row);
+    const rows = listed.map(make.row);
     const node = sect(heading, el('ul', { class: 'list' }, rows));
     if (ALL_AT_ONCE.includes(heading) && listed.length > 1) {
-      node.append(gate(node, `all:${heading}`, `Turn on all ${listed.length}`, listed.map((e) => e.item),
-        () => turnOn(listed.map((e) => e.item), rows[0]), gates));
+      node.append(gate(node, `${prefix}all:${heading}`, `Turn on all ${listed.length}`, listed.map((e) => e.item),
+        (change) => turnOn(change, rows[0]), gates));
     }
     return node;
   }
 
   return [
-    ['Commands', 'Macros', 'Keyboard shortcuts', 'Typed texts'].some((heading) => entries.get(heading).length > 0)
-      && sect(null, note('warn', RIGHTS)),
+    warns && RUNS_WITH_RIGHTS.some((heading) => entries.get(heading).length > 0) && sect(null, note('warn', RIGHTS)),
     ...HEADINGS.filter((heading) => entries.get(heading).length).map(section),
   ].filter(Boolean);
 }
 
-// --- The panel "Templates" ---
+// The row of the list for one thing alone, as the panel of a key shows it: a key
+// that is off by its own switch, with where it is in words, or its macro or
+// prompt. warning is the word on the rights, where it needs one.
+export function offOne({ kind, item, where, ...options }) {
+  const make = offRows(options);
+  const made = make[kind](item, where);
+  return { row: make.row(made), warning: RUNS_WITH_RIGHTS.includes(made.heading) ? note('warn', RIGHTS) : null };
+}
 
-// config, profile and apps give what the editor has now; apps is null until it
-// is known which there are. current is false once the panel is left. add runs
-// what adds a template as one step of undo.
-export function templatesView({
-  api, config, profile, apps, whenSaved, limits, current, add, showOff,
-}) {
-  // Making one
+// --- What a key of a file does, in one line ---
+
+const SYSTEM_DOES = {
+  'mic.mute': 'Mutes and unmutes the microphone',
+  'volume.down': 'Turns the sound down',
+  'volume.up': 'Turns the sound up',
+  'volume.mute': 'Mutes and unmutes the sound',
+  lock: 'Locks this computer',
+  'media.play': 'Plays or pauses',
+  'media.next': 'Skips to the next track',
+  'media.back': 'Goes back a track',
+};
+
+const plural = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+function stepsText(steps) {
+  const commands = steps.filter((s) => s.type === 'shell').length;
+  const all = plural(steps.length, 'step');
+  if (!commands) return all;
+  if (steps.length === 1) return `${all}, a command`;
+  return `${all}, ${commands} of them ${commands === 1 ? 'a command' : 'commands'}`;
+}
+
+// The sentences of a key's panel (keypanel.js), cut short and filled with what
+// the file holds. parts is what was read; appName names an app of it.
+function whatItDoes({ action }, parts, appName) {
+  const { type, app, mode, agent, every } = action;
+  const into = app && app !== '*' ? ` in ${appName(app)}` : '';
+  switch (type) {
+    case 'app': return `Opens the app ${appName(app)}`;
+    case 'url': return `Opens ${action.url}`;
+    case 'macro': {
+      const macro = parts.macros.find((m) => m.id === action.macro);
+      return `Runs the macro ${macro.name}: ${stepsText(macro.steps)}`;
+    }
+    case 'system': return SYSTEM_DOES[action.op] ?? TYPES[type][0];
+    case 'input.keys': return `Presses ${shortcutText(action.keys)}${into}`;
+    case 'input.text': return `Types a text${action.enter ? ' and presses Return' : ''}${into}`;
+    case 'clipboard': return 'Copies a text to the clipboard';
+    case 'shortcut': return `Runs the shortcut ${action.name}`;
+    case 'page': return `Turns to the page ${parts.pages.find((p) => p.id === action.page)?.name ?? ''}`;
+    case 'claude.approvals': return 'Shows the requests that wait for you';
+    case 'claude.new': return `Starts Claude Code${mode === 'background' ? ' in the background' : ''}${
+      action.prompt ? ' with a prompt from the file' : ''}`;
+    case 'claude.prompt':
+      return `Offers the prompt ${parts.prompts.find((p) => p.id === action.prompt).name} to a session`;
+    case 'slider.volume': return 'Sets the volume';
+    case 'widget.sessions': return "Shows your agents' sessions";
+    case 'widget.git': return 'Shows the Git status of a project';
+    case 'widget.clock': return 'Shows the time and the date';
+    case 'widget.usage': return `Shows the usage limits of ${agent === 'codex' ? 'Codex' : 'Claude Code'}`;
+    case 'widget.script': {
+      if (!every) return 'Runs a command when tapped';
+      const often = new Map(RUNS).get(String(every))?.toLowerCase() ?? `every ${every} seconds`;
+      return `Runs a command ${often}`;
+    }
+    default: return TYPES[type]?.[0] ?? type;
+  }
+}
+
+// --- The two views ---
+
+const input = (id, attrs, tag = 'input') => el(tag, {
+  id, 'data-focus': id, 'data-local': true, autocomplete: 'off', ...attrs,
+});
+const field = (label, control, ...rest) => el('div', { class: 'field' },
+  el('label', { for: control.id }, label), control, ...rest);
+const usable = (node) => node.getClientRects().length > 0;
+
+// Puts the focus back on a control of root that was built anew, and keeps a
+// scrolled box where it was.
+function keeping(root, box, build) {
+  const focused = root.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+  const top = box.scrollTop;
+  build();
+  box.scrollTop = top;
+  if (focused && document.activeElement?.dataset.focus !== focused) {
+    root.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+// What both views stand in: a panel at the left, which in a narrow window is a
+// drawer, the middle with its bar, and a panel at the right. top is for the top
+// line: what is being done, and the way out.
+function frame({ about, listName, sideName, close }) {
+  const opener = el('button', { type: 'button', class: 'btn for-narrow', 'data-focus': 'tpl-shelf' }, listName);
+  const title = el('h2');
+  const tag = el('span', { class: 'tag' });
+  const end = el('div', { class: 'end' });
+  const col = el('div', { class: 'tp-col' });
+  const list = el('div', { class: 'scroll' });
+  const listEnd = el('div');
+  // Only the drawer of a narrow window can be closed.
+  const shut = el('span', { class: 'for-narrow' }, iconButton('close', 'Close', () => shelf.close()));
+  const left = el('aside', { class: 'panel tp-list', 'aria-label': listName },
+    el('header', {}, el('h2', {}, listName), el('div', { class: 'right' }, shut)), list, listEnd);
+  const count = el('span', { class: 'tag' });
+  const side = el('div', { class: 'scroll', 'data-scroll': true, 'data-long': true });
+  const sideEnd = el('div');
+  const right = el('aside', { class: 'panel p-side tp-side', 'aria-label': sideName },
+    el('header', {}, el('h2', {}, sideName), count), side, sideEnd);
+  const node = el('div', { class: 'work tp-work tpl' },
+    left,
+    el('section', { class: 'tp-mid', 'aria-label': 'Template' },
+      el('div', { class: 'bar' }, opener, title, tag, end),
+      el('div', { class: 'tp-body' }, col)),
+    right);
+  const shelf = drawer(left, { name: listName, opener, kind: 'list' });
+  opener.addEventListener('click', () => shelf.open());
+  const top = [
+    el('span', { class: 'about faint' }, about),
+    button('tpl-cancel', 'Cancel', close, { class: 'btn quiet' }),
+  ];
+  return { node, top, shelf, opener, title, tag, end, col, left, list, listEnd, right, count, side, sideEnd };
+}
+
+// --- Making one ---
+
+// What comes into the file with the pages, as the program takes it: the macros
+// and prompts that their keys use, and the projects of those.
+function comesWith(config, pages) {
+  const chosen = new Set(pages.map((p) => p.id));
+  const keys = keysOf(pages)
+    .filter(({ action }) => action.type !== 'profile' && (action.type !== 'page' || chosen.has(action.page)));
+  const used = (type, name, list) => {
+    const ids = new Set(keys.filter((k) => k.action.type === type).map((k) => k.action[name]));
+    return list.filter((item) => ids.has(item.id));
+  };
+  const macros = used('macro', 'macro', config.macros);
+  const prompts = used('claude.prompt', 'prompt', config.prompts);
+  const projects = new Set([
+    ...keys.map((k) => k.action.project),
+    ...macros.flatMap((m) => [m.project, ...m.steps.map((s) => s.project)]),
+  ].filter(Boolean));
+  return { macros, prompts, projects: projects.size };
+}
+
+// Why the file cannot be saved or copied yet. left of total marked lines are
+// not decided.
+function decideFirst(left, total) {
+  if (!left) return '';
+  if (left < total) return `Decide about ${plural(left, 'more line')} first.`;
+  if (total === 1) return 'Decide about the marked line first.';
+  return total === 2 ? 'Decide about both lines first.' : `Decide about all ${total} lines first.`;
+}
+
+function makeView({ api, config, profile, whenSaved, current, close }) {
+  const ui = frame({ about: 'make a template', listName: 'What goes in', sideName: 'Marked lines', close });
   const unticked = new Set(); // pages that are left out
-  let file = null; // {text, notes, leftOut, name, mark} as it is shown
+  // {text, notes, leftOut, name, mark, lines, decided} as it is shown. lines is a
+  // marked line's number to what is said of it; decided holds those left in.
+  let file = null;
   let asked = 0; // counts the requests for the file
-  let drawnFile = null;
+  let drawn; // the file that is on screen
   let drawnPages = '';
-  // Using one
-  let parts = null; // what was read
-  let reads = 0;
-  let waiting = 0; // the pause after typing
-  const places = new Map(); // hole ID to '', a project's ID or NEW
-  const projects = new Map(); // hole ID to the new project as typed
-  let way = 'profile';
-  let checking = false; // the folders of new projects are being looked at
-  let added = null; // {count, page} after "Add"
+  let spans = []; // the lines of the file on screen
 
-  const input = (id, attrs, tag = 'input') => el(tag, {
-    id, 'data-focus': id, 'data-local': true, autocomplete: 'off', ...attrs,
-  });
-  const field = (label, control, ...rest) => el('div', { class: 'field' },
-    el('label', { for: control.id }, label), control, ...rest);
-
-  const pages = el('ul', { class: 'list' });
   const name = input('tpl-name', { type: 'text', maxlength: 40 });
   const about = input('tpl-note', { rows: 3, maxlength: 300 }, 'textarea');
-  const makeError = el('p', { class: 'error', role: 'alert' });
-  const shown = el('div', { class: 'tpl-part' });
-  const chooser = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
-  const paste = input('tpl-paste', { rows: 3, spellcheck: 'false' }, 'textarea');
-  const readError = el('p', { class: 'error', role: 'alert' });
-  const found = el('div', { class: 'tpl-part', 'aria-live': 'polite' });
+  const picks = el('div', { class: 'group' });
+  const comes = el('div', { class: 'group tp-gap' });
+  ui.list.append(el('div', { class: 'sect' }, field('Name', name), field('What it is for', about)), picks, comes);
+  ui.listEnd.append(el('p', { class: 'tp-end' },
+    'Your phones, the connection and the look are never part of a template.'));
 
-  const node = el('div', { class: 'tpl' },
-    el('section', { class: 'sect tpl-part' },
-      el('h3', {}, 'Make a template'),
-      el('div', { class: 'field' }, el('label', {}, 'Pages'), pages),
-      field('Name', name),
-      field('What it is for', about),
-      button('tpl-show', 'Show the file', showFile),
-      makeError,
-      shown),
-    el('section', { class: 'sect tpl-part' },
-      el('h3', {}, 'Use a template'),
-      button('tpl-choose', 'Choose a file', () => {
-        chooser.value = '';
-        chooser.click();
-      }),
-      chooser,
-      field('or paste it here', paste),
-      readError,
-      found));
+  const error = el('p', { class: 'error', role: 'alert' });
+  const show = button('tpl-show', 'Show the file', showFile, { 'data-main': true });
+  const unshown = empty('file', 'Read it before you share it',
+    'The file is made from what is saved. Show it to save or copy it.', show);
+  const shown = el('div', { class: 'tp-shown' });
+  ui.col.append(error, unshown, shown);
+  ui.tag.textContent = 'template';
 
-  // Puts the focus back on a control that was built anew.
-  function keep(build) {
-    const focused = node.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
-    build();
-    if (focused && document.activeElement?.dataset.focus !== focused) {
-      node.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-    }
-  }
-
-  // --- Making one ---
+  const why = el('p', { id: 'tpl-why', role: 'status' });
+  const save = button('tpl-save', 'Save the file', saveFile, { 'data-main': true });
+  const clip = button('tpl-copy', 'Copy', copy);
+  const clipError = el('p', { class: 'error', role: 'alert' });
+  ui.sideEnd.append(el('div', { class: 'foot tp-foot' }, save, clip, why, clipError));
 
   const stored = () => JSON.stringify([config().profiles, config().macros, config().prompts]);
+  const chosen = () => profile().pages.filter((p) => !unticked.has(p.id));
+  const undecided = () => (file ? [...file.lines.keys()].filter((line) => !file.decided.has(line)).length : 0);
 
   // What is shown is of other choices, so it goes.
   function unshow() {
     asked++;
     file = null;
-    makeError.textContent = '';
+    error.textContent = '';
     drawFile();
   }
   name.addEventListener('input', unshow);
   about.addEventListener('input', unshow);
-
-  function drawPages() {
-    const { id, pages: list } = profile();
-    const mark = JSON.stringify([id, list.map((p) => [p.id, p.name])]);
-    if (mark === drawnPages) return;
-    drawnPages = mark;
-    clear(pages).append(...list.map((p) => {
-      const tick = el('input', { type: 'checkbox', checked: !unticked.has(p.id), 'data-focus': `tpl-page:${p.id}` });
-      tick.addEventListener('change', () => {
-        if (tick.checked) unticked.delete(p.id);
-        else unticked.add(p.id);
-        unshow();
-      });
-      return el('li', {}, el('label', { class: 'row' }, tick, el('span', {}, p.name)));
-    }));
-  }
 
   async function showFile() {
     unshow();
@@ -394,67 +520,240 @@ export function templatesView({
       await whenSaved(); // the Mac makes the file from what is saved
       const mark = stored();
       const request = {
-        profile: profile().id,
-        pages: profile().pages.filter((p) => !unticked.has(p.id)).map((p) => p.id),
-        name: name.value,
-        note: about.value,
+        profile: profile().id, pages: chosen().map((p) => p.id), name: name.value, note: about.value,
       };
       const answer = await api.post('/admin/template/export', request);
       // A file of what was changed meanwhile is not shown.
       if (mine !== asked || !current() || mark !== stored()) return;
-      file = { ...answer, name: request.name.trim(), mark };
+      const lines = new Map();
+      for (const { line, what } of answer.notes) lines.set(line, [...lines.get(line) ?? [], what]);
+      // A new file forgets what was decided.
+      file = { ...answer, name: request.name.trim(), mark, lines, decided: new Set() };
     } catch (err) {
-      if (mine !== asked || !current()) return;
-      makeError.textContent = err.message;
+      if (mine === asked && current()) error.textContent = err.message;
+      return;
     }
+    // The button goes, so the focus goes to what came in its place.
+    const had = [show, document.body].includes(document.activeElement);
     drawFile();
+    if (had) shown.querySelector('.tpl-file').focus({ preventScroll: true });
   }
 
   function saveFile() {
+    if (!file || undecided()) return;
     const url = URL.createObjectURL(new Blob([file.text], { type: 'application/json' }));
     el('a', { href: url, download: `${file.name}.deck.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   async function copy() {
-    makeError.textContent = '';
+    if (!file || undecided()) return;
+    clipError.textContent = '';
     try {
       await navigator.clipboard.writeText(file.text);
     } catch (err) {
-      makeError.textContent = err.message;
+      clipError.textContent = err.message;
     }
   }
 
-  function drawFile() {
-    if (drawnFile === file) return;
-    drawnFile = file;
-    clear(shown);
-    if (!file) return;
-    const noted = new Set(file.notes.map((n) => n.line));
-    const lines = file.text.replace(/\n$/, '').split('\n')
-      .map((line, i) => el('span', { 'data-note': noted.has(i + 1) }, `${line}\n`));
-    shown.append(...[
-      ...file.leftOut.map((sentence) => el('p', {}, sentence)),
-      file.notes.length > 0 && el('ul', {}, file.notes.map((n) => el('li', {}, `Line ${n.line}: ${n.what}`))),
-      el('pre', { class: 'code wrap tpl-file', tabindex: '0', 'data-focus': 'tpl-file' }, lines),
-      el('p', { class: 'dim' }, DIM),
-      el('div', { class: 'row' }, button('tpl-save', 'Save file', saveFile), button('tpl-copy', 'Copy', copy)),
-    ].filter(Boolean));
+  function reveal(line) {
+    for (const span of spans) span.removeAttribute('data-shown');
+    const span = spans[line - 1];
+    span.setAttribute('data-shown', '');
+    span.scrollIntoView({ block: 'center' });
+    span.focus({ preventScroll: true });
   }
 
-  // --- Using one ---
+  function decide(line) {
+    if (!file.decided.delete(line)) file.decided.add(line);
+    keeping(ui.node, ui.side, drawMarked);
+    drawState();
+  }
+
+  function drawMarked() {
+    ui.count.hidden = !file;
+    ui.count.textContent = file ? file.lines.size : '';
+    const hint = (text) => el('p', { class: 'hint tp-nothing' }, text);
+    if (!file) {
+      ui.side.replaceChildren(hint('Show the file first. Lines to look at are then listed here.'));
+      return;
+    }
+    if (!file.lines.size) {
+      ui.side.replaceChildren(hint('No line is marked. Read the whole file all the same: the marks can miss something.'));
+      return;
+    }
+    ui.side.replaceChildren(
+      el('div', { class: 'tp-found' }, el('b', {}, 'To take something out'),
+        el('p', {}, 'Change the key or the macro, then show the file again.')),
+      ...[...file.lines].map(([line, words]) => {
+        const head = el('h3', { id: `tpl-line-${line}` }, `Line ${line}: ${words.join(', ')}`);
+        const left = file.decided.has(line);
+        return el('div', { class: 'tp-found' }, head, el('div', { class: 'tp-acts' },
+          button(`tpl-at:${line}`, 'Show', () => reveal(line), { 'aria-describedby': head.id }),
+          button(`tpl-leave:${line}`, [left && icon('check'), 'Leave it in'].filter(Boolean), () => decide(line), {
+            class: 'btn quiet', 'aria-pressed': String(left), 'aria-describedby': head.id,
+          })));
+      }));
+  }
+
+  // What follows the file and what was decided: the bar, and the foot.
+  function drawState() {
+    const left = undecided();
+    ui.title.textContent = name.value.trim() || 'Template';
+    ui.title.title = ui.title.textContent;
+    ui.end.replaceChildren(...(left ? [pill('warn', `${plural(left, 'line')} to look at`)] : []));
+    why.textContent = file ? decideFirst(left, file.lines.size) : 'Show the file first.';
+    for (const node of [save, clip]) {
+      if (!file || left) {
+        node.setAttribute('aria-disabled', 'true');
+        node.setAttribute('aria-describedby', why.id);
+      } else {
+        node.removeAttribute('aria-disabled');
+        node.removeAttribute('aria-describedby');
+      }
+    }
+  }
+
+  function drawPages() {
+    const { id, pages } = profile();
+    const mark = JSON.stringify([id, pages.map((p) => [p.id, p.name, p.kind, p.keys.length])]);
+    if (mark === drawnPages) return;
+    drawnPages = mark;
+    keeping(ui.node, ui.list, () => picks.replaceChildren(el('h3', {}, 'Pages'), ...pages.map((p) => {
+      const control = toggle({ id: `tpl-page:${p.id}`, 'data-focus': `tpl-page:${p.id}`, 'data-local': true });
+      control.checked = !unticked.has(p.id);
+      const row = el('div', { class: control.checked ? 'tp-pick' : 'tp-pick tp-out' }, control,
+        el('label', { for: control.id, title: p.name }, p.name),
+        el('small', {}, p.kind === 'keys' ? plural(p.keys.length, 'key') : 'sessions'));
+      control.addEventListener('change', () => {
+        if (control.checked) unticked.delete(p.id);
+        else unticked.add(p.id);
+        row.classList.toggle('tp-out', !control.checked);
+        unshow();
+      });
+      return row;
+    })));
+  }
+
+  function drawComes() {
+    const { macros, prompts, projects } = comesWith(config(), chosen());
+    const lines = [
+      macros.length > 0 && [`${plural(macros.length, 'macro')}: `, ...macros.flatMap((m, i) => [
+        i > 0 && ', ', el('span', { class: 'tp-name', title: m.name }, m.name),
+      ])],
+      projects === 1 && ['1 project, without its name or folder'],
+      projects > 1 && [`${projects} projects, without their names or folders`],
+      prompts.length > 0 && [plural(prompts.length, 'stored prompt')],
+      ...(file?.leftOut ?? []).map((sentence) => [sentence]),
+    ].filter(Boolean);
+    if (!lines.length) lines.push(['No macro, project or stored prompt.']);
+    comes.replaceChildren(el('h3', {}, 'Comes with them'),
+      ...lines.map((kids) => el('div', { class: 'tp-with' }, kids.filter(Boolean))));
+  }
+
+  function drawFile() {
+    drawComes(); // also of another choice of pages while no file is shown
+    if (drawn === file) {
+      drawState();
+      return;
+    }
+    drawn = file;
+    unshown.hidden = !!file;
+    shown.hidden = !file;
+    spans = file ? file.text.replace(/\n$/, '').split('\n')
+      .map((line, i) => el('span', { 'data-note': file.lines.has(i + 1), tabindex: '-1' }, `${line}\n`)) : [];
+    shown.replaceChildren(...(file ? [
+      el('p', {}, 'This is the whole file. Read it before you share it. Anyone who gets it can read every line.'),
+      el('pre', {
+        class: 'code wrap tpl-file', tabindex: '0', 'data-focus': 'tpl-file', 'aria-label': 'The file',
+      }, spans),
+    ] : []));
+    clipError.textContent = '';
+    drawMarked();
+    drawState();
+  }
+
+  return {
+    ...ui,
+    // What follows the configuration: the pages, and a file that is shown.
+    refresh() {
+      if (file && file.mark !== stored()) unshow();
+      drawPages();
+      drawFile();
+    },
+    focus: () => [name, show].find(usable)?.focus(),
+    destroy() {
+      asked++;
+      ui.shelf.destroy();
+    },
+  };
+}
+
+// --- Using one ---
+
+// apps is null until it is known which there are. art draws a key of the file.
+// add runs what adds a template as one step of undo and says the text.
+function useView({
+  api, config, profile, apps, keyName, stepTypes, controls, art, limits, current, add, close,
+}) {
+  const ui = frame({ about: 'use a template', listName: 'The file', sideName: 'Switched off', close });
+  let parts = null; // what was read
+  let reads = 0;
+  let waiting = 0; // the pause after typing
+  const places = new Map(); // hole ID to '', a project's ID or NEW
+  const projects = new Map(); // hole ID to the new project as typed
+  const opened = new Set(); // pages of which all keys are shown
+  let way = 'profile';
+  let checking = false; // the folders of new projects are being looked at
+  let gates = []; // each looks whether what is above its "Turn on" has been in view
+
+  const chooser = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  const choose = () => {
+    chooser.value = '';
+    chooser.click();
+  };
+  const paste = input('tpl-paste', { rows: 6, spellcheck: 'false' }, 'textarea');
+  const pick = button('tpl-choose', 'Choose a file', choose, { 'data-main': true });
+  const zone = el('div', { class: 'tp-drop' }, icon('file'), el('b', {}, 'Drop a template file here'), pick);
+  const refusal = el('div');
+  const start = el('div', { class: 'tp-start' }, refusal, zone, field('or paste it here', paste), chooser);
+  const does = el('h3', { tabindex: '-1' }, 'What its keys do');
+  const preview = el('div', { class: 'tp-does' });
+  ui.col.append(start, preview);
+  ui.end.append(button('tpl-again', 'Choose another file', choose, { class: 'btn quiet' }));
+  ui.sideEnd.append(el('p', { class: 'tp-end' }, 'You can turn each one on later too, under Deck.'));
+
+  const look = () => gates.forEach((one) => one());
+  const resized = new ResizeObserver(look);
+  resized.observe(ui.side);
+  // The panel scrolls, or in a very low window the whole view.
+  ui.node.addEventListener('scroll', look, { capture: true, passive: true });
+  window.addEventListener('resize', look);
+
+  // --- Reading a file ---
 
   function forget() {
     clearTimeout(waiting);
     reads++;
     parts = null;
-    added = null;
     checking = false;
     places.clear();
     projects.clear();
+    opened.clear();
     way = 'profile';
-    readError.textContent = '';
-    drawFound();
+    refusal.replaceChildren();
+    zone.hidden = false;
+    draw();
+  }
+
+  function refuse(message) {
+    const had = [pick, document.body].includes(document.activeElement);
+    const other = button('tpl-other', 'Choose another file', choose);
+    refusal.replaceChildren(cannot({
+      kind: 'bad', title: "This file can't be used", text: `${message} Nothing was added.`, acts: other,
+    }));
+    zone.hidden = true;
+    if (had) other.focus();
   }
 
   // Asks the Mac what the text holds. Nothing of it runs or opens.
@@ -471,12 +770,15 @@ export function templatesView({
       }
       answer = await api.post('/admin/template/read', { text: content });
     } catch (err) {
-      if (mine === reads && current()) readError.textContent = err.message;
+      if (mine === reads && current()) refuse(err.message);
       return;
     }
     if (mine !== reads || !current()) return;
     parts = answer;
-    drawFound();
+    draw();
+    ui.side.scrollTop = 0;
+    does.focus({ preventScroll: true });
+    requestAnimationFrame(look);
   }
 
   function takeFile(chosen) {
@@ -484,7 +786,7 @@ export function templatesView({
     paste.value = '';
     if (chosen.size > MAX_BYTES) {
       forget();
-      readError.textContent = TOO_LARGE;
+      refuse(TOO_LARGE);
       return;
     }
     // The text goes to the Mac as it is, so bytes that are no text do not pass.
@@ -496,6 +798,24 @@ export function templatesView({
     forget();
     if (paste.value.trim()) waiting = setTimeout(() => read(paste.value), PAUSE);
   });
+  const holdsFile = (e) => e.dataTransfer.types.includes('Files');
+  ui.node.addEventListener('dragover', (e) => {
+    if (!holdsFile(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    zone.setAttribute('data-over', '');
+  });
+  ui.node.addEventListener('dragleave', (e) => {
+    if (!ui.node.contains(e.relatedTarget)) zone.removeAttribute('data-over');
+  });
+  ui.node.addEventListener('drop', (e) => {
+    if (!holdsFile(e)) return;
+    e.preventDefault();
+    zone.removeAttribute('data-over');
+    takeFile(e.dataTransfer.files[0]);
+  });
+
+  // --- Adding it ---
 
   const scripts = (keys) => keys.filter((k) => k.action.type === 'widget.script').length;
   const more = (n, what) => `There is no room for ${n} more ${what}${n === 1 ? '' : 's'}`;
@@ -584,34 +904,24 @@ export function templatesView({
     if (checking || !judge().ok) return;
     const mine = parts;
     checking = true;
-    keep(drawFound);
+    drawLeft();
     const ok = await checkProjects(mine.projects.filter((hole) => places.get(hole.id) === NEW));
     if (parts !== mine || !current()) return;
     checking = false;
     // There may be less room than there was before the folders were looked at.
     const { chosen, ok: still } = judge();
     if (!ok || !still) {
-      keep(drawFound);
+      drawLeft();
       return;
     }
     const count = offIn(keysOf(mine.pages), mine.macros, mine.prompts);
-    parts = null;
-    paste.value = '';
-    added = { count, page: mine.pages[0].id };
-    add(() => merge(mine, chosen));
-    node.querySelector('[data-focus="tpl-look"]')?.focus();
-  }
-
-  function addedLines() {
-    // Undo takes the pages away again, and the line with them.
-    if (!config().profiles.some((p) => p.pages.some((g) => g.id === added.page))) return [];
-    const { count } = added;
     let text = 'Added.';
     if (count === 1) text = 'Added. 1 thing is switched off until you have looked at it.';
     else if (count) text = `Added. ${count} things are switched off until you have looked at them.`;
-    return [el('p', { role: 'status' }, text),
-      count > 0 && offCount(config()) > 0 && button('tpl-look', 'Look at them', showOff)];
+    add(() => merge(mine, chosen), text);
   }
+
+  // --- The file, what its keys do, and what arrives switched off ---
 
   function projectChoice(hole) {
     const list = [
@@ -628,7 +938,8 @@ export function templatesView({
       if (control.value === NEW && !projects.has(hole.id)) {
         projects.set(hole.id, { name: '', path: '', nameError: '', pathError: '' });
       }
-      keep(drawFound);
+      drawLeft();
+      drawOff(); // it names the project where its commands run
     });
     if (value !== NEW) return [field(hole.name, control)];
     const draft = projects.get(hole.id);
@@ -636,12 +947,15 @@ export function templatesView({
       const control = input(`tpl-${hole.id}-${what}`, { type: 'text', ...attrs });
       control.value = draft[what];
       control.addEventListener('input', () => { draft[what] = control.value; });
+      if (what === 'name') control.addEventListener('change', drawOff);
       return field(label, control, el('p', { class: 'error', role: 'alert' }, draft[`${what}Error`]));
     };
     return [field(hole.name, control), typed('name', 'Name', { maxlength: 40 }), typed('path', 'Folder', {})];
   }
 
-  function previewLines() {
+  const fact = (label, value) => el('div', { class: 'tp-fact' }, el('span', {}, label), el('span', { title: value }, value));
+
+  function fileLines() {
     const installed = apps();
     const missing = installed
       ? Object.entries(parts.apps).filter(([id]) => !installed.some((a) => a.id === id)).map(([, n]) => n) : [];
@@ -659,49 +973,182 @@ export function templatesView({
     as.value = chosen ?? '';
     as.addEventListener('change', () => {
       way = as.value;
-      keep(drawFound);
+      drawLeft();
     });
-    const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
     const pageCount = parts.pages.length;
+    const needs = unchosen.map((hole, i) => el('p', { id: `tpl-need-${i}` }, `Choose a project for ${hole.name}`));
+    let label = 'Add';
+    if (chosen === 'profile') label = 'Add as a new profile';
+    else if (chosen === 'pages') label = `Add ${plural(pageCount, 'page')}`;
+    // Not disabled, so that the focus stays.
+    const go = el('button', {
+      type: 'button', class: 'btn', 'data-main': true, 'data-focus': 'tpl-add',
+      'aria-disabled': (checking || !ok) && 'true',
+      'aria-describedby': needs.map((line) => line.id).join(' ') || false,
+      onClick: once(submit),
+    }, label);
+    ui.listEnd.replaceChildren(el('div', { class: 'foot tp-foot' }, go, ...needs, chosen && el('p', {}, chosen === 'pages'
+      ? 'The file\'s pages are added after your own.' : 'Your own profiles stay as they are.')));
     return [
-      el('p', { class: 'tpl-text' }, el('strong', {}, parts.name)),
-      parts.note && el('p', { class: 'tpl-text' }, parts.note),
-      el('p', {}, [
-        count(pageCount, 'page'), count(keysOf(parts.pages).length, 'key'),
-        count(parts.macros.length, 'macro'), count(parts.prompts.length, 'prompt'),
-      ].join(', ')),
-      ...parts.leftOut.map((sentence) => el('p', {}, sentence)),
-      missing.length > 0 && el('p', { class: 'tpl-text' }, `Not on this Mac: ${missing.join(', ')}`),
-      ...choices,
-      field('Add as', as,
+      sect(null,
+        fact('Name', parts.name),
+        fact('Pages', String(pageCount)),
+        fact('Keys', String(keysOf(parts.pages).length)),
+        fact('Macros', String(parts.macros.length)),
+        parts.prompts.length > 0 && fact('Prompts', String(parts.prompts.length)),
+        parts.note && el('p', { class: 'tp-text' }, parts.note),
+        parts.leftOut.map((sentence) => el('p', { class: 'tp-text' }, sentence)),
+        missing.length > 0 && el('p', { class: 'tp-text' }, `Not on this Mac: ${missing.join(', ')}`)),
+      choices.length > 0 && sect(null, choices,
+        el('p', {}, "Commands of the file run in the project's folder.")),
+      sect(null, field('Add as', as,
         !room.profile && el('p', { class: 'error' }, 'There is no room for a new profile'),
         !room.pages && el('p', { class: 'error' }, more(pageCount, 'page')),
-        full.map((sentence) => el('p', { class: 'error' }, sentence))),
-      // Not disabled while the folders are looked at, so that the focus stays.
-      el('button', {
-        type: 'button', class: 'btn', 'data-main': true, 'data-focus': 'tpl-add',
-        disabled: !ok, 'aria-disabled': checking && 'true', onClick: once(submit),
-      }, 'Add'),
-      ...unchosen.map((hole) => el('p', { class: 'dim' }, `Choose a project for ${hole.name}`)),
+        full.map((sentence) => el('p', { class: 'error' }, sentence)))),
+      sect(null, note(null, el('b', {}, 'Nothing is added yet.'), ' Look at what the keys do first.')),
     ];
   }
 
-  function drawFound() {
-    let lines = [];
-    if (added) lines = addedLines();
-    else if (parts) lines = previewLines();
-    found.replaceChildren(...lines.filter(Boolean));
+  function drawLeft() {
+    keeping(ui.node, ui.list, () => ui.list.replaceChildren(...fileLines().filter(Boolean)));
+  }
+
+  const appName = (id) => apps()?.find((a) => a.id === id)?.name ?? parts.apps[id] ?? id;
+
+  function keyRow(key) {
+    const { type, macro, prompt } = key.action;
+    let state = 'on';
+    if (key.off) state = 'off';
+    else if (type === 'macro' && parts.macros.find((m) => m.id === macro)?.off) state = 'macro off';
+    else if (type === 'claude.prompt' && parts.prompts.find((p) => p.id === prompt)?.off) state = 'prompt off';
+    return el('li', { tabindex: '-1' },
+      el('span', { class: 'tile', 'aria-hidden': 'true' }, art(key, parts.macros)),
+      el('div', {}, el('b', {}, keyName(key)), el('small', {}, whatItDoes(key, parts, appName))),
+      el('span', { class: state === 'on' ? 'tag' : 'tag tp-off' }, state));
+  }
+
+  function pageBlock(page) {
+    const all = [...page.keys].sort((a, b) => a.slot - b.slot);
+    const shown = opened.has(page.id) ? all : all.slice(0, SHOWN);
+    const list = el('ul', {}, shown.map(keyRow));
+    const rest = shown.length < all.length && button(`tpl-all:${page.id}`, `Show all ${all.length}`, () => {
+      opened.add(page.id);
+      drawKeys();
+      preview.querySelector(`[data-page="${page.id}"] li:nth-child(${SHOWN + 1})`).focus();
+    }, { class: 'link tp-all' });
+    return el('section', { class: 'tp-keys', 'data-page': page.id },
+      el('h4', {}, el('span', { class: 'tp-name', title: page.name }, page.name),
+        el('span', { class: 'mono faint' },
+          rest ? `${shown.length} of ${plural(all.length, 'key')}` : plural(all.length, 'key'))),
+      page.kind === 'keys' ? list : el('p', {}, 'This page fills itself with your sessions.'),
+      rest);
+  }
+
+  function drawKeys() {
+    preview.replaceChildren(...(parts ? [does, ...parts.pages.map(pageBlock)] : []));
+  }
+
+  const projectName = (hole) => {
+    const at = places.get(hole.id);
+    if (at === NEW) return projects.get(hole.id).name.trim() || hole.name;
+    if (at) return config().projects.find((p) => p.id === at)?.name ?? hole.name;
+    return hole.needed ? `${hole.name}, not chosen yet` : 'No project';
+  };
+
+  // Turning on takes "off" away from what will be added. Nothing is saved and
+  // nothing runs. No button gets the focus, so that a key held down turns on
+  // nothing more.
+  function turnOn(change, row) {
+    const rows = () => [...ui.side.querySelectorAll('.off-item')];
+    const at = rows().indexOf(row);
+    const passed = row.getBoundingClientRect().top < ui.side.getBoundingClientRect().top;
+    change();
+    drawKeys();
+    drawOff();
+    const next = rows()[Math.min(at, rows().length - 1)];
+    if (!next) {
+      ui.side.querySelector('.tp-nothing').focus();
+      return;
+    }
+    // The first row of its kind comes with the heading.
+    if (passed) (next.previousElementSibling ? next : next.closest('section')).scrollIntoView({ block: 'start' });
+    next.focus({ preventScroll: true });
+  }
+
+  function drawOff() {
+    if (!parts) return;
+    const n = offIn(keysOf(parts.pages), parts.macros, parts.prompts);
+    ui.count.textContent = n;
+    gates = [];
+    const top = ui.side.scrollTop;
+    ui.side.replaceChildren(...(n ? [
+      el('div', { class: 'sect' }, note('warn',
+        el('b', {}, 'Everything that can start something arrives off.'), ` ${RIGHTS}`)),
+      ...offList({
+        config: {
+          profiles: [{ name: parts.name, pages: parts.pages }],
+          macros: parts.macros,
+          prompts: parts.prompts,
+          projects: parts.projects.map((hole) => ({ id: hole.id, name: projectName(hole) })),
+        },
+        apps: apps(),
+        keyName,
+        stepTypes,
+        controls,
+        runs: RUNS,
+        turnOn,
+        gates,
+        prefix: 'tpl-',
+        warns: false,
+      }),
+    ] : [el('p', { class: 'hint tp-nothing', tabindex: '-1' },
+      'Nothing here is switched off. Nothing of the file runs or opens before it is added.')]));
+    ui.side.scrollTop = top;
+    requestAnimationFrame(look);
+  }
+
+  function draw() {
+    const has = !!parts;
+    ui.left.hidden = !has;
+    ui.right.hidden = !has;
+    ui.opener.hidden = !has;
+    ui.tag.hidden = !has;
+    ui.end.hidden = !has;
+    start.hidden = has;
+    preview.hidden = !has;
+    ui.title.textContent = has ? parts.name : 'Choose a template';
+    ui.title.title = ui.title.textContent;
+    ui.tag.textContent = 'from a file';
+    drawKeys();
+    if (!has) {
+      gates = [];
+      ui.list.replaceChildren();
+      ui.listEnd.replaceChildren();
+      ui.side.replaceChildren();
+      return;
+    }
+    drawLeft();
+    drawOff();
   }
 
   return {
-    node,
-    takeFile,
-    // What follows the configuration: the pages, a file that is shown, the room.
-    refresh() {
-      if (file && file.mark !== stored()) unshow();
-      drawPages();
-      drawFile();
-      drawFound();
+    ...ui,
+    // What follows the configuration and the apps: the room, the names.
+    refresh: draw,
+    focus: () => pick.focus(),
+    destroy() {
+      clearTimeout(waiting);
+      reads++;
+      resized.disconnect();
+      window.removeEventListener('resize', look);
+      ui.shelf.destroy();
     },
   };
+}
+
+// what is 'make' or 'use'. config, profile and apps give what the editor has
+// now; current is false once the view is left, and close leaves it. The view
+// has node for the page, top for the top line, refresh, focus and destroy.
+export function templatesView({ what, ...options }) {
+  return (what === 'use' ? useView : makeView)(options);
 }

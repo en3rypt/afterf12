@@ -1,5 +1,6 @@
 // The Deck view (address deck): profiles, pages, the grid of keys and the panel
-// beside it. library.js holds what can be added, keypanel.js the panel of a key,
+// beside it. The two views of templates (templates.js) stand in its place while
+// they are open. library.js holds what can be added, keypanel.js the panel of a key,
 // pages.js the rest of the panels and what is done to pages, profiles and
 // several keys, and kinds.js the kinds of keys.
 
@@ -86,8 +87,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   let pageId = last.page;
   // null shows the library. Else {type: 'key'|'page'|'profile', id}, or
   // {type: 'project', starter, slot, name, path} while a starter asks for one,
-  // or {type: 'templates', view}, or {type: 'off'}: the list of what is off.
+  // or {type: 'off'}: the list of what is off.
   let selection = null;
+  let templates = null; // the view of templates that stands in place of the deck
   let past = [];
   let future = [];
   let typing = null; // the field whose typing is the newest undo step
@@ -156,18 +158,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   inner.addEventListener('scroll', lookAtGates, { passive: true });
   const panelSize = new ResizeObserver(lookAtGates);
   panelSize.observe(inner);
-  // A file can be dropped on the panel "Templates".
-  const takesFile = (e) => selection?.type === 'templates' && !drag && e.dataTransfer.types.includes('Files');
-  panel.addEventListener('dragover', (e) => {
-    if (!takesFile(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-  });
-  panel.addEventListener('drop', (e) => {
-    if (!takesFile(e)) return;
-    e.preventDefault();
-    selection.view.takeFile(e.dataTransfer.files[0]);
-  });
   // The preview of a test follows what is typed or chosen.
   for (const type of ['input', 'change']) panel.addEventListener(type, () => keys.paintTest());
   // What the parts of the view share. No other file reads or writes its state.
@@ -451,20 +441,19 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // --- Templates and what is switched off ---
 
   // Turning on is the usual save without "off" on the thing itself, as one step.
-  function turnOn(items) {
-    change(() => {
-      for (const item of items) delete item.off;
-    });
+  // apply takes it away: templates.js alone does that.
+  function turnOn(apply) {
+    change(apply);
     render();
   }
 
   // In the list. No button gets the focus, so that a key held down turns on
   // nothing more, and a row whose start was passed is shown from its start.
-  function turnOnListed(items, row) {
+  function turnOnListed(apply, row) {
     const rows = () => [...inner.querySelectorAll('.off-item')];
     const at = rows().indexOf(row);
     const passed = row.getBoundingClientRect().top < inner.getBoundingClientRect().top;
-    turnOn(items);
+    turnOn(apply);
     if (selection?.type !== 'off') {
       profileButton.focus();
       return;
@@ -476,42 +465,58 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   }
 
   // One step that may add projects, pages, macros and prompts. apply() does it
-  // and returns the profile and page to show.
-  function addTemplate(apply) {
-    dropDraft();
+  // and returns the profile and page to show; text says what was done.
+  function addTemplate(apply, text) {
+    closeTemplates();
     lost = remember(true);
     typing = null;
-    hush();
     const shownNext = apply();
     commit();
     profileId = shownNext.profile;
     pageId = shownNext.page;
     inView = null;
     render();
+    done(text, undoLast);
   }
 
-  // what is 'make' or 'use': the part of the panel that was asked for.
+  // what is 'make' or 'use'. The view stands in place of the deck until it is
+  // left, and its way out is in the top line.
   function openTemplates(what) {
-    if (selection?.type !== 'templates') showTemplates();
-    const at = inner.querySelector(what === 'use' ? '[data-focus="tpl-choose"]' : '#tpl-name');
-    at?.closest('section').scrollIntoView({ block: 'start' });
-    at?.focus({ preventScroll: true });
+    addDrawer.close();
+    select(null);
+    hush();
+    const view = templatesView({
+      what, api, profile, keyName, whenSaved, stepTypes: STEP_TYPES, controls: CONTROLS,
+      config: () => config,
+      apps: () => (appsError ? null : apps),
+      art: (key, macros) => drawArt(artOf({ apps, config: { macros } }, key)),
+      limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, macros: MAX_MACROS, scripts: MAX_SCRIPTS },
+      current: () => alive && templates === view,
+      add: addTemplate,
+      close: closeTemplates,
+    });
+    templates = view;
+    box.hidden = true;
+    pick.remove();
+    follows.remove();
+    tools.append(...view.top);
+    root.append(view.node);
+    view.refresh();
+    view.focus();
   }
 
-  function showTemplates() {
-    const next = { type: 'templates' };
-    next.view = templatesView({
-      api,
-      config: () => config,
-      profile,
-      apps: () => (appsError ? null : apps),
-      whenSaved,
-      limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, macros: MAX_MACROS, scripts: MAX_SCRIPTS },
-      current: () => alive && selection === next,
-      add: addTemplate,
-      showOff: () => showOff(),
-    });
-    select(next);
+  // Back to the deck, with the focus on the button that leads to the view.
+  function closeTemplates() {
+    if (!templates) return;
+    const view = templates;
+    templates = null;
+    view.destroy();
+    for (const node of [view.node, ...view.top]) node.remove();
+    tools.append(pick, follows);
+    box.hidden = false;
+    inView = null;
+    render();
+    profileButton.focus();
   }
 
   function showOff(id) {
@@ -767,7 +772,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       || (type === 'page' && id === pageId)
       || (type === 'profile' && id === profileId)
       || type === 'project'
-      || type === 'templates'
       || (type === 'off' && offCount(config) > 0);
     if (!there) selection = null;
   }
@@ -1122,10 +1126,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       page: pages.pagePanel,
       profile: () => pages.profilePanel(!same),
       project: pages.projectForm,
-      templates: () => {
-        selection.view.refresh();
-        return { title: 'Templates', body: [selection.view.node] };
-      },
       off: () => ({ title: 'Switched off', body: offPanel() }),
     };
     const made = build[type]();
@@ -1134,7 +1134,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     kind.hidden = !made.kind;
     close.hidden = !selection;
     // Lists that are read from top to bottom are not put side by side (editor.css).
-    inner.toggleAttribute('data-long', type === 'off' || type === 'templates');
+    inner.toggleAttribute('data-long', type === 'off');
     inner.replaceChildren(...made.body.filter(Boolean), el('div', { class: 'sect' }, other));
     foot.replaceChildren(...made.foot ?? []);
     foot.hidden = !made.foot;
@@ -1163,6 +1163,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     renderGrid();
     library.render();
     renderPanel();
+    templates?.refresh();
     // The focus ring follows the selected key.
     const key = selectedKey();
     if (key && onGrid) cells[key.slot].focus();
@@ -1312,6 +1313,13 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   function onKeydown(e) {
     if (e.isComposing) return;
+    // In a view of templates the keyboard of the grid does nothing.
+    if (templates) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      closeTemplates();
+      return;
+    }
     // While a corner is dragged, Escape drops it and other keys do nothing.
     if (sizing) {
       if (e.key === 'Escape') {
@@ -1477,6 +1485,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       alive = false;
       panelSize.disconnect();
       keys.destroy();
+      templates?.destroy();
+      templates?.node.remove();
       addDrawer.destroy();
       profileMenu.close();
       clearTimeout(waiting);

@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { sect, note, pill, menu } from './parts.js';
 import { askFor, openAt } from './open.js';
 import { scriptTest } from './script.js';
-import { offList } from './templates.js';
+import { offOne } from './templates.js';
 import { STEP_TYPES, CONTROLS } from './macros.js';
 import { needs } from './needs.js';
 import {
@@ -466,47 +466,34 @@ export function createKeyPanel(ed) {
     const its = (type === 'macro' && config.macros.find((m) => m.id === macro && m.off))
       || (type === 'claude.prompt' && config.prompts.find((p) => p.id === prompt && p.off));
     if (!key.off && !its) return null;
-    const turnOn = (items, row) => {
+    const turnOn = (apply, row) => {
       const panel = row.closest('.l-side');
-      change(() => {
-        for (const item of items) delete item.off;
-      });
+      change(apply);
       render();
       // Not on a button, so that a key held down turns on nothing more.
       const next = ['.off-item', '[data-focus="label"]', '[data-focus="action.type"]']
         .map((at) => panel?.querySelector(at)).find(Boolean);
       next?.focus();
     };
-    // The list shows what is off in what it is given: here one thing alone.
-    const only = (profiles, macros, prompts) => offList({
-      config: { projects: config.projects, profiles, macros, prompts },
-      apps: ed.appsError ? null : ed.apps,
-      keyName,
-      stepTypes: STEP_TYPES,
-      controls: CONTROLS,
-      runs: RUNS,
-      turnOn,
-      gates,
-    });
-    const rows = [];
-    if (key.off) {
-      rows.push(only([{ name: ed.profile.name, pages: [{ name: ed.page.name, keys: [key] }] }], [], []));
-    }
-    if (its) {
-      // Where it is used is found in the keys, of which none is listed here.
-      const places = config.profiles.map((p) => ({
-        name: p.name,
-        pages: p.pages.map((g) => ({ name: g.name, keys: g.keys.map((k) => ({ ...k, off: false })) })),
+    const made = [key.off && ['key', key], its && [type === 'macro' ? 'macro' : 'prompt', its]].filter(Boolean)
+      .map(([kind, item]) => offOne({
+        kind,
+        item,
+        where: `${ed.profile.name}, ${ed.page.name}`,
+        config,
+        apps: ed.appsError ? null : ed.apps,
+        keyName,
+        stepTypes: STEP_TYPES,
+        controls: CONTROLS,
+        runs: RUNS,
+        turnOn,
+        gates,
       }));
-      rows.push(only(places, type === 'macro' ? [its] : [], type === 'macro' ? [] : [its]));
-    }
-    const made = rows.flat();
-    const warning = made.map((node) => node.querySelector('.note')).find(Boolean);
     const node = sect('Switched off',
       el('p', {}, 'Phones show it as not usable.'),
       its && el('p', {}, `Its ${type === 'macro' ? 'macro' : 'prompt'} is switched off.`),
-      warning,
-      el('ul', { class: 'list' }, made.flatMap((part) => [...part.querySelectorAll('.off-item')])));
+      made.find((one) => one.warning)?.warning,
+      el('ul', { class: 'list' }, made.map((one) => one.row)));
     node.classList.add('k-off');
     resized.observe(node);
     return node;
