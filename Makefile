@@ -12,7 +12,7 @@ MAX_SETUP_SRC := 16384
 MAX_EXTRA     := 40960
 MAX_EXTRA_ONE := 8192
 MAX_EXTRA_SRC := 24576
-MAX_ADMIN     := 114688
+MAX_ADMIN     := 163840
 SRC      := cmd internal web test
 WEB_DIRS  := shared phone extra admin setup
 

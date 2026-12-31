@@ -82,7 +82,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; }
 .group > h3 span { margin-left: auto; font: var(--e-t-tag); }
 .item { display: flex; align-items: center; gap: 10px; height: var(--e-row); padding: 0 var(--s2); border-radius: var(--e-r-s); white-space: nowrap; }
 .item[aria-current] { background: var(--e-raise-2); }
-.item > span:not(:where(.glyph, .tag)) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.item > span:not(:where(.glyph, .tag, .tile)) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .item small { font: var(--e-t-tag); color: var(--e-ink-3); }
 .item:focus-visible { outline-offset: -2px; }
 button.item { width: 100%; text-align: left; }
@@ -172,7 +172,7 @@ body {
 .view { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
 .view > .screen { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
 .narrow { display: none; }
-@media (max-width: 959.98px) {
+@media (max-width: 719.98px) {
   .shell { display: none; }
   .narrow { display: grid; }
 }
@@ -282,4 +282,67 @@ input:disabled { opacity: .45; cursor: default; }
 
 @media (prefers-reduced-motion: no-preference) {
   .btn, .item, .nav a, .tabs button { transition: background-color var(--d-release) ease-out, color var(--d-release) ease-out; }
+}
+
+/* A state in one or two words, with a dot or a warning sign beside them */
+.pill { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; font: var(--e-t-s); white-space: nowrap; color: var(--e-ink-2); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.pill.warn { color: var(--e-warn-ink); box-shadow: inset 0 0 0 1px var(--e-warn-line); }
+.pill .ic { width: 14px; height: 14px; }
+/* A picture in a tinted square, larger than a glyph */
+.tile { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: var(--e-r-s); color: var(--e-ink-2); background: var(--e-tint); }
+/* A title over a line about it, each cut with three dots */
+.two { display: block; min-width: 0; }
+.two > :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.two > b { font-weight: 500; }
+.two > small { font: var(--e-t-s); color: var(--e-ink-3); }
+.item.tall { height: auto; min-height: 44px; padding-block: var(--s1); }
+.act { display: inline-flex; align-items: center; height: 28px; font: var(--e-t-s); }
+.rows > li { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 0; }
+.rows > li + li { border-top: 1px solid var(--e-line); }
+.rows .grow { flex: 1; min-width: 0; }
+/* Behind a drawer: the page, out of reach */
+.veil { position: fixed; z-index: 9; inset: 0; background: var(--e-veil); }
+.for-narrow { display: none; }
+
+/* The narrow form. A view marks its panels: p-list is a list at the left, p-side a panel at the right
+   that goes under the main part, p-over a panel at the right that rises over the page. A view's own grid
+   for a wide window, and the areas of its panels, stand inside @media (min-width: 1370px): written
+   without it, they would come later than these rules and undo them. */
+@media (max-width: 1369.98px) {
+  .for-narrow { display: inline-flex; }
+
+  /* The rail shows its pictures. The words stay for screen readers. */
+  .shell { grid-template-columns: 56px minmax(0, 1fr); }
+  .nav .mark { width: 24px; height: 24px; }
+  .nav a { width: 44px; height: 44px; min-height: 0; padding: 0; }
+  .nav a > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  /* A list at the left is a drawer, opened by a button in the bar. */
+  .p-list:not([data-open]) { display: none; }
+  .p-list[data-open] { position: fixed; z-index: 10; inset: 0 auto 0 56px; width: 304px; border-right: 1px solid var(--e-line-2); box-shadow: 24px 0 48px -24px var(--e-shade-2); }
+
+  /* A panel at the right goes under the main part. What is chosen stays in sight. */
+  .work { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .work:has(> .p-side:not([hidden])) { grid-template-rows: minmax(0, 1fr) minmax(260px, 44%); }
+  .work > * { grid-column: 1; }
+  .work > .p-side { grid-row: 2; border-left: 0; border-top: 1px solid var(--e-line); }
+  .p-side > .scroll { columns: 2; column-gap: 0; column-rule: 1px solid var(--e-line); }
+  .p-side > .scroll > * { break-inside: avoid; }
+
+  /* Or it rises over the page. */
+  .p-over:not([data-open]) { display: none; }
+  .p-over[data-open] { position: fixed; z-index: 10; inset: auto 0 0 56px; max-height: min(600px, 100% - 52px); border-top: 1px solid var(--e-line-2); border-radius: var(--e-r-l) var(--e-r-l) 0 0; box-shadow: 0 -24px 48px -24px var(--e-shade-2); }
+}
+@media (min-width: 901px) and (max-width: 1369.98px) {
+  .column { max-width: 880px; }
+  .p-over[data-open] > :is(header, .scroll, .foot) { padding-inline: max(var(--s4), calc((100% - 880px) / 2)); }
+}
+/* Very low, as with text at 200%: one scrolling column. */
+@media (max-width: 1369.98px) and (max-height: 559.98px) {
+  .nav { padding: var(--s2) 0; }
+  .nav .mark { margin-bottom: var(--s1); }
+  .nav a { height: 40px; }
+  .nav hr { margin: var(--s1) 0; }
+  .work, .work:has(> .p-side:not([hidden])) { display: block; overflow: auto; }
+  .work > .p-side > .scroll { overflow: visible; background: none; }
 }
