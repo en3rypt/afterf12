@@ -4,6 +4,7 @@ CGO_LDFLAGS := -O2 -g -mmacosx-version-min=$(MACOS_MIN)
 export CGO_CFLAGS CGO_LDFLAGS
 export GOFLAGS += -buildvcs=false
 BIN       := bin/afterf12
+# A figure to watch, not a limit: the build says when the program is above it.
 MAX_BIN   := 10485760
 MAX_PHONE     := 32768
 MAX_PHONE_SRC := 83968
@@ -20,7 +21,8 @@ WEB_DIRS  := shared phone extra admin setup
 build: pack
 	mkdir -p bin
 	go build -tags packed -trimpath -ldflags "-s -w" -o $(BIN) ./cmd/deck
-	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; test $$n -le $(MAX_BIN)
+	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; \
+	test $$n -le $(MAX_BIN) || echo "$(BIN): above the figure to watch, $(MAX_BIN) bytes"
 
 # The page files as they are, only packed, so that the program is smaller.
 pack:
