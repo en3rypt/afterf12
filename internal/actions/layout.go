@@ -11,7 +11,8 @@ import (
 
 // BuildLayout returns what the phone shows of a configuration, the keys of each
 // page in the order of their slots and with their places upright and sideways. A
-// switched-off key says so, and a switched-off prompt is not listed. icon
+// switched-off key says so, as an unfinished one does, and a switched-off prompt
+// is not listed. icon
 // returns the address of an app's icon, or "" if there is none. Nothing that a
 // key would run, open or copy goes into the result.
 func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.Layout {
@@ -47,6 +48,7 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 					Hold:  key.Hold,
 					Need:  need,
 					Off:   switchedOff(c, key),
+					Draft: key.Draft,
 				})
 			}
 			view.Pages = append(view.Pages, pageView)

@@ -328,7 +328,7 @@ func TestBrokenWithoutBackup(t *testing.T) {
 }
 
 func TestNewerRefused(t *testing.T) {
-	const newer = `{"version":12,"something":"new"}`
+	const newer = `{"version":13,"something":"new"}`
 	for _, name := range []string{"config.json", "devices.json"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -368,7 +368,7 @@ func TestMigrate(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	save(t, s, defaults(t))
-	old := strings.Replace(read(t, dir, "config.json"), `"version": 11,`, `"version": 0, "old": 1,`, 1)
+	old := strings.Replace(read(t, dir, "config.json"), `"version": 12,`, `"version": 0, "old": 1,`, 1)
 	write(t, dir, "config.json", old)
 
 	c, _ := open(t, dir).Config()
@@ -414,7 +414,7 @@ func TestModes(t *testing.T) {
 				t.Errorf("%s: mode %v, %v", e.Name(), info.Mode(), err)
 			}
 		}
-		want := []string{"config.json", "config.json.bak", "control.token", "devices.json", "hook.hdr"}
+		want := []string{"config.json", "config.json.bak", "control.token", "devices.json", "history.json", "hook.hdr"}
 		if !slices.Equal(names, want) {
 			t.Fatalf("files: %v", names)
 		}
@@ -422,7 +422,7 @@ func TestModes(t *testing.T) {
 	check()
 
 	// Open repairs modes that somebody widened.
-	for _, name := range []string{"config.json", "devices.json", "hook.hdr", "control.token"} {
+	for _, name := range []string{"config.json", "devices.json", "history.json", "hook.hdr", "control.token"} {
 		if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -639,7 +639,7 @@ func TestSaveRefusesVersion(t *testing.T) {
 	before := read(t, dir, "config.json")
 
 	c, rev := s.Config()
-	c.Version = 12
+	c.Version = model.ConfigVersion + 1
 	_, err := s.SaveConfig(c, rev)
 	var verr *ValidationError
 	if !errors.As(err, &verr) || verr.Error() != "version: Unknown value" {

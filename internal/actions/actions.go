@@ -56,12 +56,16 @@ var errNoKey = &Error{model.ErrNotFound, "This key no longer exists"}
 // ErrOff is what is told to who asks to run, open or send what is switched off.
 var ErrOff = &Error{model.ErrConflict, "Turn this on in the editor first"}
 
-// switchedOff reports whether key is switched off, itself or through the macro
-// it runs or the prompt it sends.
+// errDraft is told of a key that lacks what it needs. Turning it on would not
+// help, so it comes before ErrOff.
+var errDraft = &Error{model.ErrConflict, "This key isn't finished"}
+
+// switchedOff reports whether key can't be run: it is switched off, itself or
+// through the macro it runs or the prompt it sends, or it is not finished.
 func switchedOff(c model.Config, key model.Key) bool {
 	act := key.Action
 	switch {
-	case key.Off:
+	case key.Off, key.Draft:
 		return true
 	case act.Type == model.ActMacro:
 		return slices.ContainsFunc(c.Macros, func(m model.Macro) bool { return m.ID == act.Macro && m.Off })
@@ -179,6 +183,9 @@ func (a *Actions) Press(ctx context.Context, keyID string, held bool, may model.
 	if err := permit(key.Action.Type, may); err != nil {
 		return none, err
 	}
+	if key.Draft {
+		return none, errDraft
+	}
 	if switchedOff(config, key) {
 		return none, ErrOff
 	}
@@ -249,6 +256,9 @@ func (a *Actions) Slide(_ context.Context, keyID string, value *int, may model.L
 	}
 	if key.Action.Type != model.ActSliderVolume {
 		return none, &Error{model.ErrInvalid, "This key isn't a slider"}
+	}
+	if key.Draft {
+		return none, errDraft
 	}
 	if switchedOff(config, key) {
 		return none, ErrOff

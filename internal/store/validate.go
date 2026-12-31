@@ -494,8 +494,13 @@ func (v *validator) pageList(profile string, pages []model.Page) *ValidationErro
 			if err := checkIcon(key+".icon", k.Icon); err != nil {
 				return err
 			}
-			if err := v.action(key+".action", k.Action, targets); err != nil {
+			lacks, err := v.action(key+".action", k.Action, targets, k.Draft)
+			if err != nil {
 				return err
+			}
+			// A finished key can't be hidden as an unfinished one.
+			if k.Draft && !lacks {
+				return invalid(key+".draft", msgNotUsed)
 			}
 		}
 	}
@@ -629,14 +634,16 @@ func actionFields(typ string) (map[string]presence, bool) {
 	return nil, false
 }
 
-func (v *validator) action(path string, a model.Action, pages ids) *ValidationError {
+// action checks what a key does. A draft may lack what its type needs; what it
+// has is checked all the same. lacks says that a draft does lack something.
+func (v *validator) action(path string, a model.Action, pages ids, draft bool) (lacks bool, _ *ValidationError) {
 	takes, known := actionFields(a.Type)
 	if !known {
-		return invalid(path+".type", msgBadAction)
+		return false, invalid(path+".type", msgBadAction)
 	}
 	if a.Type == model.ActWidgetScript {
 		if v.scripts++; v.scripts > model.MaxScriptKeys {
-			return invalid(path+".type", msgTooManyScripts)
+			return false, invalid(path+".type", msgTooManyScripts)
 		}
 	}
 	needsPrompt := a.Type == model.ActClaudeNew && a.Mode == model.ModeBackground
@@ -644,7 +651,7 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 	if needsPrompt {
 		takes["prompt"], noPrompt = required, msgNoPrompt
 	}
-	return checkFields(path, []field{
+	fields := []field{
 		{"app", a.App != "", msgMissing, nil},
 		{"url", a.URL != "", msgNoAddress, func() string { return urlProblem(a.URL, false) }},
 		{"macro", a.Macro != "", msgMissing, func() string { return refProblem(a.Macro, v.macros) }},
@@ -676,7 +683,15 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 		{"every", a.Every != 0, msgMissing, func() string { return everyProblem(a.Every) }},
 		{"keys", a.Keys != "", msgMissing, func() string { return keysProblem(a.Keys) }},
 		{"enter", a.Enter, msgMissing, nil},
-	}, takes)
+	}
+	if draft {
+		for _, f := range fields {
+			if takes[f.name] == required && !f.set {
+				takes[f.name], lacks = optional, true
+			}
+		}
+	}
+	return lacks, checkFields(path, fields, takes)
 }
 
 func (v *validator) macroList(c model.Config) *ValidationError {

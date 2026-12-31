@@ -26,7 +26,7 @@ var decided = []struct {
 		[]string{"Type", "Label", "TimeoutMs", "OnError", "App", "Wait", "Path", "URL", "Script", "Cwd", "Detach",
 			"UnlessPort", "Port", "Ms", "Text", "Name", "Op", "Value", "Project", "Prompt", "Mode"},
 		nil},
-	{model.Key{}, []string{"Slot", "W", "H", "Label", "Icon", "Hold", "Action"}, []string{"ID", "Off"}},
+	{model.Key{}, []string{"Slot", "W", "H", "Label", "Icon", "Hold", "Action"}, []string{"ID", "Off", "Draft"}},
 	{model.Icon{}, []string{"Type", "Value"}, nil},
 	{model.Macro{}, []string{"Name", "Project", "Icon", "Steps"}, []string{"ID", "Off"}},
 	{model.Prompt{}, []string{"Name", "Text"}, []string{"ID", "Off"}},

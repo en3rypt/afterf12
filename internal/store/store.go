@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"deck/internal/history"
 	"deck/internal/model"
 	"deck/internal/push"
 )
@@ -88,6 +89,7 @@ type Store struct {
 	watchers []func(model.Config, int)
 	devices  devicesFile
 	private  privateFile
+	history  history.Log
 
 	certificate       Certificate // empty unless usable
 	certificateOn     bool        // there is a certificate.json
@@ -135,6 +137,7 @@ func Open(dir string) (*Store, error) {
 	if err := s.openConfig(); err != nil {
 		return nil, err
 	}
+	s.openHistory()
 	if err := s.openDevices(); err != nil {
 		return nil, err
 	}
@@ -332,12 +335,18 @@ func decodeConfig(data []byte) model.Config {
 
 // SaveConfig validates and writes c, if rev is the current revision, and
 // returns the new revision. It also makes or removes push.json, as the switch
-// for notifications in c says.
+// for notifications in c says, and notes the change in the history.
 func (s *Store) SaveConfig(c model.Config, rev int) (int, error) {
+	return s.SaveConfigAs(c, rev, "")
+}
+
+// SaveConfigAs saves c as SaveConfig does. what, if not empty, is what the
+// history calls the change.
+func (s *Store) SaveConfigAs(c model.Config, rev int, what string) (int, error) {
 	if verr := Validate(c); verr != nil {
 		return 0, verr
 	}
-	data, newRev, watchers, err := s.saveConfig(c, rev)
+	data, newRev, watchers, err := s.saveConfig(c, rev, what)
 	if err != nil {
 		return 0, err
 	}
@@ -347,7 +356,7 @@ func (s *Store) SaveConfig(c model.Config, rev int) (int, error) {
 	return newRev, nil
 }
 
-func (s *Store) saveConfig(c model.Config, rev int) ([]byte, int, []func(model.Config, int), error) {
+func (s *Store) saveConfig(c model.Config, rev int, what string) ([]byte, int, []func(model.Config, int), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if rev != s.rev {
@@ -369,6 +378,10 @@ func (s *Store) saveConfig(c model.Config, rev int) ([]byte, int, []func(model.C
 			slog.Warn("store: could not write "+pushName, "err", perr)
 		}
 		return nil, 0, nil, err
+	}
+	// The first configuration of a folder has nothing before it.
+	if !s.fresh {
+		s.note(decodeConfig(s.config), c, what)
 	}
 	s.config = data
 	s.fresh = false

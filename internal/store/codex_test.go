@@ -76,7 +76,7 @@ func TestConfigVersion1(t *testing.T) {
 	write(t, dir, configName, content)
 	s := open(t, dir)
 	c, _ := s.Config()
-	if c.Version != 11 || !c.Settings.Codex.Ask {
+	if c.Version != model.ConfigVersion || !c.Settings.Codex.Ask {
 		t.Fatalf("version %d, ask %v", c.Version, c.Settings.Codex.Ask)
 	}
 	if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -88,7 +88,7 @@ func TestConfigVersion1(t *testing.T) {
 	}
 	save(t, s, c)
 	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 11 {
+	if err != nil || version != model.ConfigVersion {
 		t.Fatalf("saved version %v, %v", version, err)
 	}
 	if read(t, dir, configName+bakSuffix) != content {

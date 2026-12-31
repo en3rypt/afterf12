@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"deck/internal/model"
+	"deck/internal/store"
 )
 
 const (
@@ -148,14 +149,9 @@ var (
 // symbol or a field that is not known, is read as the usual one.
 var knownIcons = set(model.IconAuto, model.IconApp, model.IconSymbol, model.IconText)
 
-// noOwnSwitch are the kinds of key that come switched on: they run nothing and
-// open nothing, or what they run or send has the switch (72.3). Every other
-// kind, also one added later, comes switched off.
-var noOwnSwitch = set(
-	model.ActPage, model.ActSystem, model.ActSliderVolume, model.ActClaudeApprovals,
-	model.ActWidgetSessions, model.ActWidgetGit, model.ActWidgetClock, model.ActWidgetUsage,
-	model.ActMacro, model.ActClaudePrompt,
-)
+// noOwnSwitch are the kinds of key that come switched on (72.3). The store says
+// which, for someone else's backup goes by the same rule.
+var noOwnSwitch = store.SwitchedOnKinds()
 
 func set(names ...string) map[string]bool {
 	s := make(map[string]bool, len(names))

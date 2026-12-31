@@ -56,10 +56,15 @@ func Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error) 
 			}
 		}
 	}
-	leftOut := 0
+	leftOut, drafts := 0, 0
 	for _, p := range pages {
 		page := filePage{ID: b.pages[p.ID], Name: p.Name, Kind: p.Kind, Keys: []fileKey{}}
 		for _, k := range p.Keys {
+			// Nobody could use an unfinished key, and what it has is not copied.
+			if k.Draft {
+				drafts++
+				continue
+			}
 			if key, ok := b.key(k); ok {
 				page.Keys = append(page.Keys, key)
 			} else {
@@ -97,6 +102,12 @@ func Export(c model.Config, o model.TemplateExport) (model.TemplateFile, error) 
 		out.LeftOut = append(out.LeftOut, "1 key leads to a page or profile that isn't in this template, and is left out.")
 	case leftOut > 1:
 		out.LeftOut = append(out.LeftOut, fmt.Sprintf("%d keys lead to a page or profile that isn't in this template, and are left out.", leftOut))
+	}
+	switch {
+	case drafts == 1:
+		out.LeftOut = append(out.LeftOut, "1 key isn't finished and is left out.")
+	case drafts > 1:
+		out.LeftOut = append(out.LeftOut, fmt.Sprintf("%d keys aren't finished and are left out.", drafts))
 	}
 	return out, nil
 }

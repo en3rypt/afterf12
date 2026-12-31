@@ -41,7 +41,7 @@ func TestConfigVersion9(t *testing.T) {
 	}
 	want := generic(t, []byte(content)).(map[string]any)
 	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != "11" {
+	if fmt.Sprint(got["version"]) != fmt.Sprint(model.ConfigVersion) {
 		t.Fatalf("became version %v", got["version"])
 	}
 	want["settings"].(map[string]any)["push"] = map[string]any{"on": false}
@@ -65,7 +65,7 @@ func TestConfigVersion9(t *testing.T) {
 	}
 	save(t, s, c)
 	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 11 || read(t, dir, configName+bakSuffix) != content {
+	if err != nil || version != model.ConfigVersion || read(t, dir, configName+bakSuffix) != content {
 		t.Fatalf("saved as %v, %v", version, err)
 	}
 }

@@ -128,6 +128,8 @@ type KeyView struct {
 	Need  string   `json:"need"` // the right this key needs, or ""
 	// Off says that the key, its macro or its prompt is switched off.
 	Off bool `json:"off,omitempty"`
+	// Draft says that the key is not finished. Off is then set as well.
+	Draft bool `json:"draft,omitempty"`
 }
 
 // IconView is the phone's view of an icon. Exactly one field is set.

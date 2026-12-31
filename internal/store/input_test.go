@@ -27,7 +27,7 @@ func TestConfigVersion10(t *testing.T) {
 	}
 	want := generic(t, []byte(content)).(map[string]any)
 	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != "11" {
+	if fmt.Sprint(got["version"]) != fmt.Sprint(model.ConfigVersion) {
 		t.Fatalf("became version %v", got["version"])
 	}
 	want["settings"].(map[string]any)["input"] = map[string]any{"on": false}
@@ -41,7 +41,7 @@ func TestConfigVersion10(t *testing.T) {
 	write(t, dir, configName, content)
 	s := open(t, dir)
 	c, _ := s.Config()
-	if s.Fresh() || c.Version != 11 || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
+	if s.Fresh() || c.Version != model.ConfigVersion || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
 		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
 	}
 	if read(t, dir, configName) != content {
@@ -49,7 +49,7 @@ func TestConfigVersion10(t *testing.T) {
 	}
 	save(t, s, c)
 	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 11 || read(t, dir, configName+bakSuffix) != content {
+	if err != nil || version != model.ConfigVersion || read(t, dir, configName+bakSuffix) != content {
 		t.Fatalf("saved as %v, %v", version, err)
 	}
 }
@@ -65,14 +65,14 @@ func TestInputSwitchForEveryOlderVersion(t *testing.T) {
 		}
 		doc := generic(t, data).(map[string]any)
 		settings := doc["settings"].(map[string]any)
-		if fmt.Sprint(doc["version"]) != "11" || !reflect.DeepEqual(settings["input"], map[string]any{"on": false}) {
+		if fmt.Sprint(doc["version"]) != fmt.Sprint(model.ConfigVersion) || !reflect.DeepEqual(settings["input"], map[string]any{"on": false}) {
 			t.Fatalf("from %d: version %v, input %v", from, doc["version"], settings["input"])
 		}
 
 		dir := t.TempDir()
 		write(t, dir, configName, content)
 		c, _ := open(t, dir).Config()
-		if c.Version != 11 || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
+		if c.Version != model.ConfigVersion || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
 			t.Errorf("from %d: version %d, or something else changed", from, c.Version)
 		}
 	}

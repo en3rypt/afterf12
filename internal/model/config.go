@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 11
+	ConfigVersion = 12
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
@@ -243,6 +243,9 @@ type Key struct {
 	Hold   bool   `json:"hold"`
 	Action Action `json:"action"`
 	Off    bool   `json:"off,omitempty"` // switched off: a press does nothing
+	// Draft says that the key is not finished: it lacks what it needs, and a
+	// press does nothing.
+	Draft bool `json:"draft,omitempty"`
 }
 
 // Icon says what a key or macro shows.

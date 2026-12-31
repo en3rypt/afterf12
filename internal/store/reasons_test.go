@@ -37,7 +37,7 @@ func TestConfigOlderGetsReasons(t *testing.T) {
 		write(t, dir, configName, content)
 		s := open(t, dir)
 		c, _ := s.Config()
-		if c.Version != 11 || c.Reasons == nil || len(c.Reasons) != 0 {
+		if c.Version != model.ConfigVersion || c.Reasons == nil || len(c.Reasons) != 0 {
 			t.Fatalf("from %d: version %d, reasons %#v", from, c.Version, c.Reasons)
 		}
 		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
@@ -48,7 +48,7 @@ func TestConfigOlderGetsReasons(t *testing.T) {
 		}
 		save(t, s, c)
 		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 11 || read(t, dir, configName+bakSuffix) != content {
+		if err != nil || version != model.ConfigVersion || read(t, dir, configName+bakSuffix) != content {
 			t.Fatalf("from %d: saved as %v, %v", from, version, err)
 		}
 	}

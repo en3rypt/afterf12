@@ -43,13 +43,14 @@ func (a *app) publishWidgets() {
 	a.hub.SetWidgets(items)
 }
 
-// scriptKeys are the script keys of a configuration.
+// scriptKeys are the script keys of a configuration that can run: an unfinished
+// one has no command yet, or none that was meant to run.
 func scriptKeys(c model.Config) []script.Key {
 	var keys []script.Key
 	for _, profile := range c.Profiles {
 		for _, page := range profile.Pages {
 			for _, key := range page.Keys {
-				if key.Action.Type != model.ActWidgetScript {
+				if key.Action.Type != model.ActWidgetScript || key.Draft {
 					continue
 				}
 				k := script.Key{ID: key.ID, Text: key.Action.Script,

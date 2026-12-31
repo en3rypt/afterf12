@@ -95,6 +95,12 @@ var migrations = map[int]func(map[string]any) error{
 		settings["input"] = map[string]any{"on": false}
 		return nil
 	},
+	// Version 12 added unfinished keys. An older file has none, so nothing
+	// changes; the number makes an older program, which would refuse such a key
+	// or worse, refuse the file.
+	11: func(map[string]any) error {
+		return nil
+	},
 }
 
 // objects returns the objects in the list v. Anything else is left for the
