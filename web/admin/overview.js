@@ -170,15 +170,13 @@ function factCard(picture, name, page) {
   return { node, strong, below, link };
 }
 
-export function mount(root, { api, config: first, tools, facts, whenSaved }) {
+export function mount(root, { api, config: first, tools, facts, whenSaved, retitle }) {
   let config = first;
   let known = null; // the last reading; nothing is said before there is one
   let recent = null; // {entries} or {error} of the history, once it was asked for
   let alive = true;
   let timer = 0;
   let welcome = null; // the first start, while it stands in the page's place
-  const title = tools.parentElement.querySelector('h1');
-  const name = title.textContent;
   const rows = new Map(); // by finding: {node, title, line, button, finding}
   const changed = new Map(); // by entry of the history: {node, time, what, restore, entry}
 
@@ -346,7 +344,7 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
     welcome?.destroy();
     welcome = toFirst ? createFirst({ api, onEnded: () => read(true), onSkip: skip }) : null;
     from.replaceWith(welcome?.node ?? node);
-    title.textContent = toFirst ? 'Welcome' : name;
+    retitle(toFirst ? 'Welcome' : '');
     state.hidden = toFirst;
     return held;
   }
@@ -437,6 +435,9 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
   readHistory();
 
   return {
+    // Whether the keyboard is in the first start, whose ways to Phones take it
+    // off the page: the shell then gives it to the title.
+    holds: () => Boolean(welcome?.node.contains(document.activeElement)),
     update(next) {
       config = next;
       draw();

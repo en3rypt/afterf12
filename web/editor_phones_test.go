@@ -1,6 +1,7 @@
 package web
 
 import (
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -75,5 +76,27 @@ func TestRule123(t *testing.T) {
 	}
 	if !strings.Contains(body[:at[0]], "drawSide();") || !strings.Contains(body[at[1]:], "drawSide();") {
 		t.Error("allow does not draw the controls again before and after the PATCH")
+	}
+}
+
+// Why there is no code is told apart by the cause that the program sends, not by
+// its sentence, which may be worded anew.
+func TestPairCauses(t *testing.T) {
+	program, err := os.ReadFile("../internal/httpd/admin.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	causes := regexp.MustCompile(`(?m)^\s+cause\w+\s*=\s*"(\w+)"`).FindAllStringSubmatch(string(program), -1)
+	if len(causes) == 0 {
+		t.Fatal("admin.go has no causes")
+	}
+	src := readFile(t, "admin/phones.js")
+	for _, m := range causes {
+		if !strings.Contains(src, "cause === '"+m[1]+"'") {
+			t.Errorf("phones.js has no words for the cause %q", m[1])
+		}
+	}
+	if !strings.Contains(readFile(t, "admin/api.js"), "cause: data?.cause") {
+		t.Error("api.js does not give the cause of an error")
 	}
 }

@@ -48,7 +48,8 @@ const BLOCKERS = {
 };
 
 // Why a connection that is on doesn't work, by the cause of the answer. text is
-// what to do about it and at the check that fails. "Repair" is offered where
+// what to do about it, at the check that fails and short what is said beside that
+// check where it is not the title. "Repair" is offered where
 // repair says so: "asks" asks first, because the phones are removed.
 export const CAUSES = {
   missing: {
@@ -59,6 +60,7 @@ export const CAUSES = {
   stopped: {
     title: 'Tailscale isn\'t running',
     text: 'Open Tailscale and sign in, then check again.',
+    short: 'Tailscale is off.',
     at: 1,
   },
   nohttps: {
@@ -93,7 +95,8 @@ export function causeTitle(cause, product) {
 }
 
 // The four things the connection needs. at is the check that fails, with why: -1
-// if none is known, 4 if all hold. What comes after it was not looked at.
+// if none is known, 4 if all hold. What comes after it was not looked at. What
+// stands in the way is a warning, not a cross.
 function checks(at, why, used) {
   return [
     ['Tailscale installed', 'Found on this computer'],
@@ -102,7 +105,11 @@ function checks(at, why, used) {
     ['Port 47802', used ? 'Used by the private connection' : 'Free for the private connection'],
   ].map(([title, held], i) => {
     if (i < at) return { title, text: held, is: 'done' };
-    if (i === at) return { title, text: why, is: 'failed' };
+    if (i === at) {
+      return {
+        title, text: why, is: 'failed', mark: 'warn',
+      };
+    }
     return { title, text: 'Not checked yet', is: 'next' };
   });
 }
@@ -191,7 +198,9 @@ export function mountTailscale(place, {
   const noticedActions = el('div', { class: 'row' });
   const notice = el('div', { class: 'ts-notice' }, cardFailed, noticed, noticedActions);
 
-  const steps = createSteps('Tailscale');
+  // Before the switch the right column says what it takes; once it is on, what
+  // the phones show.
+  const steps = createSteps('Tailscale', 'Before you switch');
   steps.node.classList.add('ts-steps');
   steps.middle.append(failedPlace, content);
   steps.node.addEventListener('click', () => { keep = true; }, true);
@@ -260,7 +269,10 @@ export function mountTailscale(place, {
     ready() {
       const warned = losses();
       const [make, question] = asking(switchOver(button('Make private', null, { class: 'btn end', 'data-main': true }),
-        () => turn(true, question), names));
+        async () => {
+          await turn(true, question);
+          settle(make, question);
+        }, names));
       const cancel = button('Cancel', () => {
         view = view.left ? { ...view, state: 'wifi' } : null;
         failed = '';
@@ -327,7 +339,10 @@ export function mountTailscale(place, {
             lost,
             stay: 'Not yet',
             go: 'Repair',
-            onGo: () => turn(true, renaming),
+            onGo: async () => {
+              await turn(true, renaming);
+              settle(repair, renaming);
+            },
           };
         }));
       }
@@ -387,9 +402,9 @@ export function mountTailscale(place, {
       drawnChecks = checks(4, '', true);
       foot = under('It works away from home too.', 'The phone needs the Tailscale app switched on.');
     } else if (state === 'broken') {
-      const { at } = CAUSES[view.cause] ?? UNKNOWN;
+      const { at, short } = CAUSES[view.cause] ?? UNKNOWN;
       tag = 'broken';
-      drawnChecks = checks(at, at < 0 ? '' : causeTitle(view.cause, product), true);
+      drawnChecks = checks(at, at < 0 ? '' : short ?? causeTitle(view.cause, product), true);
       foot = under('The way in over plain Wi-Fi stays closed.', view.cause === 'stopped'
         ? 'Phones can\'t connect until Tailscale is on again, or until you go back.' : '');
     } else if (state === 'ready' || BLOCKERS[state]) {
@@ -400,7 +415,11 @@ export function mountTailscale(place, {
     } else if (state !== 'working') {
       drawnChecks = [];
     }
-    steps.path({ state: tag, steps: drawnChecks, foot });
+    const beside = view?.on ? 'On the phone now' : undefined;
+    // Checks are no way to go: with none in the way, the bar names the part.
+    steps.path({
+      state: tag, steps: drawnChecks, foot, beside, resting: 'Tailscale',
+    });
   }
 
   function render() {
@@ -548,6 +567,15 @@ export function mountTailscale(place, {
     // Switching a button off takes the keyboard from it.
     if (document.activeElement === document.body && steps.node.contains(focused)) focused.focus();
     return Boolean(next);
+  }
+
+  // A switch that failed leaves its question behind, over what says so, with a
+  // button that does nothing.
+  function settle(node, question) {
+    if (!alive || !failed || !node.isConnected) return;
+    question.replaceChildren();
+    node.setAttribute('aria-expanded', 'false');
+    if (steps.node.checkVisibility()) content.querySelector('h2').focus();
   }
 
   // "Go back to Wi-Fi": the button and the place of its question.

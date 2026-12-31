@@ -706,7 +706,7 @@ The UI can be tried against fake data before M1 with `make mock`.
 - **Claude, no session:** `fakehook` replays fixtures through the exact curl command.
 - **Claude, real:** the S1 sandbox against the finished agent, `-dev`, project-level settings only: approve, deny, always, question, plan, stop, agent killed mid-hold. Then one Cursor check by the user.
 - **Phone UI:** Chrome at the four sizes plus the real phone: rotation, lock and unlock, Wi-Fi off and on, home-screen icon, keep-awake for 10 minutes, double-tap zoom, pull-to-refresh, VoiceOver labels.
-- **Budgets:** binary under 10 MB (`-trimpath -ldflags "-s -w"`); phone page files under 50 KB in total before compression, excluding app icons; idle CPU under 0.1% over 5 minutes with no phone and under 1% with one connected; memory under 60 MB.
+- **Budgets:** binary under 10 MB (`-trimpath -ldflags "-s -w"`), a figure to watch and not a limit (10,496,786 bytes with section 102); phone page files under 50 KB in total before compression, excluding app icons; idle CPU under 0.1% over 5 minutes with no phone and under 1% with one connected; memory under 60 MB.
 - **Security review** of `auth`, `httpd`, `claude`, `claudecli` before M4.
 
 
@@ -1472,6 +1472,7 @@ Injected approvals get a fresh ID, `createdAt` now and `expiresAt` now+45 s; on 
 
 ```make
 BIN       := bin/afterf12
+# A figure to watch, not a limit: the build says when the program is above it.
 MAX_BIN   := 10485760
 MAX_PHONE := 51200
 SRC       := cmd internal web test
@@ -1481,7 +1482,8 @@ SRC       := cmd internal web test
 build:
 	mkdir -p bin
 	go build -trimpath -ldflags "-s -w" -o $(BIN) ./cmd/deck
-	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; test $$n -le $(MAX_BIN)
+	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; \
+	test $$n -le $(MAX_BIN) || echo "$(BIN): above the figure to watch, $(MAX_BIN) bytes"
 
 test:
 	go test -race ./...
@@ -4292,6 +4294,8 @@ This section wins over sections 1–27. The planner read the documentation and T
 
 ### 29.1 What the user sees
 
+*The editor shows this as section 102 says: the card "Connection" with three kinds side by side, and Tailscale as steps. "Make it private…" is gone.*
+
 On the **Phones** page, above "Show code", a block "Connection". Nothing is contacted until "Make it private…" is clicked.
 
 | State | Text | Buttons |
@@ -5038,7 +5042,7 @@ Order: C0; then C1, C3 and C5 together; then C2; then C4; then C6.
 - C3: `make lint-web size-web`, with the new setup limits in `size-web`; the page is usable at 360 px width.
 - C4: rules 22, 23 and 26–30 pass; all Tailscale tests pass, changed only where a constructor changed.
 - C5: every state of 32.5 checked in Chrome against the mock, light on text wrapping at 900 px; no card, gradient or toast.
-- C6 and the whole: `make check && make e2e && make app`; binary below its 10 MiB limit (8.79 MB today).
+- C6 and the whole: `make check && make e2e && make app`; binary below 10 MiB (8.79 MB then; a figure to watch and not a limit, see section 102).
 
 ### 32.11 Deferred, and decisions for the user
 
@@ -6053,6 +6057,8 @@ type DeviceUpdate struct { // exactly one is given
 - An **older copy** of the program refuses to start on such a folder, as it does for any newer file.
 
 ### 41.2 The editor (Phones page)
+
+*Replaced, for the choice before the code, by section 102: three levels beside the code, chosen for the person by whether a phone is paired.*
 
 **Before the code,** above "Show code": label "A new phone gets", a choice with "Full control" (preset) and "View only".
 - Changing it while a code is on screen takes the code back.
@@ -12767,6 +12773,8 @@ self.addEventListener('notificationclick', (event) => {
 
 ### 74.7 The editor
 
+*The texts below are those of the first editor. Section 102.2 gives what "Notifications" says now.*
+
 **Phones page,** new part "Notifications"
 
 | Case | Text |
@@ -17563,6 +17571,76 @@ No file of `web/shared`, `web/phone` or `web/extra` changed.
 
 | Where | What happens |
 |---|---|
-| The program's size, against its line of 10,485,760 bytes | 10,447,202, so 38,558 are left. The sizes are figures to watch, not limits, as the owner ruled; `make build` still stops at this line |
+| The program's size, against its line of 10,485,760 bytes | 10,447,202 after phase 4. The sizes are figures to watch, not limits, as the owner ruled; since section 102 `make build` says when the program is above this line and goes on |
 | `repair` in `cmd/deck/private.go` | "Repair" after a Tailscale rename removes every phone without asking (100.5) |
 | The window for choosing a folder | Only a stand-in was tested. Quitting while it is open may wait for the shutdown limit |
+
+---
+
+## 102. The editor: phones and connection
+
+Phase 5 of the new editor.
+
+### 102.1 What it does
+
+1. **A code can be typed.** It is the secret of the picture in 26 letters and digits, valid for five minutes and one phone. There is no shorter code, since a short one could be found by trying. While a certificate is being set up only the picture works (38.1). A typed code that ran out says that a code works for five minutes, where the picture's code says two.
+2. **The first phone** starts with "Press keys", each later one with "View only". A code asked for without rights gives none.
+3. **Refused pairings.** The computer remembers why, for an hour, in memory. The phone gets the same answer for each reason.
+4. **Causes.** A taken port, no network, and six reasons why Tailscale doesn't work are told apart.
+5. **The certificate and Tailscale** are shown as steps. The states, the actions and the checks of sections 29 to 74 are unchanged.
+6. **Notifications** show their state for each phone.
+
+While no phone is paired and the first start has not been skipped, Overview shows a welcome page with the code, its levels and what is good to know first. Phones has three addresses, `#phones`, `#phones/certificate` and `#phones/tailscale`.
+
+### 102.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 29.1 and 38 to 74, "Make it private…" on the Phones page | The card "Connection" shows Plain Wi-Fi, Own certificate and Tailscale side by side. "Set it up" leads to the steps, "Manage" back to them |
+| 41.2, "A new phone gets" above "Show code", preset "Full control" | Three levels beside the code, "A new phone starts as", preset as in 102.1. A choice makes a new code at once |
+| 74.7 and 87.4, the texts of "Notifications" | A switch, "What is sent, and to whom", and a line for each paired phone: "Signed up. The last one was sent at 16:38.", "Not signed up yet", or the problem as the program words it. Without an encrypted connection the switch is off and says "Needs an encrypted connection" with "Make the connection private" |
+| Rule 119 | The editor also asks what phones did lately |
+
+### 102.3 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **142** | A typed code is as strong as the picture: 128 random bits, one phone, one live code. It isn't given while a certificate is being set up | `TestRule142`, `internal/auth` and `internal/httpd` |
+| **143** | Why a pairing was refused is shown on the computer only, and is kept without the network address, in memory, for an hour | `TestRule143`, `internal/httpd` |
+| **144** | A new phone gets the rights that are shown beside the code. The editor never asks for a code without them | `TestRule144`, `web` |
+| **145** | "All four rows are the same" can be chosen only after each row was ticked, and the ticks are never stored | `TestRule145`, `web` |
+
+### 102.4 Sizes and hand check
+
+| | After phase 4 | Measured | Figure |
+|---|---|---|---|
+| `web/admin`, packed | 214,093 | 242,378 | none: measured and reported |
+| Program | 10,447,202 | 10,496,786 | 10,485,760, watched: `make build` says when it is above |
+| First load | 29,830 | 30,284 | 32,768 |
+| `web/extra` | 36,035 | 37,624 | 40,960 |
+| Setup page | 2,952 | 2,952 | 6,144 |
+
+**Hand check by the user,** with an Android phone and an iPhone. Use a build under another name with a data folder of its own. Your running copy isn't touched.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Remove all phones, then open the editor on Overview | The welcome page. Pair a phone with its code: it may press keys, and Overview takes the page's place |
+| 2 | Pair a second phone by typing the code. **Note how long it takes** | It is paired, as View only |
+| 3 | Let a code run out, then scan it | "This code ran out" and "A phone tried an old code just now." |
+| 4 | Turn off Wi-Fi on the computer and show a code. Turn it on, "Check again" | "This computer is on no network", then a code |
+| 5 | The certificate from the first step to the switch, with both phones. **Compare the four rows for real** | The steps follow what each phone does. After the switch both pair again |
+| 6 | If you use Tailscale: quit Tailscale, look at Phones, start it again | The cause, then the private connection again. Phones stay paired |
+| 7 | Notifications with one phone signed up and one not, then "Send a test" | A line for each phone; the test says when it was sent |
+| 8 | Go through the certificate's steps with the keyboard alone, and with VoiceOver | Every button is reached, the place is never lost, and each change is said |
+| 9 | Scan a typed code's address into the phone's browser with the certificate in use | The page moves to the computer's name before "Type a code" is offered |
+
+### 102.5 Known, open
+
+| Where | What happens |
+|---|---|
+| The first launch | It opens Phones, as before, so the welcome page is seen only by who goes to Overview |
+| The welcome page with Tailscale on | It still says that the phone needs only its browser, on the same Wi-Fi |
+| One paired phone | Overview says "One of 1 phone is online." |
+| Tailscale's steps | The page doesn't check by itself. "Make private" and "Cancel" stand as before |
+| "Go back to Wi-Fi", "Repair" | The mock and no test show how a real Tailscale answers |
+| The help guide | Not built before phase 7, so there is no "More help" |

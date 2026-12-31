@@ -136,21 +136,25 @@ export function switchFailed(message, onCode) {
 
 // --- The three columns of a setup ---
 
-// A step's mark: what it is called for a screen reader, and its picture or number.
-function stepMark(is, number) {
+// A step's mark: what it is called for a screen reader, and its picture or
+// number. A step that failed has a cross, or the picture it names.
+function stepMark({ is, mark }, number) {
   if (is === 'done' || is === 'failed') {
     return el('span', { class: 'st-at', role: 'img', 'aria-label': is === 'done' ? 'Done' : 'Failed' },
-      icon(is === 'done' ? 'check' : 'x'));
+      icon(is === 'done' ? 'check' : mark ?? 'x'));
   }
   return el('span', { class: 'st-at' }, String(number));
 }
 
-// The path at the left, what to do in the middle and "On the phone now" at the
-// right. In a narrow window the path is a bar above the middle, and the two
-// columns at the sides rise over the page. path() draws the left column: state is
-// the few words at its head, steps is [{title, text, is}], foot is a list of
-// nodes under the steps, and name heads the column in place of the usual one.
-export function createSteps(name) {
+// The path at the left, what to do in the middle and a column at the right,
+// "On the phone now" unless beside says another. In a narrow window the path is a
+// bar above the middle, and the two columns at the sides rise over the page.
+// path() draws the left column: state is the few words at its head, steps is
+// [{title, text, is, mark?}], foot is a list of nodes under the steps, and name
+// and beside head the two columns in place of the usual words. resting is what
+// the bar says while no step is on or has failed, in place of the last one's
+// title.
+export function createSteps(name, beside = 'On the phone now') {
   const title = el('h2', {}, name);
   const tag = el('span', { class: 'tag' });
   const list = el('ol', { class: 'st-path' });
@@ -168,20 +172,21 @@ export function createSteps(name) {
   const middle = el('div', { class: 'st-column' });
   const side = el('div', { class: 'scroll', 'data-long': true });
   const closeRight = closer(() => now.close());
-  const right = el('aside', { class: 'panel st-right', 'aria-label': 'On the phone now' },
-    el('header', {}, el('h2', {}, 'On the phone now'), el('div', { class: 'right' }, closeRight)),
+  const heading = el('h2', {}, beside);
+  const right = el('aside', { class: 'panel st-right', 'aria-label': beside },
+    el('header', {}, heading, el('div', { class: 'right' }, closeRight)),
     side);
 
   const barTag = el('span', { class: 'tag' });
   const barStep = el('span', { class: 'st-step' });
   const marks = el('ol', { class: 'st-marks', 'aria-label': 'Steps of the setup' });
   const allSteps = button('All steps', () => all.open(), { class: 'btn quiet' });
-  const onPhone = button('On the phone now', () => now.open(), { class: 'btn quiet st-phone-now' });
+  const onPhone = button(beside, () => now.open(), { class: 'btn quiet st-phone-now' });
   const bar = el('div', { class: 'st-bar' }, barTag, barStep, marks, el('div', { class: 'right' }, allSteps, onPhone));
   const node = el('div', { class: 'st' }, bar, left, el('section', { class: 'st-main' }, middle), right);
 
   const all = drawer(left, { name: 'Steps of the setup', opener: allSteps, kind: 'list' });
-  const now = drawer(right, { name: 'On the phone now', opener: onPhone, kind: 'sheet' });
+  const now = drawer(right, { name: () => heading.textContent, opener: onPhone, kind: 'sheet' });
   // An open column lies over the whole window. A button in it changes what the
   // middle shows, and the browser's Back leaves it: either way it goes first.
   side.addEventListener('click', (e) => { if (e.target.closest('button')) now.close(); }, true);
@@ -194,24 +199,31 @@ export function createSteps(name) {
 
   let drawn = ''; // so that the steps are written only when they change
 
-  function path({ state, steps, foot = [], name: called = name }) {
+  function path({
+    state, steps, foot = [], name: called = name, beside: other = beside, resting,
+  }) {
     under.replaceChildren(...foot);
+    if (heading.textContent !== other) {
+      heading.textContent = other;
+      onPhone.textContent = other;
+      right.setAttribute('aria-label', other);
+    }
     const key = JSON.stringify([state, steps, called]);
     if (key === drawn) return;
     drawn = key;
     title.textContent = called;
     tag.textContent = state;
     tag.hidden = !state;
-    list.replaceChildren(...steps.map(({ title: step, text, is }, i) => el('li', {
-      class: `st-${is}`, 'aria-current': is === 'now' ? 'step' : false,
-    }, stepMark(is, i + 1), el('span', {}, el('b', {}, step), el('small', {}, text)))));
-    marks.replaceChildren(...steps.map(({ title: step, is }) => el('li', {
+    list.replaceChildren(...steps.map((step, i) => el('li', {
+      class: `st-${step.is}`, 'aria-current': step.is === 'now' ? 'step' : false,
+    }, stepMark(step, i + 1), el('span', {}, el('b', {}, step.title), el('small', {}, step.text)))));
+    marks.replaceChildren(...steps.map(({ title: step, is, mark }) => el('li', {
       class: `st-${is}`, 'aria-label': `${step}, ${IS[is]}`,
-    }, is === 'done' || is === 'failed' ? icon(is === 'done' ? 'check' : 'x') : el('i', {}))));
-    const at = steps.find((each) => each.is === 'now' || each.is === 'failed') ?? steps.at(-1);
+    }, is === 'done' || is === 'failed' ? icon(is === 'done' ? 'check' : mark ?? 'x') : el('i', {}))));
+    const at = steps.find((each) => each.is === 'now' || each.is === 'failed');
     barTag.textContent = state;
     barTag.hidden = !state;
-    barStep.textContent = at?.title ?? called;
+    barStep.textContent = at?.title ?? resting ?? steps.at(-1)?.title ?? called;
     allSteps.hidden = steps.length === 0;
   }
 
@@ -585,7 +597,7 @@ export function createOwn({
       {
         title: 'Install it on the phone',
         done: trusted ? 'The phone trusts the certificate' : 'Installed',
-        now: 'Waiting for the phone to trust it',
+        now: trusted ? 'The phone trusts the certificate' : 'Waiting for the phone to trust it',
         next: 'Once on each phone',
       },
       {

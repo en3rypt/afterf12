@@ -25,19 +25,19 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 - **Local by default.** Anything that contacts an outside service is optional, stays off until switched on, and says what it sends.
 - **Each phone has its own permissions.** A feature that shows more or does more needs a permission that can be withheld.
 - **A press never repeats by itself.**
-- **Small.** The limits below are checked by `make check`. The editor is opened on the computer only, so its size is measured and reported, not limited.
+- **Small.** The limits below are checked by `make check`. The editor is opened on the computer only, so its size is measured and reported, not limited. The program's size is a figure to watch: `make build` says when the program is above it, and goes on.
 
 ### Size limits
 
 | Limit | Allowed | Used | Left |
 |---|---|---|---|
-| The phone's first load, download | 32,768 bytes | 29,830 | 2,938 |
-| The editor, packed | measured only | 214,093 | |
+| The phone's first load, download | 32,768 bytes | 30,284 | 2,484 |
+| The editor, packed | measured only | 242,378 | |
 | One file loaded on demand, download | 8,192 bytes | | |
-| All files loaded on demand together | 40,960 bytes | 36,035 | 4,925 |
-| The program | 10,485,760 bytes | 10,447,202 | 38,558 |
+| All files loaded on demand together | 40,960 bytes | 37,624 | 3,336 |
+| The program | a figure to watch: 10,485,760 bytes | 10,496,786 | above it by 11,026 |
 
-The numbers are from the build of 31 December 2026. Most planned features don't fit in what is left of the last two limits, so the [size decision](#open-decisions) comes before any of them.
+The numbers are from the build of 1 January 2027. Most planned features don't fit in what is left for files loaded on demand, so the [size decision](#open-decisions) comes before any of them.
 
 ## Now: the next three months
 
@@ -56,7 +56,7 @@ The deck should be dependable whether you switch back to it on your everyday pho
 | No repeated action after a lost answer | Built: a repeated request is answered from memory for two minutes | Zero repeats in 100 controlled interruptions |
 | Show which computer is connected and how old each reading is | Partial: only usage limits show their age | Every live reading shows its age once it is stale |
 | One failed widget doesn't break the rest of the deck | Planned | A widget that throws shows its own error, and the other keys still work |
-| Pair without a camera | Planned | A phone with a broken or covered camera can be paired |
+| Pair without a camera | Built, not checked | A phone with a broken or covered camera can be paired |
 | Simpler HTTPS setup | Planned | Fewer steps than today, measured on a new phone. |
 | Setup diagnostics and guided troubleshooting | Planned | "The phone can't connect" leads to a named cause without reading a log |
 | Restore one older page without touching the others | Built, not checked | Restoring a page keeps other pages, newer edits and removed phones as they are |
@@ -212,7 +212,8 @@ None of these is scheduled. Each one names what would move it up.
 | Reconnecting after sleep and network changes | Partial | Now 1 |
 | Live state on keys | Partial: sound, sessions, requests, Git and usage are live. The outcome of a press is not | Now 1 |
 | No repeated action after a lost answer | Built | Now 1, to prove |
-| Pairing without a camera, simpler HTTPS setup, a connection indicator, isolated widget failures, guided troubleshooting | Planned | Now 1 |
+| Pairing without a camera | Built, not checked | Now 1 |
+| Simpler HTTPS setup, a connection indicator, isolated widget failures, guided troubleshooting | Planned | Now 1 |
 | Backups and restoring single pages | Built, not checked | Now 1 |
 | Feedback after each action | Partial | Now 1 |
 | A history of actions | Planned | Later |

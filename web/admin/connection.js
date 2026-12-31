@@ -3,14 +3,14 @@
 
 import { el } from '/s/shared/dom.js';
 import { UNUSABLE, button, createOwn, joined } from './own.js';
-import { mountTailscale } from './tailscale.js';
+import { causeTitle, mountTailscale } from './tailscale.js';
 import { card, note } from './parts.js';
 
 const EXPOSED = 'A Tailscale rule points at the editor\'s port. '
   + 'Remove it: the editor is meant for this Mac only.';
 const WORKING = 'Switching the connection. This can take a minute.';
-const BROKEN = 'Private, but not reachable: Tailscale is off, or its rule is missing. '
-  + 'Phones can\'t connect. The Wi-Fi port stays closed.';
+// Behind the title of the cause, as the part "Tailscale" words it.
+const BROKEN = 'Phones can\'t connect. The Wi-Fi port stays closed.';
 const OUTSIDE = 'Tailscale is an outside service that you sign in to.';
 
 const FACTS = ['Who can read it', 'Works', 'To set up', 'On each phone'];
@@ -113,7 +113,7 @@ export function mountConnection(place, {
     const tag = el('span', { class: 'tag', hidden: true }, 'in use');
     const line = el('p', { class: 'cn-more' });
     const problem = el('p', { class: 'cn-more cn-open' });
-    const actions = el('div', { class: 'cn-actions' });
+    const actions = el('div', { class: 'cn-actions', 'data-kind': id });
     const node = el('section', { class: `cn-kind cn-${id}`, 'aria-labelledby': `cn-${id}` },
       el('header', {}, el('h3', { id: `cn-${id}` }, name), tag),
       el('p', { class: 'cn-what' }, what),
@@ -174,6 +174,7 @@ export function mountConnection(place, {
     }
     if (id === 'wifi') {
       const [off, question] = (kind === 'own' ? own : tailscale).back();
+      question.dataset.kind = id;
       asked.append(question);
       return [off];
     }
@@ -182,18 +183,24 @@ export function mountConnection(place, {
   }
 
   // The buttons are made anew only when they would be others, so that the
-  // keyboard and an open question stay.
+  // keyboard and an open question stay. Where what had the keyboard is made anew,
+  // the button with the same words has it, else the first of its kind that can be
+  // used, else the card's heading.
   function drawButtons() {
     const key = JSON.stringify([link.kind, link.working, own.state, own.view?.tag]);
     if (key === drawn) return;
     drawn = key;
-    const had = grid.contains(document.activeElement) ? document.activeElement.textContent : null;
+    const at = document.activeElement;
+    const from = at.closest('[data-kind]');
+    const held = from && node.contains(from) ? [from.dataset.kind, at.textContent] : null;
     asked.replaceChildren();
     for (const [id, kind] of Object.entries(kinds)) {
       kind.actions.replaceChildren(...buttons(id));
       kind.tag.hidden = id !== link.kind;
     }
-    if (had !== null) [...grid.querySelectorAll('button:enabled')].find((each) => each.textContent === had)?.focus();
+    if (!held) return;
+    const usable = [...kinds[held[0]].actions.querySelectorAll('button:enabled')];
+    (usable.find((each) => each.textContent === held[1]) ?? usable[0] ?? heading).focus();
   }
 
   // Changing the kind removes the phones: who they are.
@@ -208,7 +215,7 @@ export function mountConnection(place, {
   }
 
   function words() {
-    if (part === 'tailscale') return tailscale.view?.state === 'on' ? 'private anywhere' : 'make it private anywhere';
+    if (part === 'tailscale') return tailscale.view?.on ? 'private anywhere' : 'make it private anywhere';
     if (!part) return '';
     if (own.adding) return 'install on another phone';
     return own.state === 'off' || own.state === 'setup' ? 'make it private on your own network'
@@ -226,7 +233,9 @@ export function mountConnection(place, {
     write(kinds.own.line, used && view?.tag ? `Certificate ${view.tag}, valid until ${day.format(view.ends)}.` : '');
     write(kinds.own.problem, used ? UNUSABLE[own.state] ?? '' : '');
     write(kinds.tailscale.line, OUTSIDE);
-    write(kinds.tailscale.problem, tailscale.view?.state === 'broken' ? BROKEN : '');
+    const { view: theirs } = tailscale;
+    write(kinds.tailscale.problem, theirs?.state === 'broken'
+      ? `${causeTitle(theirs.cause, product)}. ${BROKEN}` : '');
     write(working, link.working ? WORKING : '');
     exposedText.textContent = tailscale.view?.exposed ? EXPOSED : '';
     exposed.hidden = !tailscale.view?.exposed;

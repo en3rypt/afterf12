@@ -40,6 +40,8 @@ export function createApi({ onSignedOut, onNewer, onAnswer }) {
       code: data?.error ?? 'failed',
       message: data?.message ?? response.statusText,
       path: data?.path ?? '',
+      // Why there is no code for a phone.
+      cause: data?.cause,
       // Which checks a refused template passed.
       checks: data?.checks,
     };

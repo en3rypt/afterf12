@@ -66,6 +66,21 @@ func TestOverviewFirstStart(t *testing.T) {
 			t.Errorf("first.js does not have %q", want)
 		}
 	}
+	// The card is told what differs here, and nothing of it is changed from
+	// outside; the top line is named by the shell.
+	for _, want := range []string{"heading: 'Add your phone'", "onNoCamera:"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("first.js does not give the code card %q", want)
+		}
+	}
+	for _, reach := range []string{"codes.node.querySelector", "codes.node.addEventListener"} {
+		if strings.Contains(first, reach) {
+			t.Errorf("first.js has %q", reach)
+		}
+	}
+	if !strings.Contains(overview, "retitle(toFirst ? 'Welcome' : '')") || strings.Contains(overview, "querySelector('h1')") {
+		t.Error("overview.js does not name the title through the shell")
+	}
 	// One card and one code, which is the card's to ask for.
 	for _, once := range []string{"codeCard({", "codes.show()"} {
 		if n := strings.Count(first, once); n != 1 {

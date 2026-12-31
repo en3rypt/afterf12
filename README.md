@@ -110,9 +110,9 @@ Open AfterF12 on your Mac and choose **Connect a phone…** from its menu bar ic
 > [!IMPORTANT]
 > The default Wi-Fi connection uses **unencrypted HTTP**. Only use it on a network you trust. For sensitive work, [choose HTTPS](docs/guide.md#choose-a-connection) before pairing. Switching modes removes existing pairings. Never expose the ports to the public internet.
 
-1. On the Mac, set **A new phone gets** to **View only** and click **Show code**.
-2. Scan the code with your phone. The deck opens in its browser.
-3. On the Mac, choose **Change… → Press keys → Save**. Tap **Quieter** on the phone to lower the volume.
+1. On the Mac, click **Show code**. A first phone starts as **Press keys**; you can choose another level beside the code.
+2. Scan the code with your phone. The deck opens in its browser. A phone without a camera can [type a code](docs/guide.md#pair-a-phone-without-a-camera) instead.
+3. Tap **Quieter** on the phone to lower the volume.
 
 [Customize your first page](docs/guide.md#make-a-deck) · [Add a Home Screen icon](docs/guide.md#save-the-deck-to-your-home-screen) · [Troubleshoot pairing](docs/guide.md#troubleshooting)
 

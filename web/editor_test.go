@@ -429,12 +429,10 @@ func TestRule116(t *testing.T) {
 // The editor asks the program for what it asked for before the new look and, from
 // phase 4 on, for the history, the backups, starting again and choosing a
 // folder: only through api.js, and it keeps and sends nothing elsewhere. Phase 5
-// adds what phones did lately; until its view is there, that address is coming
-// and may be named or not.
+// adds what phones did lately.
 func TestRule119(t *testing.T) {
-	coming := []string{"/admin/arrivals"}
 	used := []string{
-		"/admin/apps", "/admin/backup", "/admin/backup/read", "/admin/backup/restore", "/admin/choose",
+		"/admin/apps", "/admin/arrivals", "/admin/backup", "/admin/backup/read", "/admin/backup/restore", "/admin/choose",
 		"/admin/claude", "/admin/claude/install", "/admin/claude/plan", "/admin/claude/uninstall",
 		"/admin/codex", "/admin/codex/install", "/admin/codex/plan", "/admin/codex/uninstall", "/admin/config",
 		"/admin/devices", "/admin/devices/", "/admin/git", "/admin/history", "/admin/history/back",
@@ -472,7 +470,7 @@ func TestRule119(t *testing.T) {
 	slices.Sort(got)
 	got = slices.Compact(got)
 	for _, one := range got {
-		if !slices.Contains(used, one) && !slices.Contains(coming, one) {
+		if !slices.Contains(used, one) {
 			t.Errorf("the editor names %s, which it did not before", one)
 		}
 	}

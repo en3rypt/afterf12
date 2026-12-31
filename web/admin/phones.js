@@ -47,11 +47,6 @@ const WHAT = {
   full: 'Full control: it can also run macros and answer agents. Give this to a phone that only you use.',
 };
 const OPEN_WIFI = 'Your Wi-Fi is not encrypted. Make the connection private before a phone may run commands.';
-// The two reasons for which there is no code and the card says what helps. The
-// program's sentences tell them apart.
-const NO_NETWORK = 'Connect this computer to Wi-Fi first';
-const PORT_TAKEN = /^Port \d+ is in use$/;
-
 // Beside a pairing code, and in its place while the own-certificate mode is on.
 const SCAN = 'Scan this with the phone\'s camera.';
 const ENCRYPTED = 'Scan this with the phone. The deck opens encrypted.';
@@ -117,6 +112,8 @@ function createNotify({
   const nobody = el('p', {}, NOBODY);
   const list = el('ul', { class: 'list ph-told' });
   const error = el('p', { class: 'error', role: 'alert' });
+  // What came of a test is read out: its row changes by itself.
+  const heard = el('p', { class: 'ph-heard', role: 'status' });
   const node = card('Notifications', { class: 'notify' },
     option('ph-notify', tick, NOTIFY, el('p', {}, LEAD)),
     needs,
@@ -129,6 +126,7 @@ function createNotify({
     phoneFirst,
     nobody,
     list,
+    heard,
     error);
 
   const ticked = () => config.settings.push.on;
@@ -252,6 +250,7 @@ function createNotify({
     silent.clear();
     for (const device of [...refused.keys()]) unrefuse(device);
     write(error, '');
+    write(heard, '');
     draw();
   }
 
@@ -264,6 +263,7 @@ function createNotify({
     unrefuse(device);
     silent.delete(device);
     sending.add(device);
+    write(heard, '');
     draw();
     try {
       await api.post('/admin/push/test', { device });
@@ -278,6 +278,7 @@ function createNotify({
         }, REFUSED_FOR),
       });
       draw();
+      say(device);
       return;
     }
     let changed = false;
@@ -293,6 +294,13 @@ function createNotify({
     sending.delete(device);
     if (!changed && !before.error) silent.add(device);
     draw();
+    say(device);
+  }
+
+  // The row of one phone, in words.
+  function say(device) {
+    const row = rows.get(device);
+    if (row) write(heard, `${row.name.textContent}: ${row.said.textContent}`);
   }
 
   tick.addEventListener('change', async () => {
@@ -362,7 +370,11 @@ function createNotify({
 // The card "Add a phone": what a new phone may do, the code to pair it, and what
 // came of it. The page has one card and so one live code. onPaired is told the
 // phone that has connected; onEnded runs when the list of phones may have changed.
-export function codeCard({ api, onPaired, onEnded }) {
+// heading is the card's own. With onNoCamera, "No camera?" runs that and asks for
+// no code to type.
+export function codeCard({
+  api, onPaired, onEnded, heading = 'Add a phone', onNoCamera,
+}) {
   let alive = true;
   let asked = 0; // counts codes, so that late answers for an old one are dropped
   let offer = null; // the code on screen
@@ -388,7 +400,7 @@ export function codeCard({ api, onPaired, onEnded }) {
   const showButton = act('Show code', () => newCode(false), { 'data-main': true });
 
   const qr = el('img', { alt: 'Pairing code', width: 240, height: 240 });
-  const camera = act('No camera?', () => newCode(true), { class: 'link ph-link' });
+  const camera = act('No camera?', onNoCamera ?? (() => newCode(true)), { class: 'link ph-link' });
   const scan = el('p', {});
   const address = el('p', { class: 'address' });
   const countdown = el('p', { class: 'dim' });
@@ -442,7 +454,7 @@ export function codeCard({ api, onPaired, onEnded }) {
     }, levels.map(([, node]) => node)),
     about);
 
-  const node = card('Add a phone', { class: 'ph-add' },
+  const node = card(heading, { class: 'ph-add' },
     showButton, picture, typedPlace, waiting, blockedPlace, news, codeError, levelField, caution);
 
   // What is chosen for the person: without a paired phone the first one is
@@ -632,7 +644,7 @@ export function codeCard({ api, onPaired, onEnded }) {
       // "Check again" goes into the new box, and a button that is moved loses the
       // keyboard.
       const checking = blockedPlace.contains(document.activeElement);
-      const why = block(err.message);
+      const why = block(err);
       shown = why ? 'blocked' : 'none';
       blockedPlace.replaceChildren(...why ? [why] : []);
       if (!why) codeError.textContent = err.message;
@@ -643,12 +655,12 @@ export function codeCard({ api, onPaired, onEnded }) {
 
   // What stands in the card for a reason that the person can do something
   // about, or null.
-  function block(message) {
+  function block({ cause, message }) {
     let words = null;
-    if (message === NO_NETWORK) {
+    if (cause === 'network') {
       words = ['This computer is on no network',
         'A phone reaches it over Wi-Fi or a cable network. Join one, then check again.'];
-    } else if (PORT_TAKEN.test(message)) {
+    } else if (cause === 'port') {
       words = [message, 'Another program on this computer uses the port that phones connect to. '
         + 'Quit that program, then check again.'];
     }

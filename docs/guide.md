@@ -20,16 +20,41 @@ Pick the connection before you pair. Switching modes removes existing pairings.
 > The default **Wi-Fi** mode uses **unencrypted HTTP**. Signing requests doesn’t hide their contents. Use this mode only on a network you trust, and never forward the deck or editor ports to the public internet.
 
 - **Wi-Fi:** scan a QR code on the same network. You can use keys, macros, widgets, and approvals with the appropriate device permissions.
-- **Own certificate:** for HTTPS on your network, choose **Make it private… → Own certificate…** on the Phones page. Follow the steps to install the certificate and compare its full fingerprint on both devices.
-- **Tailscale:** for HTTPS over your tailnet, set up Tailscale on both devices and choose **Make it private… → Tailscale…**.
+- **Own certificate:** for HTTPS on your network, choose **Set it up** under **Own certificate** on the Phones page. Follow the steps to install the certificate and compare its full fingerprint on both devices.
+- **Tailscale:** for HTTPS over your tailnet, set up Tailscale on both devices and choose **Set it up** under **Tailscale**.
 
 Both HTTPS modes also let you opt into notifications, conversation history, pull request titles, check names, and keyboard input. These still need their own permissions or settings.
 
 ### Pair a phone
 
-1. On **Phones**, set **A new phone gets** to **View only** for a first look. Click **Show code** and scan the QR code with the phone. The code expires after two minutes.
-2. On the Mac, click **Change…** next to the phone, enable **Press keys**, and **Save**.
-3. Tap **Quieter** on the phone to try the volume control.
+1. On **Phones**, click **Show code** and scan the QR code with the phone's camera. Under **A new phone starts as**, the first phone is set to **Press keys** and each later one to **View only**. Choose another level before you scan, and a new code is made. The code expires after two minutes.
+2. Tap **Quieter** on the phone to try the volume control.
+3. To change what a phone may do, click it under **Paired phones**.
+
+While no phone is paired, **Overview** shows a welcome page with the same code.
+
+### Pair a phone without a camera
+
+1. On **Phones**, click **Show code**, then **No camera?** under the picture. In its place stand an address and a code of 26 letters and digits, in groups.
+2. On the phone, open that address in its browser. Choose **Type a code**, enter the code, and tap **Connect**. Dashes and spaces don't matter, and a capital and a small letter are the same.
+3. The code works for five minutes, for one phone. **Show the picture again** goes back to the QR code.
+
+While a certificate is being set up, only the picture works.
+
+### When Tailscale stops
+
+If Tailscale is off, or its rule is missing, phones can't connect and the Wi-Fi port stays closed. Open **Phones**: the **Tailscale** card says why, and **Manage** shows what to do.
+
+| It says | Do this |
+|---|---|
+| Tailscale isn't on this computer any more | Install it again, or go back to Wi-Fi. |
+| Tailscale isn't running | Open Tailscale and sign in, then **Check again**. |
+| HTTPS is off in your Tailscale network | Turn on MagicDNS and HTTPS certificates in Tailscale's admin console. |
+| This computer has a new name in Tailscale | **Repair** uses the new name. It asks first, because every paired phone is removed. |
+| The rule for AfterF12 is gone | **Repair** adds it again. Your phones stay paired. |
+| Another program uses port 47802 in Tailscale | `tailscale serve status` shows it. |
+
+**Go back to Wi-Fi** removes every paired phone, and nothing is encrypted after it.
 
 ### Save the deck to your Home Screen
 
@@ -128,7 +153,7 @@ AfterF12 stores settings, device keys, and certificates in `~/Library/Applicatio
 
 ## Troubleshooting
 
-- **The phone can’t connect.** Check that both devices can reach each other on the same network, or that Tailscale is connected on both. Allow incoming connections for AfterF12 if macOS asks. For an expired QR code, click **New code**.
+- **The phone can’t connect.** Check that both devices can reach each other on the same network, or that Tailscale is connected on both. Allow incoming connections for AfterF12 if macOS asks. For an expired QR code, click **Show a new code**.
 - **The editor asks you to sign in again.** Use **Open editor** from the menu bar for a fresh link. Reopen the app if the menu icon is hidden.
 - **Keyboard actions stopped after rebuilding.** The default build uses an ad hoc signature. You may need to remove and re-add AfterF12 under **System Settings → Privacy & Security**. The editor’s **Keyboard** section names the pane for your macOS version.
 

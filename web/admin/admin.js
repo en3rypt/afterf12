@@ -383,6 +383,7 @@ function show() {
     page.handle.go?.(part);
     return;
   }
+  const held = page?.handle.holds?.();
   unmount();
   for (const link of links) {
     if (link.dataset.page === id) link.setAttribute('aria-current', 'page');
@@ -396,6 +397,9 @@ function show() {
     about.hidden = !about.textContent || Boolean(blocked);
   };
   describe('');
+  // What stands for a while in the page's place may name the title itself, and ""
+  // puts back the name of the page.
+  const retitle = (words) => { title.textContent = words || name; };
   if (blocked) {
     view.replaceChildren(notLoaded(blocked, retry, id === 'deck'));
     return;
@@ -404,8 +408,11 @@ function show() {
   view.append(screen);
   view.scrollTop = 0;
   const { config, save, whenSaved } = saver;
-  const handle = module.mount(screen, { api, config, save, whenSaved, tools, facts, reload, part, describe });
+  const handle = module.mount(screen, {
+    api, config, save, whenSaved, tools, facts, reload, part, describe, retitle,
+  });
   page = { id, handle, screen, whileAway: away !== null };
+  if (held && document.activeElement === document.body) title.focus();
 }
 
 function build() {

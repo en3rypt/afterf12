@@ -29,16 +29,6 @@
   display: none;
 }
 
-/* Two sentences of one state. */
-.ts-panel [role="status"] > * + * {
-  margin-top: var(--s2);
-}
-
-.ts-panel ul {
-  padding-left: var(--s4);
-  list-style: disc;
-}
-
 .phones code {
   font: var(--e-t-code);
   overflow-wrap: anywhere;
@@ -298,6 +288,9 @@
 .ph-sent > p {
   margin-top: var(--s2);
 }
+
+/* Read out, not seen: it takes no room. */
+.ph-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* A phone: its picture, its name, how it stands, and the test. */
 .phones .ph-told > li {

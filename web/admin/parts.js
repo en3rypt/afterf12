@@ -86,7 +86,9 @@ export function drawer(node, { name, opener, kind }) {
     if (veil || wide.matches) return;
     shown?.close();
     shown = handle;
-    const attrs = { 'data-open': '', role: 'dialog', 'aria-modal': 'true', 'aria-label': name };
+    // A name that changes while the page stands is asked for at each opening.
+    const called = typeof name === 'function' ? name() : name;
+    const attrs = { 'data-open': '', role: 'dialog', 'aria-modal': 'true', 'aria-label': called };
     before = Object.keys(attrs).map((key) => [key, node.getAttribute(key)]);
     for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
     veil = el('div', { class: 'veil', onClick: () => close() });

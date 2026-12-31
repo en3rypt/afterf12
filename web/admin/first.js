@@ -64,26 +64,26 @@ function step([when, title, text], i) {
 
 // One thing to know: a picture, the strong line, what it means, and a way on.
 const tip = (picture, title, text, way) => el('li', {},
-  icon(picture), el('div', { class: 'grow' }, el('b', {}, title), el('small', {}, text)), way);
+  picture, el('div', { class: 'grow' }, el('b', {}, title), el('small', {}, text)), way);
 
 // onEnded: the list of phones has to be read again. onSkip: the person wants the
 // overview.
 export function createFirst({ api, onEnded, onSkip }) {
   shown = true;
-  const codes = codeCard({ api, onPaired: () => endFirstStart(), onEnded });
-  codes.node.querySelector('h2').textContent = 'Add your phone';
-  // Here "No camera?" leads to Phones: the click is taken before the card has it.
-  codes.node.addEventListener('click', (e) => {
-    if (e.target.closest('button')?.textContent !== 'No camera?') return;
-    e.stopPropagation();
-    location.hash = 'phones';
-  }, true);
+  const codes = codeCard({
+    api,
+    onPaired: () => endFirstStart(),
+    onEnded,
+    heading: 'Add your phone',
+    // A code is typed on the Phones page.
+    onNoCamera: () => { location.hash = 'phones'; },
+  });
 
   // Which of these two stands there follows the connection.
-  const plain = tip('warn', 'Your Wi-Fi is not encrypted',
+  const plain = tip(icon('warn'), 'Your Wi-Fi is not encrypted',
     'Fine for a first try at home. Before a phone may run commands, make the connection private.',
     el('a', { class: 'link act', href: '#phones', 'aria-label': 'How to make it private' }, 'How'));
-  const broken = tip('warn', 'The private connection doesn\'t work here',
+  const broken = tip(icon('warn'), 'The private connection doesn\'t work here',
     'Phones can\'t connect until it is repaired.',
     el('a', { class: 'link act', href: '#phones' }, 'Look'));
   plain.className = broken.className = 'warn';
@@ -112,9 +112,9 @@ export function createFirst({ api, onEnded, onSkip }) {
           el('div', { class: 'body' }, el('ul', {},
             plain,
             broken,
-            tip('check', 'A phone can\'t do more than you allow',
+            tip(icon('lock'), 'A phone can\'t do more than you allow',
               'Each phone has its own rights, and you can remove it at any time.'),
-            tip('help', 'If the phone shows nothing', 'It must be on the same Wi-Fi as this computer.'))))),
+            tip(icon('help'), 'If the phone shows nothing', 'It must be on the same Wi-Fi as this computer.'))))),
       el('div', { class: 'fs-past' }, el('span', { class: 'faint' }, `Used ${NAME} before?`), skip)));
 
   let asked = false; // the code is asked for once, however often the facts are read
