@@ -23,8 +23,9 @@ import (
 	"deck/internal/store"
 )
 
-// The values of -history, -backup, -save and -signin.
+// The values of -history, -backup, -save, -signin and -reset.
 var (
+	resetStates   = []string{"ok", "phones", "history"}
 	historyStates = []string{"full", "none"}
 	backupStates  = []string{"own", "other", "newer", "damaged"}
 	saveStates    = []string{"ok", "full", "denied", "slow"}
@@ -38,6 +39,10 @@ const (
 	// the one after it.
 	mockStart = "s_mock"
 	nextStart = "s_mock_again"
+
+	// The program's words for a reset that did only a part.
+	msgResetPhones  = "Your deck is new, but the phones couldn't be removed. Remove them under Phones."
+	msgResetHistory = "Your deck is new, but its history couldn't be removed."
 
 	newerMessage = "The settings were made by a newer version of " + brand.Name + ", and this one is " +
 		brand.Version + ". The file was left as it is, so your deck is still in it. Update " + brand.Name + " to open it."
@@ -63,6 +68,17 @@ type safeMock struct {
 	signedOut bool // every request of the editor answers 401 until a sign-in
 	ended     bool // the sign-in has ended once
 	backupAt  int64
+}
+
+// withReset sets -reset.
+func withReset(state string) func(*mock) error {
+	return func(m *mock) error {
+		if !slices.Contains(resetStates, state) {
+			return fmt.Errorf("-reset must be one of %s, not %q", strings.Join(resetStates, ", "), state)
+		}
+		m.resetStart = state
+		return nil
+	}
 }
 
 // withSafe sets -history, -backup, -save, -refuse, -signin and -newer.
@@ -302,9 +318,8 @@ func (m *mock) historyBack(r *http.Request, req model.RevRequest) reply {
 	if m.safe.history.Previous == nil || json.Unmarshal(m.safe.history.Previous, &c) != nil {
 		return fail(model.ErrConflict, "There is nothing to go back to")
 	}
-	rev := m.replace(c, "Went back one change")
-	m.safe.history.Previous = nil // the mock goes back only once
-	return ok(model.RevResponse{Rev: rev})
+	// A change of its own, so what is left to go back to is what was there now.
+	return ok(model.RevResponse{Rev: m.replace(c, "Went back one change")})
 }
 
 func (m *mock) forgetHistory(http.ResponseWriter, *http.Request) reply {
@@ -414,8 +429,18 @@ func (m *mock) resetDeck(r *http.Request, req model.RevRequest) reply {
 	next := store.DefaultConfig(pinned, true)
 	next.Settings.Port, next.Settings.AdminPort = m.config.Config.Settings.Port, m.config.Config.Settings.AdminPort
 	rev := m.replace(next, "")
-	m.devices, m.push.phones = nil, nil
-	m.closeStreams("")
+	// With -reset, one of the two that can fail after the deck is new.
+	message := ""
+	if m.resetStart == "phones" {
+		message = msgResetPhones
+	} else {
+		m.devices, m.push.phones = nil, nil
+		m.closeStreams("")
+	}
+	// The program forgets the history before it removes the files.
 	m.safe.history = history.Log{}
-	return ok(model.ResetResponse{Rev: rev})
+	if m.resetStart == "history" {
+		message = msgResetHistory
+	}
+	return ok(model.ResetResponse{Rev: rev, Message: message})
 }

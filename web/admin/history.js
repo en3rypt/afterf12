@@ -343,12 +343,15 @@ export function createHistory(ed) {
         'aria-label': `Bring back the page ${page.name}`,
         ...(full && { 'aria-disabled': 'true', 'aria-describedby': most.id }),
       })));
+    // A button that had the focus keeps it through the drawing.
+    const held = node.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     node.replaceChildren(...[
       el('h3', {}, 'Deleted pages'),
       el('ul', { class: 'h-list' }, items),
       list.length > 0 && most,
       wrong && el('p', { class: 'error', role: 'alert' }, wrong),
     ].filter(Boolean));
+    if (held) node.querySelector(`[data-focus="${held}"]`)?.focus();
   }
 
   // The section of a profile's panel. fresh: the panel was not on screen before.
@@ -376,12 +379,13 @@ export function createHistory(ed) {
     ed.select({ type: 'history' });
   }
 
-  // Overview's "Restore": the page as it was before that change.
+  // Overview's "Restore": the page as it was before that change. "All history"
+  // names no change: the list of the page on screen is all it asks for.
   function show({ entry, page }) {
     const owner = ed.config.profiles.find((p) => has(p.pages, page));
     if (owner) ed.turnTo(owner.id, page);
     ed.select({ type: 'history' });
-    wanted = { entry, page };
+    wanted = entry ? { entry, page } : null;
     stale = true;
     read();
   }
@@ -398,9 +402,11 @@ export function createHistory(ed) {
       return;
     }
     if (ed.page.id !== page) {
-      // It was deleted: the profile's panel brings it back.
-      if (has(ed.config.profiles, info.profile)) ed.chooseProfile(info.profile);
-      else wrong = 'This is no longer kept';
+      // It was deleted: the profile's panel brings it back, at its end.
+      if (has(ed.config.profiles, info.profile)) {
+        ed.chooseProfile(info.profile);
+        ed.box.querySelector(`[data-focus="bring:${page}"]`)?.focus();
+      } else wrong = 'This is no longer kept';
       return;
     }
     const older = mine[at + 1];

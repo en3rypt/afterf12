@@ -60,6 +60,8 @@ func main() {
 	signin := flag.String("signin", "ok",
 		"the editor's sign-in: ok, or ended by the first save with the program restarted or the token old")
 	newer := flag.Bool("newer", false, "the settings are of a newer version: every route of the editor says so")
+	reset := flag.String("reset", "ok",
+		"how starting again ends: ok, or with the message that the phones or the history couldn't be removed")
 	runs := flag.String("run", "ok",
 		"how a macro's test goes: ok, running (stays at step 2), failed (at its first wait) or skipped")
 	choose := flag.String("choose", "ok",
@@ -73,7 +75,8 @@ func main() {
 		withGit(*git, *github), withAudio(*audio, *lag), withStory(*story),
 		withUsage(*usage, *wrap), withTalk(*talk), withFollow(*follow, *reasons), withScript(*scripts),
 		withPush(*notify), withInput(*input),
-		withSafe(*historyState, *backup, *save, *refuse, *signin, *newer), withMacros(*runs, *choose))
+		withSafe(*historyState, *backup, *save, *refuse, *signin, *newer), withReset(*reset),
+		withMacros(*runs, *choose))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

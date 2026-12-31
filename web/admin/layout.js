@@ -1260,6 +1260,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       alive = false;
       panelSize.disconnect();
       keys.destroy();
+      pages.destroy();
       templates?.destroy();
       templates?.node.remove();
       addDrawer.destroy();

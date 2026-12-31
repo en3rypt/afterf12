@@ -9,6 +9,7 @@ import {
 } from './parts.js';
 import { openAt, takeAsked } from './open.js';
 import { offBlock } from './templates.js';
+import { folderChooser } from './choose.js';
 import { KEY_NAMES } from './macros.js';
 import { short } from './kinds.js';
 
@@ -19,7 +20,6 @@ const MAX_NAME = 40;
 const PATH_DELAY = 600; // ms after the last letter of a folder
 const HEARD_DELAY = 500; // ms after the last letter of a search
 const LOST_DELAY = 100; // ms for a screen reader to find the message's place
-const CHOOSE_LIMIT = 5 * 60_000; // ms for choosing a folder; the program gives up after as long
 
 const FULL = `${MAX_REASONS} reasons is the most. Delete one to add another.`;
 const NOT_SAVED = "It wasn't filled in, so it isn't saved.";
@@ -65,10 +65,9 @@ function uid(item) {
 
 let last = null; // ID of the chosen one; it outlives the page
 let lost = false; // the page was left with a new item that nobody was told about
-let unable = false; // the program has no window for choosing a folder here
 
 export function mount(root, { api, config: given, save }) {
-  const config = given;
+  let config = given;
   const asked = takeAsked('shared');
   let alive = true;
   let chosen = asked?.item ?? last;
@@ -88,8 +87,7 @@ export function mount(root, { api, config: given, save }) {
   let soon = 0; // until the number found is read out
   let late = 0; // until the message of a lost item is shown
   let byKey = false; // the last thing pressed was Tab
-  let choosing = null; // ends the request, while the window for a folder is open
-  let unchosen = null; // {id, message}: why no folder was chosen for that project
+  const chooser = folderChooser(api, () => render());
 
   // The three parts are built once; render() fills them.
   const listScroll = el('div', { class: 'scroll' });
@@ -218,7 +216,7 @@ export function mount(root, { api, config: given, save }) {
     apply();
     // The server judges the whole configuration again, so old marks go.
     invalid = null;
-    unchosen = null;
+    chooser.forget();
     chooseError.textContent = '';
     publish();
     paintUndo();
@@ -306,48 +304,20 @@ export function mount(root, { api, config: given, save }) {
   // --- Choosing the folder ---
 
   // The Folder field with "Choose" beside it.
-  function picking(project, control) {
-    if (unable) return control;
-    return el('div', { class: 's-pick' }, control, el('button', {
-      type: 'button',
-      class: 'btn',
-      'data-focus': `${uid(project)}.choose`,
-      'aria-describedby': `${control.id}-label`,
-      // Not disabled, so that the focus stays on it.
-      'aria-disabled': choosing ? 'true' : null,
-      onClick: () => chooseFolder(project.id),
-    }, choosing ? 'Choosing' : 'Choose'));
-  }
+  const picking = (project, control) => chooser.beside(control, {
+    of: project.id,
+    label: `${control.id}-label`,
+    focus: `${uid(project)}.choose`,
+    done: (path) => putFolder(project.id, path),
+  });
 
-  // The program shows the computer's own window and answers when it is closed.
-  async function chooseFolder(id) {
-    if (choosing) return;
-    const left = new AbortController();
-    choosing = left;
-    unchosen = null;
-    render();
-    const late = setTimeout(() => left.abort(), CHOOSE_LIMIT);
-    let path = ''; // stays empty if the person gives up
-    try {
-      ({ path } = await api.post('/admin/choose', undefined, left.signal));
-    } catch (err) {
-      // A request that was ended here is given up too.
-      if (!left.signal.aborted) {
-        unchosen = { id, message: err.message };
-        unable = err.code === 'unsupported';
-      }
-    }
-    clearTimeout(late);
-    if (!alive) return;
-    choosing = null;
+  // Puts the chosen folder in, as one change, and returns its field.
+  function putFolder(id, path) {
     // It may have been deleted meanwhile, or undo may have replaced it.
     const project = config.projects.find((p) => p.id === id);
     if (path && project && project.path !== path) change(() => { project.path = path; });
     render();
-    // The button that had the focus is gone: its field has it instead.
-    if (unable && project && document.activeElement === document.body) {
-      flow.querySelector(`[data-focus="${uid(project)}.path"]`)?.focus();
-    }
+    return project && flow.querySelector(`[data-focus="${uid(project)}.path"]`);
   }
 
   // --- The search ---
@@ -379,7 +349,7 @@ export function mount(root, { api, config: given, save }) {
   function pick(id) {
     chosen = id;
     typing = null;
-    unchosen = null;
+    chooser.forget();
     shelf.close();
     render();
     flowScroll.scrollTop = 0;
@@ -665,7 +635,7 @@ export function mount(root, { api, config: given, save }) {
   function projectCards(project) {
     const live = (name) => el('span', { 'data-live': name, title: project[name] }, project[name]);
     const word = (name, what) => el('div', { class: 's-word' }, el('span', { class: 'tag' }, name), what);
-    chooseError.textContent = unchosen?.id === project.id ? unchosen.message : '';
+    chooseError.textContent = chooser.why(project.id);
     return [
       plain(
         typed('projects', project, 'name', 'Name', line({ maxlength: 40 })),
@@ -851,9 +821,27 @@ export function mount(root, { api, config: given, save }) {
   }
 
   return {
+    // A newer version of the deck is shown where the person is. One keeps its
+    // number, so that the field that has the focus is found again.
+    update(next) {
+      for (const list of LISTS) {
+        const numbers = new Map(config[list].map((item) => [item.id, uid(item)]));
+        for (const item of next[list]) if (numbers.has(item.id)) uids.set(item, numbers.get(item.id));
+      }
+      config = next;
+      past = [];
+      future = [];
+      typing = null;
+      invalid = null;
+      sent = undefined;
+      chooser.forget();
+      toast.hush();
+      paintUndo();
+      render();
+    },
     destroy() {
       alive = false;
-      choosing?.abort(); // the window goes with the page
+      chooser.end(); // the window goes with the page
       // What is not filled in goes with the page.
       lost = LISTS.some((list) => config[list].some((item) => heldItem(list, item) && !told.has(uid(item))));
       for (const id of [timer, soon, late]) clearTimeout(id);

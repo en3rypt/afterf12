@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"deck/internal/model"
 	"deck/internal/platform"
 	"deck/internal/platform/fake"
+	"deck/internal/store"
 )
 
 // The values of -input. "off" has the switch off; the others have it on. "no" is
@@ -78,6 +80,31 @@ func (m *mock) sends(app string) reply {
 		return fail(model.ErrFailed, platform.OnlyIn(appName(app)).Error())
 	}
 	return done
+}
+
+// badKeys is the program's refusal of the first key of c whose shortcut is none,
+// such as one of modifiers only. The mock checks little else of a save, so the
+// program judges each shortcut on a deck of that one key.
+func badKeys(c model.Config) (reply, bool) {
+	for p, profile := range c.Profiles {
+		for g, page := range profile.Pages {
+			for k, key := range page.Keys {
+				if key.Action.Type != model.ActInputKeys || key.Action.Keys == "" {
+					continue
+				}
+				one := store.DefaultConfig(nil, false)
+				one.Profiles = model.List[model.Profile]{{ID: "one", Name: "One", Apps: model.List[string]{},
+					Pages: model.List[model.Page]{{ID: "page", Name: "Page", Kind: model.PageKeys,
+						Keys: model.List[model.Key]{{ID: "key", W: 1, H: 1, Icon: model.Icon{Type: model.IconAuto},
+							Action: model.Action{Type: model.ActInputKeys, Keys: key.Action.Keys}}}}}}}
+				if no := store.Validate(one); no != nil && strings.HasSuffix(no.Path, ".action.keys") {
+					path := fmt.Sprintf("profiles[%d].pages[%d].keys[%d].action.keys", p, g, k)
+					return invalidConfig(path, no.Message), true
+				}
+			}
+		}
+	}
+	return reply{}, false
 }
 
 // appName is the name of one of the mock's apps, else "".

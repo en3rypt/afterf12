@@ -663,6 +663,20 @@ func TestRule125(t *testing.T) {
 	}
 }
 
+// A question can head what stops and what stays, and can offer a third way
+// between the one that stays and the one that goes.
+func TestAskHeadingsAndThirdWay(t *testing.T) {
+	body := functionBody(t, "ask")
+	for _, want := range []string{
+		"heads = false", "'What stops'", "'What stays'",
+		"goButton.before(el('button'", "await other.run()", "error.textContent = err.message",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("ask does not have %s", want)
+		}
+	}
+}
+
 // What was done is announced: the place that says it is there before anything is
 // said, and nothing takes a message away by the clock.
 func TestRule126(t *testing.T) {

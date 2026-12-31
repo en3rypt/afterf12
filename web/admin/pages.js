@@ -9,6 +9,7 @@ import { el, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
 import { iconButton, sect, note, toggle, menu, count, limit } from './parts.js';
 import { STARTERS } from './starters.js';
+import { folderChooser } from './choose.js';
 import { TOO_MANY, isWidget, short, sizeOf } from './kinds.js';
 import { part, artOf, drawArt } from './keypanel.js';
 
@@ -314,6 +315,7 @@ export function createPages(ed) {
   // without the whole list, so that a row does not jump when its switch is used.
   let picking = { id: null, kept: [], all: false };
   let pageDrag = null; // the page dragged in the list of the profile's panel
+  const chooser = folderChooser(api, () => ed.render()); // of the starter's form
 
   const appName = (id) => ed.apps?.find((a) => a.id === id)?.name ?? id;
   const appNames = (profile) => profile.apps.map(appName);
@@ -779,7 +781,10 @@ export function createPages(ed) {
     const starter = STARTERS.find((s) => s.id === asked.starter);
     const panelOf = (form) => ({ title: starter.name, kind: 'starter', body: [part(null, form)] });
     const add = el('button', { type: 'submit', class: 'btn', 'data-main': true, 'data-focus': 'add' }, 'Add');
-    const buttons = el('div', { class: 'row' }, add, button('cancel', 'Cancel', () => select(null)));
+    const buttons = el('div', { class: 'row' }, add, button('cancel', 'Cancel', () => {
+      chooser.end();
+      select(null);
+    }));
     const formOf = (...kids) => el('form', { class: 'l-form', novalidate: true }, ...kids, buttons);
     if (ed.config.projects.length) {
       const list = el('select', { 'data-local': true },
@@ -805,6 +810,18 @@ export function createPages(ed) {
     const nameField = field('project.name', 'Name', name);
     const folderField = field('project.path', 'Folder', folder);
     const [nameError, folderError] = [nameField, folderField].map((f) => f.querySelector('.error'));
+    folderField.querySelector('label').id = `${folder.id}-label`;
+    // Its own line: the panel clears the field's after each drawing.
+    folderError.before(chooser.beside(folder, {
+      of: asked,
+      label: `${folder.id}-label`,
+      focus: 'project.path.choose',
+      done: (path) => {
+        if (path) asked.path = path;
+        ed.render();
+        return ed.box.querySelector('[data-focus="project.path"]');
+      },
+    }), el('p', { class: 'error', role: 'alert' }, chooser.why(asked)));
     const form = formOf(nameField, folderField);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -831,12 +848,14 @@ export function createPages(ed) {
         folderError.textContent = 'Folder not found';
         return;
       }
+      chooser.end();
       ed.addStarter(starter, asked.slot, project.id, project);
     });
     return panelOf(form);
   }
 
   return {
+    destroy: () => chooser.end(),
     pagePanel, profilePanel, keysPanel, projectForm,
     profileItems, paintFollows,
     choose, toggleChosen, extend,

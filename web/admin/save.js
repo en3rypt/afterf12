@@ -64,43 +64,66 @@ function restore(next, accepted, way) {
   if (LISTS[list]) dropKeys(next, accepted, LISTS[list], item.id);
 }
 
+// The keys that accepted has and that stand on pages that are left out go back
+// to where accepted has them. False if the page of one is gone.
+function bringBack(next, accepted, lost) {
+  const before = accepted.profiles.flatMap((profile) => profile.pages)
+    .flatMap((page) => (page.keys ?? []).map((key, at) => ({ key, at, page: page.id })));
+  const after = next.profiles.flatMap((profile) => profile.pages);
+  for (const { id } of lost.flatMap((page) => page.keys ?? [])) {
+    const was = before.find((place) => place.key.id === id);
+    if (!was) continue;
+    const home = after.find((page) => page.id === was.page);
+    if (!home) return false;
+    home.keys ??= [];
+    home.keys.splice(was.at, 0, structuredClone(was.key));
+  }
+  return true;
+}
+
 // A key, or a field of a page or a profile. What is found by its ID in accepted
-// is set back where it is now; what accepted does not have is left out, and the
-// keys that name it are seen to by dropKeys.
+// is set back where it is now; what accepted does not have is left out, its
+// keys are seen to by bringBack, and the keys that name it by dropKeys. False if
+// a key that accepted has could not be kept.
 function restoreInDeck(next, accepted, way) {
   const [, p, under, g, inner, k] = way;
   const profile = next.profiles[p];
-  if (!profile) return;
+  if (!profile) return true;
   const pages = accepted.profiles.flatMap((other) => other.pages);
   const page = under === 'pages' && g !== undefined ? profile.pages[g] : null;
   if (page && inner === 'keys' && k !== undefined) {
     const key = page.keys?.[k];
-    if (!key) return;
+    if (!key) return true;
     const was = keyOf(accepted, key.id);
     if (was) page.keys[k] = structuredClone(was);
     else page.keys.splice(k, 1);
-    return;
+    return true;
   }
   const thing = page ?? profile;
   const name = page ? inner : under;
-  if (!name || (under === 'pages' && g !== undefined && !page)) return;
+  if (!name || (under === 'pages' && g !== undefined && !page)) return true;
   const was = (page ? pages : accepted.profiles).find((other) => other.id === thing.id);
   if (was) {
     setBack(thing, was, name);
-    return;
+    return true;
   }
+  const lost = page ? [page] : profile.pages;
   if (page) profile.pages.splice(g, 1);
   else next.profiles.splice(p, 1);
+  if (!bringBack(next, accepted, lost)) return false;
   dropKeys(next, accepted, page ? 'page' : 'profile', thing.id);
+  return true;
 }
 
 // A copy of config in which what path names is as accepted has it, or null if
-// the path fits nothing or the copy would be the same.
+// the path fits nothing, the copy would be the same, or it would be without a
+// key that accepted has and the person did not remove.
 export function salvage(config, accepted, path) {
   const next = structuredClone(config);
   const way = path.match(/[^.[\]]+/g) ?? [];
-  if (way[0] === 'profiles') restoreInDeck(next, accepted, way);
-  else restore(next, accepted, way);
+  if (way[0] === 'profiles') {
+    if (!restoreInDeck(next, accepted, way)) return null;
+  } else restore(next, accepted, way);
   return JSON.stringify(next) === JSON.stringify(config) ? null : next;
 }
 

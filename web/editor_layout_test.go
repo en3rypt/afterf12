@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -247,6 +248,55 @@ func TestLayoutRestSaved(t *testing.T) {
 	}
 	if !hidden {
 		t.Error("layout.css: the sentence stays while a save is under way, refused or failed")
+	}
+}
+
+// The view of templates can ask for a key when it gives the deck back, and that
+// key is opened.
+func TestLayoutTemplatesWish(t *testing.T) {
+	if !strings.Contains(bodyOf(t, "admin/layout.js", "function closeTemplates("), "if (wish?.key) openKey(wish.key);") {
+		t.Error("layout.js: closeTemplates does not open the key that is asked for")
+	}
+}
+
+// The dashes of a draft lie on the phone's picture, which is dark in both
+// versions, so their colour is the same in both.
+func TestLayoutDraftDashOnThePhone(t *testing.T) {
+	_, light, _, changed := themeBlocks(t)
+	if light["--e-pick-warn"] != "#F2C66D" || slices.Contains(changed, "--e-pick-warn") {
+		t.Error("theme.css: --e-pick-warn is not #F2C66D in both versions")
+	}
+	drawn := false
+	for _, rule := range cssFile(t, "admin/layout.css") {
+		if rule.selector == ".layout .deck .cell[data-draft]::after" {
+			for _, decl := range rule.decls {
+				drawn = drawn || decl == [2]string{"border-color", "var(--e-pick-warn)"}
+			}
+		}
+	}
+	if !drawn {
+		t.Error("layout.css: the dashes of a draft key are not in --e-pick-warn")
+	}
+}
+
+// "All history" opens the History panel of the page on screen, and names no
+// change to look at.
+func TestLayoutHistoryWithoutAChange(t *testing.T) {
+	if !strings.Contains(bodyOf(t, "admin/history.js", "function show("), "wanted = entry ? { entry, page } : null;") {
+		t.Error("history.js: show takes a wish without a change for one that is no longer kept")
+	}
+}
+
+// A removed page that Overview asked for is brought back on the profile's panel,
+// whose "Deleted pages" stand at its end: the focus goes to its button.
+func TestLayoutHistoryShowsDeletedPage(t *testing.T) {
+	body := bodyOf(t, "admin/history.js", "function answer(")
+	if !strings.Contains(body, "ed.box.querySelector(`[data-focus=\"bring:${page}\"]`)?.focus();") {
+		t.Error("history.js: a removed page that was asked for is left out of sight")
+	}
+	// The section is drawn once more when the history is read.
+	if !strings.Contains(bodyOf(t, "admin/history.js", "function paintDeleted("), "if (held) node.querySelector(") {
+		t.Error(`history.js: "Deleted pages" loses the focus when it is drawn again`)
 	}
 }
 

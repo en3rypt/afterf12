@@ -12,6 +12,7 @@ import {
 import { openAt, takeAsked } from './open.js';
 import { offBlock } from './templates.js';
 import { createSteps, set } from './steps.js';
+import { folderChooser } from './choose.js';
 
 const MAX_MACROS = 64;
 const MAX_STEPS = 30;
@@ -204,6 +205,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let shut = false; // the macro's own panel was closed
   let query = ''; // what the macros are searched for
   let asking = null; // {starter, name, path, project} while a starter asks for a project
+  const chooser = folderChooser(api, () => render()); // of that form's folder
   let past = [];
   let future = [];
   let typing = null; // the field whose typing is the newest undo step
@@ -549,6 +551,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   function addStarter(starter, projectId, project) {
     const made = starter.build({ projectId, apps: apps ?? [], newId });
     asking = null;
+    chooser.end();
     if (made.macro && config.macros.length >= MAX_MACROS) {
       render();
       return;
@@ -585,7 +588,21 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       control.value = draft[name];
       control.addEventListener('input', () => { draft[name] = control.value; });
       const error = el('p', { class: 'error', role: 'alert' });
-      return { error, node: el('div', { class: 'field' }, el('label', { for: id }, label), control, error) };
+      let boxed = control;
+      if (name === 'path') {
+        error.textContent = chooser.why(draft);
+        boxed = chooser.beside(control, {
+          of: draft,
+          label: `${id}-label`,
+          focus: `${id}.choose`,
+          done: (path) => {
+            if (path) draft.path = path;
+            render();
+            return asks.querySelector(`[data-focus="${id}"]`);
+          },
+        });
+      }
+      return { error, node: el('div', { class: 'field' }, el('label', { for: id, id: `${id}-label` }, label), boxed, error) };
     };
     const add = el('button', { type: 'submit', class: 'btn', 'data-main': true }, 'Add');
     const cancel = el('button', {
@@ -594,6 +611,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       'data-focus': 'm-cancel',
       onClick: () => {
         asking = null;
+        chooser.end();
         render();
         starterButton.focus();
       },
@@ -953,7 +971,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     if (!built) return;
     const lines = why.lines.length > 0 && el('pre', {
       class: 'code wrap', tabindex: '0', role: 'group', 'aria-label': `Last lines from step ${why.from}`,
-    }, why.lines.join('\n'));
+    // The last line a command printed before the wait failed is its error.
+    }, why.lines.slice(0, -1).map((line) => `${line}\n`), el('span', { class: 'm-err' }, why.lines.at(-1)));
     const says = [why.error, lines && `The last lines from step ${why.from}, which was left running:`];
     item.append(el('div', { class: 'm-why', 'data-built': built },
       el('p', {}, says.filter(Boolean).join(' ')), lines || null));
@@ -1443,6 +1462,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     },
     destroy() {
       alive = false;
+      chooser.end();
       repaint = null;
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);
       document.removeEventListener('keydown', onTab, true);

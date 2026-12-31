@@ -58,6 +58,7 @@
   --e-pick: #CAFA47;
   --e-pick-soft: #CAFA4729;
   --e-pick-bad: #FF6257;
+  --e-pick-warn: #F2C66D;
 }
 
 @media (prefers-color-scheme: light) {

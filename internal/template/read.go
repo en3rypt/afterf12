@@ -102,12 +102,17 @@ func Read(text []byte) (model.TemplateParts, error) {
 	if err != nil {
 		return none, err
 	}
-	if _, found := d.firstHidden(); found {
-		return none, errHidden
-	}
-	parts, err := d.parts()
+	// A file is looked at for damage before hidden characters, and against all
+	// rules of the deck, so that it is not said to be undamaged before that was
+	// looked at.
+	_, hidden := d.firstHidden()
+	parts, err := d.parts(hidden)
 	if err != nil {
 		return none, err
+	}
+	// Nothing of parts leaves this function for such a file.
+	if hidden {
+		return none, errHidden
 	}
 	return parts, nil
 }
@@ -377,6 +382,44 @@ func (d *document) firstHidden() (where, bool) {
 	return where{}, false
 }
 
+// unhidden returns c with a letter in the place of every hidden character.
+func unhidden(c model.Config) model.Config {
+	var walk func(any) any
+	walk = func(v any) any {
+		switch v := v.(type) {
+		case string:
+			if !hasHidden(v) {
+				return v
+			}
+			return strings.Map(func(r rune) rune {
+				if hasHidden(string(r)) {
+					return 'a'
+				}
+				return r
+			}, v)
+		case []any:
+			for i := range v {
+				v[i] = walk(v[i])
+			}
+		case map[string]any:
+			for name := range v {
+				v[name] = walk(v[name])
+			}
+		}
+		return v
+	}
+	var tree any
+	var out model.Config
+	data, err := json.Marshal(c)
+	if err != nil || json.Unmarshal(data, &tree) != nil {
+		return c
+	}
+	if data, err = json.Marshal(walk(tree)); err != nil || json.Unmarshal(data, &out) != nil {
+		return c
+	}
+	return out
+}
+
 // newIDs checks the IDs of a list and returns a new one for each.
 func newIDs(list []item, place, prefix string) (map[string]string, []string, error) {
 	byOld, inOrder := map[string]string{}, make([]string, len(list))
@@ -404,7 +447,10 @@ type reading struct {
 	symbols                        int                          // icons of what is taken that are not known
 }
 
-func (d *document) parts() (model.TemplateParts, error) {
+// parts makes what the editor adds. hidden says that the file holds a hidden
+// character; the deck's rules are then looked at with a letter in its place,
+// because one that a rule rejects is not damage.
+func (d *document) parts(hidden bool) (model.TemplateParts, error) {
 	var none model.TemplateParts
 	name, ok := str(d.top["name"])
 	if n := utf8.RuneCountInString(strings.TrimSpace(name)); !ok || n == 0 || n > maxName {
@@ -464,6 +510,9 @@ func (d *document) parts() (model.TemplateParts, error) {
 	c := store.DefaultConfig(nil, false)
 	c.Projects, c.Prompts, c.Macros = projects, prompts, macros
 	c.Profiles = model.List[model.Profile]{{ID: "template", Name: "Template", Apps: model.List[string]{}, Pages: pages}}
+	if hidden {
+		c = unhidden(c)
+	}
 	if invalid := store.Validate(c); invalid != nil {
 		return none, damagedAt(filePlace(invalid.Path, macroAt, keyAt))
 	}

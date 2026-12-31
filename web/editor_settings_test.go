@@ -48,6 +48,13 @@ func TestBackupCard(t *testing.T) {
 			t.Errorf("settings.js does not have %q", want)
 		}
 	}
+	// The third way of "Start again?" is the question's own.
+	if !strings.Contains(src, "other: { label: 'Save a backup first', run: saveFile },") {
+		t.Error(`settings.js does not give "Save a backup first" to ask`)
+	}
+	if strings.Contains(src, "querySelector('.acts')") {
+		t.Error("settings.js puts a button into the question itself")
+	}
 	if strings.Contains(src, "fill-bad") {
 		t.Error("settings.js has a red button of its own: ask with ask of parts.js")
 	}

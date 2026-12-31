@@ -47,6 +47,7 @@ func TestOverviewRecentChanges(t *testing.T) {
 	for _, want := range []string{
 		"api.get('/admin/history')",
 		"openAt('deck', { history: { entry:",
+		"openAt('deck', { history: {} });", // "All history" opens the panel
 		"Restoring one page leaves the other pages and your phones as they are.",
 	} {
 		if !strings.Contains(src, want) {

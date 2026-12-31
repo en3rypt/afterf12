@@ -30,7 +30,17 @@ func TestRule138(t *testing.T) {
 			t.Errorf("save.js: dropKeys does not have %s", want)
 		}
 	}
+	// Nor is one taken out because it was moved onto a page or profile that is
+	// left out: it goes back to its place, and if that is gone nothing is sent.
+	back := bodyOf(t, "admin/save.js", "function bringBack(")
+	for _, want := range []string{"if (!home) return false;", "home.keys.splice(was.at, 0, structuredClone(was.key));"} {
+		if !strings.Contains(back, want) {
+			t.Errorf("save.js: bringBack does not have %s", want)
+		}
+	}
 	for _, want := range []string{
+		"if (!bringBack(next, accepted, lost)) return false;",
+		"if (!restoreInDeck(next, accepted, way)) return null;",
 		"dropKeys(next, accepted, LISTS[list], item.id)",
 		"dropKeys(next, accepted, page ? 'page' : 'profile', thing.id)",
 		"const MOST = 5;",
@@ -77,6 +87,18 @@ func TestRule139(t *testing.T) {
 	question := regexp.MustCompile(`(?s)ask\(\{\s*title: 'Overwrite the newer version\?'.{0,400}?onGo: \(\) => saver\.overwrite\(\)`)
 	if calls != 1 || !question.MatchString(shell) {
 		t.Errorf("overwrite is called in %d places; want only as the answer to the question in admin.js", calls)
+	}
+}
+
+// A deck that could not be loaded is told under the view that was asked for,
+// with Deck's panels on Deck alone.
+func TestNotLoadedKeepsTheView(t *testing.T) {
+	show := bodyOf(t, "admin/admin.js", "function show(")
+	if !strings.Contains(show, "view.replaceChildren(notLoaded(blocked, retry, id === 'deck'));") {
+		t.Error("admin.js does not draw the failed load for the view that was asked for")
+	}
+	if strings.Contains(show, "key === 'deck'") {
+		t.Error("admin.js shows Deck's name for another view")
 	}
 }
 

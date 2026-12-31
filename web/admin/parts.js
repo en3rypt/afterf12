@@ -161,7 +161,10 @@ export function said() {
 
 // A question before something is lost. The way out comes first, has the focus,
 // and is what Escape does. If onGo fails, its message stands in the question.
-export function ask({ title, text, lost = [], kept = [], after, stay, go, onGo, onStay }) {
+// heads: what is lost and what is kept stand under "What stops" and "What stays".
+// other: { label, run }, a third way between the two, which leaves the question
+// open; what run throws stands in the question too.
+export function ask({ title, text, lost = [], kept = [], heads = false, after, stay, other, go, onGo, onStay }) {
   const id = nextId('e-ask');
   const error = el('p', { class: 'error', role: 'alert' });
   const stayButton = el('button', { type: 'button', class: 'btn', onClick: () => onStay?.() }, stay);
@@ -177,10 +180,22 @@ export function ask({ title, text, lost = [], kept = [], after, stay, go, onGo, 
     }
   } }, go);
   const lines = (list, kind, picture) => list.map((line) => el('li', { class: kind }, icon(picture), el('span', {}, line)));
-  const items = [...lines(lost, 'lost', 'x'), ...lines(kept, 'kept', 'check')];
+  const [losing, keeping] = [lines(lost, 'lost', 'x'), lines(kept, 'kept', 'check')];
+  const list = (items, head) => items.length > 0 && [head && el('h3', {}, head), el('ul', {}, items)];
+  const lists = heads ? [list(losing, 'What stops'), list(keeping, 'What stays')] : list([...losing, ...keeping]);
   const node = el('div', { class: 'e-ask', role: 'group', 'aria-labelledby': id, 'data-esc': true },
-    el('b', { id }, title), text && el('p', {}, text), items.length > 0 && el('ul', {}, items),
+    el('b', { id }, title), text && el('p', {}, text), lists,
     after && el('p', {}, after), error, el('div', { class: 'acts' }, stayButton, goButton));
+  if (other) {
+    goButton.before(el('button', { type: 'button', class: 'btn', onClick: async () => {
+      error.textContent = '';
+      try {
+        await other.run();
+      } catch (err) {
+        error.textContent = err.message;
+      }
+    } }, other.label));
+  }
   node.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();

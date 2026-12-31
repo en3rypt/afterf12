@@ -46,6 +46,7 @@ let facts; // what the program says about itself, read when a page asks
 let status = { kind: 'idle' }; // how the last save went, as save.js tells it
 let gone = false; // the sign-in has ended
 let blocked = ''; // why the configuration could not be loaded; no page is mounted then
+let retry; // the button that then asks again
 let misses = 0; // requests in a row that got no answer
 let away = null; // {node, line, timer, looking} while the program does not answer
 let under = null; // {node, of, text}: what stands under the top line
@@ -216,9 +217,11 @@ function onSignedOut(start) {
   h2.focus();
 }
 
-// Deck's two panels with nothing in them, and between them why the deck is not
-// there, with the way to ask again.
-function notLoaded(message, again) {
+// Why the deck is not there, with the way to ask again: on Deck between its two
+// panels with nothing in them, and alone on any other view.
+function notLoaded(message, again, onDeck) {
+  const failed = cannot({ kind: '', title: 'Your deck couldn\'t be loaded', text: message, acts: again });
+  if (!onDeck) return el('div', { class: 'er-middle er-load' }, failed);
   const wait = () => el('div', { class: 'er-wait faint' }, 'Nothing to show yet');
   const finder = search({ label: 'Search keys and widgets' });
   finder.querySelector('input').disabled = true;
@@ -231,8 +234,7 @@ function notLoaded(message, again) {
       el('div', { class: 'foot' }, el('p', { class: 'hint' }, 'Drag onto the deck, or press ',
         el('span', { class: 'kbd' }, 'Enter'), ' to add it to the first free place.'))),
     el('section', { class: 'stage', 'aria-label': 'Page' },
-      el('div', { class: 'canvas' },
-        cannot({ kind: '', title: 'Your deck couldn\'t be loaded', text: message, acts: again }))),
+      el('div', { class: 'canvas' }, failed)),
     el('aside', { class: 'panel p-side', 'aria-label': 'Key' },
       el('header', {}, el('h2', {}, 'Key')),
       el('div', { class: 'scroll' }, wait())));
@@ -247,11 +249,6 @@ function loadFailed(message) {
   away = null;
   unmount();
   saver.stop();
-  if (view) {
-    delete main.dataset.away;
-    show();
-  } else build();
-  place(null);
   const again = el('button', { type: 'button', class: 'btn', 'data-main': true, onClick: async () => {
     if (again.hasAttribute('aria-disabled')) return;
     again.setAttribute('aria-disabled', 'true'); // not disabled: the focus stays
@@ -269,7 +266,12 @@ function loadFailed(message) {
       loadFailed(err.message);
     }
   } }, 'Try again');
-  view.replaceChildren(notLoaded(message, again));
+  retry = again;
+  if (view) {
+    delete main.dataset.away;
+    show();
+  } else build();
+  place(null);
   paint();
 }
 
@@ -366,17 +368,17 @@ function show() {
   if (wanted && wanted !== id) history.replaceState(null, '', '#' + id);
   if (page?.id === id) return;
   unmount();
-  // A deck that could not be loaded is told on Deck, whichever view was asked
-  // for. That one comes once the deck can be read.
-  const [here, heading] = blocked ? PAGES.find(([key]) => key === 'deck') : [id, name];
   for (const link of links) {
-    if (link.dataset.page === here) link.setAttribute('aria-current', 'page');
+    if (link.dataset.page === id) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  title.textContent = heading;
+  title.textContent = name;
   about.textContent = text;
   about.hidden = !text || Boolean(blocked);
-  if (blocked) return;
+  if (blocked) {
+    view.replaceChildren(notLoaded(blocked, retry, id === 'deck'));
+    return;
+  }
   const screen = el('div', { class: 'screen' });
   view.append(screen);
   view.scrollTop = 0;

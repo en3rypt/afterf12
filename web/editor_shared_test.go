@@ -64,7 +64,7 @@ func TestSharedSays(t *testing.T) {
 // "Choose" beside a project's folder asks the program, which shows the computer's
 // own window. The answer may take as long as the person does.
 func TestSharedChoosesAFolder(t *testing.T) {
-	shared := readFile(t, "admin/shared.js")
+	choose := readFile(t, "admin/choose.js")
 	for _, want := range []string{
 		"api.post('/admin/choose', undefined, left.signal)",
 		"const CHOOSE_LIMIT = 5 * 60_000;",
@@ -72,8 +72,42 @@ func TestSharedChoosesAFolder(t *testing.T) {
 		"'Choosing' : 'Choose'",
 		"'unsupported'",
 	} {
-		if !strings.Contains(shared, want) {
-			t.Errorf("shared.js does not have %s", want)
+		if !strings.Contains(choose, want) {
+			t.Errorf("choose.js does not have %s", want)
 		}
+	}
+	// One flag for the three places, so that none of them offers it again.
+	if !strings.Contains(choose, "\nlet unable = false;") {
+		t.Error("choose.js does not keep for every place that no folder can be chosen")
+	}
+	// Shared, and both forms that ask for a project.
+	for _, name := range []string{"admin/shared.js", "admin/macros.js", "admin/pages.js"} {
+		src := readFile(t, name)
+		for _, want := range []string{"folderChooser(api, ", ".beside(", "chooser.end()"} {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s does not have %s", name, want)
+			}
+		}
+		if strings.Contains(src, "'/admin/choose'") {
+			t.Errorf("%s asks for a folder itself: use choose.js", name)
+		}
+	}
+	if !strings.Contains(readFile(t, "admin/layout.js"), "pages.destroy();") {
+		t.Error("layout.js leaves the window's request open when Deck is left")
+	}
+}
+
+// A newer version of the deck is shown where the person was: Shared is not built
+// anew, which would lose the place in its lists.
+func TestSharedTakesANewerDeck(t *testing.T) {
+	src := readFile(t, "admin/shared.js")
+	update := bodyOf(t, "admin/shared.js", "update(next) {")
+	for _, want := range []string{"config = next;", "past = [];", "future = [];", "uids.set(", "render();"} {
+		if !strings.Contains(update, want) {
+			t.Errorf("shared.js: update has no %q", want)
+		}
+	}
+	if strings.Contains(src, "const config = given;") {
+		t.Error("shared.js keeps the deck it was built with")
 	}
 }

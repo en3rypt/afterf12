@@ -208,6 +208,7 @@ type mock struct {
 	inputStart   string             // the -input flag; a reset returns to it
 	runStart     string             // the -run flag
 	chooseStart  string             // the -choose flag
+	resetStart   string             // the -reset flag
 	choosing     atomic.Bool        // the window for choosing a folder is open
 	inputAsked   bool               // the permission to send keys was asked for; guarded by mu
 	tapRun       time.Duration      // a tapped script runs this long; tests shorten it
@@ -274,7 +275,7 @@ func newMock(fx *fixtures, web string) *mock {
 		ownStart: "off", seenAfter: pairAfter, mayStart: model.FullControl(), codexStart: "off",
 		gitStart: "busy", githubStart: "ok", audioStart: "ok", pushStart: "off",
 		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
-		scriptStart: "ok", inputStart: "off", runStart: "ok", chooseStart: "ok", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
+		scriptStart: "ok", inputStart: "off", runStart: "ok", chooseStart: "ok", resetStart: "ok", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.talk = talk.New(m.keep.Load)

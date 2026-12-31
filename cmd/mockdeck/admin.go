@@ -254,6 +254,9 @@ func (m *mock) putConfig(r *http.Request, req model.ConfigEnvelope) reply {
 			return invalidConfig(fmt.Sprintf("profiles[%d].name", i), "Enter a name")
 		}
 	}
+	if no, bad := badKeys(req.Config); bad {
+		return no
+	}
 	for i, macro := range req.Config.Macros {
 		for j, step := range macro.Steps {
 			if step.Type == model.StepShell && step.Script == "" {

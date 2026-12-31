@@ -205,7 +205,7 @@ function backupCard({ api, name, whenSaved, reload }) {
       if (!at.control.getClientRects().length) saveButton.focus();
       return;
     }
-    const { extra, also = [], ...rest } = props;
+    const { also = [], ...rest } = props;
     const asks = ask({
       ...rest,
       onStay: () => {
@@ -213,7 +213,6 @@ function backupCard({ api, name, whenSaved, reload }) {
         at.control.focus();
       },
     });
-    if (extra) asks.querySelector('.acts').lastChild.before(extra);
     if (at.row) at.row.hidden = true;
     at.place.replaceChildren(asks, ...also);
     open = at;
@@ -307,22 +306,13 @@ function backupCard({ api, name, whenSaved, reload }) {
   async function askReset() {
     const { rev, config } = await api.get('/admin/config');
     const phones = await api.get('/admin/devices').catch(() => null);
-    const first = button('Save a backup first', async () => {
-      const line = first.closest('.e-ask').querySelector('.error');
-      line.textContent = '';
-      try {
-        await saveFile();
-      } catch (err) {
-        line.textContent = err.message;
-      }
-    });
     return {
       title: 'Start again?',
       text: 'This can\'t be taken back.',
       lost: removedByReset(config, phones),
       kept: ['A backup file, if you save one first'],
       stay: 'Keep everything',
-      extra: first,
+      other: { label: 'Save a backup first', run: saveFile },
       go: 'Reset',
       onGo: () => anew(async () => {
         const { message } = await api.post('/admin/reset', { rev });

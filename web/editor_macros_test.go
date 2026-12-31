@@ -78,6 +78,30 @@ func TestMacroTimeAndCause(t *testing.T) {
 	}
 }
 
+// Of what a command printed before a wait failed, the last line is the error
+// and is drawn in red.
+func TestMacroErrorLine(t *testing.T) {
+	cause := macroFunction(t, "function paintCause(item, why) {")
+	if !strings.Contains(cause, "class: 'm-err'") || !strings.Contains(cause, "why.lines.at(-1)") {
+		t.Error("macros.js does not mark the last printed line")
+	}
+	// The line that says how the run went has the class m-last and its box.
+	if strings.Contains(cause, "m-last") {
+		t.Error("macros.js gives a printed line the look of the result")
+	}
+	marked := false
+	for _, rule := range cssFile(t, "admin/macros.css") {
+		if rule.selector == ".m-why .m-err" {
+			for _, decl := range rule.decls {
+				marked = marked || decl == [2]string{"color", "var(--e-bad-ink)"}
+			}
+		}
+	}
+	if !marked {
+		t.Error("macros.css does not draw the last printed line in red")
+	}
+}
+
 // The three kinds of step that have no time limit are those that the program
 // runs without one or at once: a pause, Copy text and System control.
 func TestStepsWithoutLimit(t *testing.T) {

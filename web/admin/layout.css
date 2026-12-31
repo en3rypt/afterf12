@@ -151,6 +151,9 @@
   pointer-events: none;
 }
 
+/* The phone's picture is dark in light too, where the ink of a warning is brown. */
+.layout .deck .cell[data-draft]::after { border-color: var(--e-pick-warn); }
+
 .layout .deck .cell .art {
   position: absolute;
   top: 13px;

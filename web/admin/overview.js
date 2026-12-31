@@ -196,7 +196,14 @@ export function mount(root, { api, config: first, tools, facts, whenSaved }) {
   const nothing = empty('check', 'Nothing needs a look',
     'When something stops working, it is listed here with a way to fix it.');
 
-  const all = el('a', { class: 'link act', href: '#deck' }, 'All history');
+  const all = el('a', {
+    class: 'link act',
+    href: '#deck',
+    onClick: (e) => {
+      e.preventDefault();
+      openAt('deck', { history: {} });
+    },
+  }, 'All history');
   const changes = el('ul', { class: 'rows ov-changes', 'aria-labelledby': 'ov-recent', hidden: true });
   const after = el('p', { class: 'ov-after faint', hidden: true },
     'Restoring one page leaves the other pages and your phones as they are.');

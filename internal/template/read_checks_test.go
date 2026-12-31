@@ -85,7 +85,12 @@ func TestReadChecks(t *testing.T) {
 		"no name":            {`{"kind":"deck-template","format":1}`, 3},
 		"a wrong ID":         {`{` + head + `,"pages":[{"id":"Not an ID","name":"P","kind":"keys","keys":[]}]}`, 3},
 		"a rule of the deck": {`{` + head + `,"pages":[{"id":"page1","name":"","kind":"keys","keys":[]}]}`, 3},
-		"hidden characters":  {`{` + head + `,"prompts":[{"id":"prompt1","name":"P","text":"a\u202eb"}]}`, 4},
+		"hidden characters": {`{` + head + `,"prompts":[{"id":"prompt1","name":"P","text":"a\u202eb"}],` +
+			`"pages":[{"id":"page1","name":"P","kind":"keys","keys":[]}]}`, 4},
+		// Damage is looked for in the whole file first: "not damaged" is not said
+		// before the deck's rules were looked at.
+		"hidden characters and a rule of the deck": {`{` + head + `,"prompts":[{"id":"prompt1","name":"P","text":"a\u202eb"}],` +
+			`"pages":[{"id":"page1","name":"","kind":"keys","keys":[]}]}`, 3},
 	} {
 		_, err := Read([]byte(c.text))
 		if err == nil {

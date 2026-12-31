@@ -133,11 +133,16 @@ func TestSafeHistory(t *testing.T) {
 	if back.Rev != before.Rev+1 || hold(after) == hold(before) {
 		t.Errorf("going back: rev %d, hold %v", back.Rev, hold(after))
 	}
-	// Once used, there is nothing to go back to.
-	if view := into[model.HistoryView](r, "GET", "/admin/history", nil); view.Previous != nil {
-		t.Errorf("after going back: previous %+v", view.Previous)
+	// Going back is a change of its own, so going back again undoes it, as in the
+	// program.
+	view = into[model.HistoryView](r, "GET", "/admin/history", nil)
+	if view.Previous == nil || !slices.Equal(view.Previous.What, model.List[string]{"Went back one change"}) {
+		t.Fatalf("after going back: previous %+v", view.Previous)
 	}
-	r.refusal("POST", "/admin/history/back", model.RevRequest{Rev: back.Rev}, 409, "There is nothing to go back to")
+	back = into[model.RevResponse](r, "POST", "/admin/history/back", model.RevRequest{Rev: back.Rev})
+	if again := r.config(); hold(again) != hold(before) {
+		t.Errorf("going back twice: hold %v", hold(again))
+	}
 	into[model.ActionResponse](r, "DELETE", "/admin/history", nil)
 	if view := into[model.HistoryView](r, "GET", "/admin/history", nil); len(view.Entries) != 0 || view.Previous != nil {
 		t.Errorf("deleted: %+v", view)
@@ -265,6 +270,58 @@ func TestSafeNewer(t *testing.T) {
 	for _, path := range []string{"/admin/config", "/admin/devices", "/admin/history"} {
 		if got := r.refusal("GET", path, nil, 409, newerMessage); got.Error != model.ErrNewer {
 			t.Errorf("%s: %q", path, got.Error)
+		}
+	}
+}
+
+// A shortcut of modifiers only is refused in a draft too, as the program refuses
+// it: a draft may lack a value, but what it has must be right.
+func TestShortcutInADraft(t *testing.T) {
+	r := newSafeRig(t, "", "", "", "", "", false)
+	config := r.config()
+	keys := config.Config.Profiles[0].Pages[0].Keys
+	was := keys[1].Action
+	keys[1].Draft, keys[1].Action = true, model.Action{Type: model.ActInputKeys, Keys: "cmd+"}
+	got := r.refusal("PUT", "/admin/config", config, 422, "Not a valid shortcut")
+	if got.Path != "profiles[0].pages[0].keys[1].action.keys" {
+		t.Errorf("path %q", got.Path)
+	}
+	// Without the value it is a draft like any other, and a whole one is saved.
+	keys[1].Action = model.Action{Type: model.ActInputKeys}
+	config.Rev = into[model.RevResponse](r, "PUT", "/admin/config", config).Rev
+	keys[1].Draft, keys[1].Action = false, model.Action{Type: model.ActInputKeys, Keys: "cmd+p"}
+	config.Rev = into[model.RevResponse](r, "PUT", "/admin/config", config).Rev
+	keys[1].Action = was
+	into[model.RevResponse](r, "PUT", "/admin/config", config)
+}
+
+// -reset gives the program's two messages of a reset that did only a part.
+func TestSafeResetInPart(t *testing.T) {
+	if err := withReset("some")(&mock{}); err == nil || !strings.Contains(err.Error(), "-reset") {
+		t.Errorf("-reset some: %v", err)
+	}
+	for state, want := range map[string]struct {
+		message string
+		phones  bool // they are still there
+	}{
+		"phones":  {"Your deck is new, but the phones couldn't be removed. Remove them under Phones.", true},
+		"history": {"Your deck is new, but its history couldn't be removed.", false},
+	} {
+		r := newSafeRig(t, "", "", "", "", "", false)
+		if err := withReset(state)(r.m); err != nil {
+			t.Fatal(err)
+		}
+		got := into[model.ResetResponse](r, "POST", "/admin/reset", model.RevRequest{Rev: r.config().Rev})
+		if got.Message != want.message || len(r.config().Config.Macros) != 0 {
+			t.Errorf("%s: %+v", state, got)
+		}
+		devices := into[[]model.DeviceView](r, "GET", "/admin/devices", nil)
+		if (len(devices) > 0) != want.phones {
+			t.Errorf("%s: %d phones", state, len(devices))
+		}
+		// The program forgets the history before it removes the files.
+		if view := into[model.HistoryView](r, "GET", "/admin/history", nil); len(view.Entries) != 0 {
+			t.Errorf("%s: history %+v", state, view)
 		}
 	}
 }

@@ -41,12 +41,13 @@
 .er-block > .note { align-self: stretch; margin-top: var(--s4); }
 .er-block b { font-weight: 600; color: var(--e-ink); }
 
-/* The deck that could not be loaded: Deck's two panels with nothing in them, and
-   between them why. In the narrow form the list goes and the panel goes under,
-   as on Deck. */
+/* The deck that could not be loaded: why, in the middle. On Deck it stands
+   between Deck's two panels with nothing in them; in the narrow form the list
+   goes and the panel goes under, as on Deck. */
 .er-load > .stage > .canvas { justify-content: safe center; overflow: auto; padding: var(--s5); }
 .er-load .e-failed { flex: none; width: 100%; max-width: 480px; }
 .er-load .e-failed > .acts { align-self: center; }
+.er-middle.er-load { box-sizing: border-box; height: 100%; }
 .er-load input:disabled { opacity: 1; }
 .er-load .foot > p { margin: 0; }
 .er-wait { padding: var(--s4); }
