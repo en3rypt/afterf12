@@ -428,12 +428,12 @@ func TestRule116(t *testing.T) {
 
 // The editor asks the program for what it asked for before the new look, only
 // through api.js, and keeps and sends nothing elsewhere. Phase 4 adds the routes
-// of the history, the backups and starting again. Until its views are all there,
+// of the history, the backups, starting again and choosing a folder. Until its views are all there,
 // an address that is coming may be named or not.
 func TestRule119(t *testing.T) {
 	coming := []string{
-		"/admin/backup", "/admin/backup/read", "/admin/backup/restore", "/admin/history", "/admin/history/back",
-		"/admin/history/page", "/admin/reset",
+		"/admin/backup", "/admin/backup/read", "/admin/backup/restore", "/admin/choose", "/admin/history",
+		"/admin/history/back", "/admin/history/page", "/admin/reset",
 	}
 	used := []string{
 		"/admin/apps", "/admin/claude", "/admin/claude/install", "/admin/claude/plan", "/admin/claude/uninstall",
