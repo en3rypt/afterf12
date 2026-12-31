@@ -8,14 +8,12 @@ import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
 import { iconButton, drawer, menu, said } from './parts.js';
 import { takeAsked } from './open.js';
-import { STARTERS } from './starters.js';
 import { isOff, offCount, offText, offList, templatesView } from './templates.js';
 import { STEP_TYPES, CONTROLS } from './macros.js';
-import { parseKeys } from './typing.js';
-import { TYPES, WIDGETS, NEEDS, RUNS, TOO_MANY, isWidget, short, autoHold, newAction } from './kinds.js';
+import { TYPES, RUNS, TOO_MANY, short, autoHold, missing, putKey } from './kinds.js';
 import { createLibrary } from './library.js';
 import { createKeyPanel, artOf, drawArt } from './keypanel.js';
-import { createPages, createDragNote, pageLimit } from './pages.js';
+import { createPages, createDrag, moveKey, pageLimit } from './pages.js';
 
 const COLUMNS = 4;
 const ROWS = 6;
@@ -26,7 +24,6 @@ const MAX_PAGES = 10;
 const MAX_MACROS = 64;
 const MAX_SCRIPTS = 16; // script keys, across the configuration
 const MAX_UNDO = 50;
-const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const SAVED_AFTER = 600; // ms after a change before asking whether it was saved
 
 
@@ -50,9 +47,6 @@ const gridArea = ({ x, y, w, h }) => `${y + 1} / ${x + 1} / span ${h} / span ${w
 const inside = ({ x, y, w, h }) => x >= 0 && y >= 0 && x + w <= COLUMNS && y + h <= ROWS;
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const touched = (keys, area) => keys.filter((k) => meets(area, areaOf(k.slot, k)));
-
-// What a new key of a library item is large.
-const sizeOf = (item) => ({ w: 1, h: item.type === 'slider.volume' ? 2 : 1 });
 
 // What a drop on the area would do on the page: null where it is not allowed,
 // else the slot and the key that is there. moved is the dragged key, if any.
@@ -98,13 +92,10 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   let invalid = null; // {type, id, field, message} of the last refused save
   let newest = 0; // counts the changes
   let waiting = 0; // the timer that asks whether the newest change was saved
-  let removing = false; // a dragged key is where a drop removes it
   let notice = ''; // why nothing was placed
   let inUse = ''; // why nothing was deleted
-  let drag = null; // {type: 'item', item} or {type: 'key', id, from: page ID, grab}
   let grabbed = { x: 0, y: 0 }; // the cell of a key where the pointer went down
   let sizing = null; // {pointer, key, w, h} while a key's corner is dragged
-  let hover = null; // {id, timer} of the tab under a dragged key
   let fields = []; // {name, error} of the panel on screen
   let other = null; // where a message without a field goes
   let shown = ''; // which panel is on screen
@@ -125,13 +116,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const frame = el('div', { class: 'l-drop', hidden: true }); // where a key would be
   const corner = makeCorner(); // of the selected key
   const grid = el('div', { class: 'l-grid deck' }, cells, frame, corner);
-  grid.addEventListener('dragover', onGridDragover);
-  grid.addEventListener('dragleave', (e) => {
-    if (grid.contains(e.relatedTarget)) return;
-    showFrame(null);
-    if (drag) dragNote.away();
-  });
-  grid.addEventListener('drop', dropOnGrid);
   const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
   const board = el('div', { class: 'l-board' }, grid, sessions);
   const full = el('p', { class: 'error l-say', role: 'alert' });
@@ -181,7 +165,20 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     renderGrid,
     select,
     place: add,
-    startDrag,
+    startDrag: (e, payload) => drags.start(e, payload),
+    addStarter,
+    openDraft: (id) => { selection = { type: 'key', id }; },
+    focusPanel: () => panel.querySelector('input, select')?.focus(),
+    sayReplaced: (old, key) => sayReplaced(old, key),
+    // What pages.js needs while something is dragged.
+    landing: (on, area, moved) => landing(on, area, moved),
+    under: (e) => under(e),
+    showFrame: (area, fits) => showFrame(area, fits),
+    mark: (dragging) => box.toggleAttribute('data-dragging', dragging),
+    get drawerOpen() { return addDrawer.isOpen; },
+    get box() { return box; },
+    get board() { return board; },
+    get grid() { return grid; },
     field,
     errorLine,
     textField,
@@ -199,10 +196,15 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     duplicate: (key) => pages.duplicateKeys([key]),
     moveTo: (key, id) => pages.moveKeys([key.id], id),
     done,
-    addStarter,
     closeLibrary: () => addDrawer.close(),
+    // False where the library stands in the page, or the deck is not on screen.
+    openLibrary: () => {
+      if (!adder.checkVisibility()) return false;
+      openLibrary();
+      return true;
+    },
     // What pages.js reads and does.
-    limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, slots: SLOTS },
+    limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, columns: COLUMNS, slots: SLOTS },
     get chosenKeys() { return chosenKeys(); },
     get chosenIds() { return chosenIds(); },
     keyAt: (slot) => keyAt(slot),
@@ -228,9 +230,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const keys = createKeyPanel(ed);
   const pages = createPages(ed);
   const profileMenu = menu(profileButton, () => pages.profileItems(), 'Profiles');
-  const dragNote = createDragNote(ed);
+  const drags = createDrag(ed, pages);
   // Under the phone. Its room is always there, so that nothing jumps.
-  const below = el('div', { class: 'l-under' }, dragNote.node, limitPages.node, full);
+  const below = el('div', { class: 'l-under' }, drags.note, limitPages.node, full);
 
   // In a narrow window the library is a drawer, opened from the bar.
   const adder = el('button', { type: 'button', class: 'btn for-narrow', onClick: openLibrary }, icon('plus'), 'Add a key');
@@ -268,8 +270,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (draft?.key.id === selection.id) return draft.key;
     return page().keys.find((k) => k.id === selection.id);
   };
-  const appById = (id) => apps?.find((a) => a.id === id);
-  const macroById = (id) => config.macros.find((m) => m.id === id);
   const keyName = (key) => key.label || TYPES[key.action.type]?.[0] || key.action.type;
   // What the right panel shows. With nothing chosen that is the page, and
   // selection stays null, so that Escape, Delete and the arrows do as before.
@@ -315,8 +315,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     ...(projects && { projects: config.projects }),
   });
 
-  const lacks = ({ action }) => (action.type === 'input.keys' ? !parseKeys(action.keys).key
-    : [NEEDS[action.type]].flat().some((name) => name && !action[name]));
+  const lacks = (key) => missing(key.action).length > 0;
 
   function dropDraft(keepId) {
     if (!draft || draft.key.id === keepId) return;
@@ -391,7 +390,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       lost = remember();
       const on = profile().pages.find((p) => p.id === id);
       const there = on.keys.find((k) => k.slot === key.slot && k.id !== key.id);
-      put(on, key);
+      putKey(on, key);
       commit();
       sayReplaced(there, key);
       return;
@@ -540,80 +539,15 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   // --- Keys ---
 
-  function newKey(item, slot) {
-    let label = item.name;
-    let action;
-    if (item.kind === 'app') {
-      label = appById(item.id)?.name ?? item.id;
-      action = { type: 'app', app: item.id };
-    } else if (item.kind === 'macro') {
-      label = macroById(item.id).name;
-      action = { type: 'macro', macro: item.id };
-    } else {
-      action = newAction(ed, item.type, item.op);
-    }
-    if (isWidget(item.type)) label = WIDGETS[item.type];
-    const key = {
-      id: newId('k'), slot, ...sizeOf(item), label: short(label, 40), icon: { type: 'auto' }, hold: false, action,
-    };
-    autoHold(key, config);
-    return key;
-  }
-
-  function put(on, key) {
-    on.keys = [...on.keys.filter((k) => k.slot !== key.slot), key];
-  }
-
-  // Puts a library item into a slot, or into the first free one.
-  function place(item, slot) {
-    dropDraft();
-    const on = page();
-    const size = sizeOf(item);
-    const target = slot ?? freeSlot(on, size);
-    if (target === null) {
-      notice = size.w * size.h > 1 ? 'No room for this size' : 'This page is full';
-      render();
-      return;
-    }
-    const spot = slot !== null ? landing(on, areaOf(slot, size)) : undefined;
-    if (spot === null) {
-      notice = "It doesn't fit there";
-      render();
-      return;
-    }
-    if (item.type === 'widget.script' && noScript(spot?.there)) {
-      notice = TOO_MANY;
-      render();
-      return;
-    }
-    if (item.kind === 'starter') {
-      placeStarter(item.id, slot);
-      return;
-    }
-    const key = newKey(item, target);
-    // These two have nothing that could be typed into the panel.
-    if (lacks(key) && (key.action.type === 'claude.new' || key.action.type === 'claude.prompt')) {
-      notice = key.action.type === 'claude.new'
-        ? 'Add a project under Shared first' : 'Add a prompt under Shared first';
-      render();
-      return;
-    }
-    // A key that cannot be saved yet opens, so that its field can be filled.
-    if (lacks(key)) selection = { type: 'key', id: key.id };
-    change(() => put(on, key));
-    render();
-    if (!draft) sayReplaced(spot?.there, key);
-  }
-
   // A click on a library entry. Out of the drawer, the new key gets the focus.
   function add(item, slot) {
     if (!addDrawer.isOpen) {
-      place(item, slot);
+      library.place(item, slot);
       return;
     }
     const before = new Set(shownKeys().map((k) => k.id));
     addDrawer.close();
-    place(item, slot);
+    library.place(item, slot);
     const made = shownKeys().find((k) => !before.has(k.id));
     if (made) cells[made.slot].focus();
   }
@@ -621,19 +555,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   function openLibrary() {
     addDrawer.open(); // nothing where the library stands in the page
     library.focusSearch();
-  }
-
-  function placeStarter(id, slot) {
-    dropDraft();
-    const starter = STARTERS.find((s) => s.id === id);
-    if (starter.needsProject && config.projects.length !== 1) {
-      select({
-        type: 'project', starter: id, slot, name: '', path: '', project: config.projects[0]?.id,
-      });
-      panel.querySelector('input, select')?.focus();
-      return;
-    }
-    addStarter(starter, slot, starter.needsProject ? config.projects[0].id : undefined);
   }
 
   function addStarter(starter, slot, projectId, project) {
@@ -663,22 +584,11 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       if (made.macro) config.macros.push(made.macro);
       if (made.prompt) config.prompts.push(made.prompt);
       autoHold(key, config); // it looks into the macro, so after that is in
-      put(on, key);
+      putKey(on, key);
     });
     selection = null;
     render();
     sayReplaced(spot?.there, key);
-  }
-
-  function moveKey(from, key, to, slot) {
-    const there = to.keys.find((k) => k.slot === slot && k !== key);
-    if (from !== to) {
-      from.keys = from.keys.filter((k) => k !== key);
-      to.keys = [...to.keys.filter((k) => k !== there), key];
-      if (there) from.keys.push(there);
-    }
-    if (there) there.slot = key.slot;
-    key.slot = slot;
   }
 
   // Gives the selected key another size, as one step.
@@ -786,9 +696,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     tab.addEventListener('focus', () => {
       if (tab.matches(':focus-visible')) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
-    tab.addEventListener('dragover', () => enterTab(tab.dataset.id));
+    tab.addEventListener('dragover', () => drags.enterTab(tab.dataset.id));
     tab.addEventListener('dragleave', (e) => {
-      if (!tab.contains(e.relatedTarget)) leaveTab();
+      if (!tab.contains(e.relatedTarget)) drags.leaveTab();
     });
     return tab;
   }
@@ -816,7 +726,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     paintHistory();
     writeHeading();
     markLamps();
-    if (current !== inView && !drag) {
+    if (current !== inView && !drags.going) {
       inView = current;
       tabs.querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
@@ -858,7 +768,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // The lines under the grid.
   // A save refused for the number of script keys stays said until one is saved.
   function paintSay() {
-    const text = removing ? 'Release to remove' : notice || (invalid?.message === TOO_MANY ? TOO_MANY : '');
+    const text = drags.removing ? 'Release to remove' : notice || (invalid?.message === TOO_MANY ? TOO_MANY : '');
     if (full.textContent === text) return;
     full.textContent = text;
     if (text) hush(); // what was not done is not to be covered
@@ -953,9 +863,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       const key = keyAt(slot);
       // A draft cannot be moved.
       if (key && key !== draft?.key) {
-        startDrag(e, { type: 'key', id: key.id, from: page().id, grab: grabbed });
+        const started = drags.start(e, { type: 'key', id: key.id, from: page().id, grab: grabbed });
         // Only this one is dragged, which ends a choice of several.
-        if (drag && selection?.type === 'keys' && selection.ids.includes(key.id)) {
+        if (started && selection?.type === 'keys' && selection.ids.includes(key.id)) {
           selection = { type: 'key', id: key.id };
           // Not while the browser is still taking the picture of the key.
           setTimeout(() => {
@@ -1169,146 +1079,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (key && onGrid) cells[key.slot].focus();
   }
 
-  // --- Drag and drop ---
-
-  function startDrag(e, payload) {
-    // Nothing is dragged out of the drawer: the deck behind it takes no drop.
-    if (addDrawer.isOpen) {
-      e.preventDefault();
-      return;
-    }
-    drag = payload;
-    // Some browsers start no drag without data. The payload stays in `drag`.
-    e.dataTransfer.setData('text/plain', '');
-    e.dataTransfer.effectAllowed = payload.type === 'key' ? 'move' : 'copy';
-    box.setAttribute('data-dragging', '');
-  }
-
-  function enterTab(id) {
-    if (drag?.type !== 'key' || hover?.id === id) return;
-    leaveTab();
-    hover = {
-      id,
-      timer: setTimeout(() => {
-        dropDraft();
-        pageId = id;
-        renderBar();
-        renderGrid();
-      }, HOVER),
-    };
-  }
-
-  function leaveTab() {
-    clearTimeout(hover?.timer);
-    hover = null;
-  }
-
-  function endDrag() {
-    drag = null;
-    dragNote.end();
-    removing = false;
-    inView = null; // the next render brings the current tab into view
-    paintSay();
-    leaveTab();
-    showFrame(null);
-    box.removeAttribute('data-dragging');
-  }
-
-  // Where a drag points now: the area on the page, what a drop there would do,
-  // and the dragged key, if it is one.
-  function aim(e) {
-    const key = drag.type === 'key'
-      ? profile().pages.find((p) => p.id === drag.from)?.keys.find((k) => k.id === drag.id) : undefined;
-    const cell = under(e);
-    const grab = drag.grab ?? { x: 0, y: 0 };
-    const { w, h } = key ?? (drag.type === 'item' ? sizeOf(drag.item) : ONE);
-    const area = { x: cell.x - grab.x, y: cell.y - grab.y, w, h };
-    return { area, key, spot: landing(page(), area, key) };
-  }
-
-  function onGridDragover(e) {
-    if (!drag) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = drag.type === 'key' ? 'move' : 'copy';
-    const { area, key, spot } = aim(e);
-    showFrame(area, !!spot);
-    dragNote.over(drag.item, key, spot);
-  }
-
-  function dropOnGrid(e) {
-    if (!drag) return;
-    e.preventDefault();
-    const dropped = drag;
-    const { area, key, spot } = aim(e);
-    endDrag();
-    dropDraft();
-    if (dropped.type === 'item') {
-      // An item is grabbed at its first cell, so the area starts in the grid.
-      place(dropped.item, area.y * COLUMNS + area.x);
-      return;
-    }
-    const from = profile().pages.find((p) => p.id === dropped.from);
-    const to = page();
-    const moves = key && spot && (from !== to || key.slot !== spot.slot);
-    if (moves) change(() => moveKey(from, key, to, spot.slot));
-    else if (key && !spot) notice = "It doesn't fit there";
-    render();
-    // A move within the page says nothing.
-    if (moves && from !== to) done(`Moved ${keyName(key)} to the page ${to.name}.`, undoLast);
-  }
-
-  // A dragged key moves to a tab's page, or is removed on the panel and in the
-  // free space around the grid. The grid handles its own drops.
-  const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
-  const tabAt = (node) => elementOf(node)?.closest('.l-tab');
-  const removes = (node) => box.contains(node) && !board.contains(node)
-    && !elementOf(node).closest('.l-bar');
-
-  function onDragover(e) {
-    if (!drag) return;
-    notice = '';
-    if (!grid.contains(e.target)) dragNote.away();
-    if (drag.type !== 'key') {
-      paintSay();
-      return;
-    }
-    const tab = tabAt(e.target);
-    if (!tab) leaveTab();
-    removing = removes(e.target);
-    paintSay();
-    if (!tab && !removing) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-  }
-
-  // The drag has left the window.
-  function onDragleave(e) {
-    if (e.relatedTarget) return;
-    removing = false;
-    paintSay();
-  }
-
-  function onDrop(e) {
-    if (drag?.type !== 'key') return;
-    e.preventDefault();
-    const tab = tabAt(e.target);
-    if (!tab && !removes(e.target)) return;
-    const { id, from } = drag;
-    endDrag();
-    dropDraft();
-    const source = profile().pages.find((p) => p.id === from);
-    if (!source?.keys.some((k) => k.id === id)) render();
-    else if (!tab) pages.removeKeys(source, [id]);
-    else pages.moveKeys([id], tab.dataset.id, source);
-  }
-
-  // A drag that was given up.
-  function onDragend() {
-    if (!drag) return;
-    endDrag();
-    render();
-  }
-
   // --- Keyboard ---
 
   function onKeydown(e) {
@@ -1430,10 +1200,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   const listeners = {
     keydown: onKeydown,
-    dragover: onDragover,
-    dragleave: onDragleave,
-    drop: onDrop,
-    dragend: onDragend,
+    ...drags.onDocument,
     'deck:invalid': onInvalid,
   };
   for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
@@ -1490,7 +1257,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       addDrawer.destroy();
       profileMenu.close();
       clearTimeout(waiting);
-      leaveTab();
+      drags.leaveTab();
+      library.destroy();
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);
       box.remove();
     },

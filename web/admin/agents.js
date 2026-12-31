@@ -1,6 +1,7 @@
 // The Agents view: both agents in a list, what the chosen one does with the
 // deck, and at the right the change to an agent's file before it is made, the
-// question before an agent is turned off, or why a thing can't be turned on.
+// question before an agent is turned off (ask() of parts.js), or why a thing
+// can't be turned on.
 // The parts of claude.js, usage.js, follow.js and codex.js ask the program. Here
 // their rows are placed and counted, and it is held which agent and which
 // panel is open.
@@ -79,11 +80,15 @@ export function mount(root, { api, config, save }) {
     },
     path: (node, copy) => el('div', { class: 'ag-path' },
       icon('file'), node, el('button', { type: 'button', class: 'link act', onClick: copy }, 'Copy')),
-    // A line of a list: a check for what stays, a cross for what stops.
-    line: (picture, text) => el('div', { class: picture === 'x' ? 'ag-kept ag-stops' : 'ag-kept' },
-      icon(picture), el('span', {}, text)),
-    stays: () => sect('What stays as it is', STAYS.map((line) => ui.line('check', line))),
+    // What a change is for, over the path of the file that is changed.
+    lead: (purpose, agentName) => el('p', { class: 'ag-lead' },
+      `To ${purpose}, ${product} changes one file of ${agentName}. Nothing is written until you turn it on.`),
+    stays: () => sect('What stays as it is',
+      STAYS.map((line) => el('div', { class: 'ag-kept' }, icon('check'), el('span', {}, line)))),
     after: (text) => sect('After you turn it on', el('p', {}, text)),
+    // Said under a change where the company manages the computer.
+    managed: () => sect(null, el('p', { class: 'ag-again' },
+      'On a computer that your company manages, ask before you turn this on.')),
     cancel: (onClick) => el('button', { type: 'button', class: 'btn quiet', onClick }, 'Cancel'),
     closer: (onClick) => el('button', { type: 'button', class: 'btn quiet', onClick }, 'Close'),
     // What can't be done, as a part of the panel, with the way to ask again.
@@ -225,6 +230,7 @@ export function mount(root, { api, config, save }) {
     }
     const inBody = arrange(body, view.body);
     const inFoot = arrange(foot, view.foot);
+    foot.hidden = !view.foot.length; // a question has its own buttons
     // A question has the focus on what keeps things as they are, from the start.
     const asks = !!view.focus && !open.asked;
     open.asked = !!view.focus;

@@ -37,6 +37,11 @@ func TestLayoutParts(t *testing.T) {
 	if got := value(middle, ".work.layout:has(> .p-side:not([hidden]))", "grid-template"); got != "minmax(0, 1fr) / minmax(0, 1fr) 320px" {
 		t.Errorf("layout.css: from 960 to 1,369 px .layout has the grid %q", got)
 	}
+	// Laid over a small window's stage, what was done would cover a control.
+	small := "@media (max-width: 959.98px), (max-height: 839.98px)"
+	if got := value(small, ".layout > .stage > .e-said-place", "position"); got != "static" {
+		t.Errorf("layout.css: in a narrow or low window .e-said-place has position %q", got)
+	}
 	// Outside a media rule it would undo the narrow form of editor.css.
 	for _, property := range []string{"grid-template", "grid-template-columns"} {
 		if got := value("", ".layout", property); got != "" {
@@ -78,10 +83,8 @@ func TestLayoutParts(t *testing.T) {
 // The Deck view is in five files. Its state is in layout.js, which the other
 // four never read or write.
 func TestLayoutSplit(t *testing.T) {
-	// The plan asks for fewer than 1,300 lines of layout.js. What it says stays
-	// there is longer than that.
 	for name, limit := range map[string]int{
-		"layout.js": 1500, "library.js": 900, "keypanel.js": 900, "pages.js": 900, "kinds.js": 900,
+		"layout.js": 1300, "library.js": 900, "keypanel.js": 900, "pages.js": 900, "kinds.js": 900,
 	} {
 		src := readFile(t, "admin/"+name)
 		if n := strings.Count(src, "\n"); n >= limit {
@@ -127,9 +130,12 @@ func TestRule127(t *testing.T) {
 			t.Errorf("kinds.js: autoHold has no %s", want)
 		}
 	}
-	for _, head := range []string{"function newKey(", "function addStarter("} {
-		if !strings.Contains(bodyOf(t, "admin/layout.js", head), "autoHold(key, config)") {
-			t.Errorf("layout.js: %s does not call autoHold", head)
+	for _, c := range []struct{ file, head, call string }{
+		{"admin/library.js", "function newKey(", "autoHold(key, ed.config)"},
+		{"admin/layout.js", "function addStarter(", "autoHold(key, config)"},
+	} {
+		if !strings.Contains(bodyOf(t, c.file, c.head), c.call) {
+			t.Errorf("%s: %s does not call autoHold", c.file, c.head)
 		}
 	}
 	if !strings.Contains(readFile(t, "admin/keypanel.js"), "autoHold(key, ed.config)") {
@@ -152,9 +158,13 @@ func TestLayoutSaid(t *testing.T) {
 		}
 	}
 	// A key that another one takes the place of is gone too.
-	for _, head := range []string{"function place(", "function addStarter(", "function change("} {
-		if !strings.Contains(bodyOf(t, "admin/layout.js", head), "sayReplaced(") {
-			t.Errorf("layout.js: %s does not say which key was replaced", head)
+	for _, c := range [][2]string{
+		{"admin/library.js", "function place("},
+		{"admin/layout.js", "function addStarter("},
+		{"admin/layout.js", "function change("},
+	} {
+		if !strings.Contains(bodyOf(t, c[0], c[1]), "sayReplaced(") {
+			t.Errorf("%s: %s does not say which key was replaced", c[0], c[1])
 		}
 	}
 }

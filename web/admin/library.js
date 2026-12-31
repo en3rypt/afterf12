@@ -1,11 +1,14 @@
-// The library of the Deck view: what can be added to a page, and the search in
-// that and in the keys of the deck.
+// The library of the Deck view: what can be added to a page, the search in that
+// and in the keys of the deck, and how a thing of it is put on the page.
 
-import { el } from '/s/shared/dom.js';
+import { el, newId } from '/s/shared/dom.js';
 import { symbol } from '/s/shared/symbols.js';
 import { iconButton, search, empty, fold, marked } from './parts.js';
 import { STARTERS } from './starters.js';
-import { SYSTEM, TYPES, WIDGETS, isWidget } from './kinds.js';
+import {
+  SYSTEM, TYPES, WIDGETS, TOO_MANY, isWidget, short, sizeOf, putKey, newAction, autoHold, missing,
+} from './kinds.js';
+
 
 const SHOWN = 8; // of a group, until "Show all"
 const LATELY = 3;
@@ -126,20 +129,13 @@ export function createLibrary(ed) {
     e.stopPropagation();
   });
 
-  // "/" outside a field goes to the search. The view says nothing when it goes,
-  // so the listener leaves with the first key after that.
+  // "/" outside a field goes to the search.
   function onSlash(e) {
-    if (!shelf.isConnected) {
-      document.removeEventListener('keydown', onSlash);
-      return;
-    }
     if (e.key !== '/' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.isComposing
       || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-    // In a narrow window the drawer is opened first, by its button in the bar.
-    const adder = shelf.parentElement.querySelector('.l-bar > .for-narrow');
+    // In a narrow window the drawer is opened first.
     if (shelf.checkVisibility()) field.focus();
-    else if (adder?.checkVisibility()) adder.click();
-    else return;
+    else if (!ed.openLibrary()) return;
     e.preventDefault();
   }
   document.addEventListener('keydown', onSlash);
@@ -330,7 +326,9 @@ export function createLibrary(ed) {
     const all = sections();
     const wanted = query.trim();
     found = wanted ? find(all, wanted) : null;
-    total.textContent = all.reduce((sum, section) => sum + section.things.length, 0);
+    // While something is searched, how many were found.
+    total.textContent = found ? found.keys.length + found.things.length
+      : all.reduce((sum, section) => sum + section.things.length, 0);
     const mark = JSON.stringify([query, found ?? [all, lately, [...opened]], ed.appsError]);
     if (mark !== listed) {
       listed = mark;
@@ -355,5 +353,93 @@ export function createLibrary(ed) {
     }
   }
 
-  return { node: shelf, render, focusSearch: () => field.focus() };
+  // --- Putting a thing on the page ---
+
+  function newKey(item, slot) {
+    let label = item.name;
+    let action;
+    if (item.kind === 'app') {
+      label = ed.apps?.find((a) => a.id === item.id)?.name ?? item.id;
+      action = { type: 'app', app: item.id };
+    } else if (item.kind === 'macro') {
+      label = ed.config.macros.find((m) => m.id === item.id).name;
+      action = { type: 'macro', macro: item.id };
+    } else {
+      action = newAction(ed, item.type, item.op);
+    }
+    if (isWidget(item.type)) label = WIDGETS[item.type];
+    const key = {
+      id: newId('k'), slot, ...sizeOf(item), label: short(label, 40), icon: { type: 'auto' }, hold: false, action,
+    };
+    autoHold(key, ed.config);
+    return key;
+  }
+
+  // Why nothing was placed, under the grid.
+  function refuse(why) {
+    ed.say(why);
+    ed.render();
+  }
+
+  // Puts a library item into a slot, or into the first free one.
+  function place(item, slot) {
+    ed.dropDraft();
+    const on = ed.page;
+    const size = sizeOf(item);
+    const target = slot ?? ed.freeSlot(on, size);
+    if (target === null) {
+      refuse(size.w * size.h > 1 ? 'No room for this size' : 'This page is full');
+      return;
+    }
+    const spot = slot !== null
+      ? ed.landing(on, { x: slot % ed.limits.columns, y: Math.floor(slot / ed.limits.columns), ...size }) : undefined;
+    if (spot === null) {
+      refuse("It doesn't fit there");
+      return;
+    }
+    if (item.type === 'widget.script' && ed.noScript(spot?.there)) {
+      refuse(TOO_MANY);
+      return;
+    }
+    if (item.kind === 'starter') {
+      placeStarter(item.id, slot);
+      return;
+    }
+    const key = newKey(item, target);
+    const lacks = missing(key.action).length > 0;
+    // These two have nothing that could be typed into the panel.
+    if (lacks && (key.action.type === 'claude.new' || key.action.type === 'claude.prompt')) {
+      refuse(key.action.type === 'claude.new'
+        ? 'Add a project under Shared first' : 'Add a prompt under Shared first');
+      return;
+    }
+    // A key that cannot be saved yet opens, so that its field can be filled.
+    if (lacks) ed.openDraft(key.id);
+    ed.change(() => putKey(on, key));
+    ed.render();
+    if (!ed.draft) ed.sayReplaced(spot?.there, key);
+  }
+
+  // A starter that works in a project asks for it, unless there is just one.
+  function placeStarter(id, slot) {
+    ed.dropDraft();
+    const starter = STARTERS.find((s) => s.id === id);
+    const { projects } = ed.config;
+    if (starter.needsProject && projects.length !== 1) {
+      ed.select({
+        type: 'project', starter: id, slot, name: '', path: '', project: projects[0]?.id,
+      });
+      ed.focusPanel();
+      return;
+    }
+    ed.addStarter(starter, slot, starter.needsProject ? projects[0].id : undefined);
+  }
+
+  return {
+    node: shelf,
+    render,
+    place,
+    focusSearch: () => field.focus(),
+    destroy: () => document.removeEventListener('keydown', onSlash),
+  };
 }

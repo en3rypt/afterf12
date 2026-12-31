@@ -114,24 +114,29 @@ func TestAgentsKeepShown(t *testing.T) {
 	}
 }
 
-// Turning an agent's hooks off is asked first: "Turn off" of what was changed
-// only asks, the hooks go from the button of the question, and the way out
-// comes first and has the focus.
+// Turning an agent's hooks off is asked first, with the question of parts.js:
+// "Turn off" of what was changed only asks, and the way out keeps it on. No view
+// has a red button of its own.
 func TestAgentsAskBeforeOff(t *testing.T) {
 	for name, agent := range map[string]string{"admin/claude.js": "Claude Code", "admin/codex.js": "Codex"} {
 		src := readFile(t, name)
 		for _, want := range []string{
 			"onClick: question }, 'Turn off')",
-			"class: 'btn end ag-remove', onClick: uninstall }, 'Turn off')",
+			"asked = sect(null, ask({",
 			"title: 'Turn off " + agent + "?'",
-			"foot: [keep, away], focus: keep",
+			"stay: 'Keep it on'",
+			"go: 'Turn off'",
 		} {
 			if strings.Count(src, want) != 1 {
 				t.Errorf("%s does not have %q once", name, want)
 			}
 		}
-		if n := strings.Count(src, "onClick: uninstall"); n != 1 {
-			t.Errorf("%s takes the hooks out from %d places, want the question alone", name, n)
+	}
+	for _, rule := range cssFile(t, "admin/agents.css") {
+		for _, decl := range rule.decls {
+			if strings.Contains(decl[1], "--e-on-bad") {
+				t.Errorf("agents.css: %s makes a red button of its own", rule.selector)
+			}
 		}
 	}
 }

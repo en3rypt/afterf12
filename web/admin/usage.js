@@ -59,11 +59,12 @@ export function usagePart({ api, ui }) {
   const before = code();
   const none = el('p', {}, 'None');
   const after = code();
-  const head = el('div', { class: 'sect' }, ui.path(planPath, copy));
+  const head = el('div', { class: 'sect' }, ui.lead('show usage limits', 'Claude Code'), ui.path(planPath, copy));
   const lines = sect(null,
     el('div', { class: 'field' }, el('label', {}, 'Now'), before, none),
     el('div', { class: 'field' }, el('label', {}, 'After'), after));
   const stays = ui.stays();
+  const managed = ui.managed();
   const backupLine = el('p', { class: 'path' });
   const changed = sect(null,
     el('p', { class: 'ag-lead' }, `${product} added its lines to one settings file of Claude Code.`), backupLine);
@@ -230,7 +231,8 @@ export function usagePart({ api, ui }) {
       if (forbidden()) return { title: "Usage limits can't be turned on", body: [noCommand], foot: [close] };
       if (refused) return { title: 'Review the change', body: [refused], foot: [close] };
       if (!plan || status.wrap !== 'off' || status.policy === 'blocked') return null;
-      return { title: 'Review the change', body: [head, lines, stays], foot: [cancel, turnOn] };
+      const notes = status.policy === 'managed' ? [managed] : [];
+      return { title: 'Review the change', body: [head, lines, stays, ...notes], foot: [cancel, turnOn] };
     },
     opened() {
       reviewing = true;

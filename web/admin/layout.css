@@ -82,6 +82,24 @@
   .layout .l-under { height: 22px; }
 }
 
+/* In a narrow or low window what was done takes its own room under the phone: laid over it, it
+   would cover a key or "Look at them". */
+@media (max-width: 959.98px), (max-height: 839.98px) {
+  .layout > .stage > .e-said-place { position: static; flex: none; }
+  .layout > .stage > .e-said-place:not(:empty) { padding-bottom: var(--s2); }
+}
+/* Lower still, the message is slimmer, and the empty line under the phone gives up its room to
+   it, so that "Look at them" stays in sight. The line stays in the page for what may come. */
+@media (max-height: 703.98px) {
+  .layout > .stage > .e-said-place .e-said { min-height: var(--e-row); padding-block: 0; }
+  .layout > .stage > .e-said-place:not(:empty) { padding-bottom: 4px; }
+  .layout > .stage:has(.e-said) > .canvas { padding-block: 0; }
+  .layout > .stage:has(.e-said) .l-under:has(> .l-note:empty):has(> .e-limit[hidden]):has(> .l-say:empty) {
+    height: 0;
+    overflow: hidden;
+  }
+}
+
 /* How many keys are chosen, for a screen reader alone */
 .l-tally { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 

@@ -2,16 +2,18 @@
 // the profile and of several keys, the project that a starter asks for, the
 // entries of the profile menu, what is done to whole keys, pages and profiles,
 // and the note under the phone while something is dragged. The state is in
-// layout.js; everything here reads and changes it through ed.
+// layout.js; everything here reads and changes it through ed. The drag of a key
+// or of a thing of the library is here too.
 
 import { el, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
 import { iconButton, sect, note, toggle, menu, count, limit } from './parts.js';
 import { STARTERS } from './starters.js';
-import { TOO_MANY, isWidget, short } from './kinds.js';
+import { TOO_MANY, isWidget, short, sizeOf } from './kinds.js';
 import { part, artOf, drawArt } from './keypanel.js';
 
 const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
+const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
 const plural = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -43,11 +45,25 @@ function copyProfile(profile) {
   return { ...structuredClone(profile), id: newId('pf'), name: copyName(profile.name), pages };
 }
 
+// --- Moving ---
+
+// A key to a slot of a page. A key that is there goes where the moved one was.
+export function moveKey(from, key, to, slot) {
+  const there = to.keys.find((k) => k.slot === slot && k !== key);
+  if (from !== to) {
+    from.keys = from.keys.filter((k) => k !== key);
+    to.keys = [...to.keys.filter((k) => k !== there), key];
+    if (there) from.keys.push(there);
+  }
+  if (there) there.slot = key.slot;
+  key.slot = slot;
+}
+
 // --- Under the phone ---
 
 // What letting go would do. It is written only when it changes, so that it does
 // not flicker under a pointer that moves.
-export function createDragNote(ed) {
+function createDragNote(ed) {
   const node = el('p', { class: 'l-note' });
   let shown = '';
   const name = (text) => el('span', { class: 'l-name', title: text }, text);
@@ -94,6 +110,177 @@ export function createDragNote(ed) {
     end: () => write(null),
   };
 }
+
+// --- Drag and drop ---
+
+// A dragged thing of the library or key: where it may go and what a drop does.
+// A dragged key moves to a tab's page, or is removed on the panel and in the free
+// space around the grid. pages is what createPages gives.
+export function createDrag(ed, pages) {
+  const note = createDragNote(ed);
+  let drag = null; // {type: 'item', item} or {type: 'key', id, from: page ID, grab}
+  let removing = false; // a dragged key is where a drop removes it
+  let hover = null; // {id, timer} of the tab under a dragged key
+
+  // True if a drag has begun.
+  function start(e, payload) {
+    // Nothing is dragged out of the drawer: the deck behind it takes no drop.
+    if (ed.drawerOpen) {
+      e.preventDefault();
+      return false;
+    }
+    drag = payload;
+    // Some browsers start no drag without data. The payload stays in `drag`.
+    e.dataTransfer.setData('text/plain', '');
+    e.dataTransfer.effectAllowed = payload.type === 'key' ? 'move' : 'copy';
+    ed.mark(true);
+    return true;
+  }
+
+  function enterTab(id) {
+    if (drag?.type !== 'key' || hover?.id === id) return;
+    leaveTab();
+    hover = {
+      id,
+      timer: setTimeout(() => {
+        ed.dropDraft();
+        ed.turnTo(ed.profile.id, id);
+        ed.renderBar();
+        ed.renderGrid();
+      }, HOVER),
+    };
+  }
+
+  function leaveTab() {
+    clearTimeout(hover?.timer);
+    hover = null;
+  }
+
+  function end() {
+    drag = null;
+    note.end();
+    removing = false;
+    ed.showTab(); // the next render brings the current tab into view
+    ed.say('');
+    leaveTab();
+    ed.showFrame(null);
+    ed.mark(false);
+  }
+
+  // Where a drag points now: the area on the page, what a drop there would do,
+  // and the dragged key, if it is one.
+  function aim(e) {
+    const key = drag.type === 'key'
+      ? ed.profile.pages.find((p) => p.id === drag.from)?.keys.find((k) => k.id === drag.id) : undefined;
+    const cell = ed.under(e);
+    const grab = drag.grab ?? { x: 0, y: 0 };
+    const { w, h } = key ?? (drag.type === 'item' ? sizeOf(drag.item) : { w: 1, h: 1 });
+    const area = { x: cell.x - grab.x, y: cell.y - grab.y, w, h };
+    return { area, key, spot: ed.landing(ed.page, area, key) };
+  }
+
+  function overGrid(e) {
+    if (!drag) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = drag.type === 'key' ? 'move' : 'copy';
+    const { area, key, spot } = aim(e);
+    ed.showFrame(area, !!spot);
+    note.over(drag.item, key, spot);
+  }
+
+  function leftGrid(e) {
+    if (ed.grid.contains(e.relatedTarget)) return;
+    ed.showFrame(null);
+    if (drag) note.away();
+  }
+
+  function dropOnGrid(e) {
+    if (!drag) return;
+    e.preventDefault();
+    const dropped = drag;
+    const { area, key, spot } = aim(e);
+    end();
+    ed.dropDraft();
+    if (dropped.type === 'item') {
+      // An item is grabbed at its first cell, so the area starts in the grid.
+      ed.place(dropped.item, area.y * ed.limits.columns + area.x);
+      return;
+    }
+    const from = ed.profile.pages.find((p) => p.id === dropped.from);
+    const to = ed.page;
+    const moves = key && spot && (from !== to || key.slot !== spot.slot);
+    if (moves) ed.change(() => moveKey(from, key, to, spot.slot));
+    else if (key && !spot) ed.say("It doesn't fit there");
+    ed.render();
+    // A move within the page says nothing.
+    if (moves && from !== to) ed.done(`Moved ${ed.keyName(key)} to the page ${to.name}.`, ed.undoLast);
+  }
+
+  // Outside the grid, which handles its own drops.
+  const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+  const tabAt = (node) => elementOf(node)?.closest('.l-tab');
+  const removes = (node) => ed.box.contains(node) && !ed.board.contains(node)
+    && !elementOf(node).closest('.l-bar');
+
+  const onDocument = {
+    dragover(e) {
+      if (!drag) return;
+      if (!ed.grid.contains(e.target)) note.away();
+      if (drag.type !== 'key') {
+        ed.say('');
+        return;
+      }
+      const tab = tabAt(e.target);
+      if (!tab) leaveTab();
+      removing = removes(e.target);
+      ed.say('');
+      if (!tab && !removing) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    },
+    // The drag has left the window.
+    dragleave(e) {
+      if (e.relatedTarget) return;
+      removing = false;
+      ed.say('');
+    },
+    drop(e) {
+      if (drag?.type !== 'key') return;
+      e.preventDefault();
+      const tab = tabAt(e.target);
+      if (!tab && !removes(e.target)) return;
+      const { id, from } = drag;
+      end();
+      ed.dropDraft();
+      const source = ed.profile.pages.find((p) => p.id === from);
+      if (!source?.keys.some((k) => k.id === id)) ed.render();
+      else if (!tab) pages.removeKeys(source, [id]);
+      else pages.moveKeys([id], tab.dataset.id, source);
+    },
+    // A drag that was given up.
+    dragend() {
+      if (!drag) return;
+      end();
+      ed.render();
+    },
+  };
+
+  ed.grid.addEventListener('dragover', overGrid);
+  ed.grid.addEventListener('dragleave', leftGrid);
+  ed.grid.addEventListener('drop', dropOnGrid);
+
+  return {
+    note: note.node,
+    start,
+    enterTab,
+    leaveTab,
+    onDocument,
+    get going() { return !!drag; },
+    get removing() { return removing; },
+  };
+}
+
+// --- A limit ---
 
 // "New page" is off at the most. Why stands under the phone while the pointer or
 // the keyboard is on the button.

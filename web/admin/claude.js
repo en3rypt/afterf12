@@ -3,7 +3,7 @@
 // off is asked first.
 
 import { el, clear } from '/s/shared/dom.js';
-import { card, note, sect } from './parts.js';
+import { ask, card, note, sect } from './parts.js';
 
 const OFF = "Claude isn't connected. Sessions are listed, but you can't approve from the phone.";
 const ON = 'Claude is connected. Approvals appear on your phone while the deck is open.';
@@ -50,7 +50,7 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
   let statusAsked = 0;
   let planAsked = 0;
   let reviewing = false; // the panel is this part's
-  let asking = false; // the panel asks before the hooks are taken out
+  let asked = null; // the question before the hooks are taken out, while it is asked
   let refused = null; // what the panel says of a refusal, while that is the case
   let backup = ''; // where "Turn on" kept the file as it was
   let backupOf = ''; // the scope of that file
@@ -88,31 +88,18 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
   const planEvents = el('p', {});
   const planCode = el('pre', { class: 'code', tabindex: '0' });
   const pathRow = ui.path(planPath, copy);
-  const head = el('div', { class: 'sect' }, pathRow);
+  const lead = ui.lead('report sessions and ask the phone', 'Claude Code');
+  const head = el('div', { class: 'sect' }, lead, pathRow);
   const added = sect('What is added', planEvents, planCode);
   const stays = ui.stays();
   const then = ui.after('Restart open Claude sessions if they don\'t appear.');
+  const managed = ui.managed();
   const backupLine = el('p', { class: 'path' });
   const changed = sect(null,
     el('p', { class: 'ag-lead' }, `${product} added its lines to one settings file of Claude Code.`), backupLine);
   const cancel = ui.cancel(() => { fail(''); ui.close(part); });
   const turnOn = el('button', { type: 'button', class: 'btn end', 'data-main': true, onClick: install }, 'Turn on');
   const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: question }, 'Turn off');
-
-  // The question before the hooks are taken out: what stops and what stays.
-  const followStops = ui.line('x', 'Follow-up prompts stop too.');
-  const stops = sect('What stops',
-    ui.line('x', 'Requests no longer come to your phone. Claude asks at the computer.'), followStops);
-  stops.id = 'ag-cl-stops';
-  const limitsStay = ui.line('check', 'Usage limits are still read. They have their own switch.');
-  const kept = sect('What stays', ui.line('check', 'Sessions are still listed on the deck.'), limitsStay,
-    ui.line('check', 'A copy of the file as it is now, kept beside it.'));
-  const anew = sect(null, el('p', { class: 'ag-again' },
-    'You can connect it again at any time. Restart open Claude sessions afterwards.'));
-  const keep = el('button', {
-    type: 'button', class: 'btn', 'aria-describedby': 'ag-title ag-cl-stops', onClick: () => { fail(''); ui.close(part); },
-  }, 'Keep it on');
-  const away = el('button', { type: 'button', class: 'btn end ag-remove', onClick: uninstall }, 'Turn off');
 
   const noHooks = ui.failed('bad', BLOCKED, FORBIDS, check);
   const close = ui.closer(() => ui.close(part));
@@ -143,7 +130,7 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
     say(sentence, text);
     const forbidden = !!status?.found && !installed && blocked();
     row.set(installed, !!status?.found && (installed || !blocked()), forbidden ? policy.id : '');
-    if (!installed) asking = false;
+    if (!installed) asked = null;
     say(policy, blocked() ? BLOCKED : MANAGED);
     policy.hidden = !(status?.found && (blocked() || (status.policy === 'managed' && !installed)));
     clear(foreign).append(...(status?.found ? status.foreign : []).map((name) => note('',
@@ -158,6 +145,7 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
       planEvents.textContent = plan.added.join(', ');
       planCode.textContent = plan.after;
     }
+    lead.hidden = !!refused;
     pathRow.hidden = !plan;
     turnOn.hidden = !plan;
     backupLine.textContent = backup && backupOf === scopeKey() ? `A backup is at ${backup}.` : '';
@@ -180,9 +168,12 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
     const inPanel = installed ? changed : head;
     if (!status?.found) scopes.remove();
     else if (inRow && scopes.parentNode !== row.text) row.text.append(scopes);
-    else if (!inRow && scopes.parentNode !== inPanel) inPanel.prepend(scopes);
+    else if (!inRow && scopes.parentNode !== inPanel) {
+      if (inPanel === head) lead.after(scopes);
+      else inPanel.prepend(scopes);
+    }
     let errorAt = row.text;
-    if (reviewing && !inRow) errorAt = asking ? anew : inPanel;
+    if (reviewing && !inRow) errorAt = asked ?? inPanel;
     if (error.parentNode !== errorAt) errorAt.append(error);
     ui.changed();
     if (focused?.isConnected && document.activeElement !== focused) focused.focus();
@@ -268,9 +259,46 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
     if (alive && reviewing && answered === scopeKey()) await showPlan();
   }
 
+  // Turning the hooks off is asked first: what stops and what stays.
   function question() {
-    asking = true;
     fail('');
+    asked = sect(null, ask({
+      title: 'Turn off Claude Code?',
+      text: `${product} takes its lines out of one settings file of Claude Code. Your other settings stay.`,
+      lost: [
+        'Requests no longer come to your phone. Claude asks at the computer.',
+        ...(status.follow ? ['Follow-up prompts stop too.'] : []),
+      ],
+      kept: [
+        'Sessions are still listed on the deck.',
+        ...(limits() ? ['Usage limits are still read. They have their own switch.'] : []),
+        'A copy of the file as it is now, kept beside it.',
+      ],
+      after: 'You can connect it again at any time. Restart open Claude sessions afterwards.',
+      stay: 'Keep it on',
+      go: 'Turn off',
+      onStay: () => {
+        fail('');
+        ui.close(part);
+      },
+      onGo: async () => {
+        const mine = asked;
+        fail('');
+        try {
+          await api.post('/admin/claude/uninstall', scopeBody());
+        } catch (err) {
+          if (!alive) return;
+          if (mine.isConnected) throw err; // the question says it
+          fail(err.message);
+          return;
+        }
+        if (!alive) return;
+        message.textContent = '';
+        backup = '';
+        ui.close(part);
+        await load();
+      },
+    }));
     render();
   }
 
@@ -314,23 +342,6 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
     turnOn.disabled = false;
   }
 
-  async function uninstall() {
-    if (away.hasAttribute('aria-disabled')) return;
-    fail('');
-    away.setAttribute('aria-disabled', 'true'); // not disabled: the focus stays
-    try {
-      await api.post('/admin/claude/uninstall', scopeBody());
-      if (!alive) return;
-      message.textContent = '';
-      backup = '';
-      ui.close(part);
-      await load();
-    } catch (err) {
-      if (alive) fail(err.message);
-    }
-    away.removeAttribute('aria-disabled');
-  }
-
   async function release() {
     releaseError.textContent = '';
     try {
@@ -363,26 +374,25 @@ export function claudePart({ api, ui, config, save, follow, limits }) {
     },
     panel() {
       if (!status?.found) return null;
-      if (status.installed && asking) {
-        followStops.hidden = !status.follow;
-        limitsStay.hidden = !limits();
-        return { title: 'Turn off Claude Code?', body: [stops, kept, anew], foot: [keep, away], focus: keep };
+      if (status.installed && asked) {
+        return { title: 'Claude Code', body: [asked], foot: [], focus: asked.querySelector('button') };
       }
       if (status.installed) return { title: 'What was changed', body: [changed], foot: [turnOff] };
       if (blocked()) return { title: "Claude Code can't be turned on", body: [noHooks], foot: [close] };
       // The choice of the scope stays at hand, to try another.
       if (refused) return { title: 'Review the change', body: [head, refused], foot: [close] };
-      return { title: 'Review the change', body: plan ? [head, added, stays, then] : [head], foot: [cancel, turnOn] };
+      const notes = status.policy === 'managed' ? [managed] : [];
+      return { title: 'Review the change', body: plan ? [head, added, stays, then, ...notes] : [head], foot: [cancel, turnOn] };
     },
     opened() {
       reviewing = true;
-      asking = false;
+      asked = null;
       render();
       showPlan();
     },
     closed() {
       reviewing = false;
-      asking = false;
+      asked = null;
       dropPlan();
     },
     // The first status is always asked for, so that there is something to show.

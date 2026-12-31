@@ -76,19 +76,12 @@ export const missing = (action) => (action.type === 'input.keys'
   ? (parseKeys(action.keys).key ? [] : ['keys'])
   : [NEEDS[action.type]].flat().filter((name) => name && !action[name]));
 
-// True if the page has a free place for a key of this size, on the grid of
-// 4 x 6 that layout.js has.
-export function hasRoom(on, { w, h }) {
-  for (let y = 0; y + h <= 6; y++) {
-    for (let x = 0; x + w <= 4; x++) {
-      const taken = on.keys.some((k) => {
-        const [kx, ky] = [k.slot % 4, Math.floor(k.slot / 4)];
-        return x < kx + k.w && kx < x + w && y < ky + k.h && ky < y + h;
-      });
-      if (!taken) return true;
-    }
-  }
-  return false;
+// What a new key of a library item is large.
+export const sizeOf = (item) => ({ w: 1, h: item.type === 'slider.volume' ? 2 : 1 });
+
+// Puts a key on a page, in place of the one that starts at its slot.
+export function putKey(on, key) {
+  on.keys = [...on.keys.filter((k) => k.slot !== key.slot), key];
 }
 
 export const short = (text, n) => Array.from(text).slice(0, n).join('');

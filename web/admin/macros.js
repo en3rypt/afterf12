@@ -169,6 +169,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let selected = takeAsked('macros')?.macro ?? null; // ID of the macro in the middle
   let chosen = null; // number of the step whose fields are at the right
   let adding = false; // the list "Add a step" is at the right
+  let shut = false; // the macro's own panel was closed
   let query = ''; // what the macros are searched for
   let asking = null; // {starter, name, path, project} while a starter asks for a project
   let past = [];
@@ -238,6 +239,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   const panel = el('aside', { class: 'panel p-side m-panel' }, panelHead, panelFind, panelScroll, panelFoot);
   const box = el('div', { class: 'work macros' }, side, editor, panel);
   const shelf = drawer(side, { name: 'Macros', opener: picker, kind: 'list' });
+  // In a narrow window "Duplicate" and "Delete" are behind one button.
+  const moreButton = iconButton('more', 'More: duplicate, delete', null, { 'data-focus': 'more' });
+  const more = menu(moreButton, moreItems, 'Duplicate, delete');
+  more.node.classList.add('for-narrow');
   const undo = iconButton('undo', 'Undo', () => travel(past, future), { 'data-focus': 'undo', 'data-after-undo': true });
   const redo = iconButton('redo', 'Redo', () => travel(future, past), { 'data-focus': 'redo' });
 
@@ -266,6 +271,8 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   const focusOn = (name) => box.querySelector(`[data-focus="${CSS.escape(name)}"]`)?.focus();
+  // "Delete", or what holds it in a narrow window.
+  const focusDelete = () => focusOn(moreButton.checkVisibility() ? 'more' : 'delete-macro');
 
   // --- The configuration ---
 
@@ -390,9 +397,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       const macro = current();
       const here = j === undefined ? item === macro && field !== 'steps' : macro.steps.includes(item);
       const to = j === undefined ? null : id;
-      if (here && (chosen !== to || adding)) {
+      if (here && (chosen !== to || adding || (to === null && shut))) {
         chosen = to;
         adding = false;
+        shut = false;
         render();
         return;
       }
@@ -408,6 +416,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     selected = id;
     chosen = null;
     adding = false;
+    shut = false;
     typing = null;
     refused = null;
     done.hush();
@@ -459,6 +468,19 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     render();
     if (!config.macros.length) (newButton.checkVisibility() ? newButton : picker).focus();
     done.say(['Deleted the macro ', named(macro.name), '.'], () => travel(past, future));
+  }
+
+  function moreItems() {
+    const macro = current();
+    return [
+      {
+        text: 'Duplicate',
+        disabled: config.macros.length >= MAX_MACROS,
+        why: `${MAX_MACROS} macros is the most`,
+        run: () => duplicate(macro),
+      },
+      { text: 'Delete', run: () => remove(macro) },
+    ];
   }
 
   // --- Starters ---
@@ -737,6 +759,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
     chosen = uid(step);
     adding = false;
+    shut = false;
     typing = null;
     render();
   }
@@ -748,6 +771,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
     if (macro.steps.length >= MAX_STEPS) return;
     adding = true;
+    shut = false;
     st.reset();
     render();
     st.finder.focus();
@@ -994,7 +1018,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
           onClick: () => {
             refused = null;
             render();
-            focusOn('delete-macro');
+            focusDelete();
           },
         }, 'Close'),
       ],
@@ -1075,13 +1099,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       el('div', { class: 'end m-test' },
         undo, redo, sep(),
         button('duplicate', 'Duplicate', () => duplicate(macro), {
-          class: 'btn quiet',
+          class: 'btn quiet m-wide',
           'aria-disabled': full && 'true',
           'aria-describedby': full && macroLimit.id,
           title: full && `${MAX_MACROS} macros is the most`,
         }),
         button('delete-macro', 'Delete', () => remove(macro),
-          { class: refused === macro.id ? 'btn quiet pressed' : 'btn quiet', 'data-danger': true }),
+          { class: refused === macro.id ? 'btn quiet m-wide pressed' : 'btn quiet m-wide', 'data-danger': true }),
+        more.node,
         sep(),
         el('button', {
           type: 'button', class: 'btn m-start', 'data-main': true, 'data-focus': 'test', onClick: () => runTest(macro.id),
@@ -1158,11 +1183,23 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     }
   }
 
+  // Its panel is shown again by the macro in the list, or by a step.
+  function closeMacro(macro) {
+    shut = true;
+    render();
+    if (picker.checkVisibility()) picker.focus();
+    else focusOn(`macro-${macro.id}`);
+  }
+
   function macroPanel(macro) {
     const users = usersOf(macro);
     return {
       label: 'The macro',
-      head: [el('h2', { title: macro.name }, macro.name), el('span', { class: 'tag' }, 'macro')],
+      head: [
+        el('h2', { title: macro.name }, macro.name),
+        el('span', { class: 'tag' }, 'macro'),
+        el('div', { class: 'right' }, iconButton('close', 'Close', () => closeMacro(macro), { 'data-focus': 'close-panel' })),
+      ],
       body: [
         sect(null,
           st.typed(macro, 'name', 'Name', st.line({ maxlength: 40 }), macro.name,
@@ -1191,15 +1228,15 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function renderPanel() {
     const macro = current();
-    panel.hidden = !macro;
-    box.classList.toggle('m-blank', !macro);
     if (!macro) {
       chosen = null;
       adding = false;
-      return;
     }
-    const at = macro.steps.findIndex((s) => uid(s) === chosen);
+    const at = macro?.steps.findIndex((s) => uid(s) === chosen) ?? -1;
     if (at < 0) chosen = null;
+    panel.hidden = !macro || (shut && at < 0 && !adding);
+    box.classList.toggle('m-blank', panel.hidden);
+    if (panel.hidden) return;
     let shows;
     if (adding) shows = st.adding(macro, at < 0 ? macro.steps.length : at + 1);
     else if (at >= 0) shows = st.panel(macro, macro.steps[at], at);

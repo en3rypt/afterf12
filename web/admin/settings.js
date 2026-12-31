@@ -1,7 +1,7 @@
 // The Settings view.
 
 import { el, clear } from '/s/shared/dom.js';
-import { card, note, option, toggle } from './parts.js';
+import { cannot, card, note, option, toggle } from './parts.js';
 import { questioned } from './own.js';
 
 const GIT_POLL = 5000; // ms between two questions about Git and GitHub
@@ -47,6 +47,11 @@ function gitLine({ git, github, at }) {
   if (github === 'ok') return `Last answer from GitHub: ${ago(at)}`;
   return GIT_STATES[github] ?? '';
 }
+
+// Why the program has not quit, where no question was open to say it. Kept
+// outside mount, so that it is said even if the page was left meanwhile.
+let quitFailure = '';
+let sayQuit = null; // shows it, while the page is on screen
 
 export function mount(root, { api, config, save, whenSaved }) {
   const name = document.documentElement.dataset.name;
@@ -99,7 +104,17 @@ export function mount(root, { api, config, save, whenSaved }) {
       stay: 'Keep it running',
       go: 'Quit',
       onGo: async () => {
-        await api.post('/admin/quit');
+        const question = quitAsked.firstChild; // the one that was answered
+        quitFailure = '';
+        sayQuit?.();
+        try {
+          await api.post('/admin/quit');
+        } catch (err) {
+          if (question?.isConnected) throw err; // it says it
+          quitFailure = err.message;
+          sayQuit?.();
+          return;
+        }
         const notice = el('p', { class: 'notice', tabindex: '-1' },
           `${name} has quit. Open the app to start it again.`);
         // Nothing works any more, so this replaces the page even if it has changed.
@@ -108,6 +123,10 @@ export function mount(root, { api, config, save, whenSaved }) {
       },
     }),
   );
+
+  const quitFailed = el('div');
+  const showQuit = () => quitFailed.replaceChildren(...(quitFailure
+    ? [cannot({ kind: 'bad', title: `${name} has not quit`, text: quitFailure })] : []));
 
   // This line is for the first card. Every other card has its own.
   const box = el('div', { class: 'page settings' },
@@ -128,7 +147,8 @@ export function mount(root, { api, config, save, whenSaved }) {
           el('p', {}, `If you can't see the icon in the menu bar, there is no room for it. Open ${name} again `
             + 'to get back here, or hold Command and drag the icon to the right to keep it visible.'),
           el('div', { class: 'row' }, quit),
-          quitAsked),
+          quitAsked,
+          quitFailed),
         card('Version', {}, version))));
   root.append(box);
 
@@ -265,6 +285,8 @@ export function mount(root, { api, config, save, whenSaved }) {
   }
 
   document.addEventListener('visibilitychange', seen);
+  sayQuit = showQuit;
+  showQuit();
   fill();
   load();
   askGit();
@@ -277,6 +299,8 @@ export function mount(root, { api, config, save, whenSaved }) {
     },
     destroy() {
       alive = false;
+      sayQuit = null;
+      if (quitFailed.childElementCount) quitFailure = ''; // it has been said
       clearTimeout(gitTimer);
       clearTimeout(inputTimer);
       document.removeEventListener('visibilitychange', seen);

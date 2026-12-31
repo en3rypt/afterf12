@@ -179,10 +179,11 @@
   overflow-wrap: anywhere;
 }
 
-/* In the panel the question takes the foot's place, and scrolls if it must. */
+/* In the panel the question takes the foot's place. What is above it gives way first; it
+   scrolls only where the window itself is too low for it. */
 .ph-side > .e-ask {
-  flex: 0 1 auto;
-  min-height: 0;
+  flex: none;
+  max-height: calc(100vh - 140px);
   overflow-y: auto;
   margin: auto var(--s4) var(--s4);
 }

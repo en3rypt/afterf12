@@ -17,13 +17,16 @@
 .m-pick > span:not(.tile) { overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
 @media (max-width: 1369.98px) {
   .m-editor > .bar > h2,
-  .m-editor > .bar > .m-own { display: none; }
+  .m-editor > .bar > .m-own,
+  .m-test > .m-wide { display: none; }
 }
 @media (max-width: 899.98px) {
   .m-editor > .bar > .m-project { display: none; }
 }
 
 .m-name { unicode-bidi: plaintext; }
+/* The button of "Duplicate" and "Delete" is at the right of the bar. */
+.m-test .e-menu { right: 0; left: auto; }
 .m-letters { font: var(--e-t-tag); }
 
 /* The list of macros, and the form of a starter under it */

@@ -79,11 +79,13 @@ func enclosed(src, open string) [][2]int {
 	}
 }
 
-// Removing a phone, going back to Wi-Fi, switching over and quitting are asked:
-// what does one of these is written only where a question runs it. "Repair" and
-// "Try again" send the same request, and are not among them.
+// Removing a phone, going back to Wi-Fi, switching over, turning an agent off and
+// quitting are asked: what does one of these is written only where a question
+// runs it. "Repair" and "Try again" send the same request, and are not among
+// them.
 func TestRule128(t *testing.T) {
 	phones, own, settings := readFile(t, "admin/phones.js"), readFile(t, "admin/own.js"), readFile(t, "admin/settings.js")
+	claude, codex := readFile(t, "admin/claude.js"), readFile(t, "admin/codex.js")
 	for _, c := range []struct {
 		name, src, send string
 		free            []string
@@ -94,6 +96,8 @@ func TestRule128(t *testing.T) {
 		}},
 		{"own.js", own, `\bact\('(switch|off)'`, nil},
 		{"settings.js", settings, `api\.post\('/admin/quit'`, nil},
+		{"claude.js", claude, `api\.post\('/admin/claude/uninstall'`, nil},
+		{"codex.js", codex, `api\.post\('/admin/codex/uninstall'`, nil},
 	} {
 		src := c.src
 		for _, free := range c.free {

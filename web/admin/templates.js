@@ -582,9 +582,8 @@ function makeView({ api, config, profile, whenSaved, current, close }) {
       ui.side.replaceChildren(hint('No line is marked. Read the whole file all the same: the marks can miss something.'));
       return;
     }
+    // The lines first: in a low window they are what is seen without scrolling.
     ui.side.replaceChildren(
-      el('div', { class: 'tp-found' }, el('b', {}, 'To take something out'),
-        el('p', {}, 'Change the key or the macro, then show the file again.')),
       ...[...file.lines].map(([line, words]) => {
         const head = el('h3', { id: `tpl-line-${line}` }, `Line ${line}: ${words.join(', ')}`);
         const left = file.decided.has(line);
@@ -593,7 +592,9 @@ function makeView({ api, config, profile, whenSaved, current, close }) {
           button(`tpl-leave:${line}`, [left && icon('check'), 'Leave it in'].filter(Boolean), () => decide(line), {
             class: 'btn quiet', 'aria-pressed': String(left), 'aria-describedby': head.id,
           })));
-      }));
+      }),
+      el('div', { class: 'tp-found' }, el('b', {}, 'To take something out'),
+        el('p', {}, 'Change the key or the macro, then show the file again.')));
   }
 
   // What follows the file and what was decided: the bar, and the foot.

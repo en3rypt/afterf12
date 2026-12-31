@@ -51,10 +51,12 @@ export function followPart({ api, ui, reload }) {
   const planPath = el('p', { class: 'path' });
   const events = el('p', {});
   const code = el('pre', { class: 'code', tabindex: '0' });
-  const head = el('div', { class: 'sect' }, ui.path(planPath, copy));
+  const head = el('div', { class: 'sect' },
+    ui.lead('take follow-up prompts', 'Claude Code'), ui.path(planPath, copy));
   const added = sect('What is added', events, code);
   const stays = ui.stays();
   const then = ui.after('Restart open Claude sessions.');
+  const managed = ui.managed();
   const backupLine = el('p', { class: 'path' });
   const changed = sect(null,
     el('p', { class: 'ag-lead' }, `${product} added its lines to one settings file of Claude Code.`), backupLine);
@@ -202,7 +204,8 @@ export function followPart({ api, ui, reload }) {
       if (forbidden()) return { title: "Follow-up prompts can't be turned on", body: [noHook], foot: [close] };
       if (refused) return { title: 'Review the change', body: [refused], foot: [close] };
       if (!plan || !off()) return null;
-      return { title: 'Review the change', body: [head, added, stays, then], foot: [cancel, turnOn] };
+      const notes = status.policy === 'managed' ? [managed] : [];
+      return { title: 'Review the change', body: [head, added, stays, then, ...notes], foot: [cancel, turnOn] };
     },
     opened() {
       reviewing = true;

@@ -14,7 +14,7 @@ import {
 } from './typing.js';
 import {
   SYSTEM, TYPES, WIDGETS, RUNS, TOO_MANY, isWidget, short, appList, named, newAction, autoHold, runsCommand,
-  missing, hasRoom,
+  missing,
 } from './kinds.js';
 
 const PASSWORDS = "Don't store passwords here: the text is in your configuration. In a terminal, Return runs "
@@ -659,7 +659,7 @@ export function createKeyPanel(ed) {
       if (!others.length) return [{ text: 'No other page', disabled: true, why: 'Add a page first' }];
       return others.map((p) => ({
         text: p.name,
-        disabled: !hasRoom(p, selectedKey()),
+        disabled: ed.freeSlot(p, selectedKey()) === null,
         why: 'That page is full',
         run: () => ed.moveTo(selectedKey(), p.id),
       }));

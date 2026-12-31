@@ -3,7 +3,7 @@
 
 import { el } from '/s/shared/dom.js';
 import { UNWRITTEN } from './claude.js';
-import { sect } from './parts.js';
+import { ask, sect } from './parts.js';
 
 const OFF = "Codex isn't connected.";
 const ON = 'Codex is connected. Its requests appear on your phone while the deck is open.';
@@ -38,7 +38,7 @@ export function codexPart({ api, ui, config, save }) {
   let askTimer = 0;
   let unread = false; // the error shown is why the last asking failed
   let reviewing = false; // the panel is this part's
-  let asking = false; // the panel asks before the hooks are taken out
+  let asked = null; // the question before the hooks are taken out, while it is asked
   let refused = null; // what the panel says of a refusal, while that is the case
   let backup = ''; // where "Turn on" kept the file as it was
 
@@ -67,26 +67,18 @@ export function codexPart({ api, ui, config, save }) {
   const planPath = el('p', { class: 'path' });
   const planEvents = el('p', {});
   const planCode = el('pre', { class: 'code', tabindex: '0' });
-  const head = el('div', { class: 'sect' }, ui.path(planPath, copy));
+  const head = el('div', { class: 'sect' },
+    ui.lead('report sessions and ask the phone', 'Codex'), ui.path(planPath, copy));
   const added = sect('What is added', planEvents, planCode);
   const stays = ui.stays();
   const then = ui.after(TRUST);
+  const managed = ui.managed();
   const backupLine = el('p', { class: 'path' });
   const changed = sect(null,
     el('p', { class: 'ag-lead' }, `${product} added its lines to one settings file of Codex.`), backupLine);
   const cancel = ui.cancel(() => { fail(''); ui.close(part); });
   const turnOn = el('button', { type: 'button', class: 'btn end', 'data-main': true, onClick: install }, 'Turn on');
   const turnOff = el('button', { type: 'button', class: 'btn end', 'data-danger': true, onClick: question }, 'Turn off');
-
-  // The question before the hooks are taken out: what stops and what stays.
-  const stops = sect('What stops', ui.line('x', 'Requests no longer come to your phone. Codex asks at the computer.'));
-  stops.id = 'ag-cx-stops';
-  const kept = sect('What stays', ui.line('check', 'A copy of the file as it is now, kept beside it.'));
-  const anew = sect(null, el('p', { class: 'ag-again' }, `You can connect it again at any time. ${NOTE}`));
-  const keep = el('button', {
-    type: 'button', class: 'btn', 'aria-describedby': 'ag-title ag-cx-stops', onClick: () => { fail(''); ui.close(part); },
-  }, 'Keep it on');
-  const away = el('button', { type: 'button', class: 'btn end ag-remove', onClick: uninstall }, 'Turn off');
 
   const noHooks = ui.failed('bad', BLOCKED, FORBIDS, check);
   const close = ui.closer(() => ui.close(part));
@@ -108,7 +100,7 @@ export function codexPart({ api, ui, config, save }) {
     if (sentence.textContent !== text) sentence.textContent = text;
     const forbidden = !!status?.found && !installed && blocked();
     hooks.set(installed, !!status?.found && (installed || !blocked()), forbidden ? policy.id : '');
-    if (!installed) asking = false;
+    if (!installed) asked = null;
     both.hidden = !(status?.found && status.both);
     policy.textContent = blocked() ? BLOCKED : MANAGED;
     policy.hidden = !(status?.found && (blocked() || (status.policy === 'managed' && !installed)));
@@ -128,7 +120,7 @@ export function codexPart({ api, ui, config, save }) {
 
     // The line of errors stands in the panel while that is shown.
     let errorAt = hooks.text;
-    if (reviewing && installed) errorAt = asking ? anew : changed;
+    if (reviewing && installed) errorAt = asked ?? changed;
     else if (reviewing && plan) errorAt = head;
     if (error.parentNode !== errorAt) errorAt.append(error);
     ui.changed();
@@ -188,9 +180,44 @@ export function codexPart({ api, ui, config, save }) {
     if (alive && reviewing && !unread && status && !status.installed && !blocked()) await showPlan();
   }
 
+  // Turning the hooks off is asked first: what stops and what stays. Its
+  // sessions and limits are read through the hooks, so they stop too.
   function question() {
-    asking = true;
     fail('');
+    asked = sect(null, ask({
+      title: 'Turn off Codex?',
+      text: `${product} takes its lines out of one settings file of Codex. Your other settings stay.`,
+      lost: [
+        'Requests no longer come to your phone. Codex asks at the computer.',
+        config.settings.usage.codex ? 'Sessions are no longer listed on the deck, and usage limits are no longer read.'
+          : 'Sessions are no longer listed on the deck.',
+      ],
+      kept: ['A copy of the file as it is now, kept beside it.'],
+      after: `You can connect it again at any time. ${NOTE}`,
+      stay: 'Keep it on',
+      go: 'Turn off',
+      onStay: () => {
+        fail('');
+        ui.close(part);
+      },
+      onGo: async () => {
+        const mine = asked;
+        fail('');
+        try {
+          await api.post('/admin/codex/uninstall');
+        } catch (err) {
+          if (!alive) return;
+          if (mine.isConnected) throw err; // the question says it
+          fail(err.message);
+          return;
+        }
+        if (!alive) return;
+        message.textContent = REMOVED;
+        backup = '';
+        ui.close(part);
+        await load();
+      },
+    }));
     render();
   }
 
@@ -228,23 +255,6 @@ export function codexPart({ api, ui, config, save }) {
     turnOn.disabled = false;
   }
 
-  async function uninstall() {
-    if (away.hasAttribute('aria-disabled')) return;
-    fail('');
-    away.setAttribute('aria-disabled', 'true'); // not disabled: the focus stays
-    try {
-      await api.post('/admin/codex/uninstall');
-      if (!alive) return;
-      message.textContent = REMOVED;
-      backup = '';
-      ui.close(part);
-      await load();
-    } catch (err) {
-      if (alive) fail(err.message);
-    }
-    away.removeAttribute('aria-disabled');
-  }
-
   const part = {
     rows: [hooks, choice, limits],
     summary() {
@@ -268,24 +278,25 @@ export function codexPart({ api, ui, config, save }) {
     },
     panel() {
       if (!status?.found) return null;
-      if (status.installed && asking) {
-        return { title: 'Turn off Codex?', body: [stops, kept, anew], foot: [keep, away], focus: keep };
+      if (status.installed && asked) {
+        return { title: 'Codex', body: [asked], foot: [], focus: asked.querySelector('button') };
       }
       if (status.installed) return { title: 'What was changed', body: [changed], foot: [turnOff] };
       if (blocked()) return { title: "Codex can't be turned on", body: [noHooks], foot: [close] };
       if (refused) return { title: 'Review the change', body: [refused], foot: [close] };
       if (!plan) return null;
-      return { title: 'Review the change', body: [head, added, stays, then], foot: [cancel, turnOn] };
+      const notes = status.policy === 'managed' ? [managed] : [];
+      return { title: 'Review the change', body: [head, added, stays, then, ...notes], foot: [cancel, turnOn] };
     },
     opened() {
       reviewing = true;
-      asking = false;
+      asked = null;
       render();
       if (!status?.installed && !blocked()) showPlan();
     },
     closed() {
       reviewing = false;
-      asking = false;
+      asked = null;
       dropPlan();
     },
     refresh: load,

@@ -44,9 +44,4 @@
 .ag-path .path { flex: 1; min-width: 0; margin: 0; font: var(--e-t-code); color: var(--e-ink); }
 .ag-kept { display: flex; align-items: flex-start; gap: var(--s2); }
 .ag-kept .ic { flex: none; margin-top: 1px; color: var(--e-ok); }
-.ag-kept.ag-stops .ic { color: var(--e-bad); }
 .ag-side .sect > .ag-again { margin: 0; }
-/* "Turn off" of the question: the red button, as a question of parts.js has it. */
-.ag-side > .foot > .btn.ag-remove:not([aria-disabled="true"]) { color: var(--e-on-bad); background: var(--e-bad); box-shadow: none; font-weight: 600; }
-.ag-side > .foot > .btn.ag-remove:not([aria-disabled="true"]):hover { filter: brightness(1.06); }
-.ag-side > .foot > .btn.ag-remove:not([aria-disabled="true"]):active { filter: brightness(.92); }
