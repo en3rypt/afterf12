@@ -109,11 +109,12 @@ func files(t *testing.T, folders ...string) []string {
 }
 
 // The first load is web/phone and web/shared. It may name a file of web/extra
-// only in a dynamic import, in the links to the quieter look and to the old
-// sheets, and as the source of the video that keeps the screen on.
+// only in a dynamic import, in the links to the quieter look, to the light
+// version of a request and to the old sheets, and as the source of the video
+// that keeps the screen on.
 func TestRule51(t *testing.T) {
 	allowed := regexp.MustCompile("\\bimport\\(\\s*[`'\"]/s/extra/[^`'\"]*[`'\"]\\s*\\)" +
-		`|\bhref: '/s/extra/(mono|sheets)\.css'` +
+		`|\bhref: '/s/extra/(light|mono|sheets)\.css'` +
 		`|\bvideo\.src = '/s/extra/awake\.mp4'`)
 	extra := files(t, "extra")
 	for _, name := range files(t, "phone", "shared") {
@@ -122,11 +123,11 @@ func TestRule51(t *testing.T) {
 		}
 		rest := allowed.ReplaceAllString(readFile(t, name), "")
 		if strings.Contains(rest, "extra/") {
-			t.Errorf("%s names the extra folder outside import(), the two links and the video", name)
+			t.Errorf("%s names the extra folder outside import(), the three links and the video", name)
 		}
 		for _, other := range extra {
 			if strings.Contains(rest, path.Base(other)) {
-				t.Errorf("%s names %s outside import(), the two links and the video", name, other)
+				t.Errorf("%s names %s outside import(), the three links and the video", name, other)
 			}
 		}
 	}
@@ -358,7 +359,8 @@ func TestRule52(t *testing.T) {
 // Gradients, shadows and blur are only in look.css, colour values only there
 // and in tokens.css, and look.css loads nothing. The editor has its own rule,
 // 114. Rule 161 holds deck.css, mono.css, frame.css, whose shadows are the
-// design's and whose colours are all tokens, and the tokens of sheets.css.
+// design's and whose colours are all tokens, light.css, and the tokens of
+// sheets.css.
 func TestRule53(t *testing.T) {
 	const looks, tokens = "extra/look.css", "shared/tokens.css"
 	effects := regexp.MustCompile(`(?i)gradient\(|shadow|blur\(|backdrop-filter`)
@@ -376,7 +378,7 @@ func TestRule53(t *testing.T) {
 		if found := banned.FindString(src); found != "" {
 			t.Errorf("%s has %q", name, found)
 		}
-		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme && name != oldSheet {
+		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme && name != oldSheet && name != lightSheet {
 			t.Errorf("%s has the colour %q", name, found)
 		}
 	}

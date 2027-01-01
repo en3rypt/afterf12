@@ -517,23 +517,26 @@ function git(key, data, { openSession, now }, { wide, tall, lost }) {
   };
 }
 
-// The time of the phone, without the part of the day, which stands with the date.
-function timeOf(date) {
-  const parts = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).formatToParts(date);
+// The time of the phone in the deck's clock: its digits, and AM or PM by itself.
+function timeOf(date, { clockParts }) {
+  const parts = clockParts(date);
   return {
     time: parts.filter(({ type }) => type === 'hour' || type === 'minute').map(({ value }) => value).join(':'),
     half: parts.find(({ type }) => type === 'dayPeriod')?.value,
   };
 }
 const dated = (date, month) => date.toLocaleDateString(undefined, { weekday: 'short', month, day: 'numeric' });
+// Large digits, and beside them AM or PM, small and quiet.
+const digits = (time, half) => el('time', {}, time, half && el('small', {}, half));
 
 function clock(key, data, tools, { wide }) {
   const date = new Date();
-  const { time, half } = timeOf(date);
-  const day = [half, dated(date, 'short')].filter(Boolean).join(' · ');
+  const { time, half } = timeOf(date, tools);
+  // A tile of one place has no room beside its digits: there AM or PM stands with the date.
+  const day = [!wide && half, dated(date, 'short')].filter(Boolean).join(' · ');
   return {
     cls: ['show', half && !wide && 'ti-clock'],
-    kids: [div('foot', div('val', el('time', {}, time)), div(wide ? 'sub' : 'sub ti-lines', day))],
+    kids: [div('foot', div('val', digits(time, wide && half)), div(wide ? 'sub' : 'sub ti-lines', day))],
     said: `${time}${half ? ` ${half}` : ''}, ${dated(date, 'short')}`,
   };
 }
@@ -544,9 +547,9 @@ const OLD = 30 * 60000; // ms after which a reading shows its age
 
 // A reset today is a time, one within six days a weekday, a later one a date. A
 // narrow key has no room for weekday and time.
-function until(ms, time, wide) {
+function until(ms, time, wide, { clock: write }) {
   const date = new Date(ms);
-  const clock_ = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const clock_ = write(ms);
   if (date.toDateString() === new Date(time).toDateString()) return `until ${clock_}`;
   if (ms - time > 6 * 86400000) return `until ${date.toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
   const day = date.toLocaleDateString([], { weekday: 'short' });
@@ -558,9 +561,9 @@ const limits = (data, time, agent) => (data.state.usage ?? []).filter((w) => w.r
   && (!agent || w.agent === agent));
 const agentName = (agent) => (agent === 'codex' ? 'Codex' : 'Claude');
 
-function usage(key, data, { now }, { wide, tall, lost }) {
+function usage(key, data, tools, { wide, tall, lost }) {
   const agent = agentName(key.ref);
-  const time = now();
+  const time = tools.now();
   // Never a limit after its reset.
   const windows = limits(data, time, key.ref);
   if (!windows.length) {
@@ -578,7 +581,7 @@ function usage(key, data, { now }, { wide, tall, lost }) {
   const top = [...windows].sort((a, b) => b.used - a.used).slice(0, room);
   const shown_ = windows.filter((w) => top.includes(w));
   const high = (w) => w.used >= 90;
-  const said = windows.map((w) => `${kind(w).toLowerCase()} ${w.used} percent used ${until(w.resetsAt, time, true)}`);
+  const said = windows.map((w) => `${kind(w).toLowerCase()} ${w.used} percent used ${until(w.resetsAt, time, true, tools)}`);
   if (old) said.push(age(since));
   const view = { said: `${agent} limits: ${said.join(', ')}` };
   if (!wide) {
@@ -590,7 +593,7 @@ function usage(key, data, { now }, { wide, tall, lost }) {
       ...view,
       cls: ['show', high(w) && !old && 'ti-high', old && 'old'],
       kids: [div('cap', name(key.label)), div('foot', div('val', `${w.used}%`), div('sub ti-lines', old ? age(since) : words),
-        tall && div('sub ti-lines', until(w.resetsAt, time, false))), strip(w.used)],
+        tall && div('sub ti-lines', until(w.resetsAt, time, false, tools))), strip(w.used)],
     };
   }
   const window_ = (w) => {
@@ -598,8 +601,8 @@ function usage(key, data, { now }, { wide, tall, lost }) {
     if (high(w) && !old) cls += w.used >= 100 ? ' ti-over' : ' ti-near';
     const title = `${key.ref === 'codex' ? 'Codex, ' : ''}${kind(w)} `;
     // Over the limit the design leaves the reset out. The time of day of a later one stands apart, to give way.
-    const day = until(w.resetsAt, time, false);
-    const at = until(w.resetsAt, time, true).slice(day.length);
+    const day = until(w.resetsAt, time, false, tools);
+    const at = until(w.resetsAt, time, true, tools).slice(day.length);
     return div(cls, div('line', el('span', {}, title, high(w) && mark('warn'), el('b', {}, `${w.used}%`)),
       w.used < 100 && el('span', {}, day, at && span('ti-at', at))), barLine('bar-line ti-bar', w.used));
   };
@@ -890,11 +893,11 @@ export function mountBoard(main, tools) {
 
     // The time, and the shortest window of the first agent.
     const date = new Date();
-    const { time: clockText, half } = timeOf(date);
-    put(clock_, [el('time', {}, clockText)]);
+    const { time: clockText, half } = timeOf(date, tools);
+    put(clock_, [digits(clockText, half)]);
     const weekday = date.toLocaleDateString(undefined, { weekday: 'short' });
     const dayMonth = date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
-    day.textContent = [half, `${weekday} ${dayMonth}`].filter(Boolean).join(' · ');
+    day.textContent = `${weekday} ${dayMonth}`;
     const windows = limits(data, time);
     const [short, ...others] = windows;
     use.hidden = !short;
@@ -953,7 +956,7 @@ export function mountBoard(main, tools) {
     put(gauges, shownOthers.map((w) => div(w.used >= 90 && !stale ? 'g ti-near' : 'g',
       div('cap', `${agentName(w.agent)}, ${w.kind === '5h' ? '5 h' : w.kind}`),
       div('val', w.used >= 90 && mark('warn'), `${w.used}%`), barLine('bar-line', w.used),
-      div('sub', until(w.resetsAt, time, false)))));
+      div('sub', until(w.resetsAt, time, false, tools)))));
     limitsPane.classList.toggle('old', stale);
     fit();
     // A request's time counts down by the second.

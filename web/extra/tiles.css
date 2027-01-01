@@ -71,10 +71,13 @@
 
 /* The clock of a large tile is twice the size of any other value. */
 .key.w2.h2 .val > time { font-size: 2em; line-height: 1.2; }
+/* A 12-hour clock: beside large digits AM or PM is small and quiet, so that the digits stay the picture. */
+.key .val > time > small { margin-left: .2em; font: var(--t-s); letter-spacing: 0; color: var(--ink-3); }
 
-/* A script that needs a hold has no mark to draw a ring around: the line at the lower edge fills instead. */
-.dk:not([data-hold="line"]) .key.script.hold > .sig { z-index: 1; }
-.dk:not([data-hold="line"]) .key.script.hold > .sig::before { content: ""; display: block; width: var(--h); height: 100%; background: var(--ink); }
+/* A script that needs a hold has no mark to draw a ring around: where the look draws its hold as a ring, the line at the
+   lower edge fills instead. */
+.dk:not([data-hold]) .key.script.hold > .sig { z-index: 1; }
+.dk:not([data-hold]) .key.script.hold > .sig::before { content: ""; display: block; width: var(--h); height: 100%; background: var(--ink); }
 
 /* Limits, on a wide tile and on the board. */
 :where(.key .use) .line { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--s2); font: var(--t-s); color: var(--ink-2); }
@@ -112,6 +115,7 @@
 .key.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .key.pane > .cap { flex: none; max-width: 100%; margin-bottom: var(--s2); }
 .key .clock { font: 600 64px/64px var(--font); letter-spacing: -.04em; white-space: nowrap; }
+.key .clock small { margin-left: .14em; font-size: .22em; font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
 .key .day { margin-top: 6px; font: var(--t-s); color: var(--ink-2); }
 .key.now > .use { margin-top: auto; }
 .dk[data-short] .key .clock { font-size: 44px; line-height: 44px; }

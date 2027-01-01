@@ -20,12 +20,14 @@ var (
 	formBlock = regexp.MustCompile(`^\.dk(\[[^\]]*\]|:where\(\[[^\]]*\]\))*$`)
 	chipSize  = regexp.MustCompile(`\.chip(\.[\w-]+)*( svg)?$`)
 	holdPart  = regexp.MustCompile(`\.sig$`)
+	holdKey   = regexp.MustCompile(`\.key\.hold$`)
 	gone      = regexp.MustCompile(`(\.badge|\.hold \.chip::after)$`)
 )
 
 // mono.css only dresses the deck: colours, type and the drawing of a mark and of
-// a hold. It moves and hides nothing but the badge and the ring, and what hangs
-// on the mark or the hold does so whatever the look is.
+// a hold. It moves nothing but what draws a hold and hides nothing but the badge
+// and the ring, and what hangs on the mark or the hold does so whatever the look
+// is.
 func TestRule171(t *testing.T) {
 	looks := []string{"color", "background", "box-shadow", "font", "font-weight", "letter-spacing", "border-radius",
 		"fill", "stroke", "stroke-width", "filter"}
@@ -45,18 +47,22 @@ func TestRule171(t *testing.T) {
 				t.Errorf("%q sets more than tokens", selector)
 			}
 			if (strings.Contains(selector, ".chip") || strings.Contains(selector, ".sig") || strings.Contains(selector, ".badge")) &&
-				!strings.Contains(selector, `[data-mark="plain"]`) && !strings.Contains(selector, `[data-hold="line"]`) {
+				!strings.Contains(selector, `[data-mark="plain"]`) && !strings.Contains(selector, `[data-hold="line"]`) &&
+				!strings.Contains(selector, `[data-hold="key"]`) {
 				t.Errorf("%q hangs on neither the mark nor the hold", selector)
 			}
 			for _, decl := range rule.decls {
 				property, ok := decl[0], false
 				switch property {
 				case "width", "height":
-					ok = chipSize.MatchString(selector)
+					ok = chipSize.MatchString(selector) || property == "height" && holdPart.MatchString(selector)
 				case "display":
 					ok = decl[1] == "none" && gone.MatchString(selector)
-				case "content", "position":
+				case "content", "position", "inset", "z-index":
 					ok = holdPart.MatchString(selector)
+				// So that a fill of the whole key stays behind its words and over its ground.
+				case "isolation":
+					ok = holdKey.MatchString(selector)
 				default:
 					ok = strings.HasPrefix(property, "--") || slices.Contains(looks, property)
 				}
@@ -70,6 +76,52 @@ func TestRule171(t *testing.T) {
 		if monoTokens(t, `.dk[data-mark="plain"] [data-c="`+word+`"]`)["--tint"] == "" {
 			t.Errorf("no tint for %s", word)
 		}
+	}
+}
+
+// A made look can draw a hold as the whole key, behind what the key says, and
+// has darker tints on a light ground. Only where the hold is a ring does the
+// line of a script tile fill by itself.
+func TestMadeLookParts(t *testing.T) {
+	declared := func(sheet, selector string) map[string]string {
+		t.Helper()
+		got := map[string]string{}
+		for _, rule := range sheetRules(t, sheet) {
+			if rule.selector == selector && rule.at == "" {
+				for _, decl := range rule.decls {
+					got[decl[0]] = decl[1]
+				}
+			}
+		}
+		if len(got) == 0 {
+			t.Errorf("%s has no rule %s", sheet, selector)
+		}
+		return got
+	}
+	for selector, want := range map[string]map[string]string{
+		`.dk[data-hold="key"] .key.hold`:              {"isolation": "isolate"},
+		`.dk[data-hold="key"] .key.hold .chip::after`: {"display": "none"},
+		`.dk[data-hold="key"] .key.hold > .sig`: {
+			"inset": "0", "z-index": "-1", "height": "auto",
+			"background": "linear-gradient(90deg, var(--fill) var(--h), transparent 0)",
+		},
+		`.dk[data-light][data-mark="plain"] .key`: {"--tint": "var(--c2)"},
+	} {
+		if got := declared(monoSheet, selector); !maps.Equal(got, want) {
+			t.Errorf("%s sets %v, want %v", selector, got, want)
+		}
+	}
+	rings := 0
+	for _, rule := range sheetRules(t, "extra/tiles.css") {
+		if strings.Contains(rule.selector, ".script.hold > .sig") {
+			rings++
+			if !strings.HasPrefix(rule.selector, ".dk:not([data-hold]) ") {
+				t.Errorf("tiles.css: %s also fills a line under a hold drawn another way", rule.selector)
+			}
+		}
+	}
+	if rings != 2 {
+		t.Errorf("tiles.css has %d rules for the ring of a script, want 2", rings)
 	}
 }
 

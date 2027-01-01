@@ -21,7 +21,7 @@ for (const type of ['contextmenu', 'gesturestart']) {
 }
 
 // The dress of the deck, as attributes. A request wears none: it looks the same in every look.
-const LOOKS = ['data-look', 'data-mark', 'data-hold', 'data-solid'];
+const LOOKS = ['data-look', 'data-mark', 'data-hold', 'data-light', 'data-solid'];
 const wearOn = (node) => {
   for (const name of LOOKS) {
     if (document.body.hasAttribute(name)) node.setAttribute(name, document.body.getAttribute(name));
@@ -30,40 +30,104 @@ const wearOn = (node) => {
 };
 const PLAIN = location.search === '?plain'; // the first look, whatever is set
 
-let looks; // settled once the file of the quieter look is there, or can't be had
+// The fixed words of a look that the computer has worked out. Anything else is the first look.
+const SHEET = /^[0-9a-f]{16}$/;
+const MARKS = ['plain', 'plate'];
+const HOLDS = ['ring', 'line', 'key'];
+
+// What a look puts on the page: its attributes, the mark of a made look's file, and whether it needs the file of plain
+// marks and drawn holds.
+function dressOf(look) {
+  const made = look?.theme === 'made' && SHEET.test(look.sheet) && MARKS.includes(look.mark) && HOLDS.includes(look.hold);
+  const theme = made ? 'made' : ['graphite', 'mono'].find((word) => word === look?.theme);
+  const mark = made ? look.mark : theme === 'mono' && 'plain';
+  const hold = made ? look.hold : theme === 'mono' && 'line';
+  const drawn = hold === 'line' || hold === 'key';
+  return {
+    sheet: made ? look.sheet : '',
+    extra: mark === 'plain' || drawn,
+    light: made && look.light === true,
+    attributes: {
+      'data-look': theme,
+      'data-mark': mark === 'plain' && mark,
+      'data-hold': drawn && hold,
+      'data-light': made && look.light === true && '',
+      'data-solid': !made && look?.style === 'contrast' && '', // a made look has this in its file
+    },
+  };
+}
+
+// A stylesheet added to the page, and whether it is there once that is known. One that can't be had is taken out again.
+function sheet(href) {
+  const link = el('link', { rel: 'stylesheet', href });
+  const there = new Promise((settle) => {
+    link.addEventListener('load', () => settle(true));
+    link.addEventListener('error', () => {
+      link.remove();
+      settle(false);
+    });
+  });
+  document.head.append(link);
+  return { link, there };
+}
+
+// Files that are asked for once, and again after one that did not come.
+const MONO = { href: '/s/extra/mono.css' }; // plain marks, and a hold drawn as a line or as the whole key
+const LIGHT = { href: '/s/extra/light.css' }; // the light version of a request
+const files = new Map(); // by address
+function once({ href }) {
+  let file = files.get(href);
+  if (!file) {
+    file = sheet(href);
+    files.set(href, file);
+    file.there.then((there) => there || files.delete(href));
+  }
+  return file.there;
+}
+
 const tint = () => {
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body)
     .getPropertyValue('--ground').trim();
 };
-// Only the fixed words make a look; anything else is the first one. Themes that aren't drawn yet show as it does.
-function wear(look) {
+function dress(attributes) {
   const { body } = document;
-  const theme = PLAIN ? null : look?.theme;
-  const dark = theme === 'graphite' || theme === 'mono' ? theme : null;
-  const solid = !PLAIN && look?.style === 'contrast';
-  const attributes = {
-    'data-look': dark, 'data-mark': dark === 'mono' && 'plain', 'data-hold': dark === 'mono' && 'line', 'data-solid': solid && '',
-  };
   for (const [name, value] of Object.entries(attributes)) {
     if (typeof value === 'string') body.setAttribute(name, value);
     else body.removeAttribute(name);
   }
   for (const node of document.querySelectorAll('.layer')) if (!node.querySelector('.screen')) wearOn(node);
-  if (dark === 'mono') {
-    looks ??= new Promise((settle) => {
-      document.head.append(el('link', {
-        rel: 'stylesheet',
-        href: '/s/extra/mono.css',
-        onLoad: () => {
-          tint();
-          settle();
-        },
-        onError: settle,
-      }));
-    });
-  }
   tint();
-  if (!PLAIN) store.set('deck.look', dark || solid ? JSON.stringify({ style: look.style, theme: look.theme }) : null);
+}
+
+let made = null; // {mark, link, there}: the file of the made look that is on the page
+let asked = null; // and the one of the look asked for last
+let latest; // that look
+
+// Puts the look on, once its files are there. A made look whose file does not come leaves the old one. The promise
+// settles when it is done.
+function wear(look) {
+  const next = dressOf(PLAIN ? null : look);
+  latest = next;
+  // A file that is still on its way and is wanted no more is dropped. The one on the page stays until the next is there.
+  if (asked && asked !== made && asked.mark !== next.sheet) asked.link.remove();
+  asked = [made, asked].find((file) => file && file.mark === next.sheet)
+    ?? (next.sheet ? { mark: next.sheet, ...sheet(`/style.css?${next.sheet}`) } : null);
+  const wanted = asked;
+  if (next.light) once(LIGHT); // ahead of the first request
+  if (!PLAIN) {
+    const plain = Object.values(next.attributes).every((value) => typeof value !== 'string');
+    store.set('deck.look', plain ? null : JSON.stringify(look));
+  }
+  return Promise.all([wanted?.there ?? true, next.extra && once(MONO)]).then(([there]) => {
+    if (latest !== next) return;
+    if (!there) {
+      asked = made;
+      return;
+    }
+    if (made !== wanted) made?.link.remove();
+    made = wanted;
+    dress(next.attributes);
+  });
 }
 
 // The sheets and screens that still have the old look wait for its file.
@@ -117,7 +181,12 @@ function start(device) {
   function openLayer(kind, mountFn) {
     const box = el('div', { class: { page: 'full', old: 'old sheet', screen: 'old screen' }[kind] });
     const node = el('div', { class: kind === 'page' ? 'layer dk whole' : 'layer dk' }, box);
+    let ready;
     if (kind !== 'screen') wearOn(node);
+    // A request wears no look. Under a light one it is light too, if the file for that can be had; else it is dark.
+    else if (document.body.hasAttribute('data-light')) {
+      ready = once(LIGHT).then((there) => there && node.setAttribute('data-fixed', 'light'));
+    }
     dressForm(node);
     const layer = { node, had: kind === 'page' ? document.activeElement : null };
     let outside = false;
@@ -133,7 +202,7 @@ function start(device) {
     history.pushState({ depth: layers.push(layer) }, '');
     root.append(node);
     app.inert = true;
-    layer.handle = mountFn(box, layer.close);
+    layer.handle = mountFn(box, layer.close, ready);
     return layer;
   }
 
@@ -176,13 +245,13 @@ function start(device) {
     el('div', { class: 'actions' }, closeButton(close)));
 
   // Fills a layer from a file that is loaded when it is first needed.
-  const lazy = (file, mount) => (box, close) => {
+  const lazy = (file, mount) => (box, close, ready) => {
     let handle;
     let last;
     let gone = false;
     const slow = fallback('Loading', close);
     const wait = setTimeout(() => box.append(slow), 400);
-    Promise.all([import(`/s/extra/${file}.js`), OLD.includes(file) && oldStyles()]).then(async ([module]) => {
+    Promise.all([import(`/s/extra/${file}.js`), OLD.includes(file) && oldStyles(), ready]).then(async ([module]) => {
       await module.ready; // its own styles, if it has some
       clearTimeout(wait);
       slow.remove();
@@ -390,7 +459,8 @@ function start(device) {
     if (name === 'layout') {
       data.stream = net.stream(); // which connection this layout came over
       data.fresh = false;
-      wear(value.look);
+      // Another look can change how wide a name is: they are fitted once it is on.
+      wear(value.look).then(() => deck.fit());
       warm();
     }
     if (name === 'hello') {
@@ -475,8 +545,8 @@ store.set('deck.visit', null); // "Go to sessions when needed" is gone
 // The look of last time, so that a reload has it from the start.
 let stored;
 try { stored = JSON.parse(store.get('deck.look')); } catch { /* unreadable: the first look */ }
-wear(stored);
+const dressed = wear(stored);
 const device = await loadDevice();
 // The deck appears in its look, but doesn't wait for it for long.
-await Promise.race([looks, new Promise((go) => { setTimeout(go, 1500); })]);
+await Promise.race([dressed, new Promise((go) => { setTimeout(go, 1500); })]);
 if (device) start(device);

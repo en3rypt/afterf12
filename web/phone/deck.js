@@ -34,8 +34,8 @@ const STATUS = {
   idle: ['Idle', 'fr-weak', 'ring', 'weak'],
 };
 
-const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const clock = (ms) => time.format(ms);
+// The clock that the computer has chosen for the deck: 12 or 24 hours. "" leaves it to the phone.
+const CYCLES = new Map([['12', 'h12'], ['24', 'h23']]);
 
 // How long, in the largest whole unit.
 function lasted(ms) {
@@ -115,6 +115,20 @@ export function createDeck(root, {
   let told; // what the computer was last told
   let over; // and over which connection
   let wait; // runs while nothing may be told
+  let format; // writes a time of day
+  let cycle; // in this clock
+
+  // Every time of day that the deck shows is written by this.
+  const times = () => {
+    const wanted = data.layout?.clock ?? '';
+    if (wanted !== cycle) {
+      cycle = wanted;
+      format = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hourCycle: CYCLES.get(wanted) });
+    }
+    return format;
+  };
+  const clock = (ms) => times().format(ms);
+  const clockParts = (date) => times().formatToParts(date);
 
   const deafNow = () => performance.now() < deaf;
   const hush = () => { deaf = performance.now() + DEAF; };
@@ -123,7 +137,7 @@ export function createDeck(root, {
   const runOf = (key) => (key.kind === 'macro'
     ? data.state.runs.find((r) => r.macroId === key.ref) : undefined);
   const widgetTools = {
-    press, slide, openApproval, openSession, showPage, buzz, now, clock,
+    press, slide, openApproval, openSession, showPage, buzz, now, clock, clockParts,
     sessionsPage: () => pages.find((p) => p.sessions)?.id,
     deaf: deafNow, reason, guard, doubt: doubtedTile,
   };
@@ -149,7 +163,7 @@ export function createDeck(root, {
   const note = (key, view, ms, more) => setOver(key.id, { view, ...more }, ms);
 
   const why = (key, args) => openPage('why', {
-    key, name: key.label, hold: key.hold, back: pages[index]?.name ?? '', ...args,
+    key, name: key.label, hold: key.hold, back: pages[index]?.name ?? '', clock, ...args,
   });
 
   function answered(key, { status: done }) {

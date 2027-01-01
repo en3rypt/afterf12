@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"deck/internal/model"
+	"deck/internal/style"
 )
 
 const (
@@ -19,6 +21,9 @@ const (
 	appSheet  = "phone/app.css"
 	// Until the sheets have the new look, their file has colours of its own.
 	oldSheet = "extra/sheets.css"
+	// The light version of a request: one block of values.
+	lightSheet = "extra/light.css"
+	fixedLight = `.dk[data-fixed="light"]`
 )
 
 // notPhone reads the Makefile's list of the files that no phone loads, as names
@@ -97,8 +102,8 @@ func onlyTokens(rule cssRule) bool {
 }
 
 // On a phone, colours, gradients and coloured shadows are written only in the
-// token blocks of deck.css and of the old sheets, and in mono.css. There is no
-// blur and no address.
+// token blocks of deck.css and of the old sheets, in light.css, and in
+// mono.css. There is no blur and no address.
 func TestRule161(t *testing.T) {
 	readFile(t, deckSheet)
 	colours := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(` +
@@ -114,7 +119,8 @@ func TestRule161(t *testing.T) {
 			continue
 		}
 		for _, rule := range sheetRules(t, name) {
-			if name == deckSheet && tokenBlock(rule) || name == oldSheet && rule.selector == ":where(.layer) > .old" && onlyTokens(rule) {
+			if name == deckSheet && tokenBlock(rule) || name == oldSheet && rule.selector == ":where(.layer) > .old" && onlyTokens(rule) ||
+				name == lightSheet && rule.selector == fixedLight { // Rule151 holds that it is that block alone
 				continue
 			}
 			for _, decl := range rule.decls {
@@ -281,16 +287,19 @@ func cssColour(t *testing.T, s string) colour {
 // Every look keeps all text at 4.5:1 and every mark at 3:1 against the
 // brightest point behind it: each pool of the wall at its own strength over the
 // ground, and each stop of a gradient over that. The colours are those of
-// deck.css.
+// deck.css, and for the light version of a request those of light.css.
 func TestRule168(t *testing.T) {
 	const text, mark = 4.5, 3.0
-	looks := map[string][]string{
-		"tide":     {".dk"},
-		"graphite": {".dk", `.dk[data-look="graphite"]`},
-		"solid":    {".dk", ".dk[data-solid]"},
+	light := deckTokens(t, ".dk")
+	maps.Copy(light, lightTokens(t))
+	looks := map[string]map[string]string{
+		"tide":            deckTokens(t, ".dk"),
+		"graphite":        deckTokens(t, ".dk", `.dk[data-look="graphite"]`),
+		"solid":           deckTokens(t, ".dk", ".dk[data-solid]"),
+		"a light request": light,
 	}
-	for look, blocks := range looks {
-		vars := deckTokens(t, blocks...)
+	for look, vars := range looks {
+		asked := look == "a light request"
 		var value func(s string, depth int) string
 		ref := regexp.MustCompile(`var\((--[\w-]+)\)`)
 		value = func(s string, depth int) string {
@@ -396,9 +405,183 @@ func TestRule168(t *testing.T) {
 		ends := []colour{linear[0], linear[len(linear)-1]}
 		check(text, "--on-need on --need-bg", one("--on-need"), ends)
 		check(text, "--on-need-2 on --need-bg", one("--on-need-2"), ends)
+		// The orange button of a request, plain --need: its ink is the ground's
+		// colour, and under a light request the dark one of sheets.css, also
+		// over what fills it while it is held.
+		ink := "--ground"
+		if asked {
+			ink = "--on-need"
+			check(text, "--on-need on --solid, the fill of a held button", one(ink), []colour{one("--solid")})
+			check(mark, "--need on a button under the finger", one("--need"), over("--down-bg", walls))
+		}
+		check(text, ink+" on --need", one(ink), []colour{one("--need")})
 		t.Logf("%s: lowest text %.2f (%s), lowest mark %.2f (%s)", look, lowest[text], where[1], lowest[mark], where[0])
 	}
 	plates(t, mark, text)
+}
+
+// lightTokens are the values of the light version of a request.
+func lightTokens(t *testing.T) map[string]string {
+	t.Helper()
+	vars := map[string]string{}
+	for _, rule := range sheetRules(t, lightSheet) {
+		for _, decl := range rule.decls {
+			if strings.HasPrefix(decl[0], "--") {
+				vars[decl[0]] = strings.Join(strings.Fields(decl[1]), " ")
+			}
+		}
+	}
+	return vars
+}
+
+// The page of a request takes no value of a style. It wears none of a look's
+// attributes; under a light look it gets a light version of its own, which sets
+// every name that a style can set.
+func TestRule151(t *testing.T) {
+	rules := sheetRules(t, lightSheet)
+	if len(rules) != 1 || rules[0].selector != fixedLight || rules[0].at != "" {
+		t.Fatalf("light.css is not the one block %s", fixedLight)
+	}
+	for _, decl := range rules[0].decls {
+		if !strings.HasPrefix(decl[0], "--") && (decl[0] != "color-scheme" || decl[1] != "light") {
+			t.Errorf("light.css sets %s: %s", decl[0], decl[1])
+		}
+	}
+	dark, light := deckTokens(t, ".dk"), lightTokens(t)
+	for _, name := range append(style.Names(), "--need") {
+		if dark[name] == "" {
+			t.Errorf("the block .dk of deck.css does not declare %s", name)
+		}
+		if light[name] == "" {
+			t.Errorf("light.css does not declare %s", name)
+		}
+	}
+
+	app := readFile(t, "phone/app.js")
+	inOrder(t, "openLayer", app, "function openLayer(", "if (kind !== 'screen') wearOn(node);",
+		"else if (document.body.hasAttribute('data-light')) {", "once(LIGHT)", "node.setAttribute('data-fixed', 'light')",
+		"layer.handle = mountFn(box, layer.close, ready);")
+	// The attributes of a look reach a layer in two places, and neither is the
+	// request's.
+	if !strings.Contains(app, "if (!node.querySelector('.screen')) wearOn(node);") || strings.Count(app, "wearOn(") != 2 {
+		t.Error("app.js has another way to give a layer a look")
+	}
+	written := regexp.MustCompile(`\w+\.setAttribute\([^,]+,`).FindAllString(app, -1)
+	want := []string{"node.setAttribute(name,", "body.setAttribute(name,", "node.setAttribute('data-fixed',"}
+	if !slices.Equal(written, want) {
+		t.Errorf("app.js writes the attributes %q, want %q", written, want)
+	}
+	if found := regexp.MustCompile(`dataset\.(look|mark|hold|light|solid)|toggleAttribute`).FindString(app); found != "" {
+		t.Errorf("app.js has %q", found)
+	}
+
+	// The two values of the light request that no name carries: the ink of the
+	// orange button and what fills it.
+	var got []string
+	for _, rule := range sheetRules(t, oldSheet) {
+		if strings.Contains(rule.selector, "[data-fixed]") {
+			for _, decl := range rule.decls {
+				got = append(got, rule.selector+" "+decl[0]+": "+decl[1])
+			}
+		}
+	}
+	const old = ":where(.layer) > .old"
+	want = []string{
+		old + ":where([data-fixed] > *) --down: var(--down-bg)",
+		old + " .ap-yes:where([data-fixed] *) --bg: var(--on-need)",
+		old + " .ap-yes > .fill:where([data-fixed] *) --text: var(--solid)",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("sheets.css has for the light request\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Of a look only the fixed words go to the page, and the file of a made look is
+// named by its mark alone (rule 55, the phone's part).
+func TestWear(t *testing.T) {
+	app := readFile(t, "phone/app.js")
+	for _, want := range []string{
+		"const SHEET = /^[0-9a-f]{16}$/;",
+		fmt.Sprintf("const MARKS = ['%s', '%s'];", model.MarkPlain, model.MarkPlate),
+		fmt.Sprintf("const HOLDS = ['%s', '%s', '%s'];", model.SignalRing, model.SignalLine, model.SignalKey),
+		fmt.Sprintf("const theme = made ? '%s' : ['%s', '%s'].find((word) => word === look?.theme);",
+			model.ThemeMade, model.ThemeGraphite, model.ThemeMono),
+		"look?.theme === '" + model.ThemeMade + "' && SHEET.test(look.sheet) && MARKS.includes(look.mark) && HOLDS.includes(look.hold);",
+		"'data-solid': !made && look?.style === '" + model.StyleContrast + "' && '',",
+		"const next = dressOf(PLAIN ? null : look);",
+	} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.js does not have %q", want)
+		}
+	}
+	// One address is made from what the computer says, and only with a mark that
+	// has passed.
+	if got := regexp.MustCompile("`[^`]*style\\.css[^`]*`").FindAllString(app, -1); !slices.Equal(got, []string{"`/style.css?${next.sheet}`"}) {
+		t.Errorf("app.js names the file of a style as %q", got)
+	}
+	// Every attribute that a look sets is one that a layer takes.
+	_, rest, found := strings.Cut(app, "\n    attributes: {\n")
+	attributes, _, closed := strings.Cut(rest, "\n    },\n")
+	if !found || !closed {
+		t.Fatal("the attributes of a look not found")
+	}
+	var set []string
+	for _, m := range regexp.MustCompile(`'(data-[a-z]+)':`).FindAllStringSubmatch(attributes, -1) {
+		set = append(set, "'"+m[1]+"'")
+	}
+	if want := "const LOOKS = [" + strings.Join(set, ", ") + "];"; !strings.Contains(app, want) {
+		t.Errorf("app.js does not have %q", want)
+	}
+}
+
+// Every time of day that the deck shows is written by one formatter, in the
+// clock that the computer has chosen.
+func TestClock(t *testing.T) {
+	kept := notPhone(t)
+	other := regexp.MustCompile(`toLocaleTimeString|toLocaleString|DateTimeFormat\([^)]*(minute|timeStyle)`)
+	var got []string
+	for _, name := range files(t, "phone", "extra") {
+		if path.Ext(name) != ".js" || slices.Contains(kept, name) {
+			continue
+		}
+		for range other.FindAllString(readFile(t, name), -1) {
+			got = append(got, name)
+		}
+	}
+	// deck.js has the formatter. The conversation is a sheet of before and still
+	// writes its own: phase 5 takes it off this list.
+	if want := []string{"phone/deck.js", "extra/talk.js"}; !slices.Equal(got, want) {
+		t.Errorf("times of day are written in %v, want %v", got, want)
+	}
+	deck := readFile(t, "phone/deck.js")
+	for _, want := range []string{
+		fmt.Sprintf("const CYCLES = new Map([['%s', 'h12'], ['%s', 'h23']]);", model.Clock12, model.Clock24),
+		"const wanted = data.layout?.clock ?? '';",
+		"hourCycle: CYCLES.get(wanted)",
+		"back: pages[index]?.name ?? '', clock, ...args,",
+	} {
+		if !strings.Contains(deck, want) {
+			t.Errorf("deck.js does not have %q", want)
+		}
+	}
+	// Beside large digits AM or PM is small; a tile of one place has it with the
+	// date.
+	tiles := readFile(t, "extra/tiles.js")
+	for _, want := range []string{
+		"el('time', {}, time, half && el('small', {}, half))",
+		"const day = [!wide && half, dated(date, 'short')]",
+		"put(clock_, [digits(clockText, half)]);",
+	} {
+		if !strings.Contains(tiles, want) {
+			t.Errorf("tiles.js does not have %q", want)
+		}
+	}
+	css := readFile(t, "extra/tiles.css")
+	for _, want := range []string{".key .val > time > small {", ".key .clock small {"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("tiles.css does not have %q", want)
+		}
+	}
 }
 
 // plates measures what stands on the plate of a key in each colour: a drawing

@@ -9,8 +9,6 @@ import { el } from '/s/shared/dom.js';
 
 export { ready };
 
-const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-
 // What can be done next, by the program's sentence.
 const NEXT = {
   'The Mac is locked': 'Unlock it, then try again.',
@@ -39,11 +37,11 @@ const WHEN = { run: 'failed at', key: 'not done at', unsure: 'sent at' };
 
 // kind: 'run' (with load, which gives the run's output), 'key' (a refused press) or 'unsure'. again repeats the press;
 // hold says that the key needs one. follow, of an 'unsure' press, tells what became of it once that is known, and
-// returns how to stop; forget puts its key back at rest.
+// returns how to stop; forget puts its key back at rest. clock writes a time of day as the deck does.
 export function mountWhy(box, {
-  name, hold, kind, message = '', code, at, load, again, follow, forget, close, back, computer, buzz,
+  name, hold, kind, message = '', code, at, load, again, follow, forget, close, back, computer, buzz, clock,
 }) {
-  const when = at ? `${WHEN[kind]} ${time.format(at)}` : '';
+  const when = at ? `${WHEN[kind]} ${clock(at)}` : '';
   const frame = page(box, {
     back, title: name, second: when, close, computer,
   });
@@ -134,7 +132,7 @@ export function mountWhy(box, {
       show(...head({ started: 'Started', busy: 'Already running' }[end.answer.status] ?? 'Done'));
     } else {
       const { error, message: refusal } = end.answer;
-      frame.title(name, `${WHEN.key} ${time.format(at)}`);
+      frame.title(name, `${WHEN.key} ${clock(at)}`);
       show(...head(refusal, ...[nextAction(refusal, error, there())].flat()));
     }
     // The page changed by itself, maybe under a finger.

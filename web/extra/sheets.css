@@ -3,7 +3,7 @@
    a stale tile of the deck wears the class "old" too. This file goes when they have the new look. */
 
 :where(.layer) > .old {
-  --bg: var(--ground); --key: rgb(20 25 28); --down: rgb(48 56 60); --well: rgb(5 10 12); --line: rgb(var(--w) / .12);
+  --bg: var(--ground); --key: var(--solid); --down: rgb(var(--w) / .14); --well: var(--ground); --line: rgb(var(--w) / .14);
   --text: var(--ink); --dim: var(--ink-2); --faint: var(--ink-3); --accent: var(--need); --bad: var(--bad-ink);
   --t-key: 600 12px/14px var(--font); --t-strip: 600 13px/16px var(--font); --t-small: 400 11px/14px var(--font);
   --t-body: 400 16px/22px var(--font); --t-title: 650 20px/26px var(--font); --t-button: 650 18px/22px var(--font);
@@ -14,6 +14,11 @@
 @media (prefers-reduced-motion: reduce) {
   :where(.layer) > .old { --d-release: 80ms; }
 }
+/* The light version of a request (light.css). Its orange is darker, to be seen on the light ground. The ink of the orange
+   button stays dark, what fills it while it is held is light, and a button under the finger is the deck's own. */
+:where(.layer) > .old:where([data-fixed] > *) { --down: var(--down-bg); }
+:where(.layer) > .old .ap-yes:where([data-fixed] *) { --bg: var(--on-need); }
+:where(.layer) > .old .ap-yes > .fill:where([data-fixed] *) { --text: var(--solid); }
 
 :where(.layer) > .old { color: var(--text); font: var(--t-body); }
 :where(.layer) > .old :focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
