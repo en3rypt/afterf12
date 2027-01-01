@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"deck/internal/actions"
+	"deck/internal/httpd"
 	"deck/internal/model"
 	"deck/internal/platform/fake"
 	"deck/internal/recent"
@@ -171,17 +172,26 @@ func loadFixtures(dir string) (*fixtures, error) {
 	for i, name := range askNames {
 		files["approvals/"+name] = &fx.asks[i]
 	}
+	if err := readFixtures(dir, files); err != nil {
+		return nil, err
+	}
+	return fx, nil
+}
+
+// readFixtures fills each value from its file in dir, which is named without
+// ".json".
+func readFixtures(dir string, files map[string]any) error {
 	for name, v := range files {
 		path := filepath.Join(dir, name+".json")
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := model.DecodeStrict(bytes.NewReader(data), v); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	return fx, nil
+	return nil
 }
 
 // mock is the in-memory state behind both servers.
@@ -259,6 +269,18 @@ type mock struct {
 	failNext    bool
 	downUntil   time.Time
 	subscribers map[*subscriber]struct{}
+
+	design       bool               // -deck design
+	shift        time.Duration      // of -now from the computer's clock
+	started      int64              // what the phone is told the program started at
+	calmStart    string             // the -calm flag
+	waitsStart   string             // the -waits flag
+	lookStart    string             // the -look flag
+	loseStart    int                // the -lose flag
+	swallowStart int                // the -swallow flag
+	presses      int                // requests of /api/press since the reset; guarded by mu
+	seen         *httpd.Replays     // answered request IDs; guarded by mu
+	since        map[string]stamped // by session ID; guarded by mu
 }
 
 // The values of -pair, -cause and -arrivals.
@@ -310,7 +332,7 @@ type helpMemory struct {
 // resetHelp returns to the state of -help. It is the last part of a reset. The
 // caller holds the lock.
 func (m *mock) resetHelp(now time.Time) {
-	m.recent, m.helpSeen = recent.New(nil), helpMemory{}
+	m.recent, m.helpSeen = recent.New(m.now), helpMemory{}
 	if m.helpStart == "none" {
 		return
 	}
@@ -386,7 +408,7 @@ func newMock(fx *fixtures, web string) *mock {
 		scriptStart: "ok", inputStart: "off", runStart: "ok", chooseStart: "ok", resetStart: "ok", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
 		pairStart: "ok", causeStart: "missing", arrivalsStart: "none", helpStart: "none",
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
-		subscribers: map[*subscriber]struct{}{}}
+		subscribers: map[*subscriber]struct{}{}, started: model.Ms(time.Now())}
 	m.talk = talk.New(m.keep.Load)
 	m.reset()
 	return m
@@ -409,6 +431,7 @@ func clone[T any](v T) T {
 func (m *mock) reset() {
 	stateRev, approvalsRev := m.state.Rev, m.approvals.Rev
 	m.gen++
+	m.seen, m.presses, m.since = &httpd.Replays{}, 0, map[string]stamped{}
 	m.state = clone(m.fx.state)
 	m.approvals = clone(m.fx.approvals)
 	if m.gen > 1 {
@@ -420,6 +443,8 @@ func (m *mock) reset() {
 			m.state.Sessions[i].Status = model.StBusy
 		}
 	}
+	now := m.now()
+	m.rebase(now)
 	m.toolNext, m.askNext = 0, 0
 	switch audio := &m.state.Audio; m.audioStart {
 	case "muted":
@@ -432,10 +457,10 @@ func (m *mock) reset() {
 	if m.gitStart != "none" {
 		m.config.Config.Settings.Git.GitHub = true
 	}
+	m.resetLook()
 	m.resetScript()
 	m.resetInput()
 	m.relayout()
-	now := time.Now()
 	m.devices = []model.DeviceView{
 		{ID: pairedPhone, Name: "iPhone", CreatedAt: model.Ms(now.Add(-24 * time.Hour)), LastSeen: model.Ms(now), Online: true, May: m.mayStart},
 		{ID: "d_fedcba9876543210", Name: "Old Android", CreatedAt: model.Ms(now.Add(-30 * 24 * time.Hour)), LastSeen: model.Ms(now.Add(-3 * 24 * time.Hour)), May: model.FullControl()},
@@ -452,9 +477,13 @@ func (m *mock) reset() {
 	m.resetTalk()
 	m.resetFollow()
 	m.repos = gitSessions(m.gitStart, now)
+	if m.design && m.gitStart == "busy" { // the default, which the sample replaces
+		m.repos = designRepos(m.state.Sessions)
+	}
 	m.downUntil = time.Time{}
 	m.resetSafe(now)
 	m.resetHelp(now)
+	m.resetOpening(now)
 }
 
 // startOver returns to the start state, as trigger 0 does. The caller holds the
@@ -508,6 +537,7 @@ func (m *mock) publish(state, approvals bool) {
 	if approvals {
 		m.approvals.Rev++
 	}
+	m.snapshot() // which notes since when a session has its new status
 	for s := range m.subscribers {
 		select {
 		case s.wake <- struct{}{}:
@@ -569,6 +599,7 @@ func (m *mock) snapshot() (model.State, model.Approvals) {
 		state.Sessions[i].CanStop = s.Source != model.SourceCodex && canStop(s.Kind, s.Status)
 		state.Sessions[i].CanFollow = m.waits(s)
 	}
+	m.stamp(state.Sessions)
 	approvals := m.approvals
 	approvals.Items = slices.Clone(m.approvals.Items)
 	approvals.Reasons = slices.Clone(m.config.Config.Reasons)
@@ -610,7 +641,7 @@ func (m *mock) removeApproval(i int, status string) {
 func (m *mock) inject(cycle []model.Approval, next *int, sessionID string) {
 	a := clone(cycle[*next%len(cycle)])
 	*next++
-	now := time.Now()
+	now := m.now()
 	a.ID = model.NewID("a")
 	a.CreatedAt = model.Ms(now)
 	a.ExpiresAt = model.Ms(now.Add(approvalLife))
@@ -619,14 +650,14 @@ func (m *mock) inject(cycle []model.Approval, next *int, sessionID string) {
 	}
 	m.approvals.Items = append(m.approvals.Items, a)
 	m.publish(true, true)
-	m.expireLater(a.ID)
+	m.expireLater(a.ID, approvalLife)
 }
 
-// expireLater hands a request back to the computer when its time is up. The
-// caller holds the lock.
-func (m *mock) expireLater(id string) {
+// expireLater hands a request back to the computer after left, when its time is
+// up. The caller holds the lock.
+func (m *mock) expireLater(id string, left time.Duration) {
 	gen := m.gen
-	time.AfterFunc(approvalLife, func() {
+	time.AfterFunc(left, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if i := m.findApproval(id); i >= 0 && gen == m.gen {
@@ -715,7 +746,7 @@ func (m *mock) simulate(runID, macroID string, steps, failAt int, failure string
 	}
 	time.Sleep(each)
 	m.updateRun(runID, func(r *model.Run) {
-		r.Status, r.EndedAt = model.RunOK, model.Ms(time.Now())
+		r.Status, r.EndedAt = model.RunOK, model.Ms(m.now())
 		if failure != "" {
 			r.Status, r.Error = model.RunFailed, failure
 		}
@@ -740,7 +771,7 @@ func (m *mock) findRun(id string) int {
 }
 
 func (m *mock) cancelRun(id string) reply {
-	if !m.updateRun(id, func(r *model.Run) { r.Status, r.EndedAt = model.RunCancelled, model.Ms(time.Now()) }) {
+	if !m.updateRun(id, func(r *model.Run) { r.Status, r.EndedAt = model.RunCancelled, model.Ms(m.now()) }) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.findRun(id) < 0 {
@@ -787,7 +818,7 @@ func (m *mock) trigger(digit string) bool {
 	case "2":
 		m.inject(m.fx.asks, &m.askNext, "s_1")
 	case "3":
-		m.downUntil = time.Now().Add(downTime)
+		m.downUntil = m.now().Add(downTime)
 		m.closeStreams("")
 	case "5":
 		m.failNext = true

@@ -41,6 +41,7 @@ var phoneAPI = []struct{ method, path, body string }{
 	{"POST", "/api/session", `{"rid":"c","sessionId":"x","op":"jump","held":false}`},
 	{"POST", "/api/run/cancel", `{"rid":"d","runId":"x"}`},
 	{"POST", "/api/unpair", `{"rid":"e"}`},
+	{"POST", "/api/outcome", `{"rid":"j","of":"a"}`},
 	{"POST", "/api/push", `{"rid":"g","endpoint":"x","p256dh":"x","auth":"x","done":false}`},
 	{"POST", "/api/push/off", `{"rid":"h"}`},
 	{"POST", "/api/push/test", `{"rid":"i"}`},
@@ -661,6 +662,7 @@ func TestRule10(t *testing.T) {
 		{model.SessionRequest{}, "held op promptId rid sessionId"},
 		{model.CancelRequest{}, "rid runId"},
 		{model.UnpairRequest{}, "rid"},
+		{model.OutcomeRequest{}, "of rid"},
 		{model.PushRequest{}, "auth done endpoint p256dh rid"},
 	} {
 		if got := strings.Join(jsonNames(reflect.TypeOf(tt.request)), " "); got != tt.fields {

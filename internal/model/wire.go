@@ -57,12 +57,15 @@ const (
 
 // Hello is the first event of a stream.
 type Hello struct {
-	Inst      string      `json:"inst"`
-	Name      string      `json:"name"`
-	Host      string      `json:"host"`
-	OS        string      `json:"os"`
-	Version   string      `json:"version"`
-	Now       int64       `json:"now"`
+	Inst    string `json:"inst"`
+	Name    string `json:"name"`
+	Host    string `json:"host"`
+	OS      string `json:"os"`
+	Version string `json:"version"`
+	Now     int64  `json:"now"`
+	// Start is when the program started, in ms. It forgets what it answered when
+	// it starts anew.
+	Start     int64       `json:"start"`
 	Device    HelloDevice `json:"device"`
 	KeepAwake bool        `json:"keepAwake"`
 	// Push is the public key to sign up for notifications with. It is there only
@@ -184,6 +187,7 @@ type Session struct {
 	Kind      string `json:"kind"`         // interactive | background
 	Status    string `json:"status"`       // St* below
 	StartedAt int64  `json:"startedAt"`
+	Since     int64  `json:"since,omitempty"` // when it came into this status, Unix ms
 	Stopping  bool   `json:"stopping"`
 	CanStop   bool   `json:"canStop"`
 	CanFollow bool   `json:"canFollow,omitempty"` // it waits for a stored prompt

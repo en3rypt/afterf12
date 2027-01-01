@@ -68,6 +68,9 @@ func (m *mock) resetUsage(now time.Time) {
 	}
 	// Codex's limits are read only with its switch on, so -usage turns it on.
 	m.config.Config.Settings.Usage.Codex = true
+	if m.design && m.usageStart == "normal" {
+		return // the design's sample has its own numbers and times
+	}
 
 	windows := m.state.Usage // a copy of the fixture's
 	if m.usageStart == "high" {

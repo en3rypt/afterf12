@@ -873,3 +873,60 @@ func TestStoppingIgnoresSubagents(t *testing.T) {
 		t.Error("the main agent's Stop left stopping")
 	}
 }
+
+func TestSince(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tb := New(nil)
+		since := func(id string) int64 { return want(t, tb, id).Since }
+		check := func(what, id, status string, at time.Time) {
+			t.Helper()
+			wantStatus(t, tb, id, status)
+			if got := since(id); got != at.UnixMilli() {
+				t.Errorf("%s: since = %d, want %d", what, got, at.UnixMilli())
+			}
+		}
+		started := time.Now()
+		time.Sleep(time.Hour)
+
+		// Seen first by the roster: one at work has worked since it started, any
+		// other came into its status when it was seen.
+		busy, idle := live("busy", 1, started.UnixMilli()), live("idle", 2, started.UnixMilli())
+		busy.Status, idle.Status = "busy", "idle"
+		seen := time.Now()
+		roster(tb, busy, idle)
+		check("first seen busy", "busy", model.StBusy, started)
+		check("first seen idle", "idle", model.StIdle, seen)
+
+		// A poll without a change keeps the time.
+		time.Sleep(time.Minute)
+		roster(tb, busy, idle)
+		check("polled again", "busy", model.StBusy, started)
+		check("polled again", "idle", model.StIdle, seen)
+
+		// Each change of the status sets it, by an event or by a request.
+		time.Sleep(time.Minute)
+		changed := time.Now()
+		tb.Apply(ev("idle", "UserPromptSubmit"))
+		check("a prompt", "idle", model.StBusy, changed)
+		time.Sleep(time.Minute)
+		changed = time.Now()
+		tb.SetApprovals([]model.Approval{approval("idle", model.KindTool)})
+		check("a request", "idle", model.StApproval, changed)
+		time.Sleep(time.Minute)
+		changed = time.Now()
+		tb.Apply(ev("idle", "Stop"))
+		tb.SetApprovals(nil)
+		check("done", "idle", model.StDone, changed)
+
+		// So does what time alone changes, from the view that first shows it.
+		time.Sleep(doneLimit)
+		changed = time.Now()
+		check("no longer done", "idle", model.StIdle, changed)
+
+		// A session that an event brings has its status since then.
+		time.Sleep(time.Minute)
+		changed = time.Now()
+		tb.Apply(ev("new", "PreToolUse"))
+		check("a new one", "new", model.StBusy, changed)
+	})
+}

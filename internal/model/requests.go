@@ -1,5 +1,7 @@
 package model
 
+import "encoding/json"
+
 // Error codes of the phone and admin APIs.
 const (
 	ErrAuth        = "auth"        // 401
@@ -104,6 +106,23 @@ type PushRequest struct {
 	P256dh   string `json:"p256dh"`   // the phone's public key, base64url
 	Auth     string `json:"auth"`     // its secret, base64url
 	Done     bool   `json:"done"`     // also when a session has finished
+}
+
+// OutcomeRequest asks what became of the request Of of the same phone, whose
+// answer it never got.
+type OutcomeRequest struct {
+	RID string `json:"rid"`
+	Of  string `json:"of"`
+}
+
+// OutcomeResponse tells it. A request that was not Known is closed: it does
+// nothing if it still arrives. With Lost, answers were forgotten before their
+// time, so nothing is known and nothing is closed.
+type OutcomeResponse struct {
+	Known  bool            `json:"known"`
+	OK     bool            `json:"ok,omitempty"`     // it was answered with success
+	Answer json.RawMessage `json:"answer,omitempty"` // the body of that answer
+	Lost   bool            `json:"lost,omitempty"`
 }
 
 // ErrorResponse is the body of every API error.

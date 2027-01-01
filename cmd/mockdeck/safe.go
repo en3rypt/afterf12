@@ -136,6 +136,7 @@ func pastChanges(c model.Config, now time.Time) history.Log {
 	removed := model.Page{ID: "pg_music", Name: "Music", Kind: model.PageKeys}
 	for i, k := range clone(c.Profiles[0].Pages[0].Keys[:2]) {
 		k.ID, k.Slot = "k_music"+strconv.Itoa(i), 2+i // 0 and 1 are the card's
+		k.W, k.H = 1, 1
 		removed.Keys = append(removed.Keys, k)
 	}
 	music.Profiles[0].Pages = append(music.Profiles[0].Pages, removed)
@@ -154,7 +155,7 @@ func pastChanges(c model.Config, now time.Time) history.Log {
 // the history calls the change, or "" for what it did. The caller holds the lock.
 func (m *mock) replace(c model.Config, what string) int {
 	old, reasons := m.config.Config.Settings, m.config.Config.Reasons
-	m.safe.history.Note(m.config.Config, c, what, time.Now())
+	m.safe.history.Note(m.config.Config, c, what, m.now())
 	m.config = model.ConfigEnvelope{Rev: m.config.Rev + 1, Config: c}
 	m.relayout()
 	m.followSwitches(old)
@@ -333,7 +334,7 @@ func (m *mock) getBackup(w http.ResponseWriter, _ *http.Request) {
 	m.mu.Lock()
 	config := m.config.Config
 	m.mu.Unlock()
-	now := time.Now()
+	now := m.now()
 	var text bytes.Buffer
 	enc := json.NewEncoder(&text)
 	enc.SetIndent("", "  ")

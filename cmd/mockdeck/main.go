@@ -73,6 +73,15 @@ func main() {
 	arrivals := flag.String("arrivals", "none", "what a phone did lately: none, page, expired, used or removed")
 	help := flag.String("help", "none",
 		"what the help guide finds: none, expired, used, hold, closed, unsigned, pinned or fixed")
+	deck := flag.String("deck", "full", "the deck at the start: full (the fixtures) or design (the design's sample)")
+	now := flag.String("now", "",
+		"the time the mock says it is, such as 16:32, on the day of the design's sample; it runs on from there")
+	var calm calmFlag
+	flag.Var(&calm, "calm", "nothing waits at the start; -calm=first for a deck where nothing ever waited")
+	waits := flag.String("waits", "", "what waits while no request does: computer (a session at the computer)")
+	look := flag.String("look", "", "the look at the start: tide, graphite, mono or contrast")
+	lose := flag.Int("lose", 0, "the press of this number is carried out and its connection cut without an answer")
+	swallow := flag.Int("swallow", 0, "the press of this number is cut off without being carried out")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -83,7 +92,8 @@ func main() {
 		withUsage(*usage, *wrap), withTalk(*talk), withFollow(*follow, *reasons), withScript(*scripts),
 		withPush(*notify), withInput(*input),
 		withSafe(*historyState, *backup, *save, *refuse, *signin, *newer), withReset(*reset),
-		withMacros(*runs, *choose), withPhones(*pair, *cause, *arrivals), withHelp(*help))
+		withMacros(*runs, *choose), withPhones(*pair, *cause, *arrivals), withHelp(*help),
+		withDeck(*deck, *dataDir), withNow(*now), withStart(calm, *waits, *look), withCut(*lose, *swallow))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

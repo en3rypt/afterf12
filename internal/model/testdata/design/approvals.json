@@ -1,0 +1,75 @@
+{
+  "rev": 1,
+  "items": [
+    {
+      "id": "a_design-run",
+      "sessionId": "s_0",
+      "source": "claude",
+      "session": "API refactor",
+      "project": "web",
+      "kind": "tool",
+      "tool": "Bash",
+      "title": "Run a command",
+      "body": "npm test",
+      "bodyKind": "command",
+      "cwd": "/Users/me/Work/web",
+      "reason": "Run test suite",
+      "tier": "tap",
+      "truncated": false,
+      "stop": true,
+      "always": [
+        {
+          "index": 0,
+          "label": "npm test"
+        }
+      ],
+      "createdAt": 1797999978000,
+      "expiresAt": 1798000038000
+    },
+    {
+      "id": "a_design-question",
+      "sessionId": "s_0",
+      "source": "claude",
+      "session": "API refactor",
+      "project": "web",
+      "kind": "question",
+      "tool": "AskUserQuestion",
+      "title": "A question",
+      "body": "",
+      "bodyKind": "text",
+      "cwd": "/Users/me/Work/web",
+      "reason": "",
+      "tier": "tap",
+      "truncated": false,
+      "stop": true,
+      "always": [],
+      "questions": [
+        {
+          "question": "Which framework?",
+          "header": "Framework",
+          "multi": false,
+          "options": [
+            {
+              "label": "React",
+              "description": "Component library"
+            },
+            {
+              "label": "Vue",
+              "description": "Progressive framework"
+            },
+            {
+              "label": "Svelte",
+              "description": "Compiled components"
+            },
+            {
+              "label": "Solid",
+              "description": "Fine-grained updates"
+            }
+          ]
+        }
+      ],
+      "createdAt": 1797999981000,
+      "expiresAt": 1798000041000
+    }
+  ]
+}

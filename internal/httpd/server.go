@@ -127,6 +127,9 @@ type Deps struct {
 	// new one and what could not be done, or "". nil means that it can't be.
 	Reset func(rev int) (int, string, error)
 	Log   *slog.Logger
+	// Started is when the program started. Phones are told it. The zero time
+	// means when NewPhone is called.
+	Started time.Time
 	// Recent is where what the phones and agents did lately is noted for the
 	// editor. nil means that nothing is kept.
 	Recent *recent.Log

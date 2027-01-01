@@ -346,7 +346,7 @@ func (m *mock) newOffer(w http.ResponseWriter, r *http.Request) reply {
 	// so that the mock's phone page can pair with it. A picture holds its ID, so
 	// there the mock keeps the form of its other IDs, which a recording of the
 	// editor's requests can tell apart.
-	id, secret, expires := model.NewID("p"), model.NewToken(16), time.Now().Add(life)
+	id, secret, expires := model.NewID("p"), model.NewToken(16), m.now().Add(life)
 	if req.Typed {
 		id, secret, expires = auth.NewPairing(nil).New(req.May, life)
 	}
@@ -355,7 +355,7 @@ func (m *mock) newOffer(w http.ResponseWriter, r *http.Request) reply {
 	if err != nil {
 		return fail(model.ErrFailed, "The code could not be drawn")
 	}
-	m.offers[id] = &offer{created: time.Now(), life: life, may: req.May, ended: m.pairStart == "expired"}
+	m.offers[id] = &offer{created: m.now(), life: life, may: req.May, ended: m.pairStart == "expired"}
 	shown := model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)}
 	if req.Typed {
 		raw, _ := base64.RawURLEncoding.DecodeString(secret) // New has encoded it
@@ -380,7 +380,7 @@ func (m *mock) arrivalList() model.List[recent.Arrival] {
 		return append(list, m.helpSeen.arrivals...)
 	}
 	if m.arrivalsStart != "none" {
-		at := time.Now().Add(-20 * time.Second)
+		at := m.now().Add(-20 * time.Second)
 		a := recent.Arrival{At: model.Ms(at), What: m.arrivalsStart}
 		switch m.arrivalsStart {
 		case recent.Expired:
@@ -418,7 +418,7 @@ func (m *mock) helpPage() model.HelpPage {
 func (m *mock) getHelp(w http.ResponseWriter, _ *http.Request) {
 	m.mu.Lock()
 	view := model.HelpView{
-		Now:      model.Ms(time.Now()),
+		Now:      model.Ms(m.now()),
 		Network:  model.HelpNetwork{OK: true, Address: "192.168.0.10"},
 		Page:     m.helpPage(),
 		Arrivals: m.arrivalList(),
@@ -472,12 +472,12 @@ func (m *mock) pairStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := model.PairStatus{Status: "waiting"}
-	switch age := time.Since(o.created); {
+	switch age := m.now().Sub(o.created); {
 	case o.ended || age >= o.life:
 		status.Status = "expired"
 	case age >= pairAfter:
 		if o.device == nil {
-			now := model.Ms(time.Now())
+			now := model.Ms(m.now())
 			device := model.DeviceView{ID: model.NewID("d"), Name: "iPhone", CreatedAt: now, LastSeen: now, Online: true, May: o.may}
 			m.devices = append(m.devices, device)
 			o.device = &device
@@ -495,7 +495,7 @@ func (m *mock) endOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.mu.Lock()
-	if o := m.offers[r.URL.Query().Get("id")]; o != nil && o.device == nil && time.Since(o.created) < pairAfter {
+	if o := m.offers[r.URL.Query().Get("id")]; o != nil && o.device == nil && m.now().Sub(o.created) < pairAfter {
 		o.ended = true
 	}
 	m.mu.Unlock()

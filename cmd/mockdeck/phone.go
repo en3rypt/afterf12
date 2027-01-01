@@ -54,6 +54,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("POST /api/pair", action(maxPhoneBody, m.pair))
 	mux.HandleFunc("POST /api/press", phoneAction(m, m.press))
 	mux.HandleFunc("POST /api/shown", phoneAction(m, m.shownNow))
+	mux.HandleFunc("POST /api/outcome", phoneAction(m, m.outcome))
 	mux.HandleFunc("POST /api/slide", m.slide)
 	mux.HandleFunc("POST /api/approval", phoneAction(m, m.approval))
 	mux.HandleFunc("POST /api/session", phoneAction(m, m.sessionOp))
@@ -64,7 +65,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("POST /api/push/test", phoneAction(m, m.phoneTest))
 	mux.HandleFunc("GET /sw.js", m.serviceWorker)
 	mux.HandleFunc("GET "+httpd.ManifestPath, m.manifest)
-	return withHeaders(m.phoneGate(mux))
+	return withHeaders(m.phoneGate(m.once(mux)))
 }
 
 // phoneGate applies the simulated disconnect and asks for a signature header.
@@ -73,7 +74,7 @@ func (m *mock) phoneGate(next http.Handler) http.Handler {
 		api := strings.HasPrefix(r.URL.Path, "/api/")
 		if api || r.URL.Path == "/ping" {
 			m.mu.Lock()
-			down := time.Now().Before(m.downUntil)
+			down := m.now().Before(m.downUntil)
 			m.mu.Unlock()
 			if down {
 				writeJSON(w, http.StatusServiceUnavailable,
@@ -108,7 +109,7 @@ func (m *mock) manifest(w http.ResponseWriter, r *http.Request) {
 
 func (m *mock) ping(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	writeJSON(w, http.StatusOK, model.PingResponse{OK: true, Inst: m.fx.hello.Inst, Now: model.Ms(time.Now())})
+	writeJSON(w, http.StatusOK, model.PingResponse{OK: true, Inst: m.fx.hello.Inst, Now: model.Ms(m.now())})
 }
 
 func (m *mock) events(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +135,7 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 	key, switches := "", 0 // the Push of the latest hello, and the switches it knew
 	greet := func() bool {
 		hello := m.fx.hello
-		hello.Now = model.Ms(time.Now())
+		hello.Now, hello.Start = model.Ms(m.now()), m.started
 		m.mu.Lock()
 		hello.Device.May = m.told(sub.device)
 		hello.Push, hello.Pushed = m.helloPush(sub.device)
@@ -233,7 +234,7 @@ func (m *mock) pair(_ *http.Request, req model.PairRequest) reply {
 	// A code that the editor shows, also one that was typed.
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if o := m.offers[req.PairID]; o != nil && !o.ended && time.Since(o.created) < o.life {
+	if o := m.offers[req.PairID]; o != nil && !o.ended && m.now().Sub(o.created) < o.life {
 		return ok(model.PairResponse{DeviceID: pairedPhone, Name: req.Name, Inst: m.fx.hello.Inst})
 	}
 	return fail(model.ErrAuth, "Unknown pairing code")

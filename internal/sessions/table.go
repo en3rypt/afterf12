@@ -90,6 +90,9 @@ type record struct {
 	stoppedAt time.Time // the last Stop since the last prompt, or background turn end
 	acked     bool      // that Stop was acknowledged
 	stopUntil time.Time // end of the stop flag
+
+	viewed string    // the status of the latest view; "" before the first
+	since  time.Time // when a view first had that status
 }
 
 // waiting says which kinds of approval a session has pending.
@@ -589,6 +592,14 @@ func (t *Table) view(now time.Time) []model.Session {
 		if !canStop && r.ofClaude() && claude.InteractiveStop {
 			canStop = status == model.StBusy || status == model.StApproval || status == model.StQuestion
 		}
+		if status != r.viewed {
+			r.since = now
+			// A session first seen at work has worked since it started.
+			if r.viewed == "" && status == model.StBusy {
+				r.since = time.UnixMilli(r.startedAt)
+			}
+			r.viewed = status
+		}
 		list = append(list, model.Session{
 			ID:        r.id,
 			Source:    r.source,
@@ -598,6 +609,7 @@ func (t *Table) view(now time.Time) []model.Session {
 			Kind:      kind,
 			Status:    status,
 			StartedAt: r.startedAt,
+			Since:     model.Ms(r.since),
 			Stopping:  now.Before(r.stopUntil),
 			CanStop:   canStop,
 		})

@@ -13,6 +13,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "failed",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -35,6 +36,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "busy",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": true
   }
@@ -67,6 +69,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "done",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -123,6 +126,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "approval",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": true
   }
@@ -143,6 +147,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "waiting",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -278,6 +283,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "busy",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": true,
     "canStop": true
   }

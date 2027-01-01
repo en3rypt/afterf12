@@ -34,7 +34,7 @@ func TestCodexSession(t *testing.T) {
 		got := want(t, tb, "codex/a")
 		wanted := model.Session{
 			ID: "codex/a", Source: "codex", Name: "web", Project: "Codex", Kind: "interactive",
-			Status: model.StIdle, StartedAt: model.Ms(time.Now()),
+			Status: model.StIdle, StartedAt: model.Ms(time.Now()), Since: model.Ms(time.Now()),
 		}
 		if got != wanted {
 			t.Errorf("session %+v, want %+v", got, wanted)

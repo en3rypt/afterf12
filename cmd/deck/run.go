@@ -485,6 +485,7 @@ func (a *app) deps() httpd.Deps {
 		Icons:        a.icons,
 		Static:       web.FS,
 		SettingsPath: a.settingsPath,
+		Started:      time.Now(),
 
 		CodexDir:          codexDir(a.opts.dev, a.opts.codexHome, a.home),
 		CodexRequirements: codex.RequirementsFile,

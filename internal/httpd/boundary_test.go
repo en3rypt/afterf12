@@ -423,7 +423,7 @@ func (b *boundary) settle(pending int) {
 	}
 }
 
-var boundaryTimes = regexp.MustCompile(`"createdAt":([0-9]{10,}),"expiresAt":([0-9]{10,})|"startedAt":([0-9]{10,})`)
+var boundaryTimes = regexp.MustCompile(`"createdAt":([0-9]{10,}),"expiresAt":([0-9]{10,})|"(startedAt|since)":([0-9]{10,})`)
 
 // write adds text to the recording, with what differs from run to run and from
 // computer to computer replaced.
@@ -439,7 +439,7 @@ func (b *boundary) fixed(s string) string {
 	s = boundaryTimes.ReplaceAllStringFunc(s, func(found string) string {
 		m := boundaryTimes.FindStringSubmatch(found)
 		if m[3] != "" {
-			return `"startedAt":"NOW"`
+			return `"` + m[3] + `":"NOW"`
 		}
 		created, _ := strconv.ParseInt(m[1], 10, 64)
 		expires, _ := strconv.ParseInt(m[2], 10, 64)

@@ -12,8 +12,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,8 +39,18 @@ func testServer(t *testing.T) *httptest.Server {
 	return s
 }
 
+// The tests write "r", "r1" or "r2" as the ID of some request. The mock runs an
+// ID once, as the program does, so each gets a number of its own.
+var (
+	someRID = regexp.MustCompile(`"rid":"r[12]?"`)
+	rids    atomic.Int64
+)
+
 func request(t *testing.T, ctx context.Context, method, url, body string) *http.Response {
 	t.Helper()
+	body = someRID.ReplaceAllStringFunc(body, func(string) string {
+		return `"rid":"n` + strconv.FormatInt(rids.Add(1), 10) + `"`
+	})
 	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)

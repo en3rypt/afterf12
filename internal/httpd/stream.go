@@ -246,6 +246,7 @@ func (p *phone) hello(device model.Device, secret bool) model.Hello {
 		OS:        p.d.Platform.OS(),
 		Version:   brand.Version,
 		Now:       model.Ms(time.Now()),
+		Start:     p.start,
 		Device:    model.HelloDevice{ID: device.ID, Name: device.Name, May: may},
 		KeepAwake: config.Settings.KeepAwake,
 		Push:      key,

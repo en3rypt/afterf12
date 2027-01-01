@@ -46,6 +46,7 @@ type phone struct {
 	rate    rate
 	seen    dedupe
 	saves   saves // tells the streams that the configuration was saved
+	start   int64 // when the program started, in ms
 
 	pairing sync.Mutex // one new name at a time
 }
@@ -53,7 +54,12 @@ type phone struct {
 // NewPhone returns the handler of the phone port.
 func NewPhone(d Deps) http.Handler {
 	log := logger(d)
+	started := d.Started
+	if started.IsZero() {
+		started = time.Now()
+	}
 	p := &phone{
+		start:   model.Ms(started),
 		d:       d,
 		log:     log,
 		hosts:   hosts{d: d, addrs: newAddrCache()},
@@ -273,6 +279,8 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 		p.act(w, r, by, body, strict(p.press))
 	case post && r.URL.Path == "/api/shown":
 		p.act(w, r, by, body, strict(p.shown))
+	case post && r.URL.Path == "/api/outcome":
+		p.act(w, r, by, body, strict(p.outcome(r.Context())))
 	case post && r.URL.Path == "/api/slide":
 		p.act(w, r, by, body, strict(p.slide))
 	case post && r.URL.Path == "/api/approval":
@@ -386,23 +394,15 @@ func (p *phone) act(w http.ResponseWriter, r *http.Request, by caller, body []by
 		writeError(w, model.ErrInvalid, msgBadRequest)
 		return
 	}
-	entry, first := p.seen.begin(by.device, head.RID)
-	if !first {
-		select {
-		case <-entry.done:
-			writeBody(w, entry.status, entry.body)
-		case <-r.Context().Done():
-		}
-		return
-	}
-	// What a waiting duplicate gets if the request panics.
-	status, answer := encodeReply(p.log, nil, &apiError{model.ErrFailed, msgSomething})
-	defer func() { p.seen.finish(entry, status, answer) }()
 	// A phone that drops the connection sends the request again and gets this
 	// answer, so the work is not cut off with the connection.
-	v, err := run(context.WithoutCancel(r.Context()), by, body)
-	status, answer = encodeReply(p.log, v, err)
-	writeBody(w, status, answer)
+	status, answer, ok := p.seen.once(r.Context(), by.device, head.RID, func() (int, []byte) {
+		v, err := run(context.WithoutCancel(r.Context()), by, body)
+		return encodeReply(p.log, v, err)
+	})
+	if ok {
+		writeBody(w, status, answer)
+	}
 }
 
 func (p *phone) press(ctx context.Context, by caller, req model.PressRequest) (any, error) {
@@ -426,6 +426,16 @@ func (p *phone) shown(_ context.Context, by caller, req model.ShownRequest) (any
 	}
 	p.d.Recent.Showing(by.device, recent.Shown{Profile: req.Profile, Pinned: req.Pinned})
 	return done, nil
+}
+
+// outcome tells what became of an earlier request of the same phone. It needs no
+// right, as a phone learns only what it was once answered. It waits for a
+// request that is still running only as long as asked, the context of the
+// asking request, which the context of an action outlives.
+func (p *phone) outcome(asked context.Context) func(context.Context, caller, model.OutcomeRequest) (any, error) {
+	return func(_ context.Context, by caller, req model.OutcomeRequest) (any, error) {
+		return p.seen.outcome(asked, by.device, req.RID, req.Of)
+	}
 }
 
 func (p *phone) slide(ctx context.Context, by caller, req model.SlideRequest) (any, error) {

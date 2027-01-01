@@ -214,7 +214,7 @@ func (m *mock) gitStatus(w http.ResponseWriter, _ *http.Request) {
 	case !on || state == "nogit":
 		status.GitHub = "off"
 	case state == "ok":
-		status.At = model.Ms(time.Now().Add(-githubAge))
+		status.At = model.Ms(m.now().Add(-githubAge))
 	}
 	writeJSON(w, http.StatusOK, status)
 }

@@ -71,7 +71,7 @@ func (m *mock) resetCodex() {
 	if m.codexStart != "on" {
 		return
 	}
-	now := time.Now()
+	now := m.now()
 	s := model.Session{
 		ID: codexSession, Source: model.SourceCodex, Slot: len(m.state.Sessions), Name: "web", Project: "Codex",
 		Kind: "interactive", Status: model.StBusy, StartedAt: model.Ms(now.Add(-time.Minute)),
@@ -85,7 +85,7 @@ func (m *mock) resetCodex() {
 	}
 	// Empty lists are sent as lists.
 	m.approvals.Items = append(m.approvals.Items, clone(a))
-	m.expireLater(a.ID)
+	m.expireLater(a.ID, approvalLife)
 }
 
 func (m *mock) codexStatus(w http.ResponseWriter, _ *http.Request) {
