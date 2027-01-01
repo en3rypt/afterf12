@@ -40,9 +40,13 @@ export function makeKey({ w = 1, h = 1, tag = 'button', hold = false } = {}) {
 // Where a look draws a hold as a line or as the whole key. Always the last part.
 const sig = () => el('span', { class: 'sig', 'aria-hidden': 'true' });
 
+// A letter as wide as it is high, as in Chinese, Japanese and Korean: two of them don't fit on a plate.
+const full = (letter) => letter > '\u2e80';
+
 // art: { app: address } | { symbol: name } | { text } | { count }
 function drawArt(chip, { app, symbol: name, text, count }) {
-  const letters = String(count ?? text ?? '');
+  let letters = String(count ?? text ?? '');
+  if (count === undefined && [...letters].some(full)) [letters] = letters;
   chip.classList.toggle('pic', !!app);
   chip.classList.toggle('letters', !app && !name);
   chip.classList.toggle('three', !app && !name && [...letters].length >= 3);
@@ -86,6 +90,7 @@ export function paintKey(node, view) {
   const classes = {
     hold: view.hold, tog: view.lit !== undefined, on: view.lit, off: view.off,
     failed: view.failed, unsure: view.unsure, two: view.two,
+    worded: view.word === 'Hold', // the word says that a hold is needed
   };
   for (const [cls, on] of Object.entries(classes)) node.classList.toggle(cls, !!on);
   node.dataset.c = view.colour ?? 'slate';

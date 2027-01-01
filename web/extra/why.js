@@ -4,7 +4,7 @@
 import {
   button, holdButton, page, reading, ready,
 } from '/s/extra/frame.js';
-import { named } from '/s/phone/card.js';
+import { named } from '/s/shared/card.js';
 import { el } from '/s/shared/dom.js';
 
 export { ready };

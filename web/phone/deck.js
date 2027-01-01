@@ -4,9 +4,9 @@ import { el } from '/s/shared/dom.js';
 import {
   colourOf, fitKey, makeKey, numbers, paintKey,
 } from '/s/shared/key.js';
+import { cardOf, makeCard, news } from '/s/shared/card.js';
 import { attachPress } from '/s/shared/press.js';
 import { mark } from '/s/shared/symbols.js';
-import { cardOf, makeCard, news } from './card.js';
 import { ASKABLE } from './net.js';
 import { SECURE, store } from './pair.js';
 

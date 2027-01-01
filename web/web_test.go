@@ -479,7 +479,7 @@ func TestRule166(t *testing.T) {
 		if regexp.MustCompile(`\bgoTo\b`).MatchString(src) {
 			t.Errorf("%s names goTo", name)
 		}
-		if !strings.HasPrefix(name, "phone/") && !strings.HasPrefix(name, "extra/") {
+		if !strings.HasPrefix(name, "phone/") && !strings.HasPrefix(name, "extra/") && !strings.HasPrefix(name, "shared/") {
 			continue
 		}
 		for _, line := range strings.Split(src, "\n") {
@@ -497,16 +497,16 @@ func TestRule166(t *testing.T) {
 		"extra/widgets.js: if (approval) openApproval(approval.id);",
 		// answer, which is the onTap of the line over a conversation.
 		"phone/app.js: answer: () => openApproval(data.approvals.items[0].id),",
-		// The onTap of the card, of an Approvals key and of a session's tile.
-		"phone/card.js: if (view.kind === 'request') press(next, () => tools.openApproval(view.id));",
+		// The onTap of an Approvals key, of a session's tile and of the card.
 		"phone/deck.js: case 'claude.approvals': return { onTap: () => items()[0] && openApproval(items()[0].id) };",
 		"phone/deck.js: if (waiting) openApproval(waiting.id);",
+		"shared/card.js: if (view.kind === 'request') press(next, () => tools.openApproval(view.id));",
 	}
 	if !slices.Equal(calls, want) {
 		t.Errorf("a request is opened by\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 	// What makes those lines run in a tap.
-	widgets, deck, card := readFile(t, "extra/widgets.js"), readFile(t, "phone/deck.js"), readFile(t, "phone/card.js")
+	widgets, deck, card := readFile(t, "extra/widgets.js"), readFile(t, "phone/deck.js"), readFile(t, "shared/card.js")
 	inOrder(t, "a widget", widgets, "    tap() {\n", "if (approval) openApproval(approval.id);")
 	inOrder(t, "a widget's press", widgets, "tap = view.tap;", "{ onTap: () => (runs ? run(false) : tap?.()) };")
 	if n := strings.Count(widgets, "tap?.(") + strings.Count(widgets, ".tap("); n != 1 {

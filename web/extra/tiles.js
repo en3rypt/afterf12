@@ -751,6 +751,8 @@ function mountTile(node, key, tools) {
     node.className = ['key', wide && 'w2', tall && 'h2', hold && 'hold', ...view.cls].filter(Boolean).join(' ');
     node.dataset.c = colourOf(key);
     put(node, [...view.kids, hold && sig()]);
+    // Where no word says that a hold is needed, a look may have to say it another way.
+    node.classList.toggle('worded', node.querySelector('.state')?.textContent === 'Hold');
     tap = view.tap ?? null;
     // Why a press got no answer can be opened also while the computer is not there.
     if (node.localName === 'button') node.disabled = !tap && !doubt;

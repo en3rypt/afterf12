@@ -12,7 +12,8 @@
   --ink: #f4f4f2;                      /* names, values */
   --ink-2: rgba(244, 244, 242, .76);   /* states, second lines */
   --ink-3: rgba(244, 244, 242, .64);   /* captions, key numbers */
-  --need: #ff8a1f;                     /* needs you, and nothing else */
+  --need: #ff8a1f;                     /* needs you, and nothing else: its marks */
+  --need-fill: #ff8a1f;                /* and its filled buttons. The card's ground is --need-bg */
   --on-need: #1c0f02;
   --on-need-2: rgba(28, 15, 2, .86);
   --lit: #cafa47;                      /* switched on, live, connected */
@@ -85,7 +86,7 @@
   --fill-bg: linear-gradient(180deg, rgba(255, 255, 255, .227), rgba(255, 255, 255, .20));
   --fill-sh: inset 0 1.5px 0 rgba(255, 255, 255, .75);
   --fill: rgb(var(--w) / .14);         /* a hold that fills the whole key */
-  --grip: rgba(255, 255, 255, .55);
+  --grip: var(--ink);                  /* a slider's handle, at a part of its strength */
   --grip-2: rgba(255, 255, 255, .07);  /* the level while a finger drags it */
   --mask: linear-gradient(#000 0 0);
   --dot-sh: 0 0 9px 1px rgba(202, 250, 71, .55);   /* the dot of a connected computer */
@@ -95,6 +96,10 @@
 .dk .pages[data-more~="before"] { --m0: transparent; }
 .dk .pages[data-more~="after"] { --m1: transparent; }
 .dk:where([data-form="up"], [data-form="tall"]) .pages { --fade: linear-gradient(to right, var(--m0), #000 24px calc(100% - 24px), var(--m1)); }
+
+/* On a light ground a mark takes the orange of the words, which can be read on every ground of a light look. What is filled
+   with orange stays as it is, with dark ink. */
+.dk[data-light] { --need: var(--need-ink); }
 
 .dk[data-look="graphite"] {
   --ground: #08090a;
@@ -131,14 +136,14 @@
   --chip-bg: linear-gradient(170deg, var(--c1), var(--c2));
   --letters-bg: var(--c2);
   --ring-line: var(--c1);
-  --arc: conic-gradient(#fff 0 var(--h), var(--c1) var(--h) 100%);
+  --arc: conic-gradient(var(--ink) 0 var(--h), var(--c1) var(--h) 100%);
 }
 /* A browser without color-mix keeps the plain ones above. */
 @supports (color: color-mix(in srgb, red 50%, blue)) {
   .dk [data-c] {
     --letters-bg: linear-gradient(170deg, color-mix(in srgb, var(--c1) 50%, var(--c2)), var(--c2));
     --ring-line: color-mix(in srgb, var(--c1) 62%, transparent);
-    --arc: conic-gradient(#fff 0 var(--h), color-mix(in srgb, var(--c1) 46%, transparent) var(--h) 100%);
+    --arc: conic-gradient(var(--ink) 0 var(--h), color-mix(in srgb, var(--c1) 46%, transparent) var(--h) 100%);
   }
 }
 
@@ -252,7 +257,7 @@
 /* ---------- 5. The slider ---------- */
 .key.slide { padding: 0; touch-action: pan-x; }
 .key.slide .fill { position: absolute; left: 0; right: 0; bottom: 0; height: var(--v); background: var(--fill-bg); box-shadow: var(--fill-sh); }
-.key.slide .fill::before { content: ""; position: absolute; top: 7px; left: 50%; width: 24px; height: 4px; margin-left: -12px; border-radius: 2px; background: var(--grip); }
+.key.slide .fill::before { content: ""; position: absolute; top: 7px; left: 50%; width: 24px; height: 4px; margin-left: -12px; border-radius: 2px; background: var(--grip); opacity: .7; }
 .key.slide .head { position: absolute; top: var(--pad); left: var(--pad); right: var(--pad); }
 .key.slide .head .val { margin-top: 2px; }
 .key.slide .head .sub { margin-top: 2px; }

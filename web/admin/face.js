@@ -2,6 +2,8 @@
 // number, and never a reading.
 
 import { el } from '/s/shared/dom.js';
+// The card at rest, for the place that is kept for requests: the phone's own.
+export { restingCard } from '/s/shared/card.js';
 import {
   colourOf, makeKey, numbers, paintKey,
 } from '/s/shared/key.js';

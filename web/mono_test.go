@@ -4,6 +4,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -106,9 +107,24 @@ func TestMadeLookParts(t *testing.T) {
 			"background": "linear-gradient(90deg, var(--fill) var(--h), transparent 0)",
 		},
 		`.dk[data-light][data-mark="plain"] .key`: {"--tint": "var(--c2)"},
+		// Where the word is not "Hold", the lower edge says at rest that the key
+		// needs one.
+		`.dk[data-hold="key"] .key.hold:not(.worded) > .sig`: {
+			"background": "linear-gradient(90deg, var(--fill) var(--h), transparent 0), " +
+				"linear-gradient(rgb(var(--w) / .16), rgb(var(--w) / .16)) bottom / 100% var(--edge) no-repeat",
+		},
 	} {
 		if got := declared(monoSheet, selector); !maps.Equal(got, want) {
 			t.Errorf("%s sets %v, want %v", selector, got, want)
+		}
+	}
+	// A key and a tile say whether their word is "Hold".
+	for name, want := range map[string]string{
+		"shared/key.js":  "worded: view.word === 'Hold',",
+		"extra/tiles.js": "node.classList.toggle('worded', node.querySelector('.state')?.textContent === 'Hold');",
+	} {
+		if !strings.Contains(readFile(t, name), want) {
+			t.Errorf("%s does not have %q", name, want)
 		}
 	}
 	rings := 0
@@ -181,6 +197,14 @@ func TestMonoContrast(t *testing.T) {
 	}
 	if lit == "" {
 		t.Fatal("no ground of a key that is on")
+	}
+	handle := 0.0
+	for _, rule := range sheetRules(t, deckSheet) {
+		for _, decl := range rule.decls {
+			if decl[0] == "opacity" && rule.selector == ".key.slide .fill::before" {
+				handle, _ = strconv.ParseFloat(decl[1], 64)
+			}
+		}
 	}
 	base := monoTokens(t, `.dk:where([data-look="mono"])`)
 	if len(base) == 0 {
@@ -269,6 +293,10 @@ func TestMonoContrast(t *testing.T) {
 			check(text, token+" on a pressed key", one(token), over("var(--down-bg)", ground))
 		}
 		check(text, "--ink on --fill-bg", one("--ink"), over("var(--fill-bg)", raised))
+		// The slider's handle is the ink at a part of its strength.
+		grip := one("--grip")
+		grip.a *= handle
+		check(mark, "the slider's handle", grip, over("var(--fill-bg)", raised))
 		card := over("var(--need-bg)", ground)
 		inset := over("var(--need-in)", card)
 		check(text, "--on-need on the card", one("--on-need"), card)

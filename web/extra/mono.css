@@ -29,7 +29,6 @@
   --dot-sh: none;
   --fill-bg: rgba(255, 255, 255, .13);
   --fill-sh: inset 0 1px 0 rgba(255, 255, 255, .5);
-  --grip: rgba(255, 255, 255, .45);
 
   /* The card: one flat field of orange. */
   --need-bg: var(--need); --need-sh: none;
@@ -108,3 +107,5 @@
 .dk[data-hold="key"] .key.hold { isolation: isolate; }
 .dk[data-hold="key"] .key.hold .chip::after { display: none; }
 .dk[data-hold="key"] .key.hold > .sig { inset: 0; z-index: -1; height: auto; background: linear-gradient(90deg, var(--fill) var(--h), transparent 0); }
+/* Where the key's word is not "Hold", the lower edge says at rest that it needs one: the faint line of a hold as a line. */
+.dk[data-hold="key"] .key.hold:not(.worded) > .sig { background: linear-gradient(90deg, var(--fill) var(--h), transparent 0), linear-gradient(rgb(var(--w) / .16), rgb(var(--w) / .16)) bottom / 100% var(--edge) no-repeat; }

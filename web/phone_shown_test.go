@@ -48,7 +48,7 @@ func TestPhoneShown(t *testing.T) {
 
 	// One place sends it, signed and numbered as every other request.
 	n := 0
-	for _, name := range files(t, "phone", "extra") {
+	for _, name := range files(t, "phone", "extra", "shared") {
 		if strings.HasSuffix(name, ".js") {
 			n += strings.Count(readFile(t, name), "/api/shown")
 		}

@@ -68,9 +68,9 @@
 .fr .fr-act small { display: block; font: var(--t-s); color: var(--ink-2); }
 .fr .fr-in { display: inline-flex; align-items: center; justify-content: center; flex: 1; height: 44px; padding: 0 var(--s3); border-radius: var(--r-in); font: var(--t-m); background: var(--raised-bg); box-shadow: var(--raised-sh); }
 .fr .fr-prime { color: var(--ground); background: var(--ink); box-shadow: none; }        /* the one main action of a page that is not a request */
-.fr .fr-need { color: var(--on-need); background: var(--need); box-shadow: none; }       /* the way to a waiting request */
+.fr .fr-need { color: var(--on-need); background: var(--need-fill); box-shadow: none; }       /* the way to a waiting request */
 .fr .fr-prime[data-press] { background: var(--ink-2); box-shadow: none; }
-.fr .fr-need[data-press] { background: var(--need); box-shadow: none; }
+.fr .fr-need[data-press] { background: var(--need-fill); box-shadow: none; }
 .fr .btn.go[data-press] { background: var(--need-bg); box-shadow: var(--need-sh); }
 .fr .fr-red { color: var(--bad-ink); }
 .fr .btn.go:focus-visible, .fr .fr-need:focus-visible { outline-color: var(--on-need); outline-offset: -4px; }

@@ -218,6 +218,11 @@ func TestStyleTokens(t *testing.T) {
 			t.Errorf("the block .dk does not declare %s", name)
 		}
 	}
+	// The orange of a filled button is no mark's: it does not follow --need,
+	// which a light look darkens.
+	if vars["--need-fill"] != vars["--need"] {
+		t.Errorf("--need-fill is %q and --need %q in the block .dk", vars["--need-fill"], vars["--need"])
+	}
 	for name, want := range map[string]string{
 		"--w": "255 255 255", "--corner": "14px", "--space": "8px", "--w-name": "600",
 		"--gap": "var(--space)", "--r": "var(--corner)", "--r-in": "calc(var(--corner) * 5 / 7)",
@@ -287,7 +292,8 @@ func cssColour(t *testing.T, s string) colour {
 // Every look keeps all text at 4.5:1 and every mark at 3:1 against the
 // brightest point behind it: each pool of the wall at its own strength over the
 // ground, and each stop of a gradient over that. The colours are those of
-// deck.css, and for the light version of a request those of light.css.
+// deck.css, for the light version of a request those of light.css, and for a
+// made look those that the program works out.
 func TestRule168(t *testing.T) {
 	const text, mark = 4.5, 3.0
 	light := deckTokens(t, ".dk")
@@ -298,8 +304,54 @@ func TestRule168(t *testing.T) {
 		"solid":           deckTokens(t, ".dk", ".dk[data-solid]"),
 		"a light request": light,
 	}
+	// The light forms of the deck: Paper, and light styles of one's own. Their
+	// orange marks are in the orange of the words.
+	own := model.DeckStyle{
+		Light: true, Hue: 155, Tint: 40, Contrast: model.ContrastNormal, Hue2: 205, Surface: model.StyleSoft,
+		Corners: 16, Gap: 8, Weight: model.WeightSemibold, Mark: model.MarkPlate, Hold: model.SignalRing,
+	}
+	clear := own
+	clear.Hue, clear.Hue2, clear.Surface, clear.Pools, clear.Tint = 80, 60, model.StyleGlass, true, 100
+	made := map[string]model.DeckStyle{"a light style of one's own": own, "a light style of glass over pools": clear}
+	for _, ready := range style.Looks() {
+		if ready.ID == model.ThemePaper {
+			made["paper"] = ready.Style
+		}
+	}
+	for name, settings := range made {
+		worked, err := style.Resolve(settings)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		vars := deckTokens(t, ".dk")
+		for _, v := range worked.Values {
+			vars[v.Name] = v.Value
+		}
+		maps.Copy(vars, deckTokens(t, ".dk[data-light]"))
+		looks[name] = vars
+	}
+	// The ring of a hold and the handle of a slider take the look's ink, the
+	// handle at a part of its strength.
+	rings, handle := 0, 0.0
+	for _, rule := range sheetRules(t, deckSheet) {
+		for _, decl := range rule.decls {
+			switch {
+			case decl[0] == "--arc":
+				rings++
+				if !strings.HasPrefix(decl[1], "conic-gradient(var(--ink) 0 var(--h), ") {
+					t.Errorf("the filled ring is not of the ink: %s", decl[1])
+				}
+			case decl[0] == "opacity" && rule.selector == ".key.slide .fill::before":
+				handle, _ = strconv.ParseFloat(decl[1], 64)
+			}
+		}
+	}
+	if rings != 2 || handle == 0 {
+		t.Fatalf("deck.css has %d rings and a handle of %v", rings, handle)
+	}
 	for look, vars := range looks {
 		asked := look == "a light request"
+		_, worked := made[look]
 		var value func(s string, depth int) string
 		ref := regexp.MustCompile(`var\((--[\w-]+)\)`)
 		value = func(s string, depth int) string {
@@ -386,7 +438,8 @@ func TestRule168(t *testing.T) {
 			{"the raised ground", raised, []string{"--ink", "--ink-2", "--ink-3", "--lit", "--ok", "--need-ink", "--busy-ink", "--bad-ink"},
 				[]string{"--busy", "--bad", "--need"}},
 			// What is sunk shows: there the accents are words.
-			{"the sunk ground", sunk, []string{"--ink", "--ink-2", "--ink-3", "--lit", "--ok", "--need-ink", "--busy-ink", "--bad-ink"}, nil},
+			{"the sunk ground", sunk, []string{"--ink", "--ink-2", "--ink-3", "--lit", "--ok", "--need-ink", "--busy-ink", "--bad-ink"},
+				[]string{"--need"}},
 			// No orange word stands on the bare ground: the line of status has --bad-ink.
 			{"the ground", walls, []string{"--ink", "--ink-2", "--ink-3", "--bad-ink"}, []string{"--need"}},
 		}
@@ -405,17 +458,56 @@ func TestRule168(t *testing.T) {
 		ends := []colour{linear[0], linear[len(linear)-1]}
 		check(text, "--on-need on --need-bg", one("--on-need"), ends)
 		check(text, "--on-need-2 on --need-bg", one("--on-need-2"), ends)
-		// The orange button of a request, plain --need: its ink is the ground's
-		// colour, and under a light request the dark one of sheets.css, also
-		// over what fills it while it is held.
+		// An orange button, --need-fill: its ink is the ground's colour, and on a
+		// light look the dark one of sheets.css, under a light request also over
+		// what fills it while it is held.
 		ink := "--ground"
-		if asked {
+		if asked || worked {
 			ink = "--on-need"
-			check(text, "--on-need on --solid, the fill of a held button", one(ink), []colour{one("--solid")})
-			check(mark, "--need on a button under the finger", one("--need"), over("--down-bg", walls))
 		}
-		check(text, ink+" on --need", one(ink), []colour{one("--need")})
+		if asked {
+			check(text, "--on-need on --solid, the fill of a held button", one(ink), []colour{one("--solid")})
+		}
+		check(text, ink+" on --need-fill", one(ink), []colour{one("--need-fill")})
+		// A mark also stands on a key or a button that is under the finger.
+		check(mark, "--need on a key under the finger", one("--need"), over("--down-bg", walls))
+		// The two parts of a control that only their shape shows. A request has
+		// neither.
+		if !asked {
+			check(mark, "the filled ring of a hold", one("--ink"), over("--down-bg", walls))
+			grip := one("--grip")
+			grip.a *= handle
+			check(mark, "the handle of a slider", grip, over("--fill-bg", raised))
+		}
 		t.Logf("%s: lowest text %.2f (%s), lowest mark %.2f (%s)", look, lowest[text], where[1], lowest[mark], where[0])
+		if !asked {
+			grip := one("--grip")
+			grip.a *= handle
+			worst := func(fore colour, behind []colour) float64 {
+				low := 99.0
+				for _, b := range behind {
+					low = min(low, contrast(fore.over(b), b))
+				}
+				return low
+			}
+			t.Logf("%s: ring %.2f, handle %.2f, orange mark on raised %.2f, ground %.2f, sunk %.2f", look,
+				worst(one("--ink"), over("--down-bg", walls)), worst(grip, over("--fill-bg", raised)),
+				worst(one("--need"), raised), worst(one("--need"), walls), worst(one("--need"), sunk))
+		}
+	}
+	// A mark and a filled ground have each their orange: nothing is filled with
+	// the one of the marks, which a light look darkens.
+	for _, name := range phoneSheets(t) {
+		for _, rule := range sheetRules(t, name) {
+			for _, decl := range rule.decls {
+				if strings.HasPrefix(decl[0], "background") && strings.Contains(decl[1], "var(--need)") {
+					t.Errorf("%s: %s fills with the orange of the marks", name, rule.selector)
+				}
+			}
+		}
+	}
+	if !strings.Contains(readFile(t, oldSheet), ":where(.layer) > .old :is(.ap-yes, .talk-wait) { --accent: var(--need-fill); }") {
+		t.Error("a sheet's orange button is filled with the orange of the marks")
 	}
 	plates(t, mark, text)
 }
@@ -448,7 +540,7 @@ func TestRule151(t *testing.T) {
 		}
 	}
 	dark, light := deckTokens(t, ".dk"), lightTokens(t)
-	for _, name := range append(style.Names(), "--need") {
+	for _, name := range append(style.Names(), "--need", "--need-fill") {
 		if dark[name] == "" {
 			t.Errorf("the block .dk of deck.css does not declare %s", name)
 		}
@@ -490,6 +582,11 @@ func TestRule151(t *testing.T) {
 		old + ":where([data-fixed] > *) --down: var(--down-bg)",
 		old + " .ap-yes:where([data-fixed] *) --bg: var(--on-need)",
 		old + " .ap-yes > .fill:where([data-fixed] *) --text: var(--solid)",
+	}
+	// The other orange button is a conversation's, which wears the look: under a
+	// light one its ink is dark too.
+	if !strings.Contains(readFile(t, oldSheet), old+" .talk-wait:where([data-light] *) { --bg: var(--on-need); }") {
+		t.Error("the orange button of a conversation has light ink on a light look")
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("sheets.css has for the light request\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -540,7 +637,7 @@ func TestClock(t *testing.T) {
 	kept := notPhone(t)
 	other := regexp.MustCompile(`toLocaleTimeString|toLocaleString|DateTimeFormat\([^)]*(minute|timeStyle)`)
 	var got []string
-	for _, name := range files(t, "phone", "extra") {
+	for _, name := range files(t, "phone", "extra", "shared") {
 		if path.Ext(name) != ".js" || slices.Contains(kept, name) {
 			continue
 		}
@@ -653,7 +750,7 @@ func TestRule162(t *testing.T) {
 // For a moment after what lies under a finger was changed by something else,
 // keys, sessions, the card and the rail take no touch.
 func TestRule163(t *testing.T) {
-	deck, card := readFile(t, "phone/deck.js"), readFile(t, "phone/card.js")
+	deck, card := readFile(t, "phone/deck.js"), readFile(t, "shared/card.js")
 	for _, want := range []string{
 		"const DEAF = 400;",
 		"const deafNow = () => performance.now() < deaf;",
@@ -706,7 +803,7 @@ func TestRule163(t *testing.T) {
 // The card shows a command only if a tap may answer it and it is one line. Else
 // it says how much there is to read, and never anything of it.
 func TestRule165(t *testing.T) {
-	card := regexp.MustCompile(`(?m)^\s*//.*$`).ReplaceAllString(readFile(t, "phone/card.js"), "")
+	card := regexp.MustCompile(`(?m)^\s*//.*$`).ReplaceAllString(readFile(t, "shared/card.js"), "")
 	const shown = "if (item.kind === 'tool' && item.bodyKind === 'command' && item.tier === 'tap' && lines.length === 1) return { code: lines[0] };"
 	inOrder(t, "card.js", card, "const lines = item.body.", shown)
 	if n := len(regexp.MustCompile(`\.body\b`).FindAllString(card, -1)); n != 1 {
@@ -718,7 +815,7 @@ func TestRule165(t *testing.T) {
 			t.Errorf("card.js uses %q", use)
 		}
 	}
-	for _, name := range []string{"phone/card.js", "phone/deck.js"} {
+	for _, name := range []string{"shared/card.js", "phone/deck.js"} {
 		if found := regexp.MustCompile(`\.(reason|cwd|always)\b`).FindString(readFile(t, name)); found != "" {
 			t.Errorf("%s reads %s of a request", name, found)
 		}
@@ -752,7 +849,7 @@ func TestDrawnBeforeHello(t *testing.T) {
 		t.Errorf("deck.js reads the hello's device %d times, want once", n)
 	}
 	// The card asks for a right only once there is a layout, which comes after it.
-	inOrder(t, "the card", readFile(t, "phone/card.js"), "export function cardOf(",
+	inOrder(t, "the card", readFile(t, "shared/card.js"), "export function cardOf(",
 		"if (link === 'on' && items.length && can('approve')) {", "if (!layout || !state) return { kind: 'connecting'",
 		"if (link === 'on' && !can('approve')) {")
 }
@@ -774,4 +871,12 @@ func TestTilesSame(t *testing.T) {
 			t.Errorf("%s is %s in tiles.js and %s in widgets.js", name, tiles, widgets)
 		}
 	}
+}
+
+// Two letters as wide as they are high don't fit on a plate, a round one least:
+// such a mark shows one. A count of requests is a number and stays.
+func TestFullWidthLetter(t *testing.T) {
+	script := readFile(t, "shared/key.js")
+	inOrder(t, "drawArt", script, `const full = (letter) => letter > '\u2e80';`, "function drawArt(",
+		"if (count === undefined && [...letters].some(full)) [letters] = letters;", "chip.classList.toggle('three',")
 }

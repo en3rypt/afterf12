@@ -14,11 +14,15 @@
 @media (prefers-reduced-motion: reduce) {
   :where(.layer) > .old { --d-release: 80ms; }
 }
-/* The light version of a request (light.css). Its orange is darker, to be seen on the light ground. The ink of the orange
-   button stays dark, what fills it while it is held is light, and a button under the finger is the deck's own. */
+/* A button filled with orange: Approve, and the way from a conversation to a request. Lines and lamps keep the marks'. */
+:where(.layer) > .old :is(.ap-yes, .talk-wait) { --accent: var(--need-fill); }
+/* The light version of a request (light.css). The ink of its orange button stays dark, what fills the button while it is
+   held is light, and a button under the finger is the deck's own. */
 :where(.layer) > .old:where([data-fixed] > *) { --down: var(--down-bg); }
 :where(.layer) > .old .ap-yes:where([data-fixed] *) { --bg: var(--on-need); }
 :where(.layer) > .old .ap-yes > .fill:where([data-fixed] *) { --text: var(--solid); }
+/* Under a light look the other orange button keeps dark ink too. */
+:where(.layer) > .old .talk-wait:where([data-light] *) { --bg: var(--on-need); }
 
 :where(.layer) > .old { color: var(--text); font: var(--t-body); }
 :where(.layer) > .old :focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
