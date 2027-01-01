@@ -358,14 +358,14 @@ func oldAddresses(t *testing.T) map[string]string {
 	return old
 }
 
-// The shell lists the eight views in one table, Overview first, and marks the one
+// The shell lists the nine views in one table, Overview first, and marks the one
 // on screen; the page loads every file of the editor. The map is decision 1 of
 // the plan of the redesign: Overview; Deck, Style, Macros, Shared; Phones,
 // Agents; Settings. The addresses it gave up keep working.
 func TestRule116(t *testing.T) {
 	shell := readFile(t, "admin/admin.js")
 	ids := editorPages(t)
-	if want := []string{"overview", "deck", "style", "macros", "shared", "phones", "agents", "settings"}; !slices.Equal(ids, want) {
+	if want := []string{"overview", "deck", "style", "macros", "shared", "phones", "agents", "settings", "help"}; !slices.Equal(ids, want) {
 		t.Errorf("PAGES holds %v, want %v", ids, want)
 	}
 	if old, want := oldAddresses(t), map[string]string{"layout": "deck", "look": "style", "claude": "agents", "codex": "agents"}; !maps.Equal(old, want) {
@@ -435,8 +435,9 @@ func TestRule119(t *testing.T) {
 		"/admin/apps", "/admin/arrivals", "/admin/backup", "/admin/backup/read", "/admin/backup/restore", "/admin/choose",
 		"/admin/claude", "/admin/claude/install", "/admin/claude/plan", "/admin/claude/uninstall",
 		"/admin/codex", "/admin/codex/install", "/admin/codex/plan", "/admin/codex/uninstall", "/admin/config",
-		"/admin/devices", "/admin/devices/", "/admin/git", "/admin/history", "/admin/history/back",
-		"/admin/history/page", "/admin/input", "/admin/input/ask", "/admin/login", "/admin/macro/cancel",
+		"/admin/devices", "/admin/devices/", "/admin/git", "/admin/help", "/admin/history", "/admin/history/back",
+		"/admin/history/page", "/admin/input", "/admin/input/ask", "/admin/log/open", "/admin/login",
+		"/admin/macro/cancel",
 		"/admin/macro/run", "/admin/own", "/admin/pair", "/admin/path", "/admin/private", "/admin/push",
 		"/admin/push/test", "/admin/quit", "/admin/release", "/admin/reset", "/admin/script/test", "/admin/system",
 		"/admin/template/export", "/admin/template/read", "/admin/usage", "/admin/usage/install",

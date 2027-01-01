@@ -16,6 +16,7 @@ import * as shared from './shared.js';
 import * as phones from './phones.js';
 import * as agents from './agents.js';
 import * as settings from './settings.js';
+import * as help from './help.js';
 
 const NAME = document.documentElement.dataset.name;
 // ID, name, picture, module, and what the top line says about the page.
@@ -28,6 +29,7 @@ const PAGES = [
   ['phones', 'Phones', 'phones', phones, 'who may control this computer'],
   ['agents', 'Agents', 'agents', agents, 'coding agents that report to the deck'],
   ['settings', 'Settings', 'settings', settings, `how ${NAME} behaves on this computer`],
+  ['help', 'Help', 'help', help, 'start from what you see'],
 ];
 // The addresses of before, and where they lead now.
 const OLD = { layout: 'deck', look: 'style', claude: 'agents', codex: 'agents' };

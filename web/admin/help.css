@@ -1,0 +1,98 @@
+/* Help, from what the person sees to one cause and one step: the five questions,
+   what was checked, and what the phone shows. */
+
+/* With room, three columns. Under 1,370 px the questions are behind a button in
+   the bar, and the phone goes under the checks (editor.css). */
+@media (min-width: 1370px) {
+  .work.help { grid-template-columns: 272px minmax(0, 1fr) 344px; }
+  .help > .hp-left { grid-area: 1 / 1; border-right: 1px solid var(--e-line); }
+  .help > .hp-mid { grid-area: 1 / 2; }
+  .help > .hp-right { grid-area: 1 / 3; border-left: 1px solid var(--e-line); }
+}
+/* Narrow, the phone under the checks takes no more than it holds. */
+@media (max-width: 1369.98px) {
+  .work.help:has(> .p-side:not([hidden])) { grid-template-rows: minmax(0, 1fr) fit-content(44%); }
+}
+:where(.hp-left) .foot p { margin: 0; text-wrap: pretty; }
+
+/* --- What do you see --- */
+.hp-seen { margin: 0; padding: var(--s2); list-style: none; }
+.hp-seen li + li { margin-top: var(--s1); }
+.hp-q { display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: var(--s1) var(--s2); border-radius: var(--e-r-s); color: var(--e-ink); text-decoration: none; }
+.hp-q[aria-current] { background: var(--e-raise-2); }
+.hp-q b { font-weight: 500; }
+.hp-q small { font: var(--e-t-s); color: var(--e-ink-3); }
+
+/* --- The middle --- */
+.hp-mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hp-bar { flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: 52px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--e-line); }
+.hp-pick { justify-content: space-between; max-width: 100%; }
+.hp-main { flex: 1; min-height: 0; overflow: hidden auto; padding: var(--s5); }
+.hp-column { max-width: 640px; }
+.hp-column > div:empty { display: none; }
+.hp-column h2, .hp-column h3, .hp-column small, .hp-column :where(p) { overflow-wrap: anywhere; }
+.hp-intro h2 { font: var(--e-t-xl); }
+:where(.hp-intro) p { margin-top: var(--s2); color: var(--e-ink-2); text-wrap: pretty; }
+.hp-wait { margin: 0; }
+.hp-others { display: flex; flex-direction: column; gap: var(--s2); }
+.hp-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* --- The checks --- */
+.hp-checks { margin: 0; padding: var(--s1) var(--s4); list-style: none; }
+.hp-checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s3); padding: var(--s2) 0; }
+.hp-checks li + li { border-top: 1px solid var(--e-line); }
+.hp-checks b { display: block; font-weight: 500; }
+.hp-checks small { display: block; font: var(--e-t-s); color: var(--e-ink-2); }
+.hp-mark { display: grid; place-items: center; align-self: center; width: 20px; height: 20px; border-radius: 50%; background: var(--e-raise-2); color: var(--e-ok); }
+.hp-mark .ic { width: 12px; height: 12px; stroke-width: 2.25; }
+.hp-checks .hp-stop .hp-mark, .hp-checks .hp-stop small { color: var(--e-warn-ink); }
+.hp-checks .hp-skip .hp-mark, .hp-checks .hp-skip b, .hp-checks .hp-skip small { color: var(--e-ink-3); }
+
+/* --- The answer --- */
+.hp-answer { padding: var(--s4); border-radius: var(--e-r-l); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--hp-edge, var(--e-line)); }
+.hp-cause { --hp-edge: var(--e-warn-line); }
+.hp-works { --hp-edge: var(--e-line-2); }
+.hp-answer h3 { display: flex; align-items: center; gap: var(--s2); margin: 0; font: var(--e-t-l); }
+.hp-answer h3 .ic { color: var(--e-ok); }
+:where(.hp-answer) p { margin: var(--s2) 0 0; color: var(--e-ink-2); text-wrap: pretty; }
+.hp-answer .hp-likely { margin: 0 0 var(--s1); font: var(--e-t-s); color: var(--e-ink-3); }
+.hp-step { display: flex; align-items: flex-start; gap: var(--s3); margin-top: var(--s3); }
+.hp-step > span:last-child { min-width: 0; padding-top: 1px; overflow-wrap: anywhere; }
+.hp-num { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--e-raise-2); font: var(--e-t-tag); }
+.hp-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s4); }
+.hp-do > span { font: var(--e-t-s); color: var(--e-ink-3); }
+/* A button with a long name of a key or a profile takes two lines, not the block's width. */
+.hp-do > .btn { max-width: 100%; height: auto; min-height: var(--e-row); white-space: normal; text-align: center; overflow-wrap: anywhere; }
+/* A plain button on the block needs a step lighter than the block. */
+.hp-works .btn:not(.quiet) { background: var(--e-raise-2); }
+:where(.hp-mid) .hp-else { margin: 0; font: var(--e-t-s); color: var(--e-ink-2); text-wrap: pretty; }
+.hp-link { display: inline; font: inherit; text-align: left; }
+
+/* --- The phone, sideways, in greys --- */
+.hp-phone { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 280px; max-width: 100%; min-height: 132px; margin: 0 auto var(--s3); padding: var(--s3); border-radius: 16px; background: var(--e-bg); box-shadow: inset 0 0 0 1px var(--e-line-2); text-align: center; }
+.hp-phone b { font-weight: 600; }
+.hp-phone small { margin-top: var(--s1); font: var(--e-t-s); color: var(--e-ink-3); overflow-wrap: anywhere; }
+.hp-says { padding: 0 var(--s3); text-wrap: balance; }
+.hp-keys { display: grid; grid-template-columns: repeat(5, 32px); gap: var(--s2); }
+.hp-keys i { height: 32px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.hp-key { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); width: 128px; min-height: 96px; padding: var(--s2); border-radius: var(--e-r-l); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.hp-key .ic { color: var(--e-ink-2); }
+.hp-key b { font: var(--e-t-s); font-weight: 600; text-wrap: balance; }
+.hp-sheet { width: 232px; max-width: 100%; margin: 0; padding: 0; list-style: none; border-radius: var(--e-r); box-shadow: inset 0 0 0 1px var(--e-line-2); text-align: left; }
+.hp-sheet li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 32px; padding: 0 var(--s3); font: var(--e-t-s); color: var(--e-ink-2); }
+.hp-sheet li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.hp-sheet li + li { border-top: 1px solid var(--e-line-2); }
+.hp-state { color: var(--e-ink-3); }
+.hp-sheet .ic { width: 14px; height: 14px; color: var(--e-ink); }
+
+/* The other short texts of a key, each with where it is put right. */
+.hp-answers { margin: 0; padding: 0; list-style: none; }
+.hp-answers li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; font: var(--e-t-s); }
+.hp-answers li + li { border-top: 1px solid var(--e-line); }
+.hp-answers small { flex: none; font: var(--e-t-s); color: var(--e-ink-3); }
+.hp-right .sect p { text-wrap: pretty; }
+/* The last part that shows has no line under it. */
+.hp-right .sect:not(:has(~ .sect:not([hidden]))) { border-bottom: 0; }
+/* The words of the picture stand under it, however wide the place is. */
+.hp-picture > p { max-width: 280px; margin-inline: auto; }
+.hp-right .sect > .btn { margin-top: var(--s3); }

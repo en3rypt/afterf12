@@ -4,7 +4,7 @@
 
 import { el } from '/s/shared/dom.js';
 import { icon } from './icons.js';
-import { cannot, empty, lastSeen, pill } from './parts.js';
+import { cannot, empty, iconButton, lastSeen, pill } from './parts.js';
 import { openAt } from './open.js';
 import { createFirst, endFirstStart, firstStartOver, firstStartShown } from './first.js';
 import { LEVELS, levelOf, rightOf } from './rights.js';
@@ -230,7 +230,7 @@ export function mount(root, { api, config: first, tools, facts, whenSaved, retit
 
   const state = el('span'); // holds the pill of the connection
   const version = el('span', { class: 'faint' });
-  tools.append(state, version);
+  tools.append(state, version, iconButton('help', 'Help', () => { location.hash = 'help'; }));
 
   function newRow() {
     const row = { title: el('b'), line: el('small') };
