@@ -10,6 +10,7 @@ import (
 
 	"deck/internal/model"
 	"deck/internal/store"
+	"deck/internal/style"
 )
 
 // What of each type of the configuration goes into a template. A new field fails
@@ -33,7 +34,7 @@ var decided = []struct {
 	{model.Page{}, []string{"Name", "Kind", "Keys"}, []string{"ID", "Moved"}},
 	{model.Project{}, nil, []string{"ID", "Name", "Path"}},
 	{model.Profile{}, []string{"Pages"}, []string{"ID", "Name", "Apps"}},
-	{model.Config{}, []string{"Prompts", "Profiles", "Macros"}, []string{"Version", "Settings", "Projects", "Reasons"}},
+	{model.Config{}, []string{"Prompts", "Profiles", "Macros"}, []string{"Version", "Settings", "Projects", "Reasons", "Styles"}},
 }
 
 // marked sets every field of the struct at v that can hold something, each to a
@@ -161,6 +162,9 @@ func TestRule89(t *testing.T) {
 			{ID: "mark-pr2", Name: "MARK prompt", Text: "MARK unused prompt"},
 		}
 		c.Reasons = model.List[model.Reason]{{ID: "mark-rs", Text: "MARK reason"}}
+		mine := style.Looks()[0].Style // a style is no part of a template
+		mine.ID, mine.Name = "st_mark", "MARK style"
+		c.Styles, c.Settings.Look.Wear = model.List[model.DeckStyle]{mine}, mine.ID
 		c.Macros = model.List[model.Macro]{
 			{ID: "mark-m", Name: "Open", Project: "mark-pj", Icon: model.Icon{Type: model.IconAuto}, Off: true,
 				Steps: model.List[model.Step]{

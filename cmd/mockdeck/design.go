@@ -2,7 +2,7 @@ package main
 
 // The samples of the design's pages (-deck design, and -deck sessions for the
 // page of sessions), and the flags that say what the deck shows at the start:
-// -now, -calm, -waits and -look.
+// -now, -calm, -waits and -look. -styles and -clock are in style.go.
 
 import (
 	"errors"
@@ -22,7 +22,8 @@ const designDay = "2026-12-30"
 var (
 	deckStates  = []string{"full", "design", "sessions"}
 	waitsStates = []string{"", "computer"}
-	lookStates  = []string{"", "tide", model.ThemeGraphite, model.ThemeMono, model.StyleContrast}
+	lookStates  = []string{"", "tide", model.ThemeGraphite, model.ThemeMono, model.StyleContrast,
+		model.ThemeMidnight, model.ThemeMoss, model.ThemePaper, model.ThemeMade}
 )
 
 // calmFlag is -calm, which stands alone or is -calm=first.
@@ -126,7 +127,7 @@ func withStart(calm calmFlag, waits, look string) func(*mock) error {
 func (m *mock) resetLook() {
 	look := &m.config.Config.Settings.Look
 	switch m.lookStart {
-	case "":
+	case "", model.ThemeMade: // a made style is worn by resetStyles
 	case model.StyleContrast:
 		look.Style = model.StyleContrast
 	default:

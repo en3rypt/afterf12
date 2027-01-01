@@ -19,6 +19,7 @@ import (
 
 	"deck/internal/brand"
 	"deck/internal/model"
+	"deck/internal/style"
 )
 
 var backupTime = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -159,9 +160,16 @@ var comesOff = map[string]bool{
 // takenSettings says of every setting whether it is taken from someone else's
 // backup. A new setting has to be decided here.
 var takenSettings = map[string]bool{
-	"Look": true, "FollowApp": true, "KeepAwake": true,
+	"Look": true, "FollowApp": true, "KeepAwake": true, "Clock": true,
 	"Port": false, "AdminPort": false, "ExtraHosts": false, "Claude": false, "Codex": false,
 	"Git": false, "Talk": false, "Usage": false, "Push": false, "Input": false,
+}
+
+// oneStyle is a style of one's own, with the settings of Tide.
+func oneStyle(id, name string) model.DeckStyle {
+	s := style.Looks()[0].Style
+	s.ID, s.Name = id, name
+	return s
 }
 
 // everything is a configuration with every kind of key and of step, all switched
@@ -209,7 +217,9 @@ func everything(t *testing.T) model.Config {
 
 	s := &c.Settings
 	s.FollowApp, s.KeepAwake = false, false
-	s.Look = model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss}
+	c.Styles = model.List[model.DeckStyle]{oneStyle("st_1", "Night shift")}
+	s.Look = model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss, Wear: "st_1"}
+	s.Clock = model.Clock12
 	s.Port, s.AdminPort = 5000, 5001
 	s.ExtraHosts = model.List[string]{"other.local"}
 	s.Claude = model.ClaudeSettings{Hold: model.HoldRace, ClaudePath: "/opt/other/claude"}
@@ -233,6 +243,7 @@ func eachKey(c *model.Config, f func(*model.Key)) {
 }
 
 // asForeign is what a folder with here makes of someone else's backup of theirs.
+// Their styles come with their deck.
 func asForeign(t *testing.T, theirs, here model.Config) model.Config {
 	t.Helper()
 	want := decodeConfig(mustJSON(t, theirs))
@@ -427,7 +438,7 @@ func TestBackupRefused(t *testing.T) {
 		{"a template", `{"kind":"deck-template","format":1}`, notOne},
 		{"the settings file itself", good, notOne},
 		{"a newer format", file("2", good, `"1.2"`), newer("1.2")},
-		{"newer settings", file("1", with(`"version":13`, `"version":14`), `"1.2"`), newer("1.2")},
+		{"newer settings", file("1", with(`"version":14`, `"version":15`), `"1.2"`), newer("1.2")},
 		{"a newer one with no name for itself", file("2", good, `"<b>\n"`),
 			"It was saved by a newer version. This one is " + brand.Version + "."},
 		{"no format", file("0", good, `"1"`), damaged},
@@ -437,7 +448,7 @@ func TestBackupRefused(t *testing.T) {
 		{"an unknown field beside", strings.Replace(data, `{`, `{"new":1,`, 1), damaged},
 		{"text after it", data + "x", notOne},
 		{"refused settings", file("1", with(`"port":47800`, `"port":1`), `"1"`), damaged},
-		{"a version without a step", file("1", with(`"version":13`, `"version":-1`), `"1"`), damaged},
+		{"a version without a step", file("1", with(`"version":14`, `"version":-1`), `"1"`), damaged},
 		{"too large", data + strings.Repeat(" ", 4<<20), large},
 	} {
 		if _, err := s.ReadBackup([]byte(c.text)); err == nil || err.Error() != c.want {

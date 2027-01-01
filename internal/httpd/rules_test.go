@@ -66,6 +66,8 @@ var adminAPI = []struct{ method, path string }{
 	{"GET", "/admin/push"}, {"POST", "/admin/push/test"},
 	{"GET", "/admin/input"}, {"POST", "/admin/input/ask"},
 	{"GET", "/admin/arrivals"},
+	{"GET", "/admin/style"}, {"POST", "/admin/style/resolve"}, {"POST", "/admin/style/export"},
+	{"POST", "/admin/style/read"},
 }
 
 // Rule 1: the LAN port serves no admin or hook route.

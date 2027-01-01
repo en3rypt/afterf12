@@ -47,6 +47,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux := http.NewServeMux()
 	m.pageRoutes(mux, "phone")
 	mux.HandleFunc("GET /ping", m.ping)
+	mux.HandleFunc("GET /style.css", m.styleSheet)
 	mux.HandleFunc("GET /api/events", m.events)
 	mux.HandleFunc("GET /api/run", m.run)
 	mux.HandleFunc("GET /api/repo", m.repoDetail)

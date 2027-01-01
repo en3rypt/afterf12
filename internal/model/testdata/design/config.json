@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -15,7 +15,8 @@
     },
     "look": {
       "style": "glass",
-      "theme": "tide"
+      "theme": "tide",
+      "wear": ""
     },
     "git": {
       "show": true,
@@ -32,7 +33,8 @@
     },
     "input": {
       "on": false
-    }
+    },
+    "clock": ""
   },
   "projects": [
     { "id": "web", "name": "web", "path": "/Users/me/Work/web" },
@@ -189,5 +191,6 @@
       "icon": { "type": "symbol", "value": "branch" },
       "steps": [{ "type": "shell", "script": "git push", "cwd": "${project.path}" }]
     }
-  ]
+  ],
+  "styles": []
 }

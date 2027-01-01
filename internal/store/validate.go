@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"deck/internal/model"
+	"deck/internal/style"
 )
 
 // The messages of a ValidationError.
@@ -97,6 +98,7 @@ type ids map[string]bool
 // validator holds what the references and the uniqueness rules need.
 type validator struct {
 	projects, prompts, profiles, macros ids
+	styles                              ids
 	keys                                ids // seen so far, across the configuration
 	scripts                             int // script keys seen so far
 }
@@ -106,7 +108,7 @@ func Validate(c model.Config) *ValidationError {
 	if c.Version != model.ConfigVersion {
 		return invalid("version", msgUnknownValue)
 	}
-	v := validator{projects: ids{}, prompts: ids{}, profiles: ids{}, macros: ids{}, keys: ids{}}
+	v := validator{projects: ids{}, prompts: ids{}, profiles: ids{}, macros: ids{}, styles: ids{}, keys: ids{}}
 	for _, p := range c.Projects {
 		v.projects[p.ID] = true
 	}
@@ -119,8 +121,11 @@ func Validate(c model.Config) *ValidationError {
 	for _, m := range c.Macros {
 		v.macros[m.ID] = true
 	}
+	for _, s := range c.Styles {
+		v.styles[s.ID] = true
+	}
 	for _, check := range []func(model.Config) *ValidationError{
-		v.settings, v.projectList, v.promptList, v.reasonList, v.profileList, v.macroList,
+		v.settings, v.projectList, v.promptList, v.reasonList, v.profileList, v.macroList, v.styleList,
 	} {
 		if err := check(c); err != nil {
 			return err
@@ -167,8 +172,79 @@ func (v *validator) settings(c model.Config) *ValidationError {
 		model.StyleMatte, model.StyleSoft, model.StyleGlass, model.StyleContrast)); err != nil {
 		return err
 	}
-	return at("settings.look.theme", oneOf(s.Look.Theme,
-		model.ThemeTide, model.ThemeMono, model.ThemeGraphite, model.ThemeMidnight, model.ThemeMoss, model.ThemePaper))
+	if err := at("settings.look.theme", oneOf(s.Look.Theme, themes...)); err != nil {
+		return err
+	}
+	if s.Look.Wear != "" {
+		if err := at("settings.look.wear", refProblem(s.Look.Wear, v.styles)); err != nil {
+			return err
+		}
+	}
+	return at("settings.clock", oneOf(s.Clock, "", model.Clock12, model.Clock24))
+}
+
+// themes are the looks of the program.
+var themes = []string{
+	model.ThemeTide, model.ThemeMono, model.ThemeGraphite, model.ThemeMidnight, model.ThemeMoss, model.ThemePaper,
+}
+
+// styleList checks the words and the bounds of the styles. Whether one can be
+// drawn is never asked here: the settings load all the same, and the deck wears
+// Tide in its place.
+func (v *validator) styleList(c model.Config) *ValidationError {
+	if len(c.Styles) > model.MaxStyles {
+		return invalid("styles", msgTooMany)
+	}
+	seen := ids{}
+	for i, s := range c.Styles {
+		path := fmt.Sprintf("styles[%d]", i)
+		if !strings.HasPrefix(s.ID, "st_") {
+			return invalid(path+".id", msgBadID)
+		}
+		if err := checkID(path, s.ID, seen); err != nil {
+			return err
+		}
+		if err := styleName(path, s.Name); err != nil {
+			return err
+		}
+		if s.From != "" {
+			if err := at(path+".from", oneOf(s.From, themes...)); err != nil {
+				return err
+			}
+		}
+		if err := CheckStyleSettings(path, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func styleName(path, name string) *ValidationError {
+	if err := at(path+".name", nameProblem(name)); err != nil {
+		return err
+	}
+	if model.HasHidden(name) {
+		return invalid(path+".name", msgHidden)
+	}
+	return nil
+}
+
+// CheckStyleSettings says which of the twelve settings of the style at path has a
+// value that doesn't exist, or nil.
+func CheckStyleSettings(path string, s model.DeckStyle) *ValidationError {
+	if setting := style.Problem(s); setting != "" {
+		return invalid(path+"."+setting, msgUnknownValue)
+	}
+	return nil
+}
+
+// CheckStyleFile checks what goes into the file of a style: its name and its
+// settings.
+func CheckStyleFile(path string, s model.DeckStyle) *ValidationError {
+	if err := at(path+".name", nameProblem(s.Name)); err != nil {
+		return err
+	}
+	return CheckStyleSettings(path, s)
 }
 
 // validHost reports whether h is a host name or an IP address without a port.

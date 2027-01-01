@@ -80,7 +80,10 @@ func main() {
 	var calm calmFlag
 	flag.Var(&calm, "calm", "nothing waits at the start; -calm=first for a deck where nothing ever waited")
 	waits := flag.String("waits", "", "what waits while no request does: computer (a session at the computer)")
-	look := flag.String("look", "", "the look at the start: tide, graphite, mono or contrast")
+	look := flag.String("look", "",
+		"the look at the start: tide, graphite, mono, contrast, midnight, moss, paper or made (a style of one's own)")
+	styles := flag.Int("styles", 0, "styles of one's own at the start: 0, 2 or 12")
+	clock := flag.String("clock", "", `the clock of the deck at the start: "" (as the phone), 12 or 24`)
 	lose := flag.Int("lose", 0, "the press of this number is carried out and its connection cut without an answer")
 	swallow := flag.Int("swallow", 0, "the press of this number is cut off without being carried out")
 	flag.Parse()
@@ -94,7 +97,8 @@ func main() {
 		withPush(*notify), withInput(*input),
 		withSafe(*historyState, *backup, *save, *refuse, *signin, *newer), withReset(*reset),
 		withMacros(*runs, *choose), withPhones(*pair, *cause, *arrivals), withHelp(*help),
-		withDeck(*deck, *dataDir), withNow(*now), withStart(calm, *waits, *look), withCut(*lose, *swallow))
+		withDeck(*deck, *dataDir), withNow(*now), withStart(calm, *waits, *look),
+		withStyles(*styles, *clock, *dataDir), withCut(*lose, *swallow))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

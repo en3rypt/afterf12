@@ -46,6 +46,7 @@ type phone struct {
 	rate    rate
 	seen    dedupe
 	saves   saves // tells the streams that the configuration was saved
+	sheet   sheet // the file of the worn style
 	start   int64 // when the program started, in ms
 
 	pairing sync.Mutex // one new name at a time
@@ -146,6 +147,8 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.worker(w, r, encrypted(r, private))
 	case strings.HasPrefix(path, iconPrefix):
 		p.d.Icons.ServeHTTP(w, r)
+	case path == sheetPath:
+		p.styleSheet(w, r)
 	case path == ManifestPath && encrypted(r, private),
 		path == "/" && OffersInstall(r, encrypted(r, private)):
 		if !p.install.serve(w, r) {

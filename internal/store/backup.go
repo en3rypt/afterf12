@@ -87,7 +87,8 @@ func (s *Store) mark(config []byte) string {
 // ReadBackup reads the file of a backup and changes nothing. The configuration
 // keeps the ports of this computer. Unless the backup was made here, everything
 // that can start something is switched off, and of its settings only the look,
-// followApp and keepAwake are taken. An error says why the file is refused.
+// followApp, keepAwake and clock are taken. Its styles come with its deck. An
+// error says why the file is refused.
 func (s *Store) ReadBackup(text []byte) (Backup, error) {
 	var none Backup
 	file, err := openBackup(text)
@@ -120,6 +121,7 @@ func (s *Store) ReadBackup(text []byte) (Backup, error) {
 		// Above all the others stays claudePath, which names a program that is run.
 		settings := mine.Settings
 		settings.Look, settings.FollowApp, settings.KeepAwake = c.Settings.Look, c.Settings.FollowApp, c.Settings.KeepAwake
+		settings.Clock = c.Settings.Clock // none of these can start anything
 		c.Settings = settings
 	}
 	if Validate(c) != nil {

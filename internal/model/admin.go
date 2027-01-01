@@ -329,3 +329,52 @@ type HelpPhone struct {
 	Profile string `json:"profile"` // the one it shows, or "" if that is not known
 	Pinned  bool   `json:"pinned"`
 }
+
+// StyleLook is a look of the program as the editor offers it. Style holds what a
+// style made from it starts with: the twelve settings, no ID and no name.
+type StyleLook struct {
+	ID     string    `json:"id"`
+	Name   string    `json:"name"`
+	Drawn  bool      `json:"drawn"`  // the phone has it in its own files
+	Swatch [2]string `json:"swatch"` // two colours for a small picture
+	Style  DeckStyle `json:"style"`
+}
+
+// StyleLooks answers GET /admin/style. Max is the most styles there can be.
+type StyleLooks struct {
+	Looks List[StyleLook] `json:"looks"`
+	Max   int             `json:"max"`
+}
+
+// StyleRequest carries a style to be worked out or to be made into a file.
+type StyleRequest struct {
+	Style DeckStyle `json:"style"`
+}
+
+// StylePreview is what a style looks like. Values are the tokens of the deck;
+// Notes say what was not taken as the settings have it.
+type StylePreview struct {
+	Values map[string]string `json:"values"`
+	Light  bool              `json:"light"`
+	Mark   string            `json:"mark"`
+	Hold   string            `json:"hold"`
+	Swatch [2]string         `json:"swatch"`
+	Notes  List[string]      `json:"notes"`
+}
+
+// StyleFile is a style as the file that is passed on. Name is the file's.
+type StyleFile struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// StyleText carries the text of a file that is to be read.
+type StyleText struct {
+	Text string `json:"text"`
+}
+
+// StyleRead is the style of a file, without an ID. Nothing is stored by reading.
+type StyleRead struct {
+	Style DeckStyle    `json:"style"`
+	Notes List[string] `json:"notes"`
+}

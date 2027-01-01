@@ -129,8 +129,8 @@ func TestSizes(t *testing.T) {
 			Profiles sizedProfiles `json:"profiles"`
 		} `json:"config"`
 	}](t, d.admin(t, "GET", "/admin/config", nil))
-	if stored.Config.Version != 13 {
-		t.Fatalf("version %d, want 13", stored.Config.Version)
+	if stored.Config.Version != 14 {
+		t.Fatalf("version %d, want 14", stored.Config.Version)
 	}
 	// Each takes the first free place off the card's, in the order of the old ones.
 	want := []sizedKey{

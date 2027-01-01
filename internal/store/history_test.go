@@ -359,7 +359,7 @@ func TestHistoryAtOpen(t *testing.T) {
 		{"an unknown field", func(s string) string { return strings.Replace(s, `{`, `{"new":1,`, 1) }, true},
 		{"a newer version", func(s string) string { return strings.Replace(s, `"version":1,`, `"version":2,"new":1,`, 1) }, false},
 		{"another version of the settings", func(s string) string {
-			return strings.Replace(s, `"config":13,`, `"config":12,`, 1)
+			return strings.Replace(s, `"config":14,`, `"config":13,`, 1)
 		}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

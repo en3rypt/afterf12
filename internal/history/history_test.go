@@ -168,11 +168,18 @@ func TestSay(t *testing.T) {
 			"The reasons for denying were changed", "reason:rs", ""},
 		{"look", func(c *model.Config) {
 			c.Settings.Look = model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss}
-		}, "Style: Glass with Moss", "look", ""},
+		}, "Style: Moss", "look", ""},
 		{"tide", func(c *model.Config) { c.Settings.Look.Theme = model.ThemeTide },
-			"Style: Matte with Tide", "look", ""},
+			"Style: Tide", "look", ""},
 		{"mono", func(c *model.Config) { c.Settings.Look.Theme = model.ThemeMono },
-			"Style: Matte with Mono", "look", ""},
+			"Style: Mono", "look", ""},
+
+		{"a style added and worn", func(c *model.Config) {
+			c.Styles = model.List[model.DeckStyle]{{ID: "st_1", Name: "Night shift", Hue: 10}}
+			c.Settings.Look.Wear = "st_1"
+		}, "The style Night shift added; Style: Night shift", "", ""},
+		{"clock 12", func(c *model.Config) { c.Settings.Clock = model.Clock12 }, "Clock: 12-hour", "clock", ""},
+		{"clock 24", func(c *model.Config) { c.Settings.Clock = model.Clock24 }, "Clock: 24-hour", "clock", ""},
 
 		{"follow", func(c *model.Config) { c.Settings.FollowApp = true },
 			"Follow the front app switched on", "settings", ""},
@@ -388,6 +395,44 @@ func TestHistoryLimits(t *testing.T) {
 		l.Note(pair[0], pair[1], "", start.Add(time.Second))
 		if len(l.Entries) != 0 || l.Previous != nil {
 			t.Errorf("over 1 MB: %q", what(l))
+		}
+	}
+}
+
+// A style is named, its settings are not; the clock and the worn style are told.
+func TestSayStyles(t *testing.T) {
+	night := model.DeckStyle{ID: "st_1", Name: "Night shift", Hue: 10}
+	with := func(styles ...model.DeckStyle) model.Config {
+		return model.Config{Styles: styles, Settings: model.Settings{
+			Look: model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeTide},
+		}}
+	}
+	worn := with(night)
+	worn.Settings.Look.Wear = "st_1"
+	changedStyle, renamed := night, night
+	changedStyle.Hue, changedStyle.Gap = 20, 9
+	renamed.Name = "Day shift"
+	both := with(night, model.DeckStyle{ID: "st_2", Name: "Paper mint"})
+	turned := with(both.Styles[1], both.Styles[0])
+	clock := with(night)
+	clock.Settings.Clock = model.Clock24
+	for name, c := range map[string]struct {
+		before, after model.Config
+		want, only    string
+	}{
+		"added":        {with(), with(night), "The style Night shift added", "style:st_1"},
+		"removed":      {with(night), with(), "The style Night shift removed", "style:st_1"},
+		"changed":      {with(night), with(changedStyle), "The style Night shift changed", "style:st_1"},
+		"renamed":      {with(night), with(renamed), "The style Night shift is now called Day shift", "style:st_1"},
+		"order":        {both, turned, "The order of the styles was changed", ""},
+		"worn":         {with(night), worn, "Style: Night shift", "look"},
+		"taken off":    {worn, with(night), "Style: Tide", "look"},
+		"worn removed": {worn, with(), "The style Night shift removed; Style: Tide", ""},
+		"clock back":   {clock, with(night), "Clock: as the phone", "clock"},
+	} {
+		what, pages, only := Changes(c.before, c.after)
+		if got := strings.Join(what, "; "); got != c.want || only != c.only || len(pages) != 0 {
+			t.Errorf("%s: %q about %q, want %q about %q", name, got, only, c.want, c.only)
 		}
 	}
 }

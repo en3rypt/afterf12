@@ -2,7 +2,7 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 13
+	ConfigVersion = 14
 	MaxProfiles   = 8
 	MaxPages      = 30 // a page of 24 places can become three; the editor offers at most 10
 	MaxMacros     = 64
@@ -37,7 +37,7 @@ const (
 )
 
 // Themes of the deck: its colours. ThemeTide is the default. The phone draws
-// tide, graphite and mono; the others show as tide until they are drawn.
+// tide, graphite and mono; the others are worked out like a person's style.
 const (
 	ThemeTide     = "tide"
 	ThemeMono     = "mono"
@@ -66,6 +66,12 @@ type DeckStyle struct {
 	Mark     string `json:"mark"`    // Mark* below
 	Hold     string `json:"hold"`    // Signal* below
 }
+
+// The clock of the deck. "" is as the phone has it.
+const (
+	Clock12 = "12"
+	Clock24 = "24"
+)
 
 // Limits of a style.
 const (
@@ -202,6 +208,8 @@ type Config struct {
 	Reasons  List[Reason]  `json:"reasons"` // at most MaxReasons
 	Profiles List[Profile] `json:"profiles"`
 	Macros   List[Macro]   `json:"macros"`
+	// Styles are the looks that a person made.
+	Styles List[DeckStyle] `json:"styles"` // at most MaxStyles
 }
 
 // Settings holds the options that are not part of a layout.
@@ -219,13 +227,17 @@ type Settings struct {
 	Usage      UsageSettings  `json:"usage"`
 	Push       PushSettings   `json:"push"`
 	Input      InputSettings  `json:"input"`
+	// Clock is how every time on the deck is written: "", Clock12 or Clock24.
+	Clock string `json:"clock"`
 }
 
-// LookSettings says how the deck looks on every phone. Theme decides; of the
-// styles only StyleContrast still has an effect.
+// LookSettings says how the deck looks on every phone. Wear decides, and without
+// it Theme; of the styles only StyleContrast still has an effect, on a look of
+// the program.
 type LookSettings struct {
 	Style string `json:"style"` // Style* above
 	Theme string `json:"theme"` // Theme* above
+	Wear  string `json:"wear"`  // the ID of a style of Config.Styles, or "" for Theme
 }
 
 // GitSettings says what is shown of the repositories of sessions.

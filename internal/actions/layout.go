@@ -1,12 +1,14 @@
 package actions
 
 import (
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"deck/internal/model"
+	"deck/internal/style"
 )
 
 // BuildLayout returns what the phone shows of a configuration, the keys of each
@@ -23,7 +25,7 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 	for _, p := range c.Projects {
 		projects[p.ID] = p.Name
 	}
-	layout := model.Layout{Rev: rev, FollowApp: c.Settings.FollowApp, Look: c.Settings.Look}
+	layout := model.Layout{Rev: rev, FollowApp: c.Settings.FollowApp, Look: lookView(c), Clock: c.Settings.Clock}
 	for _, profile := range c.Profiles {
 		view := model.ProfileView{ID: profile.ID, Name: profile.Name, Apps: slices.Clone(profile.Apps)}
 		for _, page := range profile.Pages {
@@ -71,6 +73,24 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 		}
 	}
 	return layout
+}
+
+// lookView says what the deck wears. A look that can't be drawn is not worn: the
+// phones get Tide, and one line in the log says so, without the name of a style.
+func lookView(c model.Config) model.LookView {
+	view := model.LookView{Style: c.Settings.Look.Style, Theme: c.Settings.Look.Theme}
+	if _, made := style.Made(c); !made {
+		return view
+	}
+	look, ok := style.Worn(c)
+	if !ok {
+		slog.Error("the style can't be drawn")
+		view.Theme = model.ThemeTide
+		return view
+	}
+	view.Theme = model.ThemeMade
+	view.Sheet, view.Light, view.Mark, view.Hold = look.ID(), look.Light, look.Mark, look.Hold
+	return view
 }
 
 // ref is the one thing about an action that the phone may know. projects are the

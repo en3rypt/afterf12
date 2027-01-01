@@ -41,14 +41,12 @@ var kinds = map[string]string{
 	model.ActWidgetScript:    "Script",
 }
 
-var styleNames = map[string]string{
-	model.StyleMatte: "Matte", model.StyleSoft: "Soft", model.StyleGlass: "Glass", model.StyleContrast: "Contrast",
-}
-
 var themeNames = map[string]string{
 	model.ThemeTide: "Tide", model.ThemeMono: "Mono", model.ThemeGraphite: "Graphite",
 	model.ThemeMidnight: "Midnight", model.ThemeMoss: "Moss", model.ThemePaper: "Paper",
 }
+
+var clockNames = map[string]string{"": "as the phone", model.Clock12: "12-hour", model.Clock24: "24-hour"}
 
 // switches are the switches of the Settings page, by the names it gives them.
 var switches = []struct {
@@ -93,7 +91,10 @@ func Changes(before, after model.Config) (what []string, pages []Before, only st
 		func(p model.Project) (string, string) { return p.ID, p.Name },
 		func(p model.Project) any { p.Name = ""; return p })
 	d.reasons(before.Reasons, after.Reasons)
-	d.settings(before.Settings, after.Settings)
+	stored(d, "style", before.Styles, after.Styles,
+		func(s model.DeckStyle) (string, string) { return s.ID, s.Name },
+		func(s model.DeckStyle) any { s.Name = ""; return s })
+	d.settings(before.Settings, after.Settings, after.Styles)
 
 	if len(d.about) == 1 {
 		for thing := range d.about {
@@ -395,11 +396,18 @@ func (d *diff) reasons(before, after model.List[model.Reason]) {
 	}
 }
 
-// settings says what became of the look, of the switches of the Settings page and
-// of all the other settings.
-func (d *diff) settings(before, after model.Settings) {
+// settings says what became of the look, of the clock, of the switches of the
+// Settings page and of all the other settings. styles are those of after.
+func (d *diff) settings(before, after model.Settings, styles []model.DeckStyle) {
 	if before.Look != after.Look {
-		d.say("look", "Style: %s with %s", styleNames[after.Look.Style], themeNames[after.Look.Theme])
+		name := themeNames[after.Look.Theme]
+		if i := slices.IndexFunc(styles, func(s model.DeckStyle) bool { return s.ID == after.Look.Wear }); after.Look.Wear != "" && i >= 0 {
+			name = short(styles[i].Name)
+		}
+		d.say("look", "Style: %s", name)
+	}
+	if before.Clock != after.Clock {
+		d.say("clock", "Clock: %s", clockNames[after.Clock])
 	}
 	for _, s := range switches {
 		if was, is := *s.of(&before), *s.of(&after); was != is {
@@ -411,7 +419,7 @@ func (d *diff) settings(before, after model.Settings) {
 		}
 	}
 	// What is left once those are the same on both sides.
-	before.Look = after.Look
+	before.Look, before.Clock = after.Look, after.Clock
 	for _, s := range switches {
 		*s.of(&before) = *s.of(&after)
 	}

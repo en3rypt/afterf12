@@ -103,6 +103,21 @@ var migrations = map[int]func(map[string]any) error{
 	},
 	// Version 13 made a page 18 places, four of them kept for requests.
 	12: toEighteen,
+	// Version 14 added styles of one's own and the clock. There are none, no
+	// style is worn, and the clock is the phone's.
+	13: func(doc map[string]any) error {
+		settings, ok := doc["settings"].(map[string]any)
+		if !ok {
+			return errors.New("no settings")
+		}
+		// A file without a look is not one to complete: Validate refuses it.
+		if look, ok := settings["look"].(map[string]any); ok {
+			look["wear"] = ""
+		}
+		doc["styles"] = []any{}
+		settings["clock"] = ""
+		return nil
+	},
 }
 
 // objects returns the objects in the list v. Anything else is left for the

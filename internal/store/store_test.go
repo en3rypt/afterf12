@@ -328,7 +328,7 @@ func TestBrokenWithoutBackup(t *testing.T) {
 }
 
 func TestNewerRefused(t *testing.T) {
-	const newer = `{"version":14,"something":"new"}`
+	const newer = `{"version":15,"something":"new"}`
 	for _, name := range []string{"config.json", "devices.json"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

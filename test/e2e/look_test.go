@@ -96,14 +96,16 @@ func TestLook(t *testing.T) {
 
 	plain := lookWords{Style: "glass", Theme: "tide"}
 	glass := lookWords{Style: "glass", Theme: "moss"}
+	// Moss has no files of its own: a phone is told of a made look.
+	shown := lookWords{Style: "glass", Theme: "made"}
 	if first := decode[lookLayout](t, s.last["layout"]); first.Look != plain {
 		t.Fatalf("the look of a new data folder: %+v, want %+v", first.Look, plain)
 	}
 
 	// Saved in the editor, it reaches the stream that is already open.
 	rev := d.mustSaveLook(t, glass)
-	if got := layoutAt(t, s, rev, plain); got != glass {
-		t.Fatalf("the layout after saving: %+v, want %+v", got, glass)
+	if got := layoutAt(t, s, rev, plain); got != shown {
+		t.Fatalf("the layout after saving: %+v, want %+v", got, shown)
 	}
 
 	// Only the fixed words are accepted.
@@ -135,7 +137,7 @@ func TestLook(t *testing.T) {
 	// And back to the default. A layout that a refused save had sent would be
 	// read on the way.
 	rev = d.mustSaveLook(t, plain)
-	if got := layoutAt(t, s, rev, glass); got != plain {
+	if got := layoutAt(t, s, rev, shown); got != plain {
 		t.Fatalf("the layout after saving the default again: %+v, want %+v", got, plain)
 	}
 

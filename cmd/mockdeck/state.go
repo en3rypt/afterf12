@@ -276,6 +276,9 @@ type mock struct {
 	calmStart    string             // the -calm flag
 	waitsStart   string             // the -waits flag
 	lookStart    string             // the -look flag
+	stylesStart  int                // the -styles flag
+	clockStart   string             // the -clock flag
+	styles       []model.DeckStyle  // the samples, for -styles and -look made
 	loseStart    int                // the -lose flag
 	swallowStart int                // the -swallow flag
 	presses      int                // requests of /api/press since the reset; guarded by mu
@@ -458,6 +461,7 @@ func (m *mock) reset() {
 		m.config.Config.Settings.Git.GitHub = true
 	}
 	m.resetLook()
+	m.resetStyles()
 	m.resetScript()
 	m.resetInput()
 	m.relayout()

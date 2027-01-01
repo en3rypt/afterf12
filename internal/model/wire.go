@@ -87,9 +87,24 @@ type HelloDevice struct {
 type Layout struct {
 	Rev       int               `json:"rev"`
 	FollowApp bool              `json:"followApp"`
-	Look      LookSettings      `json:"look"`
+	Look      LookView          `json:"look"`
+	Clock     string            `json:"clock,omitempty"` // Clock*, or "" as the phone has it
 	Profiles  List[ProfileView] `json:"profiles"`
 	Prompts   List[PromptView]  `json:"prompts"`
+}
+
+// ThemeMade is the theme of a deck whose colours are in the file /style.css.
+const ThemeMade = "made"
+
+// LookView says what the deck wears. The last four fields are there only where
+// Theme is ThemeMade; Sheet is then the mark of the file /style.css.
+type LookView struct {
+	Style string `json:"style"`
+	Theme string `json:"theme"` // tide | graphite | mono | made
+	Sheet string `json:"sheet,omitempty"`
+	Light bool   `json:"light,omitempty"`
+	Mark  string `json:"mark,omitempty"`
+	Hold  string `json:"hold,omitempty"`
 }
 
 // ProfileView is the phone's view of a profile.

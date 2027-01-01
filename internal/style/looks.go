@@ -1,6 +1,10 @@
 package style
 
-import "deck/internal/model"
+import (
+	"slices"
+
+	"deck/internal/model"
+)
 
 // Ready is a look of the program. Drawn says that the phone has it in its own
 // files. Style is what a style made from it starts with.
@@ -35,6 +39,63 @@ func Looks() []Ready {
 			s.Light, s.Surface = true, model.StyleSoft
 		})},
 	}
+}
+
+// Swatch is the small picture of a look of the program. The ground and the keys
+// of a worked-out look are nearly alike, so its second colour is that of what is
+// lit.
+func (r Ready) Swatch() [2]string {
+	if r.Drawn {
+		return drawnSwatches[r.ID]
+	}
+	p := work(r.Style)
+	return [2]string{p.ground.hex(), p.lit.hex()}
+}
+
+// Catalogue is what the editor offers: the looks and how many styles there can
+// be.
+func Catalogue() model.StyleLooks {
+	out := model.StyleLooks{Max: model.MaxStyles}
+	for _, r := range Looks() {
+		out.Looks = append(out.Looks, model.StyleLook{ID: r.ID, Name: r.Name, Drawn: r.Drawn, Swatch: r.Swatch(), Style: r.Style})
+	}
+	return out
+}
+
+// Made gives the settings of what a configuration wears, if they have to be
+// worked out: the worn style, or a look of the program that the phone has no
+// files for. With "Strong outlines" of before, such a look gets the surface
+// Contrast. It is false for the drawn looks.
+func Made(c model.Config) (model.DeckStyle, bool) {
+	look := c.Settings.Look
+	if i := slices.IndexFunc(c.Styles, func(s model.DeckStyle) bool { return s.ID == look.Wear }); look.Wear != "" && i >= 0 {
+		return c.Styles[i], true
+	}
+	for _, r := range Looks() {
+		if r.ID != look.Theme || r.Drawn {
+			continue
+		}
+		s := r.Style
+		if look.Style == model.StyleContrast {
+			s.Surface = model.StyleContrast
+		}
+		return s, true
+	}
+	return model.DeckStyle{}, false
+}
+
+// Draw works out what is worn. A test puts one that fails in its place.
+var Draw = Resolve
+
+// Worn is the look that Made names. It is false for a drawn look, and for one
+// that can't be drawn: the deck then wears Tide, and nothing is lost.
+func Worn(c model.Config) (Look, bool) {
+	s, made := Made(c)
+	if !made {
+		return Look{}, false
+	}
+	l, err := Draw(s)
+	return l, err == nil
 }
 
 // The small pictures of the drawn looks, as their design has them: their own

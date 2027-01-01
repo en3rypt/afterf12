@@ -320,7 +320,10 @@ func TestEighteenLeavesAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := step(string(data))["settings"].(map[string]any)["look"]; !reflect.DeepEqual(got, look) {
+		got := step(string(data))["settings"].(map[string]any)["look"].(map[string]any)
+		// Version 14 notes that no style is worn.
+		look["wear"] = ""
+		if !reflect.DeepEqual(got, look) {
 			t.Errorf("look %v became %v", look, got)
 		}
 	}

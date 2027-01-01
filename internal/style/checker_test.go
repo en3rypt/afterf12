@@ -157,9 +157,10 @@ func (all lows) see(what string, ratio float64, s model.DeckStyle) {
 	}
 }
 
-// What every kind has at least.
+// What every kind has at least. Under the finger that holds a key it is less, for
+// text and marks alike: the moment is short and the key is covered.
 func needed(what string) float64 {
-	if strings.HasSuffix(what, "(mark)") {
+	if strings.HasSuffix(what, "(mark)") || strings.HasSuffix(what, "(held)") {
 		return 3.0
 	}
 	return 4.6
@@ -223,6 +224,7 @@ func measureLook(s model.DeckStyle, l Look, into lows) error {
 		fill, held := over("--fill-bg", raised), over("--fill", raised)
 		// A key under the finger that holds it has sunk, and the fill lies on that.
 		heldDown := over("--fill", down)
+		sunkDown := slices.Concat(down, heldDown)
 		flat := slices.Concat(walls, raised, sunk)
 		every := slices.Concat(walls, raised, sunk, down, off)
 		one := func(name string) paint { return layers(name)[0][0] }
@@ -249,6 +251,11 @@ func measureLook(s model.DeckStyle, l Look, into lows) error {
 		}
 		for _, c := range six {
 			on("key colours (mark)", c, raised, down)
+			on("key colours (held)", c, sunkDown)
+		}
+		// --ink and --ink-2 are measured there above, at their full aim.
+		for _, name := range []string{"--ink-3", "--ok", "--busy", "--need-ink", "--busy-ink", "--bad-ink", "--lit", "--bad"} {
+			on(name+" (held)", one(name), sunkDown)
 		}
 		if fail != nil {
 			return fail
@@ -378,7 +385,7 @@ func TestRule152(t *testing.T) {
 		t.Logf("%-28s %.2f", what, l.ratio)
 	}
 	// Without anything to measure, nothing would be too low.
-	if want := 4 * 11; len(all) != want {
+	if want := 4 * 20; len(all) != want {
 		t.Errorf("%d kinds of text and mark were measured, want %d", len(all), want)
 	}
 	t.Logf("%d styles", len(styles))

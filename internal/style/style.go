@@ -43,7 +43,7 @@ func Names() []string { return slices.Clone(names) }
 const (
 	textAim   = 4.6  // what every text has at least
 	markAim   = 3.1  // what the red of a failure is moved to
-	markLeast = 3.0  // what every mark has at least
+	markLeast = 3.0  // what every mark has at least, and a text on a held key
 	moved     = 0.03 // a lightness that moved further than this is told
 	warmMost  = 0.045
 )
@@ -70,19 +70,32 @@ var (
 	lightNeed = []colour{{168, 67, 0}, {154, 61, 0}, {138, 54, 0}}
 )
 
-func within(s model.DeckStyle) bool {
+// Problem is the first setting of a style that has a value that doesn't exist,
+// by its name in a file, or "".
+func Problem(s model.DeckStyle) string {
 	hue := func(h int) bool { return h >= 0 && h <= model.MaxHue }
-	return hue(s.Hue) && hue(s.Hue2) &&
-		s.Tint >= 0 && s.Tint <= model.MaxTint &&
-		s.Corners >= 0 && s.Corners <= model.MaxCorners &&
-		s.Gap >= model.MinGap && s.Gap <= model.MaxGap &&
-		slices.Contains([]int{model.WeightMedium, model.WeightSemibold, model.WeightBold}, s.Weight) &&
-		slices.Contains([]string{model.ContrastGentle, model.ContrastNormal, model.ContrastStrong}, s.Contrast) &&
-		slices.Contains([]string{model.StyleMatte, model.StyleSoft, model.StyleGlass, model.StyleContrast}, s.Surface) &&
-		slices.Contains([]string{model.MarkPlain, model.MarkPlate}, s.Mark) &&
-		slices.Contains([]string{model.SignalRing, model.SignalLine, model.SignalKey}, s.Hold) &&
-		// A ring goes round a plate.
-		!(s.Mark == model.MarkPlain && s.Hold == model.SignalRing)
+	for _, setting := range []struct {
+		name string
+		ok   bool
+	}{
+		{"hue", hue(s.Hue)},
+		{"tint", s.Tint >= 0 && s.Tint <= model.MaxTint},
+		{"contrast", slices.Contains([]string{model.ContrastGentle, model.ContrastNormal, model.ContrastStrong}, s.Contrast)},
+		{"hue2", hue(s.Hue2)},
+		{"surface", slices.Contains([]string{model.StyleMatte, model.StyleSoft, model.StyleGlass, model.StyleContrast}, s.Surface)},
+		{"corners", s.Corners >= 0 && s.Corners <= model.MaxCorners},
+		{"gap", s.Gap >= model.MinGap && s.Gap <= model.MaxGap},
+		{"weight", slices.Contains([]int{model.WeightMedium, model.WeightSemibold, model.WeightBold}, s.Weight)},
+		{"mark", slices.Contains([]string{model.MarkPlain, model.MarkPlate}, s.Mark)},
+		{"hold", slices.Contains([]string{model.SignalRing, model.SignalLine, model.SignalKey}, s.Hold) &&
+			// A ring goes round a plate.
+			!(s.Mark == model.MarkPlain && s.Hold == model.SignalRing)},
+	} {
+		if !setting.ok {
+			return setting.name
+		}
+	}
+	return ""
 }
 
 // A palette is every colour that a style gives, before it is written.
@@ -100,7 +113,7 @@ type palette struct {
 }
 
 // Surfaces are the colours that can lie behind a text or a mark.
-type surfaces struct{ walls, raised, sunk, down, off, fill, held []colour }
+type surfaces struct{ walls, raised, sunk, down, off, fill, held, heldDown []colour }
 
 func (f surfaces) flat() []colour  { return slices.Concat(f.walls, f.raised, f.sunk) }
 func (f surfaces) every() []colour { return slices.Concat(f.walls, f.raised, f.sunk, f.down, f.off) }
@@ -170,6 +183,10 @@ func (p *palette) surfaces(s model.DeckStyle, solid bool) surfaces {
 		}
 		f.held = append(f.held, over(w, held, r))
 	}
+	// A key under the finger that holds it has sunk, and the fill lies on that.
+	for _, d := range f.down {
+		f.heldDown = append(f.heldDown, over(w, held, d))
+	}
 	return f
 }
 
@@ -232,7 +249,8 @@ func work(s model.DeckStyle) *palette {
 		p.key, p.sunk = p.ground, p.ground
 		shift := 0.08
 		if s.Light {
-			shift = -0.06
+			// No deeper: the mark of a failure would be lost on a held key.
+			shift = -0.03
 		}
 		p.down = tone(ground+shift, keyC)
 	} else {
@@ -313,7 +331,12 @@ func work(s model.DeckStyle) *palette {
 	}
 
 	solid := p.surfaces(s, true)
-	p.solidInk2, _ = p.settle(s.Light, pick(0.86, 0.36), 0.03*t, s.Hue, slices.Concat(solid.every(), solid.held), textAim)
+	// With strong outlines --ink-2 is --ink, and no dimmer for a phone that asks
+	// for more contrast.
+	p.solidInk2 = p.ink
+	if s.Surface != model.StyleContrast {
+		p.solidInk2, _ = p.settle(s.Light, pick(0.86, 0.36), 0.03*t, s.Hue, slices.Concat(solid.every(), solid.held), textAim)
+	}
 	p.solidInk3, _ = p.settle(s.Light, pick(0.80, 0.42), 0.03*t, s.Hue, solid.every(), textAim)
 	// The other texts are the same in the solid form, on its grounds.
 	if least(p.ink, slices.Concat(solid.every(), solid.fill, solid.held)) < textAim ||
@@ -321,6 +344,18 @@ func work(s model.DeckStyle) *palette {
 		min(least(p.badInk, solid.every()), least(p.busyInk, solid.every()), least(p.lit, solid.every())) < textAim ||
 		least(p.bad, solid.flat()) < markLeast {
 		p.unreadable = true
+	}
+	// A held key has sunk, and a hold may fill it: what stands on it keeps 3 to 1,
+	// in both forms.
+	for _, held := range []struct {
+		on         surfaces
+		ink2, ink3 colour
+	}{{f, p.ink2, p.ink3}, {solid, p.solidInk2, p.solidInk3}} {
+		backs := slices.Concat(held.on.down, held.on.heldDown)
+		on := slices.Concat([]colour{p.ink, held.ink2, held.ink3, p.ok, p.busy, p.need, p.busyInk, p.badInk, p.lit, p.bad}, marks)
+		if slices.ContainsFunc(on, func(c colour) bool { return least(c, backs) < markLeast }) {
+			p.unreadable = true
+		}
 	}
 	return p
 }
@@ -443,7 +478,7 @@ func (p *palette) notes(light bool) []string {
 // Resolve works out the look of a style. It gives an error if a setting is out
 // of its bounds or something could not be read.
 func Resolve(s model.DeckStyle) (Look, error) {
-	if !within(s) {
+	if Problem(s) != "" {
 		return Look{}, errSetting
 	}
 	p := work(s)
@@ -455,6 +490,22 @@ func Resolve(s model.DeckStyle) (Look, error) {
 		l.Swatch = swatch
 	}
 	return l, nil
+}
+
+// Preview is what the editor is told of a style that it shows before it is
+// saved.
+func Preview(s model.DeckStyle) (model.StylePreview, error) {
+	l, err := Resolve(s)
+	if err != nil {
+		return model.StylePreview{}, err
+	}
+	values := make(map[string]string, len(l.Values))
+	for _, v := range l.Values {
+		values[v.Name] = v.Value
+	}
+	return model.StylePreview{
+		Values: values, Light: l.Light, Mark: l.Mark, Hold: l.Hold, Swatch: l.Swatch, Notes: l.Notes,
+	}, nil
 }
 
 // Sheet is the file that a phone gets: the look, and its solid form. Nothing in

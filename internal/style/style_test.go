@@ -365,6 +365,29 @@ func TestOutOfBounds(t *testing.T) {
 	}
 }
 
+// With strong outlines names and states share one text colour, and a phone that
+// asks for more contrast gets no dimmer one.
+func TestSolidKeepsStrongText(t *testing.T) {
+	dimmer := 0
+	for _, s := range gridStyles() {
+		if s.Surface != model.StyleContrast {
+			continue
+		}
+		l, err := Resolve(s)
+		if err != nil {
+			t.Fatalf("%v: %+v", err, s)
+		}
+		if ink, solid := value(l.Values, "--ink"), value(l.Solid, "--ink-2"); solid != ink {
+			if dimmer++; dimmer <= 3 {
+				t.Errorf("the solid --ink-2 is %s, --ink is %s: %+v", solid, ink, s)
+			}
+		}
+	}
+	if dimmer > 0 {
+		t.Errorf("%d styles", dimmer)
+	}
+}
+
 func BenchmarkResolve(b *testing.B) {
 	// The most there is to lay over each other: clear keys and pools.
 	s := Looks()[0].Style

@@ -226,7 +226,7 @@ func TestStartFlags(t *testing.T) {
 		}
 	}
 
-	for look, want := range map[string]model.LookSettings{
+	for look, want := range map[string]model.LookView{
 		"":         {Style: "glass", Theme: "tide"},
 		"tide":     {Style: "glass", Theme: "tide"},
 		"graphite": {Style: "glass", Theme: "graphite"},
@@ -251,7 +251,7 @@ func TestStartFlags(t *testing.T) {
 		"-deck":    withDeck("other", dataDir),
 		"-now":     withNow("half past four"),
 		"-waits":   withStart("", "phone", ""),
-		"-look":    withStart("", "", "paper"),
+		"-look":    withStart("", "", "neon"),
 		"-lose":    withCut(-1, 0),
 		"-swallow": withCut(0, -1),
 	} {

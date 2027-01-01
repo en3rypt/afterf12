@@ -134,7 +134,14 @@ func TestSavedLookReachesStream(t *testing.T) {
 		return l
 	}
 	st.next(t) // hello
-	if got := layout(st.next(t)).Look; got != config.Settings.Look {
+	seen := func(v model.LookView, want model.LookSettings) bool {
+		theme := want.Theme
+		if theme == model.ThemeMoss { // which has no files of its own
+			theme = model.ThemeMade
+		}
+		return v.Style == want.Style && v.Theme == theme && (v.Sheet != "") == (theme == model.ThemeMade)
+	}
+	if got := layout(st.next(t)).Look; !seen(got, config.Settings.Look) {
 		t.Errorf("first look = %+v", got)
 	}
 	st.next(t) // state
@@ -152,7 +159,7 @@ func TestSavedLookReachesStream(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantOK(t, r.editor("PUT", "/admin/config", string(body)))
-		if got := layout(st.next(t)).Look; got != look {
+		if got := layout(st.next(t)).Look; !seen(got, look) {
 			t.Errorf("look = %+v, want %+v", got, look)
 		}
 	}
