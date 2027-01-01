@@ -56,6 +56,7 @@ const (
 	PartSession  = "session" // the names of the session and of its project
 	PartQuestion = "question"
 	PartAgent    = "agent"
+	PartRule     = "rule" // the label of an "always" choice
 )
 
 // Why an approval takes a tap or a hold.
@@ -65,7 +66,7 @@ const (
 	WhySandbox  = "sandbox"  // a command outside the sandbox
 	WhyNetwork  = "network"  // a command with network access
 	WhyInside   = "inside"   // a file or a search inside the session's folder
-	WhyOutside  = "outside"  // the same, and not
+	WhyOutside  = "outside"  // the path, followed through its links, lies outside it
 	WhySimple   = "simple"   // a change that is not a simple one
 	WhyHidden   = "hidden"   // the name of the file holds a hidden character
 	WhyWeb      = "web"
@@ -74,6 +75,12 @@ const (
 	WhyPlan     = "plan"
 	WhyUnknown  = "unknown" // shown as it arrived, or a tool without a view
 	WhyCodex    = "codex"
+	WhyDotfile  = "dotfile" // inside the folder, and the file or a folder on the way is hidden
+	WhyLink     = "link"    // a link on the way leads out of the folder
+	WhySecret   = "secret"  // a search that can read hidden files
+	// The path does not lead out and names no hidden file, and still can't be
+	// taken as written: it holds "..", a link leads nowhere, and the like.
+	WhyUnchecked = "unchecked"
 )
 
 // What happens to the file that a line of a diff names.
@@ -83,6 +90,38 @@ const (
 	FileDeleted  = "deleted"
 	FileMoved    = "moved"    // the name it is moved to
 	FileReplaced = "replaced" // a file that is there is written anew
+)
+
+// How a request ended, and the states of GET /api/request.
+const (
+	HowWaits    = "waits"    // it is still on the list
+	HowPhone    = "phone"    // the asking phone answered it, or stopped its session
+	HowOther    = "other"    // another one did
+	HowRan      = "ran"      // the tool ran: it was allowed at the computer. Told as "computer"
+	HowComputer = "computer" // it was dealt with at the computer
+	HowHanded   = "handed"   // a phone or the menu gave it to the computer
+	HowTime     = "time"     // its time ran out
+	HowLeft     = "left"     // no phone was left
+	HowEnded    = "ended"    // the session ended
+	HowGone     = "gone"     // the agent hung up; why is not known
+)
+
+// What a phone chose, where it is not the Decision's own word.
+const (
+	ChoiceStop   = "stop"   // a denial that stops, or a stop of the session
+	ChoiceReason = "reason" // a denial with a reason
+)
+
+// Who dealt with the last request, and what was done with it.
+const (
+	ByHere     = "here"  // the phone that is told
+	ByPhone    = "phone" // another one
+	ByComputer = "computer"
+
+	LastApproved = "approved"
+	LastDenied   = "denied"
+	LastAnswered = "answered"
+	LastHanded   = "handed" // it went to the computer
 )
 
 // Names of the stream events.
@@ -280,6 +319,27 @@ type Approvals struct {
 	// Reasons are the stored reasons for a denial. Only the event of phones with
 	// the right to approve has them. Left out when there are none.
 	Reasons List[Reason] `json:"reasons,omitempty"`
+	// Last is the last request that is over, and Allowed the rules that phones
+	// have allowed in sessions that have not ended, newest last. Only the event
+	// of phones with the right to approve has them, and each is left out when
+	// there is nothing.
+	Last    *LastRequest      `json:"last,omitempty"`
+	Allowed List[AllowedRule] `json:"allowed,omitempty"`
+}
+
+// LastRequest tells what became of the last request, and nothing of what it
+// asked.
+type LastRequest struct {
+	At     int64  `json:"at"`     // when it was over, in ms
+	Title  string `json:"title"`  // one of the program's own
+	By     string `json:"by"`     // By*
+	Choice string `json:"choice"` // Last*
+}
+
+// AllowedRule is a rule that a phone allowed with "always".
+type AllowedRule struct {
+	Session string `json:"session"` // the session's ID
+	Label   string `json:"label"`   // as the phone was offered it
 }
 
 // Approval is one prompt waiting for an answer.
@@ -311,7 +371,7 @@ type Approval struct {
 	// question and for a request that was cut.
 	Why string `json:"why,omitempty"`
 	// Raw says that the request is shown as it arrived, because a part of it is
-	// not known.
+	// not known or no text of its view can say it.
 	Raw bool `json:"raw,omitempty"`
 	// Files has a word, File* above, for each line of a diff that names a file,
 	// in their order. The words a line ends with can be part of a name.

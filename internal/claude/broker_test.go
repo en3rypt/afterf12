@@ -325,7 +325,8 @@ func TestPermissionFixtures(t *testing.T) {
 			},
 			"permission-plan": {
 				Kind: "plan", Tool: "ExitPlanMode", Title: "Approve this plan",
-				Body: plan.ToolInput.Plan, BodyKind: "text", Tier: "tap", Why: "plan",
+				// Every field of the input is read: the plan's file too.
+				Body: plan.ToolInput.Plan + "\nPlan file: /tmp/plan.md", BodyKind: "text", Tier: "tap", Why: "plan",
 			},
 			"permission-subagent": subagent,
 		}

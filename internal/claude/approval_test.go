@@ -85,7 +85,9 @@ func TestShownStringsAreVisible(t *testing.T) {
 func TestDiff(t *testing.T) {
 	cases := []struct{ before, after, want string }{
 		{"a", "b", "-a\n+b"},
-		{"1\n2\n3\n4\n5\nx\n6\n7\n8\n9\n", "1\n2\n3\n4\n5\ny\n6\n7\n8\n9\n", " 3\n 4\n 5\n-x\n+y\n 6\n 7\n 8"},
+		// Every line of both texts is shown: what stays is part of the input too.
+		{"1\n2\n3\n4\n5\nx\n6\n7\n8\n9\n", "1\n2\n3\n4\n5\ny\n6\n7\n8\n9\n",
+			" 1\n 2\n 3\n 4\n 5\n-x\n+y\n 6\n 7\n 8\n 9"},
 		{"a\nb", "a\nnew\nb", " a\n+new\n b"},
 		{"a\nold\nb", "a\nb", " a\n-old\n b"},
 		{"a\na", "a", " a\n-a"},
@@ -300,7 +302,7 @@ func TestUnknownFieldsShown(t *testing.T) {
 		{"Read", m{"file_path": file, "offset": 1, "limit": 2, "pages": "1-2"}},
 		{"WebFetch", m{"url": "https://example.com", "prompt": "p"}},
 		{"WebSearch", m{"query": "q", "allowed_domains": []string{"a.com"}, "blocked_domains": []string{"b.com"}}},
-		{"ExitPlanMode", m{"plan": "p", "planFilePath": "/tmp/p.md", "allowedPrompts": []any{m{"tool": "Bash"}}}},
+		{"ExitPlanMode", m{"plan": "p", "planFilePath": "/tmp/p.md", "allowedPrompts": []any{m{"tool": "Bash", "prompt": "t"}}}},
 	}
 	if len(cases) != len(knownFields) {
 		t.Fatalf("%d cases for %d tools", len(cases), len(knownFields))
@@ -310,17 +312,12 @@ func TestUnknownFieldsShown(t *testing.T) {
 		if base.BodyKind == model.BodyJSON {
 			t.Errorf("%s: known fields show %q", tc.tool, base.Body)
 		}
-		for _, value := range []any{"y", true, 1, 0.5, []any{0}, m{"a": nil}} {
+		// An empty value is a field of the input all the same.
+		for _, value := range []any{"y", true, 1, 0.5, []any{0}, m{"a": nil}, false, nil, 0, "", []any{}, m{}, json.RawMessage("-0.0")} {
 			input := clone(tc.input, "x", value)
 			a := build(t, cwd, tc.tool, input)
 			if !shownWhole(t, a, input) || a.Title != base.Title || a.Kind != base.Kind {
 				t.Errorf("%s with x=%v: %q %q %s %s", tc.tool, value, a.Title, a.Body, a.BodyKind, a.Tier)
-			}
-		}
-		for _, value := range []any{false, nil, 0, "", []any{}, m{}, json.RawMessage("-0.0")} {
-			a := build(t, cwd, tc.tool, clone(tc.input, "x", value))
-			if a.Title != base.Title || a.Body != base.Body || a.BodyKind != base.BodyKind || a.Tier != base.Tier {
-				t.Errorf("%s with x=%#v: %q %q %s %s", tc.tool, value, a.Title, a.Body, a.BodyKind, a.Tier)
 			}
 		}
 	}
@@ -377,7 +374,7 @@ func TestCommandTitles(t *testing.T) {
 		{"Bash", false, false, plain, "tap"},
 		{"Bash", true, false, outside, "hold"},
 		{"Bash", false, true, background, "tap"},
-		{"Bash", true, true, outside, "hold"},
+		{"Bash", true, true, outside + ", in the background", "hold"},
 		{"PowerShell", true, false, outside, "hold"},
 		{"Monitor", false, true, background, "hold"},
 	} {
@@ -421,7 +418,9 @@ func TestNotebookModes(t *testing.T) {
 		{with(m{"edit_mode": "replace", "cell_id": "c1"}), "Edit a notebook", "@ n.ipynb\n cell c1\n+a\n+b"},
 		{with(m{"edit_mode": "insert"}), "Add a notebook cell", "@ n.ipynb\n+a\n+b"},
 		{with(m{"edit_mode": "insert", "cell_id": "c1", "new_source": ""}), "Add a notebook cell", "@ n.ipynb\n cell c1"},
-		{with(m{"edit_mode": "delete", "cell_id": "c1"}), "Delete a notebook cell", "@ n.ipynb\n cell c1"},
+		// Text for a removed cell is no part of what is shown, so all of it is.
+		{with(m{"edit_mode": "delete", "cell_id": "c1"}), "Delete a notebook cell", ""},
+		{with(m{"edit_mode": "delete", "cell_id": "c1", "new_source": ""}), "Delete a notebook cell", "@ n.ipynb\n cell c1"},
 		{m{"notebook_path": path, "edit_mode": "delete", "cell_id": "c1"}, "Delete a notebook cell", "@ n.ipynb\n cell c1"},
 		{with(m{"edit_mode": "move"}), "Edit a notebook", ""},
 		{with(m{"edit_mode": ""}), "Edit a notebook", ""},

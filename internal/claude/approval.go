@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"deck/internal/agent"
@@ -16,7 +19,6 @@ import (
 )
 
 const (
-	maxContext = 3   // unchanged lines on each side of a diff
 	maxLabel   = 200 // characters of the label of an "always" choice
 	maxChoices = 3   // "always" choices offered for one request
 
@@ -26,8 +28,7 @@ const (
 )
 
 // knownFields lists, for each tool with its own view, the fields that view
-// takes into account. Any other field that holds something shows the whole
-// input.
+// says. Any other field, whatever it holds, shows the whole input.
 var knownFields = func() map[string][]string {
 	command := []string{"command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"}
 	return map[string][]string{
@@ -44,7 +45,8 @@ var knownFields = func() map[string][]string {
 	}
 }()
 
-var zeroNumber = regexp.MustCompile(`^-?0(\.0+)?([eE][+-]?[0-9]+)?$`)
+// countPattern is a whole number above 0 that is safe to add to another.
+var countPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
 // commandTool reports whether a tool runs shell commands.
 func commandTool(name string) bool {
@@ -55,35 +57,208 @@ func commandTool(name string) bool {
 func (t toolInput) isTrue(name string) bool { return string(t[name]) == "true" }
 
 // unexpected reports whether the view of the tool would leave something out: a
-// field it does not know holds something, or a field it acts on has another
-// type than it should.
+// field it does not know, or a switch that is neither on nor off.
 func (t toolInput) unexpected(tool string) bool {
 	known, ok := knownFields[tool]
 	if !ok {
 		return false
 	}
 	for name, raw := range t {
-		value := string(compactJSON(raw))
 		switch {
 		case !slices.Contains(known, name):
-			switch value {
-			case "null", "false", `""`, "[]", "{}":
-			default:
-				if !zeroNumber.MatchString(value) {
-					return true
-				}
-			}
+			return true
 		case name == "dangerouslyDisableSandbox" || name == "run_in_background" || name == "replace_all":
-			if value != "true" && value != "false" {
-				return true
-			}
-		case name == "edit_mode" || name == "cell_id":
-			if _, ok := t.str(name); !ok {
+			if value := string(raw); value != "true" && value != "false" {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// words returns a field of text, "" if it is not there or null. It reports false
+// if the field is something else.
+func (t toolInput) words(name string) (string, bool) {
+	if v := string(t[name]); v == "" || v == "null" {
+		return "", true
+	}
+	return t.str(name)
+}
+
+// number returns a field that counts something, 0 if it is not there or null. It
+// reports false if it is anything but a whole number above 0.
+func (t toolInput) number(name string) (int, bool) {
+	v := string(t[name])
+	if v == "" || v == "null" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(v)
+	return n, err == nil && countPattern.MatchString(v)
+}
+
+// domains returns a list of domains. It reports false if one of them could read
+// as none or as two on a line.
+func (t toolInput) domains(name string) ([]string, bool) {
+	var list []string
+	if v := t[name]; len(v) > 0 && json.Unmarshal(v, &list) != nil {
+		return nil, false
+	}
+	return list, !slices.ContainsFunc(list, func(d string) bool {
+		return d == "" || strings.ContainsFunc(d, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+	})
+}
+
+// permissions returns the permissions that come with a plan, each as the tool
+// and what it may do. It reports false if one holds anything else.
+func (t toolInput) permissions() ([][2]string, bool) {
+	var list []toolInput
+	if v := t["allowedPrompts"]; len(v) > 0 && json.Unmarshal(v, &list) != nil {
+		return nil, false
+	}
+	var out [][2]string
+	for _, entry := range list {
+		tool, _ := entry.str("tool")
+		prompt, _ := entry.str("prompt")
+		if len(entry) != 2 || tool == "" || prompt == "" {
+			return nil, false
+		}
+		out = append(out, [2]string{tool, prompt})
+	}
+	return out, true
+}
+
+// written is a body and the places in it, in bytes, where a hidden character is
+// written out already.
+type written struct {
+	body   string
+	marked []int
+}
+
+// line adds a line: label, then the values with ", " between them, none of which
+// can start a line of its own.
+func (t *written) line(label string, values ...string) {
+	t.body += "\n" + label
+	for i, v := range values {
+		if i > 0 {
+			t.body += ", "
+		}
+		one, at := agent.OneLineAt(v)
+		for _, n := range at {
+			t.marked = append(t.marked, len(t.body)+n)
+		}
+		t.body += one
+	}
+}
+
+// rest adds to t what the view of the tool says after its main text, so that
+// every field is read. It reports false if a field holds what no line can say.
+func (t toolInput) rest(tool string, to *written) bool {
+	switch {
+	case commandTool(tool):
+		// The description is the reason, and the time limit is in the title.
+		_, described := t.words("description")
+		_, limited := t.number("timeout")
+		return described && limited
+	case tool == "Read":
+		first, ok1 := t.number("offset")
+		count, ok2 := t.number("limit")
+		pages, ok3 := t.words("pages")
+		switch {
+		case first > 0 && count > 0:
+			to.line(fmt.Sprintf("Lines %d to %d", first, first+count-1))
+		case first > 0:
+			to.line(fmt.Sprintf("From line %d", first))
+		case count > 0:
+			to.line(fmt.Sprintf("Lines 1 to %d", count))
+		}
+		if pages != "" {
+			to.line("Pages ", pages)
+		}
+		return ok1 && ok2 && ok3
+	case tool == "WebFetch":
+		prompt, ok := t.words("prompt")
+		if prompt != "" {
+			to.body += "\nAsks: " + prompt // its lines stand as they are, and the last ones
+		}
+		return ok
+	case tool == "WebSearch":
+		only, ok1 := t.domains("allowed_domains")
+		not, ok2 := t.domains("blocked_domains")
+		if len(only) > 0 {
+			to.line("Only from: ", only...)
+		}
+		if len(not) > 0 {
+			to.line("Not from: ", not...)
+		}
+		return ok1 && ok2
+	case tool == toolPlan:
+		file, ok1 := t.words("planFilePath")
+		allowed, ok2 := t.permissions()
+		if file != "" {
+			to.line("Plan file: ", file)
+		}
+		if len(allowed) > 0 {
+			to.line("Allowed with this plan:")
+		}
+		for _, p := range allowed {
+			one, at := agent.OneLineAt(p[0])
+			to.line("")
+			for _, n := range at {
+				to.marked = append(to.marked, len(to.body)+n)
+			}
+			to.body += one + ": "
+			one, at = agent.OneLineAt(p[1])
+			for _, n := range at {
+				to.marked = append(to.marked, len(to.body)+n)
+			}
+			to.body += one
+		}
+		return ok1 && ok2
+	}
+	return true
+}
+
+// unshownQuestion reports whether the questions hold a field that the phone does
+// not show.
+func (t toolInput) unshownQuestion() bool {
+	var questions []toolInput
+	if json.Unmarshal(t["questions"], &questions) != nil || len(t) != 1 {
+		return true
+	}
+	for _, q := range questions {
+		for name := range q {
+			if name != "question" && name != "header" && name != "multiSelect" && name != "options" {
+				return true
+			}
+		}
+		var options []toolInput
+		if v := q["options"]; len(v) > 0 && json.Unmarshal(v, &options) != nil {
+			return true
+		}
+		for _, o := range options {
+			for name := range o {
+				if name != "label" && name != "description" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// lasting says a time limit in ms.
+func lasting(ms int) string {
+	n, unit := ms, "ms"
+	switch {
+	case ms%60000 == 0:
+		n, unit = ms/60000, "minute"
+	case ms%1000 == 0:
+		n, unit = ms/1000, "second"
+	}
+	if unit != "ms" && n != 1 {
+		unit += "s"
+	}
+	return strconv.Itoa(n) + " " + unit
 }
 
 // asked keeps the texts of one question as shown and as received.
@@ -147,9 +322,9 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 	}
 
 	var title, body, reason, bodyKind, why string
-	// written are the places in body where a hidden character is written out
+	// marks are the places in body where a hidden character is written out
 	// already, and files the words of its lines that name a file.
-	var written []int
+	var marks []int
 	var files []string
 	tap := false
 	// incomplete shows the whole input when an expected field is missing, or
@@ -157,7 +332,7 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 	incomplete := false
 	whole := func() {
 		body, bodyKind, incomplete = indentJSON(in.ToolInput), model.BodyJSON, true
-		written, files = nil, nil
+		marks, files = nil, nil
 	}
 	field := func(name, kind string) {
 		v, ok := fields.str(name)
@@ -168,8 +343,11 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 		body, bodyKind = v, kind
 	}
 
-	command, isCommand := fields.str("command")
-	isCommand = isCommand && commandTool(in.ToolName)
+	command, isString := fields.str("command")
+	isCommand := isString && commandTool(in.ToolName)
+	if !isCommand {
+		command = ""
+	}
 	switch {
 	case in.ToolName == toolQuestion:
 		var ok bool
@@ -188,12 +366,23 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 		if tap {
 			why = model.WhyHarmless
 		}
+		// Each thing that is set apart from a plain command is in the title.
+		background := fields.isTrue("run_in_background")
 		switch {
 		case fields.isTrue("dangerouslyDisableSandbox"):
 			title, tap, why = "Run a command outside the sandbox", false, model.WhySandbox
-		case fields.isTrue("run_in_background"):
+			if background {
+				title += ", in the background"
+			}
+		case background:
 			title = "Run a command in the background"
 		}
+		if ms, _ := fields.number("timeout"); ms > 0 {
+			title += ", for at most " + lasting(ms)
+		}
+	case commandTool(in.ToolName):
+		title = "Use " + in.ToolName
+		whole()
 	default:
 		switch in.ToolName {
 		case "Edit":
@@ -211,9 +400,9 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 			}
 			shown := shownPath(in.Cwd, path)
 			body, bodyKind = editDiff(shown, before, after), model.BodyDiff
-			files, written = []string{model.FileUpdated}, nameAt(shown)
+			files, marks = []string{model.FileUpdated}, nameAt(shown)
 			tap = !everyMatch && safePath(in.Cwd, path) && plainName(path)
-			why = pathWhy(path, tap)
+			why = pathWhy(in.Cwd, path, tap)
 			if everyMatch && why != model.WhyHidden {
 				why = model.WhySimple
 			}
@@ -231,9 +420,9 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 			}
 			shown := shownPath(in.Cwd, path)
 			body, bodyKind = addedLines(shown, content), model.BodyDiff
-			files, written = []string{word}, nameAt(shown)
+			files, marks = []string{word}, nameAt(shown)
 			tap = safePath(in.Cwd, path) && plainName(path)
-			why = pathWhy(path, tap)
+			why = pathWhy(in.Cwd, path, tap)
 		case "NotebookEdit":
 			title = "Edit a notebook"
 			mode, known := "replace", true
@@ -252,23 +441,33 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 			path, ok1 := fields.str("notebook_path")
 			source, ok2 := fields.str("new_source")
 			if mode == "delete" {
-				source, ok2 = "", true // the removed cell has no new text
+				// The removed cell has no new text, so one that is given is not shown.
+				given, ok := fields.words("new_source")
+				source, ok2 = "", ok && given == ""
 			}
-			if !known || !ok1 || !ok2 {
+			cellType, ok3 := fields.words("cell_type")
+			id, isID := fields.str("cell_id")
+			if _, present := fields["cell_id"]; present && !isID {
+				known = false
+			}
+			if !known || !ok1 || !ok2 || !ok3 || cellType != "" && cellType != "code" && cellType != "markdown" {
 				whole()
 				break
 			}
 			shown := shownPath(in.Cwd, path)
 			header := addedLines(shown, "")
 			added := strings.TrimPrefix(addedLines(shown, source), header)
-			files, written = []string{model.FileUpdated}, nameAt(shown)
-			if id, ok := fields.str("cell_id"); ok && id != "" {
+			files, marks = []string{model.FileUpdated}, nameAt(shown)
+			if id != "" {
 				header += "\n cell "
 				cell, at := agent.OneLineAt(id)
 				for _, i := range at {
-					written = append(written, len(header)+i)
+					marks = append(marks, len(header)+i)
 				}
 				header += cell
+			}
+			if cellType != "" {
+				header += "\n Cell: " + cellType
 			}
 			body, bodyKind = header+added, model.BodyDiff
 			why = model.WhySimple
@@ -280,26 +479,34 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 			field("file_path", model.BodyText)
 			path, ok := fields.str("file_path")
 			if ok {
-				body, written = agent.OneLineAt(body)
+				body, marks = agent.OneLineAt(body)
 			}
 			tap = safePath(in.Cwd, path) && plainName(path)
-			why = pathWhy(path, tap)
+			why = pathWhy(in.Cwd, path, tap)
 		case "Glob", "Grep":
 			title, body, bodyKind = "Search files", indentJSON(in.ToolInput), model.BodyJSON
-			tap = fields != nil && optionalPathSafe(in.Cwd, fields, "path") && searchPatternSafe(in.ToolName, fields)
-			why = model.WhyOutside
-			if tap {
-				why = model.WhyInside
+			if !fields.search(in.ToolName) {
+				whole()
+				break
+			}
+			tap = optionalPathSafe(in.Cwd, fields, "path") && searchPatternSafe(in.ToolName, fields)
+			why = model.WhyInside
+			if !tap {
+				why = searchWhy(in.Cwd, in.ToolName, fields)
 			}
 		case "WebFetch":
 			title, why = "Open a web page", model.WhyWeb
 			field("url", model.BodyText)
 			if _, ok := fields.str("url"); ok {
-				body, written = agent.OneLineAt(body)
+				body, marks = agent.OneLineAt(body)
 			}
 		case "WebSearch":
 			title, tap, why = "Search the web", true, model.WhySearch
 			field("query", model.BodyText)
+			// A query of several lines could write the lines about its domains.
+			if _, ok := fields.str("query"); ok {
+				body, marks = agent.OneLineAt(body)
+			}
 		default:
 			title, why = "Use "+in.ToolName, model.WhyUnknown
 			if rest, ok := strings.CutPrefix(in.ToolName, "mcp__"); ok {
@@ -312,7 +519,19 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 		}
 	}
 
-	if fields.unexpected(in.ToolName) {
+	// Approving sends the input back as it is, so nothing of it is left unseen:
+	// what the view can't say shows the whole input.
+	unsaid := fields.unexpected(in.ToolName) || agent.Repeats(in.ToolInput) ||
+		in.ToolName == toolQuestion && fields.unshownQuestion()
+	if !unsaid && !incomplete {
+		view := written{body, marks}
+		if fields.rest(in.ToolName, &view) {
+			body, marks = view.body, view.marked
+		} else {
+			unsaid = true
+		}
+	}
+	if unsaid {
 		whole()
 	}
 	if incomplete {
@@ -320,12 +539,12 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 	}
 
 	a.Title = s.At(model.PartTitle).ShowLine(title)
-	a.Body = s.At(model.PartBody).ShowBody(body, written...)
+	a.Body = s.At(model.PartBody).ShowBody(body, marks...)
 	a.BodyKind = bodyKind
 	a.Reason = s.At(model.PartReason).Show(reason)
 	a.Raw, a.Files = incomplete, files
 	if a.Kind == model.KindTool {
-		a.Always, rules = alwaysChoices(in, command, s.At(""))
+		a.Always, rules = alwaysChoices(in, command, s.At(model.PartRule))
 	}
 
 	a.Truncated, a.Cut, a.Hidden = s.Cut, s.Parts, s.Hidden
@@ -583,14 +802,14 @@ func folderRule(content string) bool {
 func plainName(path string) bool { return agent.OneLine(path) == path }
 
 // pathWhy says why a request about one file takes a tap or a hold.
-func pathWhy(path string, tap bool) string {
+func pathWhy(cwd, path string, tap bool) string {
 	switch {
 	case !plainName(path):
 		return model.WhyHidden
 	case tap:
 		return model.WhyInside
 	}
-	return model.WhyOutside
+	return placeWhy(cwd, path)
 }
 
 // nameAt is where the name on the first line of a diff has a character written
@@ -603,10 +822,11 @@ func nameAt(path string) []int {
 	return at
 }
 
-// shownPath is path relative to cwd if it is inside cwd, else path itself.
+// shownPath is path relative to cwd if it is inside cwd, else path itself. A
+// path that cleaning would change, as Rel does, is shown as it came.
 func shownPath(cwd, path string) string {
 	rel, err := filepath.Rel(cwd, path)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if err != nil || path != filepath.Clean(path) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return path
 	}
 	return rel
@@ -636,7 +856,8 @@ func addedLines(path, content string) string {
 	return strings.Join(out, "\n")
 }
 
-// editDiff shows the replacement of before by after.
+// editDiff shows the replacement of before by after: every line of both, as what
+// stays says which place of the file is meant.
 func editDiff(path, before, after string) string {
 	a, b := lines(before), lines(after)
 	// If only one side ends with a newline, keep that difference visible.
@@ -658,9 +879,9 @@ func editDiff(path, before, after string) string {
 			out = append(out, prefix+l)
 		}
 	}
-	add(" ", a[head-min(head, maxContext):head])
+	add(" ", a[:head])
 	add("-", a[head:len(a)-tail])
 	add("+", b[head:len(b)-tail])
-	add(" ", a[len(a)-tail:len(a)-tail+min(tail, maxContext)])
+	add(" ", a[len(a)-tail:])
 	return strings.Join(out, "\n")
 }

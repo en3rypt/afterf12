@@ -26,7 +26,7 @@ func consistent(t *testing.T, what string, a model.Approval) {
 	if a.Truncated != (len(a.Cut) > 0) {
 		t.Errorf("%s: truncated=%v, cut=%v", what, a.Truncated, a.Cut)
 	}
-	order := []string{"title", "body", "reason", "folder", "session", "question", "agent"}
+	order := []string{"title", "body", "reason", "folder", "session", "question", "agent", "rule"}
 	at := -1
 	for _, part := range a.Cut {
 		if i := slices.Index(order, part); i <= at {
@@ -74,7 +74,8 @@ func pointsAtEscapes(t *testing.T, what, text string, starts []int) {
 	units := utf16.Encode([]rune(text))
 	last := -1
 	for _, i := range starts {
-		if i <= last || i+6 > len(units) || units[i] != '\\' || units[i+1] != 'u' && units[i+1] != 'U' {
+		// A cut can split the last one: what is left of it is marked.
+		if i <= last || i >= len(units) || units[i] != '\\' || i+1 < len(units) && units[i+1] != 'u' && units[i+1] != 'U' {
 			t.Errorf("%s: no escape at %d of %d", what, i, len(units))
 			return
 		}
@@ -117,8 +118,8 @@ func TestRule169(t *testing.T) {
 			{"a question", request(t, "AskUserQuestion", map[string]any{"questions": []any{
 				map[string]any{"question": "Q", "options": []any{map[string]any{"label": long}}},
 			}}), []string{"question"}},
-			// A rule is no part of its own: a cut one counts for the body.
-			{"a rule", rule("/" + long + "\u200B"), []string{"body"}},
+			// A rule has a word of its own: the body under it is whole.
+			{"a rule", rule("/" + long + "\u200B"), []string{"rule"}},
 			{"all of a command", bash("/"+long+"/web", long, long, long), []string{"body", "reason", "folder", "agent"}},
 			{"all of a tool", with(t, "permission-bash", map[string]any{
 				"tool_name": "mcp__s__" + long, "agent_type": long, "cwd": "/" + long + "/web",
@@ -278,7 +279,9 @@ func TestWhy(t *testing.T) {
 		{"ExitPlanMode", m{"plan": "p"}, "plan", "tap", false},
 		{"AskUserQuestion", m{"questions": []any{m{"question": "Q"}}}, "", "tap", false},
 		{"Task", m{"prompt": "p"}, "unknown", "hold", false},
-		{"Bash", m{"command": 1}, "unknown", "hold", false},
+		{"Bash", m{"command": 1}, "unknown", "hold", true},
+		{"Bash", m{"description": "d"}, "unknown", "hold", true},
+		{"Monitor", m{"command": []any{"ls"}}, "unknown", "hold", true},
 		// Shown as it arrived.
 		{"Bash", m{"command": "ls", "x": "y"}, "unknown", "hold", true},
 		{"Bash", m{"command": "ls", "dangerouslyDisableSandbox": true, "x": "y"}, "unknown", "hold", true},
@@ -396,13 +399,17 @@ func TestHiddenStarts(t *testing.T) {
 		t.Errorf("%d and %d starts", n, r)
 	}
 
-	// What is behind a cut is dropped, and so is an escape that is not whole.
+	// What is behind a cut is dropped, and an escape that a cut splits is marked
+	// where what is left of it begins.
 	for _, room := range []int{0, 1, 3, 5, 6, 7} {
 		a = build(t, "/w", "Bash", m{"command": real + strings.Repeat("x", agents.MaxShown-6-room) + real + real})
 		consistent(t, "a cut", a)
 		want := []int{0}
-		if room >= 6 {
-			want = []int{0, agents.MaxShown - room}
+		if room > 0 {
+			want = append(want, agents.MaxShown-room)
+		}
+		if room > 6 {
+			want = append(want, agents.MaxShown-room+6)
 		}
 		if !slices.Equal(a.Hidden["body"], want) {
 			t.Errorf("room for %d: %v, want %v", room, a.Hidden["body"], want)
@@ -443,5 +450,91 @@ func TestFileWords(t *testing.T) {
 		if !slices.Equal(a.Files, tc.want) {
 			t.Errorf("%s %v: files %q, want %q", tc.tool, tc.input, a.Files, tc.want)
 		}
+	}
+}
+
+// Why never says what is not so: "outside" only where the path, followed through
+// its links, lies outside the session's folder. Every other cause has a word of
+// its own, and each still needs a hold.
+func TestWhyPlace(t *testing.T) {
+	root := t.TempDir()
+	cwd, outside := filepath.Join(root, "work"), filepath.Join(root, "outside")
+	linkTree(t, root)
+	in := func(name string) string { return cwd + "/" + name }
+	for _, tc := range []struct{ cwd, path, why string }{
+		{cwd, in("src/a.go"), "inside"},
+		{cwd, filepath.Join(root, "linked", "a.go"), "inside"},
+		{cwd, filepath.Join(outside, "a.go"), "outside"},
+		{cwd, root, "outside"},
+		{cwd, cwd + "-other/a.go", "outside"},
+		{cwd, in("../outside/secret"), "outside"},
+		{cwd, filepath.Join(outside, ".env"), "outside"},
+		{cwd, in("out"), "link"},
+		{cwd, in("out/a.go"), "link"},
+		{cwd, in("out/new/a.go"), "link"},
+		{cwd, in("outfile"), "link"},
+		{cwd, "outfile", "link"},
+		{cwd, in("broken"), "link"},
+		{cwd, in("broken/a.go"), "link"},
+		{cwd, in(".env"), "dotfile"},
+		{cwd, in(".git/config"), "dotfile"},
+		{cwd, in("src/.hidden/a"), "dotfile"},
+		{cwd, in("hidden/config"), "dotfile"}, // a link to .git
+		{cwd, in(".alias/a.go"), "dotfile"},
+		{cwd, in("envlink"), "dotfile"}, // a link to .env
+		// None of these leads out, and none of them is a hidden file.
+		{cwd, in("src/../a.go"), "unchecked"},
+		{cwd, in("dangling"), "unchecked"},
+		{cwd, in("outfile/x"), "unchecked"},
+		{cwd, "", "unchecked"},
+		{"", in("a.go"), "unchecked"},
+		{"relative", "a.go", "unchecked"},
+	} {
+		for tool, input := range map[string]m{
+			"Edit":  {"file_path": tc.path, "old_string": "a", "new_string": "b"},
+			"Write": {"file_path": tc.path, "content": "c"},
+			"Read":  {"file_path": tc.path},
+			"Grep":  {"path": tc.path, "pattern": "x"},
+		} {
+			want, tier := tc.why, model.TierHold
+			if want == "inside" {
+				tier = model.TierTap
+			}
+			// A search through a hidden folder reads what is hidden.
+			if tool == "Grep" && want == "dotfile" {
+				want = "secret"
+			}
+			a := build(t, tc.cwd, tool, input)
+			consistent(t, tool, a)
+			if a.Why != want || a.Tier != tier || a.Raw {
+				t.Errorf("%s cwd=%q path=%q: why %q tier %s raw %v, want %q", tool, tc.cwd, tc.path, a.Why, a.Tier, a.Raw, want)
+			}
+		}
+	}
+	for _, tc := range []struct{ pattern, why string }{
+		{"*.go", "inside"},
+		{".env", "secret"},
+		{".*", "secret"},
+		{"{.env,a}", "secret"},
+		{"a/.git/*", "secret"},
+		{"/etc/*", "unchecked"},
+		{"../*", "unchecked"},
+		{"[.]env", "unchecked"},
+		{"~/*", "unchecked"},
+		{"", "unchecked"},
+	} {
+		for tool, input := range map[string]m{"Glob": {"pattern": tc.pattern}, "Grep": {"pattern": "x", "glob": tc.pattern}} {
+			tier := model.TierHold
+			if tc.why == "inside" {
+				tier = model.TierTap
+			}
+			if a := build(t, cwd, tool, input); a.Why != tc.why || a.Tier != tier || a.Raw {
+				t.Errorf("%s %q: why %q tier %s raw %v, want %q", tool, tc.pattern, a.Why, a.Tier, a.Raw, tc.why)
+			}
+		}
+	}
+	// A folder outside says more than what is searched for there.
+	if a := build(t, cwd, "Glob", m{"path": outside, "pattern": ".env"}); a.Why != "outside" {
+		t.Errorf("a hidden file outside: %q", a.Why)
 	}
 }

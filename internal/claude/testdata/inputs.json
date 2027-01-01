@@ -1,0 +1,194 @@
+[
+  {
+    "name": "a command with everything",
+    "tool": "Bash",
+    "input": {
+      "command": "make build\nmake test",
+      "description": "Build, then test",
+      "timeout": 600000,
+      "run_in_background": true,
+      "dangerouslyDisableSandbox": true
+    },
+    "seen": {
+      "command": ["make build", "make test"],
+      "description": ["Build, then test"],
+      "timeout": ["title:for at most 10 minutes"],
+      "run_in_background": ["title:in the background"],
+      "dangerouslyDisableSandbox": ["title:outside the sandbox"]
+    }
+  },
+  {
+    "name": "a plain command",
+    "tool": "Bash",
+    "input": {"command": "ls", "timeout": 90000, "run_in_background": false, "dangerouslyDisableSandbox": false},
+    "seen": {
+      "command": ["ls"],
+      "timeout": ["title:for at most 90 seconds"],
+      "run_in_background": [],
+      "dangerouslyDisableSandbox": []
+    }
+  },
+  {
+    "name": "PowerShell",
+    "tool": "PowerShell",
+    "input": {"command": "Get-ChildItem", "description": "List", "timeout": 1500},
+    "seen": {"command": ["Get-ChildItem"], "description": ["List"], "timeout": ["title:for at most 1500 ms"]}
+  },
+  {
+    "name": "Monitor",
+    "tool": "Monitor",
+    "input": {"command": "tail -f log", "description": "Follow the log", "timeout": 60000, "run_in_background": true},
+    "seen": {
+      "command": ["tail -f log"],
+      "description": ["Follow the log"],
+      "timeout": ["title:for at most 1 minute"],
+      "run_in_background": ["title:in the background"]
+    }
+  },
+  {
+    "name": "an edit with long context",
+    "tool": "Edit",
+    "input": {
+      "file_path": "/Users/me/Work/web/src/server.ts",
+      "old_string": "first of eight\nsecond\nthird\nfourth\nfifth\nthe old line\nafter one\nafter two\nafter three\nafter four\nafter five",
+      "new_string": "first of eight\nsecond\nthird\nfourth\nfifth\nthe new line\nafter one\nafter two\nafter three\nafter four\nafter five",
+      "replace_all": true
+    },
+    "seen": {
+      "file_path": ["@ src/server.ts"],
+      "old_string": [" first of eight", " second", " third", " fourth", " fifth", "-the old line", " after one", " after two", " after three", " after four", " after five"],
+      "new_string": [" first of eight", " second", " third", " fourth", " fifth", "+the new line", " after one", " after two", " after three", " after four", " after five"],
+      "replace_all": ["title:every match"]
+    }
+  },
+  {
+    "name": "a file that is written",
+    "tool": "Write",
+    "input": {"file_path": "/Users/me/Work/web/notes.txt", "content": "one\ntwo\n"},
+    "seen": {"file_path": ["@ notes.txt"], "content": ["+one", "+two"]}
+  },
+  {
+    "name": "a path that cleaning would change",
+    "tool": "Write",
+    "input": {"file_path": "/Users/me/Work/web/src/../notes.txt", "content": "x"},
+    "seen": {"file_path": ["@ /Users/me/Work/web/src/../notes.txt"], "content": ["+x"]}
+  },
+  {
+    "name": "a notebook cell",
+    "tool": "NotebookEdit",
+    "input": {
+      "notebook_path": "/Users/me/Work/web/n.ipynb",
+      "new_source": "import os\nprint(os.name)",
+      "cell_id": "c7",
+      "cell_type": "code",
+      "edit_mode": "insert"
+    },
+    "seen": {
+      "notebook_path": ["@ n.ipynb"],
+      "new_source": ["+import os", "+print(os.name)"],
+      "cell_id": [" cell c7"],
+      "cell_type": [" Cell: code"],
+      "edit_mode": ["title:Add a notebook cell"]
+    }
+  },
+  {
+    "name": "a notebook cell that is removed",
+    "tool": "NotebookEdit",
+    "input": {"notebook_path": "/Users/me/Work/web/n.ipynb", "new_source": "", "cell_id": "c7", "cell_type": "markdown", "edit_mode": "delete"},
+    "seen": {
+      "notebook_path": ["@ n.ipynb"],
+      "new_source": [],
+      "cell_id": [" cell c7"],
+      "cell_type": [" Cell: markdown"],
+      "edit_mode": ["title:Delete a notebook cell"]
+    }
+  },
+  {
+    "name": "a part of a file",
+    "tool": "Read",
+    "input": {"file_path": "/Users/me/Work/web/doc.pdf", "offset": 3, "limit": 10, "pages": "2-4"},
+    "seen": {
+      "file_path": ["/Users/me/Work/web/doc.pdf"],
+      "offset": ["Lines 3 to 12"],
+      "limit": ["Lines 3 to 12"],
+      "pages": ["Pages 2-4"]
+    }
+  },
+  {
+    "name": "a file from a line on",
+    "tool": "Read",
+    "input": {"file_path": "/Users/me/Work/web/a.go", "offset": 40},
+    "seen": {"file_path": ["/Users/me/Work/web/a.go"], "offset": ["From line 40"]}
+  },
+  {
+    "name": "the first lines of a file",
+    "tool": "Read",
+    "input": {"file_path": "/Users/me/Work/web/a.go", "limit": 25},
+    "seen": {"file_path": ["/Users/me/Work/web/a.go"], "limit": ["Lines 1 to 25"]}
+  },
+  {
+    "name": "a page",
+    "tool": "WebFetch",
+    "input": {"url": "https://example.com/a", "prompt": "Sum it up.\nName the authors."},
+    "seen": {"url": ["https://example.com/a"], "prompt": ["Asks: Sum it up.", "Name the authors."]}
+  },
+  {
+    "name": "a search",
+    "tool": "WebSearch",
+    "input": {"query": "go synctest", "allowed_domains": ["go.dev", "example.com"], "blocked_domains": ["example.org"]},
+    "seen": {
+      "query": ["go synctest"],
+      "allowed_domains": ["Only from: go.dev, example.com"],
+      "blocked_domains": ["Not from: example.org"]
+    }
+  },
+  {
+    "name": "a plan with permissions",
+    "tool": "ExitPlanMode",
+    "input": {
+      "plan": "# Plan\n1. Test it.",
+      "planFilePath": "/Users/me/plans/quiet-otter.md",
+      "allowedPrompts": [{"tool": "Bash", "prompt": "run tests"}, {"tool": "Bash", "prompt": "install dependencies"}]
+    },
+    "seen": {
+      "plan": ["# Plan", "1. Test it."],
+      "planFilePath": ["Plan file: /Users/me/plans/quiet-otter.md"],
+      "allowedPrompts": ["Allowed with this plan:", "Bash: run tests", "Bash: install dependencies"]
+    }
+  },
+  {
+    "name": "questions",
+    "tool": "AskUserQuestion",
+    "input": {
+      "questions": [
+        {"question": "Which database?", "header": "Store", "multiSelect": false, "options": [{"label": "SQLite", "description": "One file"}, {"label": "Postgres", "description": "A server"}]},
+        {"question": "Which checks?", "header": "Checks", "multiSelect": true, "options": [{"label": "Lint", "description": ""}]}
+      ]
+    },
+    "seen": {"questions": ["Which database?", "Store", "SQLite", "One file", "Postgres", "A server", "Which checks?", "Checks", "Lint"]}
+  },
+  {
+    "name": "a search of files",
+    "tool": "Glob",
+    "input": {"pattern": "**/*.go", "path": "/Users/me/Work/web"},
+    "seen": {}
+  },
+  {
+    "name": "a search in files",
+    "tool": "Grep",
+    "input": {"pattern": "TODO", "glob": "*.ts", "output_mode": "content", "-n": true, "head_limit": 20},
+    "seen": {}
+  },
+  {
+    "name": "a tool of a service",
+    "tool": "mcp__github__create_issue",
+    "input": {"title": "A", "labels": ["bug"], "draft": false, "assignee": null},
+    "seen": {}
+  },
+  {
+    "name": "a tool without a view",
+    "tool": "Task",
+    "input": {"description": "Look around", "prompt": "Find the tests", "run_in_background": true},
+    "seen": {}
+  }
+]

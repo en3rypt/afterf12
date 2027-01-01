@@ -274,6 +274,8 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 	switch {
 	case get && r.URL.Path == "/api/run":
 		p.run(w, r, by)
+	case get && r.URL.Path == "/api/request":
+		p.request(w, r, by)
 	case get && r.URL.Path == "/api/repo":
 		p.repo(w, r, by, secret)
 	case get && r.URL.Path == "/api/talk":
@@ -466,6 +468,8 @@ func (p *phone) approval(_ context.Context, by caller, req model.ApprovalRequest
 }
 
 func (p *phone) session(ctx context.Context, by caller, req model.SessionRequest) (any, error) {
+	// A stop denies what the session asks, and the broker keeps who did.
+	defer p.d.Broker.StopFrom(by.device, req.SessionID)()
 	return p.d.Actions.SessionWith(ctx, req, by.may, p.d.pulls())
 }
 

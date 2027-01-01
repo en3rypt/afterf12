@@ -125,6 +125,12 @@ type OutcomeResponse struct {
 	Lost   bool            `json:"lost,omitempty"`
 }
 
+// RequestState tells what became of a request, GET /api/request.
+type RequestState struct {
+	State  string `json:"state"`            // How*, without "ran"
+	Choice string `json:"choice,omitempty"` // of the asking phone's own answer
+}
+
 // ErrorResponse is the body of every API error.
 type ErrorResponse struct {
 	Error   string `json:"error"`

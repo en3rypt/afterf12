@@ -146,6 +146,11 @@ func newRequest(in hookInput) (agent.Request, bool) {
 		}
 		whole()
 	}
+	// Only the last of two fields of one name was read above.
+	if agent.Repeats(in.ToolInput) {
+		unread()
+		written, files = nil, nil
+	}
 	reason, _ := fields.str(reasonField)
 
 	var s agent.Shower

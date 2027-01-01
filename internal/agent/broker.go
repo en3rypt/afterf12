@@ -48,6 +48,7 @@ type Options struct {
 	// OnAsked is told of each permission request, when it arrives and, if it was
 	// held, once more when it is over. It may be nil.
 	OnAsked func(recent.Asked)
+	Now     func() time.Time // nil is time.Now
 	Log     *slog.Logger
 }
 
@@ -67,6 +68,9 @@ type pending struct {
 	handed   bool          // given back to the computer; set before done is closed
 	ended    string        // how it was over, for OnAsked; set before done is closed
 	by       string        // the device that answered it, if known; set likewise
+	how      string        // how it was over, model.How*; set likewise
+	choice   string        // what a phone chose; set likewise
+	stopper  string        // the device that stopped its session, if known
 }
 
 // Broker holds the permission prompts that wait for an answer.
@@ -83,6 +87,13 @@ type Broker struct {
 	stops    map[string]time.Time // session ID to the end of its stop flag
 	grace    *time.Timer
 	graceGen int
+
+	// What is kept of requests that are over, all under mu: see ended.go.
+	now      func() time.Time
+	ended    []Ended // oldest first
+	last     *Ended
+	allowed  []model.AllowedRule // newest last
+	stoppers map[string]string   // session ID to the phone that asks to stop it
 }
 
 // NewBroker returns a Broker with nothing pending.
@@ -108,7 +119,10 @@ func NewBroker(o Options) *Broker {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Broker{o: o, stops: map[string]time.Time{}}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	return &Broker{o: o, now: o.Now, stops: map[string]time.Time{}, stoppers: map[string]string{}}
 }
 
 // Decide answers the approval with the given ID. It returns ErrGone, ErrInvalid
@@ -135,11 +149,24 @@ func (b *Broker) DecideBy(device, id string, d model.Decision) error {
 	}
 	p.reply = reply
 	p.handed = d.Choice == "release"
-	p.ended, p.by = recent.EndedPhone, device
-	if p.handed {
-		p.ended = recent.EndedComputer
+	p.how, p.by, p.choice = model.HowPhone, device, d.Choice
+	switch {
+	case p.handed:
+		p.how = model.HowHanded
+	case d.Choice == "deny" && d.Interrupt:
+		p.choice = model.ChoiceStop
+	case d.Choice == "deny" && d.ReasonID != "":
+		p.choice = model.ChoiceReason
+	}
+	p.ended = asked(p.how)
+	if d.Choice == "always" {
+		offered := slices.IndexFunc(p.approval.Always, func(c model.AlwaysChoice) bool { return c.Index == *d.Suggestion })
+		if offered >= 0 {
+			b.allow(p.session, p.approval.Always[offered].Label)
+		}
 	}
 	b.items = slices.Delete(b.items, i, i+1)
+	b.record(p)
 	b.mu.Unlock()
 	b.finish([]*pending{p})
 	return nil
@@ -214,7 +241,11 @@ func (b *Broker) adapter(source string) Adapter {
 func (b *Broker) RequestStop(sessionID string) (immediate bool) {
 	denied := b.resolve(
 		func(p *pending) bool { return p.session == sessionID },
-		func(p *pending) []byte { return p.deny("", true) }, false, recent.EndedPhone)
+		func(p *pending) []byte {
+			// Called under b.mu.
+			p.choice, p.stopper = model.ChoiceStop, b.stoppers[sessionID]
+			return p.deny("", true)
+		}, false, model.HowPhone)
 	if denied {
 		return true
 	}
@@ -271,18 +302,19 @@ func (b *Broker) graceOver(gen int) {
 	}
 	b.mu.Unlock()
 	// The match runs under b.mu, so a phone that has returned is seen.
-	b.resolve(func(p *pending) bool { return p.handoff && gen == b.graceGen }, nil, true, recent.EndedLeft)
+	b.resolve(func(p *pending) bool { return p.handoff && gen == b.graceGen }, nil, true, model.HowLeft)
 }
 
 // ReleaseAll gives every pending prompt back to the computer.
 func (b *Broker) ReleaseAll() {
-	b.resolve(func(*pending) bool { return true }, nil, true, recent.EndedComputer)
+	b.resolve(func(*pending) bool { return true }, nil, true, model.HowHanded)
 }
 
 // resolve answers every pending prompt that match selects, with reply or with
 // an empty body if reply is nil. handed says that the prompts go back to the
-// computer, and ended how they are over. It reports whether there was any.
-func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte, handed bool, ended string) bool {
+// computer, and how, a model.How*, how they are over. It reports whether there
+// was any.
+func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte, handed bool, how string) bool {
 	b.emit.Lock()
 	defer b.emit.Unlock()
 	b.mu.Lock()
@@ -294,7 +326,8 @@ func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte,
 		if reply != nil {
 			p.reply = reply(p)
 		}
-		p.handed, p.ended = handed, ended
+		p.handed, p.how, p.ended = handed, how, asked(how)
+		b.record(p)
 		out = append(out, p)
 		return true
 	})

@@ -96,7 +96,7 @@ func (b *Broker) apply(adapter Adapter, c Call) []byte {
 	case evPostToolUse, evPostToolUseFailure:
 		b.resolve(func(p *pending) bool {
 			return sameSession(p) && p.tool == c.Tool && p.hash == c.Hash
-		}, nil, false, recent.EndedComputer)
+		}, nil, false, model.HowRan)
 		if b.Stopping(ev.SessionID) {
 			return adapter.StopReply(true)
 		}
@@ -105,11 +105,13 @@ func (b *Broker) apply(adapter Adapter, c Call) []byte {
 			b.ClearStop(ev.SessionID)
 		}
 		// Each agent's event says something about its own prompts only.
-		b.resolve(func(p *pending) bool { return sameSession(p) && p.agent == ev.AgentID }, nil, false, recent.EndedComputer)
+		b.resolve(func(p *pending) bool { return sameSession(p) && p.agent == ev.AgentID }, nil, false, model.HowComputer)
 	case evSessionEnd:
 		if ev.AgentID == "" {
 			b.ClearStop(ev.SessionID)
-			b.resolve(sameSession, nil, false, recent.EndedComputer)
+			// First, so that the list that goes out lacks its rules.
+			b.forget(ev.SessionID)
+			b.resolve(sameSession, nil, false, model.HowEnded)
 		}
 	}
 	return nil
@@ -168,15 +170,15 @@ func (b *Broker) permission(ctx context.Context, adapter Adapter, c Call) []byte
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	// handed is true when the wait ran out, false when the connection closed.
-	release := func(handed bool, ended string) {
-		b.resolve(func(q *pending) bool { return q == p }, nil, handed, ended)
+	release := func(handed bool, how string) {
+		b.resolve(func(q *pending) bool { return q == p }, nil, handed, how)
 	}
 	select {
 	case <-p.done:
 	case <-ctx.Done():
-		release(false, recent.EndedComputer)
+		release(false, model.HowGone)
 	case <-timer.C:
-		release(true, recent.EndedTime)
+		release(true, model.HowTime)
 	}
 	<-p.done
 	asked.Ended, asked.Device = p.ended, p.by

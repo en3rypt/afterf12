@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"deck/internal/model"
 )
 
 // The rules for tier tap. Whatever they do not allow needs a hold.
@@ -127,8 +129,7 @@ func searchPatternSafe(tool string, fields toolInput) bool {
 	if !ok || !searchTokens.MatchString(pattern) || strings.HasPrefix(pattern, "/") || strings.Contains(pattern, "..") {
 		return false
 	}
-	pieces := strings.FieldsFunc(pattern, func(r rune) bool { return strings.ContainsRune("/{,}", r) })
-	return !slices.ContainsFunc(pieces, func(p string) bool { return strings.HasPrefix(p, ".") })
+	return !slices.ContainsFunc(pieces(pattern), func(p string) bool { return strings.HasPrefix(p, ".") })
 }
 
 // safePath reports whether path is inside cwd, after cleaning it and resolving
@@ -215,4 +216,138 @@ func resolveDir(dir string) (string, bool) {
 	}
 	resolved, ok := resolveDir(parent)
 	return filepath.Join(resolved, filepath.Base(dir)), ok
+}
+
+// placeWhy says why a path that safePath refuses needs a hold. "Outside" is said
+// only where the path, followed through its links, lies outside cwd.
+func placeWhy(cwd, path string) string {
+	if !filepath.IsAbs(cwd) || path == "" {
+		return model.WhyUnchecked
+	}
+	if !filepath.IsAbs(path) {
+		// Not Join, which would clean away a ".." behind a link.
+		path = cwd + string(filepath.Separator) + path
+	}
+	root, ok1 := follow(cwd)
+	lead, ok2 := follow(path)
+	if !ok1 || !ok2 {
+		return model.WhyUnchecked
+	}
+	written, asWritten := relInside(filepath.Clean(cwd), filepath.Clean(path))
+	rel, inside := relInside(root, lead)
+	switch {
+	case !inside && under(root, lead): // the disk takes other letters for the same folder
+		return model.WhyUnchecked
+	case !inside && asWritten:
+		return model.WhyLink
+	case !inside:
+		return model.WhyOutside
+	case hasDotSegment(rel) || asWritten && hasDotSegment(written):
+		return model.WhyDotfile
+	}
+	return model.WhyUnchecked
+}
+
+// maxLinks is how many links are followed on one way.
+const maxLinks = 40
+
+// follow returns where the absolute path leads: each link on the way is followed,
+// also one that leads nowhere, and ".." is taken from where the way has come to.
+// What does not exist stands as written. It reports false where this can't be
+// told.
+func follow(path string) (string, bool) {
+	volume := filepath.VolumeName(path)
+	at := volume + string(filepath.Separator)
+	rest := strings.Split(filepath.ToSlash(path[len(volume):]), "/")
+	for links := 0; len(rest) > 0; {
+		name := rest[0]
+		rest = rest[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		next := filepath.Join(at, name)
+		info, err := os.Lstat(next)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			at = next
+		case err != nil:
+			return "", false
+		case info.Mode()&fs.ModeSymlink == 0:
+			at = next
+		default:
+			target, err := os.Readlink(next)
+			if links++; err != nil || links > maxLinks {
+				return "", false
+			}
+			if filepath.IsAbs(target) {
+				volume = filepath.VolumeName(target)
+				at, target = volume+string(filepath.Separator), target[len(volume):]
+			}
+			rest = append(strings.Split(filepath.ToSlash(target), "/"), rest...)
+		}
+	}
+	return at, true
+}
+
+// under reports whether the folder root is one of those that path lies in.
+func under(root, path string) bool {
+	folder, err := os.Stat(root)
+	if err != nil {
+		return false
+	}
+	for {
+		if info, err := os.Stat(path); err == nil && os.SameFile(folder, info) {
+			return true
+		}
+		if up := filepath.Dir(path); up != path {
+			path = up
+			continue
+		}
+		return false
+	}
+}
+
+// search reports whether the fields that say what a Glob or Grep call searches
+// are there and are texts.
+func (t toolInput) search(tool string) bool {
+	_, pattern := t.str("pattern")
+	for _, name := range []string{"path", "glob"} {
+		if _, present := t[name]; present && (name == "path" || tool == "Grep") {
+			if _, ok := t.str(name); !ok {
+				return false
+			}
+		}
+	}
+	return pattern
+}
+
+// searchWhy says why a search needs a hold.
+func searchWhy(cwd, tool string, fields toolInput) string {
+	if path, ok := fields.str("path"); ok && !safePath(cwd, path) {
+		// A search through a hidden folder reads what is hidden.
+		if why := placeWhy(cwd, path); why != model.WhyDotfile {
+			return why
+		}
+		return model.WhySecret
+	}
+	name := "pattern"
+	if tool == "Grep" {
+		name = "glob"
+	}
+	pattern, _ := fields.str(name)
+	if slices.ContainsFunc(pieces(pattern), func(p string) bool {
+		return p != "." && p != ".." && strings.HasPrefix(p, ".")
+	}) {
+		return model.WhySecret
+	}
+	return model.WhyUnchecked
+}
+
+// pieces are the names a pattern is made of.
+func pieces(pattern string) []string {
+	return strings.FieldsFunc(pattern, func(r rune) bool { return strings.ContainsRune("/{,}", r) })
 }

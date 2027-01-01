@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"bytes"
+	"encoding/json"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -17,7 +19,7 @@ const (
 // partOrder is the order of model.Approval.Cut.
 var partOrder = []string{
 	model.PartTitle, model.PartBody, model.PartReason, model.PartFolder,
-	model.PartSession, model.PartQuestion, model.PartAgent,
+	model.PartSession, model.PartQuestion, model.PartAgent, model.PartRule,
 }
 
 // Shower prepares strings for the phone, and remembers what it cut and where it
@@ -29,9 +31,7 @@ type Shower struct {
 	part   string                     // of what is shown next
 }
 
-// At names the part of a request, model.Part*, that is shown next. A text with
-// no part of its own, such as the label of a rule, counts for the body when it
-// is cut, and nothing in it is marked.
+// At names the part of a request, model.Part*, that is shown next.
 func (s *Shower) At(part string) *Shower {
 	s.part = part
 	return s
@@ -90,15 +90,12 @@ func (s *Shower) fit(v string) string {
 // cut notes that what is being shown was cut.
 func (s *Shower) cut() {
 	s.Cut = true
-	part := s.part
-	if part == "" {
-		part = model.PartBody
-	}
-	s.Parts = inOrder(s.Parts, []string{part})
+	s.Parts = inOrder(s.Parts, []string{s.part})
 }
 
 // mark notes where the escapes in v, a text as it is sent, start. at are their
-// places in bytes. One that a cut took, whole or in part, is left out.
+// places in bytes. One that a cut took whole is left out; one that it split is
+// marked where what is left of it begins.
 func (s *Shower) mark(v string, at []int) {
 	if s.part != model.PartBody && s.part != model.PartReason && s.part != model.PartFolder {
 		return
@@ -106,11 +103,7 @@ func (s *Shower) mark(v string, at []int) {
 	var starts model.List[int]
 	units, from := 0, 0
 	for _, i := range at {
-		n := len(`\u0000`)
-		if i+1 < len(v) && v[i+1] == 'U' {
-			n = len(`\U00000000`)
-		}
-		if i+n > len(v) {
+		if i >= len(v) {
 			break
 		}
 		// The page counts a text as JavaScript does.
@@ -127,6 +120,35 @@ func (s *Shower) mark(v string, at []int) {
 		s.Hidden = map[string]model.List[int]{}
 	}
 	s.Hidden[s.part] = starts
+}
+
+// Repeats reports whether an object in the JSON text raw names a field twice. A
+// view made of the fields shows the last one alone.
+func Repeats(raw []byte) bool { return repeats(json.NewDecoder(bytes.NewReader(raw))) }
+
+// repeats is Repeats of the next value. The hook's decoding has bounded how deep
+// one goes.
+func repeats(dec *json.Decoder) bool {
+	token, err := dec.Token()
+	if err != nil || token != json.Delim('{') && token != json.Delim('[') {
+		return false
+	}
+	named := map[string]bool{}
+	for dec.More() {
+		if token == json.Delim('{') {
+			name, err := dec.Token()
+			key, ok := name.(string)
+			if err != nil || !ok || named[key] {
+				return ok && named[key]
+			}
+			named[key] = true
+		}
+		if repeats(dec) {
+			return true
+		}
+	}
+	_, _ = dec.Token() // the end of the object or array
+	return false
 }
 
 // inOrder returns the parts of both lists, each once, in the order of

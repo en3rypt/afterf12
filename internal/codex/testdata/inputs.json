@@ -1,0 +1,48 @@
+[
+  {
+    "name": "a command outside the sandbox",
+    "tool": "Bash",
+    "input": {"command": "make build\nmake test", "description": "Build, then test", "sandbox_permissions": "require_escalated"},
+    "seen": {
+      "command": ["make build", "make test"],
+      "description": ["Build, then test"],
+      "sandbox_permissions": ["title:outside the sandbox"]
+    }
+  },
+  {
+    "name": "a patch",
+    "tool": "apply_patch",
+    "input": {
+      "command": "*** Begin Patch\n*** Add File: a.md\n+one\n*** Update File: b.ts\n*** Move to: c.ts\n@@ from here\n first\n second\n third\n fourth\n-old\n+new\n*** End of File\n*** Delete File: d.ts\n*** End Patch",
+      "description": "Tidy up"
+    },
+    "seen": {
+      "command": ["@ a.md (new)", "+one", "@ b.ts", "@ moved to c.ts", " @@ from here", " first", " second", " third", " fourth", "-old", "+new", " *** End of File", "@ d.ts (deleted)"],
+      "description": ["Tidy up"]
+    }
+  },
+  {
+    "name": "more permissions",
+    "tool": "request_permissions",
+    "input": {"reason": "Write the build", "permissions": {"network": {"enabled": true}}},
+    "seen": {}
+  },
+  {
+    "name": "typing into a command",
+    "tool": "write_stdin",
+    "input": {"session_id": 1001, "chars": "y\n", "tty": true, "additional_permissions": null},
+    "seen": {}
+  },
+  {
+    "name": "a tool of a service",
+    "tool": "mcp__github__create_issue",
+    "input": {"title": "A", "body": "B"},
+    "seen": {}
+  },
+  {
+    "name": "a tool that is not known",
+    "tool": "publish_preview",
+    "input": {"folder": "dist", "public": false},
+    "seen": {}
+  }
+]
