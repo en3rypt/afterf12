@@ -11,7 +11,16 @@ for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
   addEventListener(type, () => { lastPointer = performance.now(); }, true);
 }
 
-export function attachPress(node, { onTap, onHold, onEarly, enabled = () => true, holdMs = 600 }) {
+const pressing = new Set(); // what cuts each press that is under way
+
+// Ends every press that is under way. None of them taps or holds.
+export function letGo() {
+  for (const cut of pressing) cut();
+}
+// A second finger: something else is meant than the first one started.
+addEventListener('pointerdown', (e) => { if (e.isPrimary === false) letGo(); }, true);
+
+export function attachPress(node, { onTap, onHold, onEarly, onCut, enabled = () => true, holdMs = 600 }) {
   const doc = node.ownerDocument;
   let press = null; // the pointer that is down: {id, x, y, live, timer}
   let armedAt = -Infinity;
@@ -24,9 +33,18 @@ export function attachPress(node, { onTap, onHold, onEarly, enabled = () => true
     delete node.dataset.press;
   };
 
+  // Ends it from outside: a hold that was still running says so.
+  const cut = () => {
+    if (!press?.live) return;
+    cancel();
+    press.cut = true; // its finger may still be down
+    if (onHold) onCut?.();
+  };
+
   // Forgets the pointer.
   const end = () => {
     cancel();
+    pressing.delete(cut);
     press = null;
     doc.removeEventListener('pointermove', move);
     doc.removeEventListener('pointerup', up);
@@ -53,9 +71,11 @@ export function attachPress(node, { onTap, onHold, onEarly, enabled = () => true
 
   const down = (e) => {
     // A second finger is ignored while the first is still pressing.
-    if ((press?.live && press.id !== e.pointerId) || e.button !== 0 || !enabled()) return;
+    const taken = press && press.id !== e.pointerId && (press.live || (press.cut && e.isPrimary === false));
+    if (taken || e.button !== 0 || !enabled()) return;
     end();
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, live: true };
+    pressing.add(cut);
     node.dataset.press = onHold ? 'hold' : 'down';
     if (onHold) {
       press.timer = setTimeout(() => {

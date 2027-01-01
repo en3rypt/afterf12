@@ -357,14 +357,14 @@ func TestRule52(t *testing.T) {
 
 // Gradients, shadows and blur are only in look.css, colour values only there
 // and in tokens.css, and look.css loads nothing. The editor has its own rule,
-// 114.
+// 114. Rule 161 holds deck.css and mono.css.
 func TestRule53(t *testing.T) {
 	const looks, tokens = "extra/look.css", "shared/tokens.css"
 	effects := regexp.MustCompile(`(?i)gradient\(|shadow|blur\(|backdrop-filter`)
 	blur := regexp.MustCompile(`(?i)blur\(|backdrop-filter`)
 	colours := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(`)
 	for _, name := range files(t, ".") {
-		if path.Ext(name) != ".css" || name == looks {
+		if path.Ext(name) != ".css" || name == looks || name == deckSheet || name == "extra/mono.css" {
 			continue
 		}
 		src := cssComments.ReplaceAllString(readFile(t, name), "")
