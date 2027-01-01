@@ -114,7 +114,7 @@ func TestRule161(t *testing.T) {
 			continue
 		}
 		for _, rule := range sheetRules(t, name) {
-			if name == deckSheet && tokenBlock(rule) || name == oldSheet && rule.selector == ".old" && onlyTokens(rule) {
+			if name == deckSheet && tokenBlock(rule) || name == oldSheet && rule.selector == ":where(.layer) > .old" && onlyTokens(rule) {
 				continue
 			}
 			for _, decl := range rule.decls {

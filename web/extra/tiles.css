@@ -9,11 +9,22 @@
 .dk:where([data-short]) .key:not(.w2) > .cap.ti-head { font-size: 12px; }
 /* On the smallest phone a caption stands closer, so that "Volume" stays whole beside the key's number. */
 .dk:where([data-low]) .key:not(.w2) > .cap, .dk:where([data-low]) .key.slide:not(.w2) .head .cap { max-width: calc(100% - 17px); letter-spacing: -.03em; }
+/* There "Sessions" shares its line with the arrow and the number: all three stand closer still, and the word stays whole. */
+.dk:where([data-low]) .key:not(.w2) > .cap.ti-head { gap: 1px; max-width: calc(100% - 10px); font-size: 11px; letter-spacing: -.04em; }
+.dk:where([data-low]) .key:not(.w2) > .cap.ti-head > svg { width: 8px; height: 8px; }
+.dk:where([data-low]) .key[data-n]:not(.w2):has(> .cap.ti-head > svg)::after { right: 4px; letter-spacing: 0; }
+/* A small tablet upright has narrow keys and a tablet's words: the caption of one place takes the phone's size. */
+@media (orientation: portrait) and (max-width: 799.98px) {
+  .dk[data-form="tall"] .key:not(.w2) > .cap.ti-head { max-width: calc(100% - 14px); font-size: 12px; }
+}
 /* A narrow tile that is off there has one line for its name: two of them and the reason would reach its number. */
 .dk:where([data-low]) .key.ti-off:not(.w2) .name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 16px; }
 .key .cap > .nm { flex: 0 1 auto; }
 .key > .sub.ti-waits { margin: var(--s1) 0 0; color: var(--need-ink); }
 .key.old > .sub.ti-waits, .key.old .ti-waits { color: var(--ink-3); }
+/* Without the computer a low key of one place has no room for the age under the caption. The card and the line of
+   status say since when. */
+.dk:where([data-low]) .key.old:not(.h2) > .ti-age { display: none; }
 .key.old .stats .val { color: var(--ink-3); }
 
 /* Two counts side by side on a wide tile, under one another on a tall one. */
@@ -53,6 +64,10 @@
 .key.script.h2 .ti-words bdi { -webkit-line-clamp: 3; }
 .key .sub.ti-fail { white-space: normal; }
 .key.ti-high .ti-mid .ti-words { color: var(--bad-ink); }
+/* The cross of a script that says it is bad stands before its first line. */
+.key.script :is(.val, .ti-words) > svg { display: inline-block; flex: none; width: max(12px, .6em); height: max(12px, .6em); margin-right: var(--s1); }
+.key.script .ti-words:has(> svg) { display: flex; align-items: flex-start; }
+.key.script .ti-words > svg { margin-top: 3px; }
 
 /* The clock of a large tile is twice the size of any other value. */
 .key.w2.h2 .val > time { font-size: 2em; line-height: 1.2; }

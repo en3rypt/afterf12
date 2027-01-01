@@ -79,7 +79,8 @@ export function symbol(name, size = 28) {
   svg.setAttribute('height', size);
   const [lines, filled] = SYMBOLS[Object.hasOwn(SYMBOLS, name) ? name : 'warn'].split('|');
   if (lines) svg.append(path(lines, line('2')));
-  if (filled) svg.append(path(filled, { fill: 'currentColor', stroke: 'none' }));
+  // Round corners also where a look draws the filled part as a line.
+  if (filled) svg.append(path(filled, { fill: 'currentColor', stroke: 'none', 'stroke-linejoin': 'round' }));
   return svg;
 }
 

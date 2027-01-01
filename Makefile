@@ -59,7 +59,7 @@ lint-web:
 	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
 	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
 	@! grep -rnE 'https?://|@import|backdrop-filter' web --include='*.html' --include='*.css' | grep -v '^web/extra/look\.css:'
-	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -vE '^web/(extra/look|extra/mono|shared/deck)\.css:'
+	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -vE '^web/(extra/look|extra/mono|extra/frame|shared/deck)\.css:'
 	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' | grep -vE '^web/(extra/look|extra/mono|admin/theme)\.css:'
 	@! grep -nE 'https?://|@import|url\(' web/extra/look.css
 

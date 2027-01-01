@@ -17727,3 +17727,81 @@ Help is the ninth view of the editor. Its five questions, each with an address o
 | The page for phones | It is tried from the computer itself, which shows that it is served, not that a phone gets through |
 | "The page on the phone" | Its age can't be told |
 
+
+## 110. The phone's new look: the deck
+
+**Goal:** the deck of the design of 30 December in four windows, in one stylesheet.
+
+### 110.1 Decisions in short
+
+1. One look, Tide. `settings.look.theme` is `tide`, `graphite` or `mono`; the words of before stay valid and show Tide until they are drawn. `style: contrast` gives solid keys and stronger greys.
+2. The window decides the form, never the device: `side`, `up`, `wide`, `tall`. Large from 880 × 640 sideways and 740 × 900 upright.
+3. The place of two by two at the top left of every page is the card's. It shows, in this order: a request, the connection, a request this phone may not answer, news, a session that waits at the computer, "Nothing waits". While nothing waits it is called "Requests".
+4. Nothing opens and no page turns by itself. "Go to sessions when needed" is gone.
+5. A key's number counts the keys of its profile from F13, the card first on each page.
+6. A key says what became of a press: Sent, Done, Not sent, Not sure, Failed. A failed or doubtful one opens a page that says why.
+7. An arrow behind a word says that a tap opens something. Without an arrow a tap presses. While a key carries the arrow after "Failed", "Not sure" or "At the computer", no gesture presses it: a tap, a hold and an early end all open the reason, and a gesture that began on the arrow presses nothing. It presses again once the word has gone, and from its page (`TestArrowNoPress`).
+8. A key keeps 86 px where the width allows it. In a low or split window the keys scroll, and the pages and the line of status stay.
+9. A request wears the first look, whatever look the deck has.
+10. A "Not sure" page that is open follows the outcome. Nothing arrived: "Not sent", with "Press again". It was answered: what happened, without a control. Not known: it stays "Not sure", and offers nothing to press (`TestNotSureFollows`).
+
+### 110.2 What changes in earlier sections
+
+| Section | Now |
+|---|---|
+| 46 (looks), rules 52 to 54 | They hold for the files that the editor's preview still uses. The phone has rules 161, 168 and 171 |
+| 51 (sizes) and every size of an earlier section | A figure to watch: `make size-web` and `make build` report it and go on |
+| 54, rules 69 and 70 | "Going to the sessions page" is gone. Rules 163 and 166 |
+| 93 (a message on the key) | One word on the key, the sentence on its page |
+| 104, "A key that needs a hold says “Hold to run”" | The phone says "Let go too early" |
+| 20 and 102 (pairing in `pair.js`) | The pairing and "Type a code" are in `web/extra/start.js`, loaded when they are needed. Nothing else changed |
+
+### 110.3 What became of a press
+
+The program keeps the answer to each request ID for two minutes. `POST /api/outcome` tells it. An ID that isn't known is closed in the same step, so that a request that arrives late is refused and does nothing. If answers were dropped before their time, it says so, and nothing is concluded. The phone asks only after a lost answer, and never when the program was started anew since then or more than 100 seconds have passed. A press is never sent twice by itself.
+
+### 110.4 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **160** | A phone never loads a file that is only for the editor's preview | `TestRule160`, `web` |
+| **161** | On a phone, colours and gradients are written only in the token blocks of `deck.css` and of the old sheets, and in `mono.css`. No blur, no address. `frame.css` has the design's shadows, made of tokens | `TestRule161`, `web`; `make lint-web` |
+| **163** | What lies under a finger is deaf for 0.4 s after any change that the finger didn't make | `TestRule163`, `web` |
+| **165** | The card shows a command only if it is one line and a tap may answer it. Else it says how much there is to read | `TestRule165`, `web` |
+| **166** | No request, session or page opens without a touch | `TestRule166`, `web` |
+| **167** | A press runs at most once. Asking what became of it never runs it, and closes it if it isn't known. Only for the phone's own requests | `TestRule167`, `internal/httpd` |
+| **168** | In every look all text reaches 4.5 : 1 and every mark 3 : 1 against the brightest point behind it | `TestRule168`, `TestMonoContrast`, `web` |
+| **171** | The quieter look changes only surfaces, colours and weights. It hides and moves no part of a request | `TestRule171`, `web` |
+
+### 110.5 Sizes
+
+Figures to watch, not limits. Measured on 1 January 2027, in bytes:
+
+| | Before the phase | Measured | Figure |
+|---|---|---|---|
+| First load, download | 30,623 | 51,082 | 32,768 |
+| First load, source | 76,451 | 149,171 | 83,968 |
+| `web/extra`, download | 37,624 | 61,828 | 61,440 |
+| `tiles.js`, download | – | 13,216 | 8,192 for one file |
+| Loaded ahead, download | not counted | 29,391 | 28,672 |
+| Setup page, download | 2,952 | 2,952 | 6,144 |
+| `web/admin`, packed | 260,778 | 261,753 | none |
+| Program | 10,579,458 | 10,678,562 | 10,485,760 |
+
+`web/extra` has a higher figure than before (40,960): it is the sum of files that are never all loaded together. Before the phase it counted the files that only the editor loads too, and now it doesn't. What a phone fetches by itself after the first load is counted for the first time, as "loaded ahead".
+
+## 111. Eighteen places
+
+1. A page has 18 places, counted row by row in six columns. Places 0, 1, 6 and 7 are kept for the card, so 14 are free.
+2. Upright the program works out the places in three columns: in the order of the slots the first place where a key fits, or the large keys first if that takes fewer rows. A page has 6 to 9 rows.
+3. **Settings of version 12** (24 places) are changed when they are read: the keys of a page, in the order of their places, each take the first free place where they fit. Those that find none go, in order, to a new page after it, at most two such pages. No key is removed, no ID changes. The new page says in `moved` where its keys come from, until the editor's reader has seen it.
+4. At most 30 pages in a profile are read. The editor makes at most 10.
+5. A key may have a colour: blue, sky, violet, teal, pink, slate. Without one it has the colour of what it does.
+6. Template files have format 2. Those of format 1 are read, with the same change.
+7. The history of changes starts anew with this version, because a page of 24 places can't be put back.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **64** (new wording) | Upright, every key of every valid page has a place, inside three columns, without overlap, in at most nine rows | `TestRule64`, `internal/actions` |
+| **162** | No key ever stands on the place of the card, and the card is on every page | `TestKeptPlace`, `internal/store`; `TestRule162`, `web` |
+| **164** | Reading settings or a template with 24 places loses no key, doubles none and keeps their order | `TestRule164`, `TestConfigVersion12`, `internal/store` |

@@ -240,7 +240,10 @@ export function reading(unit, { gate = false, onRead, stick } = {}, ...kids) {
     }, REST);
   }
 
+  // While two fingers have zoomed in, the style lets one finger move sideways too.
+  const zoomed = () => box.classList.toggle('fr-zoomed', visualViewport.scale > 1.01);
   const moved = () => {
+    zoomed();
     say();
     stir();
   };

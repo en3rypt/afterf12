@@ -1,14 +1,14 @@
 /* The frame of a page the deck opens: the bar, then one or two panels, and the parts these pages share. Every page is
    div.fr.ask in a layer that is a .dk, and every selector starts at .fr. What depends on the window asks the layer's
-   attributes, as the deck does. Colours come from deck.css: a raised surface here has a lit upper edge. */
+   attributes, as the deck does. Surfaces, colours and shadows come from deck.css. */
 
 /* ---------- 1. The frame ---------- */
 /* The content is at most 748 px wide, as on the deck, and never lies under a notch. */
 .fr { display: flex; flex: 1; flex-direction: column; width: min(748px, var(--W) - 2 * max(16px, var(--il), var(--ir))); min-height: 0; margin: 0 auto; padding-top: 10px; color: var(--ink); font: var(--t-s); text-wrap: pretty; overscroll-behavior: contain; }
 .fr .bar { display: flex; flex: none; align-items: center; gap: var(--s3); height: 44px; margin-bottom: var(--s2); }
-.fr .back { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; max-width: 40%; height: 44px; padding: 0 var(--s4) 0 var(--s3); border: 1px solid var(--rule); border-top-color: var(--lamp); border-radius: var(--r); font: var(--t-m); background: var(--raised-bg); }
+.fr .back { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; max-width: 40%; height: 44px; padding: 0 var(--s4) 0 var(--s3); border-radius: var(--r); font: var(--t-m); background: var(--raised-bg); box-shadow: var(--raised-sh); }
 .fr .back svg { flex: none; width: 16px; height: 16px; }
-.fr .back[data-press] { background: var(--down-bg); }
+.fr .back[data-press] { background: var(--down-bg); box-shadow: var(--down-sh); }
 /* Title and second part, each on one line. The second part gives way first, then the title. */
 .fr .ctx { display: flex; flex: 1 1 0; align-items: baseline; gap: var(--s2); min-width: 0; font: var(--t-m); white-space: nowrap; }
 .fr .ctx > h1 { flex: 0 1 auto; font: inherit; }
@@ -31,15 +31,15 @@
 .fr .fr-end { justify-content: flex-end; }   /* a column with one button or two: at the lower edge, under the thumb */
 
 /* ---------- 2. Panels ---------- */
-.fr .sheet { display: flex; flex-direction: column; padding: calc(var(--s4) - 1px); border: 1px solid var(--rule); border-top-color: var(--lamp); border-radius: var(--r); background: var(--raised-bg); }
+.fr .sheet { display: flex; flex-direction: column; padding: var(--s4); border-radius: var(--r); background: var(--raised-bg); box-shadow: var(--raised-sh); }
 .fr .sheet :is(h1, h2) { margin: 2px 0 0; font: var(--t-l); letter-spacing: -.03em; }
 .fr .sheet p { margin: var(--s1) 0 0; font: var(--t-m); font-weight: 500; color: var(--ink-2); }
 .fr .sheet p b { font-weight: 600; color: var(--ink); }
-.fr .pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: calc(var(--pad) - 1px); border: 1px solid var(--rule); border-radius: var(--r); background: var(--sunk-bg); }
+.fr .pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: var(--pad); border-radius: var(--r); background: var(--sunk-bg); box-shadow: var(--sunk-sh); }
 .fr .cap { font: var(--t-s); color: var(--ink-3); }
 .fr .pane > .cap { margin-bottom: var(--s2); }
 .fr .val { font: var(--t-l); letter-spacing: -.03em; }
-.fr .codebox { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: var(--s3); padding: calc(var(--s3) - 1px); border: 1px solid var(--rule); border-radius: var(--r-in); font: var(--t-read); background: var(--sunk-bg); }
+.fr .codebox { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: var(--s3); padding: var(--s3); border-radius: var(--r-in); font: var(--t-read); background: var(--sunk-bg); box-shadow: var(--sunk-sh); }
 .fr .codebox .ln { display: grid; grid-template-columns: max(24px, calc(var(--digits, 1) * 1ch + 12px)) minmax(0, 1fr); }   /* as wide as the largest number: --digits */
 .fr .codebox .ln span:first-child { color: var(--ink-3); }
 .fr .codebox .end { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: var(--s2); font: var(--t-s); color: var(--ink-3); }
@@ -48,12 +48,12 @@
 .fr .waits time { font: var(--t-code); color: var(--ink); }
 
 /* ---------- 3. Buttons ---------- */
-.fr .btn { display: flex; align-items: center; justify-content: center; border: 1px solid var(--rule); border-top-color: var(--lamp); border-radius: var(--r); font: var(--t-m); text-align: center; background: var(--raised-bg); }
-.fr .btn[data-press] { transform: scale(.98); background: var(--down-bg); border-top-color: var(--rule); }
+.fr .btn { display: flex; align-items: center; justify-content: center; border-radius: var(--r); font: var(--t-m); text-align: center; background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.fr .btn[data-press] { transform: scale(.98); background: var(--down-bg); box-shadow: var(--down-sh); }
 @media (prefers-reduced-motion: reduce) {
   .fr .btn[data-press] { transform: none; }
 }
-.fr .btn.go { flex: 1; flex-direction: column; gap: 2px; padding: 0 var(--s3); border-color: transparent; color: var(--on-need); font: var(--t-l); letter-spacing: -.03em; background: var(--need-bg); }
+.fr .btn.go { flex: 1; flex-direction: column; gap: 2px; padding: 0 var(--s3); color: var(--on-need); font: var(--t-l); letter-spacing: -.03em; background: var(--need-bg); box-shadow: var(--need-sh); }
 .fr .btn.go small { font: var(--t-s); letter-spacing: 0; color: var(--on-need-2); }
 .fr .btn.go svg { width: 32px; height: 32px; margin-bottom: 6px; }
 .fr .btn.no { height: 52px; color: var(--bad-ink); }
@@ -66,16 +66,16 @@
 .fr .fr-act { justify-content: flex-start; text-align: left; }             /* a button in a column of actions: icon, words */
 .fr .fr-act span { flex: 1; min-width: 0; }
 .fr .fr-act small { display: block; font: var(--t-s); color: var(--ink-2); }
-.fr .fr-in { display: inline-flex; align-items: center; justify-content: center; flex: 1; height: 44px; padding: 0 var(--s3); border: 1px solid var(--rule); border-top-color: var(--lamp); border-radius: var(--r-in); font: var(--t-m); background: var(--raised-bg); }
-.fr .fr-prime { border-color: transparent; color: var(--ground); background: var(--ink); }        /* the one main action of a page that is not a request */
-.fr .fr-need { border-color: transparent; color: var(--on-need); background: var(--need); }       /* the way to a waiting request */
-.fr .fr-prime[data-press] { border-color: transparent; background: var(--ink-2); }
-.fr .fr-need[data-press] { border-color: transparent; background: var(--need); }
-.fr .btn.go[data-press] { border-color: transparent; background: var(--need-bg); }
+.fr .fr-in { display: inline-flex; align-items: center; justify-content: center; flex: 1; height: 44px; padding: 0 var(--s3); border-radius: var(--r-in); font: var(--t-m); background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.fr .fr-prime { color: var(--ground); background: var(--ink); box-shadow: none; }        /* the one main action of a page that is not a request */
+.fr .fr-need { color: var(--on-need); background: var(--need); box-shadow: none; }       /* the way to a waiting request */
+.fr .fr-prime[data-press] { background: var(--ink-2); box-shadow: none; }
+.fr .fr-need[data-press] { background: var(--need); box-shadow: none; }
+.fr .btn.go[data-press] { background: var(--need-bg); box-shadow: var(--need-sh); }
 .fr .fr-red { color: var(--bad-ink); }
 .fr .btn.go:focus-visible, .fr .fr-need:focus-visible { outline-color: var(--on-need); outline-offset: -4px; }
 /* The large answer button before it can be used. It stands in the place of .btn.go. */
-.fr .fr-wait { flex-direction: column; gap: 2px; padding: 0 var(--s3); border-color: var(--track); font: var(--t-l); letter-spacing: -.03em; color: var(--ink-2); background: none; }
+.fr .fr-wait { flex-direction: column; gap: 2px; padding: 0 var(--s3); font: var(--t-l); letter-spacing: -.03em; color: var(--ink-2); background: none; box-shadow: var(--hair-2); }
 .fr .fr-wait small { font: var(--t-s); letter-spacing: 0; color: var(--ink-2); }
 
 /* Needs a hold: an empty strip on the lower edge. It fills while the finger stays down. */
@@ -86,7 +86,7 @@
 .fr .fr-hold[data-press="hold"]::before { width: 100%; transition: width var(--hold) linear; }
 
 /* Can't be used now. */
-.fr .fr-dim, .fr .btn.fr-dim { border-color: var(--rule); color: var(--ink-3); background: none; }
+.fr .fr-dim, .fr .btn.fr-dim { color: var(--ink-3); background: none; box-shadow: var(--hair); }
 .fr .fr-dim small, .fr .fr-dim em { color: var(--ink-3); }
 .fr .fr-dim.fr-hold::before, .fr .fr-dim.fr-hold::after, .fr .fr-dim .sw { display: none; }
 
@@ -101,12 +101,14 @@
    by one panel. It is there from the start or never, so nothing moves under a finger. */
 .fr .fr-part { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
 .fr .fr-read { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y pinch-zoom; }
+/* Zoomed in, one finger also moves sideways over the text, and what the part does not take moves the screen. */
+.fr .fr-read.fr-zoomed { overscroll-behavior: auto; touch-action: manipulation; }
 .fr .fr-read::-webkit-scrollbar { display: none; }
 .fr .fr-read > * { flex: none; }
 .fr .fr-read > .codebox { flex: 1 0 auto; }
 .fr .fr-stuck { position: sticky; top: 0; z-index: 1; background: var(--solid); }   /* a line that stays while its lines pass */
-.fr .fr-more { position: relative; overflow: hidden; display: flex; flex: none; align-items: center; justify-content: center; gap: var(--s2); width: 100%; min-height: 44px; margin-top: var(--s2); border: 1px solid var(--rule); border-top-color: var(--lamp); border-radius: var(--r-in); font: var(--t-m); background: var(--raised-bg); }
-.fr .fr-more[data-press] { background: var(--down-bg); }
+.fr .fr-more { position: relative; overflow: hidden; display: flex; flex: none; align-items: center; justify-content: center; gap: var(--s2); width: 100%; min-height: 44px; margin-top: var(--s2); border-radius: var(--r-in); font: var(--t-m); background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.fr .fr-more[data-press] { background: var(--down-bg); box-shadow: var(--down-sh); }
 .fr .fr-more svg { width: 16px; height: 16px; }
 .fr .fr-more .strip { position: absolute; left: 0; right: 0; bottom: 0; height: var(--edge); background: var(--track); }
 .fr .fr-more .strip i { display: block; width: var(--v); height: 100%; background: var(--ink); }
@@ -121,10 +123,10 @@
 .fr .own .what small { display: block; margin-top: 2px; font: var(--t-s); color: var(--ink-2); }
 .fr .own em { font: var(--t-s); font-style: normal; color: var(--ink-3); }
 .fr .own .row em.fr-val { color: var(--ink-2); }
-.fr .own .sw { flex: none; position: relative; width: 44px; height: 26px; border: 1px solid var(--track); border-radius: 13px; background: var(--lamp); }
-.fr .own .sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink-2); }
-.fr .own [aria-checked="true"] .sw { border-color: transparent; background: var(--lit); }
-.fr .own [aria-checked="true"] .sw::after { left: 20px; background: var(--ground); }
+.fr .own .sw { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: var(--lamp); box-shadow: inset 0 0 0 1px var(--track); }
+.fr .own .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink-2); }
+.fr .own [aria-checked="true"] .sw { background: var(--lit); box-shadow: none; }
+.fr .own [aria-checked="true"] .sw::after { left: 21px; background: var(--ground); }
 .fr .own .fine { margin-top: auto; padding-top: var(--s2); font: var(--t-s); color: var(--ink-3); }
 .fr .own .row.fr-dim, .fr .own .row.fr-dim em, .fr .own .row.fr-dim small { color: var(--ink-3); }
 
@@ -176,7 +178,7 @@
 .fr .ru-all svg { flex: none; width: 16px; height: 16px; color: var(--ink-3); }
 
 /* ---------- 6. The smallest phone sideways, and a low phone ---------- */
-.fr:where([data-low][data-form="side"] *) .sheet { padding: calc(var(--s3) - 1px); }
+.fr:where([data-low][data-form="side"] *) .sheet { padding: var(--s3); }
 .fr:where([data-low][data-form="side"] *) .fr-steps { margin-top: var(--s2); }
 .fr:where([data-low][data-form="side"] *) .fr-steps li { padding: var(--s1) 0; }
 @media (orientation: landscape) and (max-height: 351px) {
@@ -209,7 +211,7 @@
 .fr:where([data-low][data-form="up"] *) .btn.go, .fr:where([data-low][data-form="up"] *) .fr-wait { height: 76px; }
 .fr:where([data-low][data-form="up"] *) .btn.go svg { display: none; }   /* the words say "Hold" too */
 .fr:where([data-low][data-form="up"] *) .bar { gap: var(--s2); }
-.fr:where([data-low][data-form="up"] *) .sheet { padding: calc(var(--s3) - 1px); }
+.fr:where([data-low][data-form="up"] *) .sheet { padding: var(--s3); }
 
 /* ---------- 8. A large window ---------- */
 .fr:where([data-form="wide"] *, [data-form="tall"] *) {

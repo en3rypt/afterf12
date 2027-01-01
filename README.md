@@ -132,7 +132,7 @@ The [device test log](docs/roadmap.md#real-device-checks) tracks hands-on result
 
 ## Security and privacy
 
-**Your Mac serves the deck.** A [roughly 10 MB menu bar app](docs/roadmap.md#size-limits) sends your phone a first page of about 30 KB compressed. Local control needs no cloud relay. The editor stays on the Mac. GitHub, Tailscale, and Web Push are optional and off by default.
+**Your Mac serves the deck.** A [roughly 10 MB menu bar app](docs/roadmap.md#sizes) sends your phone a first page of about 50 KB compressed. Local control needs no cloud relay. The editor stays on the Mac. GitHub, Tailscale, and Web Push are optional and off by default.
 
 Each phone gets its own signing key and six configurable permissions. **View only** still reveals running apps and session names. Macros can run commands as your Mac user. Reading conversations and typing require HTTPS and separate permission, even with **Full control**.
 

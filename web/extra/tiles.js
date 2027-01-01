@@ -403,8 +403,11 @@ function sessions(key, data, { openApproval, openSession, showPage, sessionsPage
     return div(null, div('val', upTo99(c.n)), div(`sub${cross ? ' fr-bad' : ''}${!lost && word ? ` ${word}` : ''}`,
       cross ? mark('cross') : dot(lost ? 'weak' : c.tone, c.ring), c.word));
   };
-  const head = div('cap ti-head', name(key.label), open && mark('opens'), wide && waitsLine);
-  const old = lost && div('sub', away(data));
+  const since = lost ? away(data) : '';
+  // On a wide tile the age stands in the caption, as on the board, in the place of what waits: under it there is no
+  // room on a low key, and beside it none for both.
+  const head = div('cap ti-head', name(key.label), open && mark('opens'), wide && (lost ? span('cn-age', since) : waitsLine));
+  const old = lost && !wide && div('sub ti-age', since);
   let body;
   if (!all.length) {
     body = [div('foot', div(wide ? 'val' : 'ti-words', 'No sessions'))];
@@ -425,7 +428,7 @@ function sessions(key, data, { openApproval, openSession, showPage, sessionsPage
   return {
     cls: ['show', lost && 'old'],
     kids: [head, old, tall && !wide && waitsLine, ...body],
-    said: `${said.join(', ') || 'No sessions'}${old ? `, ${old.textContent}` : ''}`,
+    said: `${said.join(', ') || 'No sessions'}${since ? `, ${since}` : ''}`,
     tap: open ? () => {
       const approval = data.approvals.items[0];
       const next = all.find((s) => WAITING.includes(s.status));
@@ -664,18 +667,21 @@ function script(key, data, { now }, {
   const rest = view.lines.slice(1, room);
   // A label with nothing else to tell stands under the value; else it is the caption.
   const alone = !rest.length && !old;
+  // A script that says it is bad is red. No state is told by colour alone: a cross stands before its first line.
+  const bad = view.state === 'bad' && !old;
+  const cross = bad && mark('cross');
   let last = null;
   if (note) last = message(brief(note, wide));
   else if (view.error) last = div('sub fr-bad ti-fail', mark('cross'), span(null, failed));
   else if (old) last = div('sub', age(since));
   else if (alone) last = div('sub ti-lines', el('bdi', {}, key.label));
   const short = head.length <= (wide ? 12 : 5);
-  const mid = div('ti-mid', div(short ? 'val' : 'ti-words', el('bdi', {}, head)),
+  const mid = div('ti-mid', div(short ? 'val' : 'ti-words', cross, el('bdi', {}, head)),
     rest.map((line) => div('sub', el('bdi', {}, line))));
   const said = [head, ...view.lines.slice(1), view.value !== undefined && `${view.value} percent`,
     view.error || (old && age(since))].filter(Boolean);
   return {
-    cls: [...cls, 'script', old && !lost && 'old', raised && 'ti-ran', view.state === 'bad' && !old && 'ti-high'],
+    cls: [...cls, 'script', old && !lost && 'old', raised && 'ti-ran', bad && 'ti-high'],
     kids: [!alone && div('cap', name(key.label)), div('foot', mid, last && div('ti-last', last)),
       (view.value !== undefined || view.running) && strip(view.value ?? 100, view.running)],
     said: said.join(', '),

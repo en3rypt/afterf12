@@ -168,6 +168,8 @@ h1:focus-visible { outline: none; }
 .dk:where([data-tiny]) .key .stats .sub i { display: none; }
 .dk:where([data-tiny]) .key .stats { gap: var(--s1); justify-content: space-between; }
 .dk:where([data-tiny]) .key .name { letter-spacing: -.02em; }
+/* A key that low has no room for its mark and a name of two lines: a long name keeps to one. */
+.dk:where([data-tiny]) .key.long .name { -webkit-line-clamp: 1; }
 .dk:where([data-tiny]) .key .val { font-size: 20px; line-height: 22px; }
 
 /* ---------- A large window: a tablet, or a wide browser window ---------- */

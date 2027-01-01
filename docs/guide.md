@@ -1,6 +1,6 @@
 # AfterF12 · Setup and field guide
 
-[Overview](../README.md) · [Pair a phone](#pair-a-phone) · [Build a deck](#make-a-deck) · [Coding agents](#claude-code-and-codex) · [Permissions](#security-and-privacy) · [When something doesn’t work](#when-something-doesnt-work)
+[Overview](../README.md) · [Pair a phone](#pair-a-phone) · [Use the deck](#use-the-deck) · [Build a deck](#make-a-deck) · [Coding agents](#claude-code-and-codex) · [Permissions](#security-and-privacy) · [When something doesn’t work](#when-something-doesnt-work)
 
 If you want to explore the editor before granting any permissions, [run the local demo](../README.md#try-the-demo). It uses sample data in two browser windows.
 
@@ -65,9 +65,34 @@ Tap the profile name on the phone to see the options for your browser.
 
 Installation is optional. You can keep using the deck in a browser tab.
 
+## Use the deck
+
+Each page of the deck has 18 places. The four at the top left are one large card, and the rest are your keys. A page with many wide keys is longer on a phone held upright, and scrolls. Change pages in the list of pages, at the side or along the lower edge, or swipe over the keys. The profile's name at the start of that list, and **Settings** at its end, open the options. The line above the keys names the computer and says whether the connection is private. On a large screen, such as a tablet, a board above the keys shows the time, your sessions and the usage limits that are known.
+
+**The card** shows the first of these that applies: a request from an agent; the connection, while it is lost; a request that this phone may not answer; news of a session that failed or finished; a session that waits at the computer; and otherwise **Nothing waits**. A request never opens by itself and no page turns by itself: tap the card.
+
+**Numbers and colours.** Keys are numbered through a profile, from F13, as on a keyboard's top row. The card has the first number of each page. A key has the colour of what it does, or the one you give it: in the editor, choose the key and pick under **Colour**. Orange is only for what needs you, and lime for what is switched on, live or connected.
+
+**A key that needs a hold** has a ring around its mark. Keep your finger down until the ring is full.
+
+**What a key says.** An arrow behind a word says that a tap opens something. Without an arrow a tap presses the key.
+
+| A key says | What it means |
+|---|---|
+| **Sent** | The press has left the phone, and the computer has not answered yet |
+| **Done**, **Passed** | It was done, or a macro ended well |
+| **Failed** | It did not work. A tap shows why, and lets you try again |
+| **At the computer** | Something there stands in the way, such as a password field. A tap says what to do |
+| **Not sent** | It never arrived, and nothing happened |
+| **Not sure** | The press left and no answer came. A tap shows what is known, and the page changes once the phone has learned what happened. It offers to press again only if nothing arrived |
+| **Let go too early** | A hold was not held long enough, and nothing was sent |
+| **Off in the editor**, **Not allowed**, **Not finished**, **Private link only**, **No microphone** | The key can't be used now, and says why |
+
+While a key says **Failed**, **Not sure** or **At the computer** with an arrow, no touch presses it: a tap or a hold opens the reason. It presses again once the word has gone.
+
 ## Make a deck
 
-Choose **Open editor** on the Mac, then **Deck**. Drag an app, action, or widget onto a 24-slot page. The grid rotates from 4 × 6 in portrait to 6 × 4 in landscape. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
+Choose **Open editor** on the Mac, then **Deck**. Drag an app, action, or widget onto a page. A page has 18 places, six by three when the phone is held sideways and three by six upright. The four at the top left are kept for requests from your agents, so 14 are yours. If your deck is older, keys that no longer had a place moved to a new page after it, such as “Desk 2”; nothing was removed. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
 
 Press **/** to search the keys on your deck and everything you can add; **Enter** takes the first result. Click keys with **⌘** or **⇧** held to move, copy, or remove several at once. A new key that runs a command asks for a hold; you can change that on the key. For a shortcut key, click **Record** and press the keys. The browser keeps some of them for itself, such as ⌘W, so choose those with the buttons.
 
@@ -103,7 +128,7 @@ Start with app launchers, links, media controls, or a key that locks the Mac. Ad
 
 ### Change the look
 
-In **Style**, mix four key styles with four color themes. Preview the combination before you apply it.
+In **Style**, mix four key styles with four color themes. Preview the combination before you apply it. The phone's new deck has one look of its own, Tide, and until the **Style** page is made anew it shows every theme but Graphite that way; of the key styles only **Contrast** changes it, to solid keys.
 
 ![Previewing Matte, Soft, Glass, and Contrast styles with Graphite, Midnight, Moss, and Paper themes.](images/look.png)
 

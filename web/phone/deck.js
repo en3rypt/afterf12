@@ -165,7 +165,9 @@ export function createDeck(root, {
       const doubt = {
         view: { mark: 'warn', word: 'Not sure', unsure: true, opens: true },
         key, sent: { rid, at }, ...call,
-        open: () => why(key, { kind: 'unsure', at, again: call.again }),
+        open: () => why(key, {
+          kind: 'unsure', at, again: call.again, follow: (tell) => follow(doubt, tell),
+        }),
       };
       setOver(key.id, doubt);
       if (data.link === 'on') ask(doubt);
@@ -186,10 +188,22 @@ export function createDeck(root, {
     const end = await settle(doubt.sent);
     doubt.asking = false;
     const { key } = doubt;
-    if (overrides.get(key.id) !== doubt || end === 'unknown') return;
+    if (end === 'unknown') return;
+    doubt.end = end;
+    doubt.told?.(end);
+    if (overrides.get(key.id) !== doubt) return;
     if (end === 'unsent') note(key, NOT_SENT, 60000);
     else if (end.ok) doubt.done(end.answer);
     else failed(key, { code: end.answer.error, message: end.answer.message }, doubt);
+  }
+
+  // An open page about a press that got no answer is told what became of it, now or later. The computer is asked again
+  // when the page opens: the first time the connection may not have carried the question. Returns how to stop.
+  function follow(doubt, tell) {
+    doubt.told = tell;
+    if (doubt.end) tell(doubt.end);
+    else if (data.link === 'on') ask(doubt);
+    return () => { doubt.told = null; };
   }
 
   async function request(key, call, done) {
@@ -213,64 +227,64 @@ export function createDeck(root, {
     else send(key, hold);
   }
 
-  // A tap on a macro that failed opens why; on a running one it gives a hint.
-  function tapRun(key) {
+  // What a tap opens in place of a press: why the last one failed, or that nobody knows whether it ran. A key for which
+  // there is something carries the arrow after its word, and no gesture presses it.
+  function reason(key) {
+    const override = overrides.get(key.id);
+    if (override) return override.open;
     const run = runOf(key);
-    if (run?.status === 'running') {
-      note(key, { word: 'Hold to stop' }, 1200);
-    } else if (run?.status === 'failed' && now() - run.endedAt < RECENT) {
-      why(key, {
-        kind: 'run', run, message: run.error, at: run.endedAt, load: () => load(run.id), again: () => send(key, key.hold),
-      });
-    } else {
-      return false;
-    }
-    return true;
+    if (run?.status !== 'failed' || !(now() - run.endedAt < RECENT)) return undefined;
+    return () => why(key, {
+      kind: 'run', run, message: run.error, at: run.endedAt, load: () => load(run.id), again: () => send(key, key.hold),
+    });
   }
 
-  // A key that says it opens something about its last press does that first.
-  function opened(key) {
-    const open = overrides.get(key.id)?.open;
-    open?.();
-    return !!open;
-  }
-
-  function handlers(key) {
+  function handlers(key, node) {
     switch (key.kind) {
       case 'page': return { onTap: () => showPage(key.ref) };
       case 'profile': return { onTap: () => setProfile(key.ref) };
       case 'claude.approvals': return { onTap: () => items()[0] && openApproval(items()[0].id) };
       case 'claude.prompt': return { onTap: () => openPanel('chooser', { promptId: key.ref }) };
     }
+    // A gesture that began on the arrow presses nothing, also if the arrow goes while the finger is down.
+    let shut = false;
+    node.addEventListener('pointerdown', () => { shut = !!reason(key); });
+    node.addEventListener('keydown', () => { shut = false; });
+    const unless = (act) => () => {
+      const open = reason(key);
+      if (open) open();
+      else if (!shut) act();
+      shut = false;
+    };
+    const running = () => runOf(key)?.status === 'running';
+    const hint = () => note(key, { word: 'Hold to stop' }, 1200);
     const cut = () => {
-      if (data.link !== 'on') note(key, { word: 'Not connected' }, 1000, { cut: true });
+      if (data.link !== 'on' && !reason(key)) note(key, { word: 'Not connected' }, 1000, { cut: true });
     };
     if (key.hold) {
       return {
-        onHold: () => {
+        onHold: unless(() => {
           if (data.link !== 'on') return;
           buzz('hold');
           toggle(key, true);
-        },
+        }),
         // A finger that lets go early, or the first of two activations from a keyboard.
-        onEarly: () => {
-          if (opened(key) || tapRun(key)) return;
-          if (performance.now() - downAt < EARLY) note(key, { word: 'Let go too early', two: true }, 1000);
+        onEarly: unless(() => {
+          if (running()) hint();
+          else if (performance.now() - downAt < EARLY) note(key, { word: 'Let go too early', two: true }, 1000);
           else note(key, { word: 'Press again' }, 3000);
-        },
+        }),
         onCut: cut,
       };
     }
     if (key.kind === 'macro') {
       return {
-        onTap: () => opened(key) || tapRun(key) || send(key, false),
-        onHold: () => {
-          if (data.link === 'on' && !opened(key)) toggle(key, false);
-        },
+        onTap: unless(() => (running() ? hint() : send(key, false))),
+        onHold: unless(() => { if (data.link === 'on') toggle(key, false); }),
         onCut: cut,
       };
     }
-    return { onTap: () => opened(key) || send(key, false) };
+    return { onTap: unless(() => send(key, false)) };
   }
 
   // ---- What a key says ----
@@ -324,7 +338,7 @@ export function createDeck(root, {
     });
     if (outcome?.sent) {
       return {
-        ...view, ...outcome.view, off: link !== 'on', hold: view.hold && link === 'on',
+        ...view, ...outcome.view, off: link !== 'on', hold: false,
       };
     }
     if (link !== 'on') return off(outcome?.cut ? 'Not connected' : '');
@@ -335,8 +349,10 @@ export function createDeck(root, {
     if (key.off && !running) return off('Off in the editor');
     if (key.ref === 'mic.mute' && !state.audio.hasMic) return off('No microphone');
     const usual = standing(key, view, run);
-    if (node.dataset.press === 'hold' && view.hold) return { ...usual, ...PLAIN, word: 'Keep holding' };
-    return outcome ? { ...usual, ...PLAIN, ...outcome.view } : usual;
+    if (node.dataset.press === 'hold' && view.hold && !reason(key)) return { ...usual, ...PLAIN, word: 'Keep holding' };
+    const shown = outcome ? { ...usual, ...PLAIN, ...outcome.view } : usual;
+    // With the arrow there is nothing to hold: no ring and no strip.
+    return reason(key) ? { ...shown, hold: false } : shown;
   }
 
   function patch(record) {
@@ -380,7 +396,7 @@ export function createDeck(root, {
       node.addEventListener('pointerdown', (e) => {
         if (e.button === 0 && enabled()) buzz('down');
       });
-      attachPress(node, { ...handlers(key), enabled });
+      attachPress(node, { ...handlers(key, node), enabled });
     }
     return node;
   }
@@ -583,6 +599,7 @@ export function createDeck(root, {
     }));
   }
 
+  // Draws the pages anew when the profile, the layout or the number of session pages has changed, and then says so.
   function rebuild() {
     const { layout, state } = data;
     if (!layout || !state) {
@@ -626,7 +643,7 @@ export function createDeck(root, {
       }, 4000);
     }
     rev = layout.rev;
-    fitNames();
+    return true;
   }
 
   // ---- The rail, and what does not fit ----
@@ -829,7 +846,7 @@ export function createDeck(root, {
     // The first connection is none that came back.
     const back = data.link === 'on' && linked !== undefined && linked !== 'on';
     if (data.link === 'on' || linked !== undefined) linked = data.link;
-    rebuild();
+    const drawn = rebuild();
     if (data.layout && data.state) {
       if (data.link === 'on' && (large() || profile.pages.some((p) => p.keys.some(isLive)))) bringWidgets();
       if (widgets?.mountBoard && large()) board ??= widgets.mountBoard(main, widgetTools);
@@ -841,6 +858,8 @@ export function createDeck(root, {
       keys.forEach(patch);
       patchSessions();
     }
+    // A name can be measured only once it is on its key.
+    if (drawn) fitNames();
     paintCards();
     if (back) {
       hush();

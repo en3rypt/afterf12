@@ -73,7 +73,8 @@ func main() {
 	arrivals := flag.String("arrivals", "none", "what a phone did lately: none, page, expired, used or removed")
 	help := flag.String("help", "none",
 		"what the help guide finds: none, expired, used, hold, closed, unsigned, pinned or fixed")
-	deck := flag.String("deck", "full", "the deck at the start: full (the fixtures) or design (the design's sample)")
+	deck := flag.String("deck", "full",
+		"the deck at the start: full (the fixtures), design (the design's sample) or sessions (its page of sessions)")
 	now := flag.String("now", "",
 		"the time the mock says it is, such as 16:32, on the day of the design's sample; it runs on from there")
 	var calm calmFlag

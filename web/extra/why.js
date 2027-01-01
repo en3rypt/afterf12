@@ -38,9 +38,10 @@ function nextAction(message, code, computer) {
 const WHEN = { run: 'failed at', key: 'not done at', unsure: 'sent at' };
 
 // kind: 'run' (with load, which gives the run's output), 'key' (a refused press) or 'unsure'. again repeats the press;
-// hold says that the key needs one.
+// hold says that the key needs one. follow, of an 'unsure' press, tells what became of it once that is known, and
+// returns how to stop.
 export function mountWhy(box, {
-  name, hold, kind, message = '', code, at, load, again, close, back, computer, buzz,
+  name, hold, kind, message = '', code, at, load, again, follow, close, back, computer, buzz,
 }) {
   const when = at ? `${WHEN[kind]} ${time.format(at)}` : '';
   const frame = page(box, {
@@ -65,14 +66,19 @@ export function mountWhy(box, {
     : button(kind === 'unsure' ? 'fr-b fr-act' : 'fr-b fr-prime', label, { onTap: go }, { net: true }));
 
   const part = reading('line');
-  frame.main.classList.add('fr-side');
-  frame.main.append(
-    el('div', { class: 'sheet' }, part.node),
-    el('div', { class: 'fr-col fr-end ru-foot' },
-      kind === 'unsure' && el('div', { class: 'pane' }, el('div', { class: 'cap' }, 'This key'),
-        el('div', { class: 'ru-say' }, 'Pressed again, it runs again.')),
-      control({ run: 'Run again', key: 'Try again', unsure: 'Press again' }[kind])),
-  );
+  const side = el('div', { class: 'fr-col fr-end ru-foot' });
+  frame.main.append(el('div', { class: 'sheet' }, part.node));
+  // What may be pressed stands at the lower edge. Without any, what is read has the whole page.
+  function offer(...kids) {
+    frame.main.classList.toggle('fr-side', kids.length > 0);
+    frame.main.classList.toggle('fr-one', !kids.length);
+    side.replaceChildren(...kids);
+    if (kids.length) frame.main.append(side);
+    else side.remove();
+  }
+  offer();
+  // Pressing again after an outcome that isn't known could run it twice.
+  if (kind !== 'unsure') offer(control({ run: 'Run again', key: 'Try again' }[kind]));
   const show = (...kids) => part.box.replaceChildren(...kids.filter(Boolean));
   const head = (title, ...text) => [el('h2', {}, title), text.length > 0 && el('p', {}, text)];
 
@@ -114,9 +120,30 @@ export function mountWhy(box, {
     }
   }
 
+  // What became of the press that got no answer: it never arrived, or the answer of then.
+  function settled(end) {
+    if (end === 'unsent') {
+      frame.title(name);
+      show(...head('Not sent', 'Nothing happened.'));
+      offer(control('Press again'));
+    } else if (end.ok) {
+      show(...head({ started: 'Started', busy: 'Already running' }[end.answer.status] ?? 'Done'));
+    } else {
+      const { error, message: refusal } = end.answer;
+      frame.title(name, `${WHEN.key} ${time.format(at)}`);
+      show(...head(refusal, ...[nextAction(refusal, error, there())].flat()));
+    }
+    // The page changed by itself, maybe under a finger.
+    frame.hush();
+  }
+
+  let unfollow;
   if (kind === 'run') output();
   else if (kind === 'key') show(...head(message, ...[nextAction(message, code, there())].flat()));
-  else show(...head('Not sure whether it ran', 'The connection dropped before ', there(), ' answered. Look there first.'));
+  else {
+    show(...head('Not sure whether it ran', 'The connection dropped before ', there(), ' answered. Look there first.'));
+    unfollow = follow?.(settled);
+  }
 
   return {
     update(link) {
@@ -125,6 +152,7 @@ export function mountWhy(box, {
     },
     destroy() {
       gone = true;
+      unfollow?.();
       clearTimeout(slow);
       part.destroy();
       frame.destroy();

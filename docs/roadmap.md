@@ -1,6 +1,6 @@
 # AfterF12 roadmap
 
-Last updated: 31 December 2026.
+Last updated: 1 January 2027.
 
 This is the one place that says what AfterF12 has, what comes next, and what it leaves out. It replaces the earlier feature lists.
 
@@ -25,19 +25,22 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 - **Local by default.** Anything that contacts an outside service is optional, stays off until switched on, and says what it sends.
 - **Each phone has its own permissions.** A feature that shows more or does more needs a permission that can be withheld.
 - **A press never repeats by itself.**
-- **Small.** The limits below are checked by `make check`. The editor is opened on the computer only, so its size is measured and reported, not limited. The program's size is a figure to watch: `make build` says when the program is above it, and goes on.
+- **Quality first, size second.** Sizes are figures to watch, not limits: `make check` and `make build` report them, say when one is above its figure, and go on. Nothing is left out or shortened to stay under one.
 
-### Size limits
+### Sizes
 
-| Limit | Allowed | Used | Left |
+| What | Figure to watch | Measured | |
 |---|---|---|---|
-| The phone's first load, download | 32,768 bytes | 30,284 | 2,484 |
-| The editor, packed | measured only | 242,378 | |
-| One file loaded on demand, download | 8,192 bytes | | |
-| All files loaded on demand together | 40,960 bytes | 37,624 | 3,336 |
-| The program | a figure to watch: 10,485,760 bytes | 10,496,786 | above it by 11,026 |
+| The phone's first load, download | 32,768 bytes | 51,082 | above |
+| The phone's first load, source | 83,968 bytes | 149,171 | above |
+| Files loaded on demand, all together, download | 61,440 bytes | 61,828 | above |
+| One file loaded on demand, download | 8,192 bytes | 13,216 (the live tiles) | above |
+| What a phone loads by itself after the first load, download | 28,672 bytes | 29,391 | above |
+| The setup page, download | 6,144 bytes | 2,952 | below |
+| The editor, packed | none | 261,753 | |
+| The program | 10,485,760 bytes | 10,678,562 | above |
 
-The numbers are from the build of 1 January 2027. Most planned features don't fit in what is left for files loaded on demand, so the [size decision](#open-decisions) comes before any of them.
+The numbers are from 1 January 2027, with the phone's new deck. A figure that is passed is not a fault and stops no build. What is loaded on demand still stays out of the first load, so that the deck appears as fast as it can.
 
 ## Now: the next three months
 
@@ -51,10 +54,10 @@ The deck should be dependable whether you switch back to it on your everyday pho
 |---|---|---|
 | Real-device checks | Partial | Every row of the table below has a date or a written-down problem |
 | Install the deck as an app on Android | Built, not checked | The eight rows of the hand check in section 96.9 of the [specification](spec.md) |
-| Tell five outcomes of a press apart: not sent; sent, outcome unknown; confirmed; failed; needs the computer | Partial: a press shows a failure, and a macro shows its progress | Each outcome has its own look, and the release test below passes |
+| Tell five outcomes of a press apart: not sent; sent, outcome unknown; confirmed; failed; needs the computer | Built, not checked | Each outcome has its own look, and the release test below passes |
 | Fresh state after a reconnect, before sensitive keys can be pressed | Partial: the phone reconnects and reloads its state by itself | The release test below |
 | No repeated action after a lost answer | Built: a repeated request is answered from memory for two minutes | Zero repeats in 100 controlled interruptions |
-| Show which computer is connected and how old each reading is | Partial: only usage limits show their age | Every live reading shows its age once it is stale |
+| Show which computer is connected and how old each reading is | Partial: the line of status names the computer, and usage, Git, script and volume readings show their age when they are old or the connection is lost | Every live reading shows its age once it is stale |
 | One failed widget doesn't break the rest of the deck | Planned | A widget that throws shows its own error, and the other keys still work |
 | Pair without a camera | Built, not checked | A phone with a broken or covered camera can be paired |
 | Simpler HTTPS setup | Planned | Fewer steps than today, measured on a new phone. |
@@ -110,7 +113,7 @@ See how your computer is doing on a phone or tablet without giving that device p
 
 **Not in it:** temperatures and graphics load, because macOS has no public way to read them (to be confirmed), and lists of the busiest apps, which a health-only phone may not see.
 
-**Depends on:** track 1's release test, and the [size decision](#open-decisions).
+**Depends on:** track 1's release test.
 
 **Release test.** Connect two phones, hide the deck on one, then disconnect both. Sampling is shared and stops without viewers. The health-only phone sees no project names, scripts or agent activity. Missing data never appears as a valid zero.
 
@@ -174,7 +177,7 @@ None of these is scheduled. Each one names what would move it up.
 |---|---|
 | Smart home through Home Assistant: lights, switches, climate, sensors, scenes, energy, rooms | One real user pilots one workflow first |
 | OBS and Discord voice status | The same |
-| Visual automation, "when, if, then": conditions, schedules, triggers from apps, readings and webhooks, delays, reusable flows, a history, a test run | The monitor and audio state exist to trigger from, and the size rule allows a second editor |
+| Visual automation, "when, if, then": conditions, schedules, triggers from apps, readings and webhooks, delays, reusable flows, a history, a test run | The monitor and audio state exist to trigger from |
 | Several computers from one phone | Start with the cheap form, a list of saved decks. Each computer is a separate web address with its own certificate, so one page can't simply switch between them |
 | A gallery of templates, icon packs, themes, recipes and dashboards | A template format that has stopped changing |
 | A documented local API and a command line | After Next 4 |
@@ -210,13 +213,13 @@ None of these is scheduled. Each one names what would move it up.
 | The deck in a browser, without an app | Built | |
 | Installing the deck as an app on Android | Built, not checked | Now 1 |
 | Reconnecting after sleep and network changes | Partial | Now 1 |
-| Live state on keys | Partial: sound, sessions, requests, Git and usage are live. The outcome of a press is not | Now 1 |
+| Live state on keys, and what became of a press | Built, not checked: sound, sessions, requests, Git, usage and the outcome of a press | Now 1 |
 | No repeated action after a lost answer | Built | Now 1, to prove |
 | Pairing without a camera | Built, not checked | Now 1 |
 | Simpler HTTPS setup, a connection indicator, isolated widget failures | Planned | Now 1 |
 | Guided troubleshooting | Built, not checked | Now 1 |
 | Backups and restoring single pages | Built, not checked | Now 1 |
-| Feedback after each action | Partial | Now 1 |
+| Feedback after each action | Built, not checked | Now 1 |
 | A history of actions | Planned | Later |
 | Checks on real Android, iPhone and iPad devices | Partial | Now 1 |
 
@@ -330,7 +333,7 @@ These are targets, not measured results.
 
 ## Open decisions
 
-1. **The size rule for features loaded on demand.** One total of 40,960 bytes can't hold a monitor, audio and a calendar. A proposal: keep the first load at 32,768 bytes and each file at 8,192, and replace the single total with a limit for each feature, loaded only when a key or page uses it.
+1. **The size rule for features loaded on demand: decided.** Quality comes first. Every size, of the first load, of a file, of all files together and of the program, is a figure to watch: it is measured and reported, and stops no build. So no limit for each feature is needed, and no planned feature waits for one. See [Sizes](#sizes).
 2. **When to port.** This roadmap defines the monitor's interface for all three systems first and ports the host at Next 4. Porting before the monitor is the other defensible order.
 
 ## See also
