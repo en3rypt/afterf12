@@ -13,6 +13,12 @@
   gap: var(--s4);
 }
 
+/* What is only read out is placed without room, so its card holds it: else it
+   lengthens the document, and a scroll can push the whole editor up. */
+.phones .card {
+  position: relative;
+}
+
 /* The parts of a card stand in a column. */
 .phones .card > .body {
   display: flex;

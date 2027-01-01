@@ -247,10 +247,21 @@ func (a *app) runUI(fresh bool, quit func()) error {
 		a.menu.attach(ui)
 		signalOn(a.changed) // the lists of apps are right once the platform runs
 		if fresh && !a.opts.dev && !a.opts.noOpen {
-			a.openEditor(pagePhones)
+			a.openEditor(a.firstPage())
 		}
 	}
 	return a.platform.Run(a.ctx, ready, func(id string) { a.click(id, quit) })
+}
+
+// firstPage is where the first run opens the editor. While no phone is paired it
+// is the first page, which then welcomes and holds the code that pairs one; the
+// editor itself knows whether the person has skipped that. With a phone, as where
+// only the configuration was lost, it is the phones.
+func (a *app) firstPage() string {
+	if len(a.store.Devices()) == 0 {
+		return ""
+	}
+	return pagePhones
 }
 
 // open reads the data folder and sets up the platform. On a first run it writes

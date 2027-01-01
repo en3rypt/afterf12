@@ -1,7 +1,7 @@
 // The Settings view.
 
 import { el, clear } from '/s/shared/dom.js';
-import { ask, cannot, card, note, option, toggle } from './parts.js';
+import { ask, cannot, card, note, option, said, toggle } from './parts.js';
 import { questioned } from './own.js';
 
 const GIT_POLL = 5000; // ms between two questions about Git and GitHub
@@ -114,8 +114,10 @@ function backupCard({ api, name, whenSaved, reload }) {
   };
 
   const error = el('p', { class: 'error', role: 'alert' });
+  const done = said(); // what a change of this card came to
   const chooser = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
   const saveButton = button('Save a backup', async () => {
+    done.hush();
     error.textContent = '';
     try {
       await saveFile();
@@ -147,6 +149,7 @@ function backupCard({ api, name, whenSaved, reload }) {
     el('p', {}, PRIVATE),
     el('div', { class: 'row sv-buttons' }, saveButton, restoreButton, chooser),
     error,
+    done.node,
     file.place,
     el('div', { class: 'sv-ruled' }, back.node, forget.node, reset.node),
     resetSaid);
@@ -183,6 +186,7 @@ function backupCard({ api, name, whenSaved, reload }) {
   // gives the question, or nothing if there is nothing left to ask.
   async function question(at, read) {
     close();
+    done.hush();
     error.textContent = '';
     const mine = asked;
     let props;
@@ -218,9 +222,9 @@ function backupCard({ api, name, whenSaved, reload }) {
     open = at;
   }
 
-  // Makes the change, then has the shell load the configuration anew. A change
-  // that fails stands in the question.
-  async function anew(change) {
+  // Makes the change, then has the shell load the configuration anew and says
+  // words. A change that fails stands in the question.
+  async function anew(change, words) {
     await change();
     loading = true;
     // The change is made. If it can't be read, the next save says that the
@@ -232,6 +236,7 @@ function backupCard({ api, name, whenSaved, reload }) {
     error.textContent = unread;
     readHistory();
     [...node.querySelectorAll('button')].find((each) => each.getClientRects().length > 0)?.focus();
+    if (words) done.say(words);
   }
 
   async function saveFile() {
@@ -271,7 +276,7 @@ function backupCard({ api, name, whenSaved, reload }) {
       kept: ['Your paired phones stay paired', 'The state as it is now is kept, so you can go back to it.'],
       stay: 'Cancel',
       go: 'Restore',
-      onGo: () => anew(() => api.post('/admin/backup/restore', { text, rev })),
+      onGo: () => anew(() => api.post('/admin/backup/restore', { text, rev }), 'Restored from the file.'),
       also: own ? [] : [note('warn',
         el('b', {}, `This file was not made by this copy of ${name}.`),
         el('p', {}, ASIDE),
@@ -291,7 +296,7 @@ function backupCard({ api, name, whenSaved, reload }) {
       kept: ['Everything else stays as it is'],
       stay: 'Keep it',
       go: 'Go back',
-      onGo: () => anew(() => api.post('/admin/history/back', { rev })),
+      onGo: () => anew(() => api.post('/admin/history/back', { rev }), 'Went back one change.'),
     };
   }
 
@@ -300,7 +305,7 @@ function backupCard({ api, name, whenSaved, reload }) {
     lost: ['The states of the last 30 days', 'Going back one change'],
     stay: 'Keep it',
     go: 'Delete',
-    onGo: () => anew(() => api.del('/admin/history')),
+    onGo: () => anew(() => api.del('/admin/history'), 'The history is deleted.'),
   });
 
   async function askReset() {
@@ -314,11 +319,15 @@ function backupCard({ api, name, whenSaved, reload }) {
       stay: 'Keep everything',
       other: { label: 'Save a backup first', run: saveFile },
       go: 'Reset',
-      onGo: () => anew(async () => {
-        const { message } = await api.post('/admin/reset', { rev });
-        resetLeft = message;
-        sayReset?.();
-      }),
+      onGo: async () => {
+        await anew(async () => {
+          const { message } = await api.post('/admin/reset', { rev });
+          resetLeft = message;
+          sayReset?.();
+        });
+        // Where something was left, that is what is said.
+        if (alive && !resetLeft) done.say('Started again.');
+      },
     };
   }
 
@@ -336,6 +345,7 @@ function backupCard({ api, name, whenSaved, reload }) {
     // and the last change is this one.
     changed() {
       close();
+      done.hush();
       historyAsked++;
       showHistory(Date.now(), true);
     },

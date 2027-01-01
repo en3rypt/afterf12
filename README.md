@@ -114,7 +114,7 @@ Open AfterF12 on your Mac and choose **Connect a phone…** from its menu bar ic
 2. Scan the code with your phone. The deck opens in its browser. A phone without a camera can [type a code](docs/guide.md#pair-a-phone-without-a-camera) instead.
 3. Tap **Quieter** on the phone to lower the volume.
 
-[Customize your first page](docs/guide.md#make-a-deck) · [Add a Home Screen icon](docs/guide.md#save-the-deck-to-your-home-screen) · [Troubleshoot pairing](docs/guide.md#troubleshooting)
+[Customize your first page](docs/guide.md#make-a-deck) · [Add a Home Screen icon](docs/guide.md#save-the-deck-to-your-home-screen) · [When something doesn’t work](docs/guide.md#when-something-doesnt-work)
 
 ## Platform support
 

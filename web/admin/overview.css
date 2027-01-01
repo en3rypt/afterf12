@@ -39,6 +39,12 @@
 .ov-unread:not(:empty) { padding: var(--s3) var(--s4) var(--s4); }
 .ov-lists .card > header .act { margin: calc(-1 * var(--s1)) 0; }
 
+/* If something does not work: the questions of the help guide */
+:where(.ov-help) p { margin: var(--s1) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.ov-help > .body { display: flex; flex-wrap: wrap; gap: var(--s2); }
+/* The mark points to where the button leads. */
+.ov-help .btn > .ic { transform: rotate(-90deg); color: var(--e-ink-3); }
+
 /* The connection in the top line, when it is broken or not settled */
 .top .pill.bad { color: var(--e-bad-ink); }
 .top .pill.bad .dot { --d: var(--e-bad); }

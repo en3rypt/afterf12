@@ -17,6 +17,7 @@ import (
 	"deck/internal/model"
 	"deck/internal/platform"
 	"deck/internal/platform/fake"
+	"deck/internal/store"
 )
 
 func TestAssembled(t *testing.T) {
@@ -210,6 +211,25 @@ func TestSecondStartKeepsConfig(t *testing.T) {
 	}
 }
 
+// A first run can find a phone, where only the configuration was lost. It then
+// opens the phones, not the first page.
+func TestFirstRunWithAPhone(t *testing.T) {
+	s, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{store: s}
+	if got := a.firstPage(); got != "" {
+		t.Errorf("with no phone the first run opens %q", got)
+	}
+	if err := s.PutDevice(model.Device{ID: "d_1", Name: "Pixel", Key: "a2V5"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.firstPage(); got != pagePhones {
+		t.Errorf("with a phone the first run opens %q", got)
+	}
+}
+
 // TestMenuAndEvents drives the program through the fake platform, without
 // developer mode and without the network.
 func TestMenuAndEvents(t *testing.T) {
@@ -255,8 +275,9 @@ func TestMenuAndEvents(t *testing.T) {
 		return list
 	}
 	editor := "127.0.0.1:" + strconv.Itoa(a.adminPort)
+	// No phone is paired, so it is the first page, which welcomes and holds a code.
 	eventually(t, "the first run opens the editor", func() bool { return len(opened()) == 1 })
-	if u := opened()[0]; u.Host != editor || !strings.HasSuffix(u.Fragment, "&p=phones") {
+	if u := opened()[0]; u.Host != editor || !strings.HasPrefix(u.Fragment, "c=") || strings.Contains(u.Fragment, "&p=") {
 		t.Errorf("first run opened %s", u.Redacted())
 	}
 

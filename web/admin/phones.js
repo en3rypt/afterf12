@@ -162,8 +162,11 @@ function createNotify({
     const send = button('Send a test', () => {
       if (!sending.has(device)) test(device);
     }, { 'aria-describedby': name.id });
+    // Where a phone has not signed up, the help guide says how it does.
+    const how = button('How', () => { location.hash = 'help/notify'; },
+      { class: 'btn quiet ph-how', 'aria-describedby': name.id });
     return {
-      node: el('li', {}, tile('phones'), name, said, send), name, said, send,
+      node: el('li', {}, tile('phones'), name, said, send, how), name, said, send, how,
     };
   }
 
@@ -184,6 +187,7 @@ function createNotify({
       write(row.send, sending.has(id) ? 'Sending' : 'Send a test');
       setOff(row.send, sending.has(id));
       row.send.hidden = !(sends() && phones?.some((phone) => phone.device === id));
+      row.how.hidden = kind !== 'todo';
       if (list.children[i] !== row.node) list.insertBefore(row.node, list.children[i] ?? null);
     });
     for (const id of gone) {
@@ -723,7 +727,7 @@ export function codeCard({
 
   return {
     node,
-    show: () => newCode(false),
+    show: (wantTyped = false) => newCode(wantTyped),
     reset,
     // While the connection is being switched there is no code, and none is made.
     // The switch removes phones, so a list that was read before it or during it
@@ -769,7 +773,10 @@ export function mount(root, {
   let link = { kind: null, encrypted: false, broken: false, working: false, setup: false };
   let devices = null; // the paired phones as the program last said; null until read
   let chosen = null; // the ID of the phone that the panel is about
-  let asking = takeAsked('phones')?.phone ?? null; // another view wants this phone shown
+  const wish = takeAsked('phones') ?? {};
+  let asking = wish.phone ?? null; // another view wants this phone shown
+  // Another view asks for a code: shown once it is known how phones connect.
+  let wanted = wish.code ? { typed: Boolean(wish.typed) } : null;
   let panel = null; // {id, update}: the panel of that phone
   let sheet = null; // the drawer, in a narrow window
   let shownState = ''; // the state in the top line
@@ -1202,6 +1209,17 @@ export function mount(root, {
     if (codes.node.parentNode !== place) place.append(codes.node);
   }
 
+  // The code that was asked for, with the keyboard on it unless the person has
+  // taken it elsewhere meanwhile.
+  async function showWanted(typed) {
+    await codes.show(typed);
+    if (!alive) return;
+    const at = document.activeElement;
+    if (at !== document.body && !at.matches('h1')) return;
+    codes.node.scrollIntoView({ block: 'nearest' });
+    codes.focus();
+  }
+
   function onState(state) {
     link = state;
     codes.connection(state);
@@ -1210,6 +1228,11 @@ export function mount(root, {
     drawState();
     drawSide();
     placeCode();
+    if (wanted && kind !== null && !working) {
+      const { typed } = wanted;
+      wanted = null;
+      showWanted(typed && !state.setup);
+    }
   }
 
   // Shows the page ("") or one of its parts.

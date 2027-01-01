@@ -24,7 +24,11 @@
 /* The card "Backup". */
 .settings .sv-buttons { flex-wrap: wrap; }
 .settings .sv-under, .settings .sv-said { display: flex; flex-direction: column; gap: var(--s2); }
-.settings :is(.sv-under, .sv-said):empty, .settings .body > .error:empty { display: none; }
+.settings .sv-under:empty, .settings .body > .error:empty { display: none; }
+/* What is read out stays in the page while empty, or it would not be heard. */
+.settings .body > :is(.sv-said, .e-said-place):empty { margin: 0; }
+/* What was done stands under the buttons, not over the page. */
+.settings .e-said-place { position: static; justify-items: start; }
 .settings .sv-ruled { border-top: 1px solid var(--e-line); }
 .settings .sv-item + .sv-item { border-top: 1px solid var(--e-line); }
 .settings .sv-item[hidden] + .sv-item { border-top: 0; }

@@ -32,7 +32,7 @@ const EXPIRED = 'This code has expired. Click New code on the computer and scan 
 const ANSWERS = [
   ['Not allowed on this phone', 'Phones'],
   ['App not found', 'the key'],
-  ['Not allowed on this computer', 'Settings'],
+  ['Not allowed on this Mac', 'Settings'],
   ['Needs an encrypted connection', 'Phones'],
   ['Claude Code not found', 'Agents'],
 ];
@@ -43,11 +43,11 @@ const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-dig
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
 
-// A time today, else the day with it.
+// A time today, else the day with it, so that "at" can stand before either.
 function timeOf(at, now) {
   const then = new Date(at);
   return then.toDateString() === new Date(now).toDateString()
-    ? clock.format(then) : `${day.format(then)} at ${clock.format(then)}`;
+    ? clock.format(then) : `${clock.format(then)} on ${day.format(then)}`;
 }
 
 function ago(at, now) {
@@ -85,10 +85,12 @@ const openAgents = (source) => open('Open Agents', 'agents', source ? { agent: s
 function facts(data) {
   const devices = data.devices ?? null;
   const all = data.help.phones ?? [];
-  const nameOf = (id) => devices?.find((device) => device.id === id)?.name ?? 'a phone';
+  const named = (id) => devices?.find((device) => device.id === id)?.name;
+  const nameOf = (id) => named(id) ?? 'a phone';
+  const startOf = (id) => named(id) ?? 'A phone'; // where a sentence begins with it
   const online = all.filter((phone) => phone.online);
   return {
-    now: data.help.now, devices, all, online, nameOf, product: data.product,
+    now: data.help.now, devices, all, online, nameOf, startOf, product: data.product,
   };
 }
 
@@ -104,7 +106,7 @@ const deckPhone = (online) => (online
 
 function connect(data) {
   const {
-    now, devices, online, nameOf, product,
+    now, devices, online, nameOf, startOf, product,
   } = facts(data);
   const { network, page, arrivals } = data.help;
   const secured = data.private;
@@ -112,7 +114,7 @@ function connect(data) {
   const lines = [];
 
   lines.push(network.ok
-    ? passed('This computer is on a network', `On Wi-Fi, as ${network.address}.`)
+    ? passed('This computer is on a network', `At ${network.address}.`)
     : failed('This computer is on no network', 'A phone reaches it over Wi-Fi or a cable network.'));
 
   const tailscaleBroken = secured?.state === 'broken';
@@ -145,12 +147,12 @@ function connect(data) {
   if (!network.ok || page.cause === 'port') lines.push(skipped('A phone reached this computer'));
   else if (seen) {
     lines.push(passed('A phone reached this computer',
-      seen.device ? `${nameOf(seen.device)}, ${ago(seen.at, now)}.` : `${ago(seen.at, now)}.`));
+      seen.device ? `${startOf(seen.device)}, ${ago(seen.at, now)}.` : `${ago(seen.at, now)}.`));
   } else if (online.length) {
     lines.push(passed('A phone reached this computer',
-      `${listed(online.map((phone) => nameOf(phone.device)))} ${online.length > 1 ? 'are' : 'is'} connected.`));
+      `${listed(online.map((phone, i) => (i ? nameOf : startOf)(phone.device)))} ${online.length > 1 ? 'are' : 'is'} connected.`));
   } else if (left) {
-    lines.push(passed('A phone reached this computer', `${nameOf(left.device)}, ${ago(left.left, now)}.`));
+    lines.push(passed('A phone reached this computer', `${startOf(left.device)}, ${ago(left.left, now)}.`));
   } else lines.push(failed('No phone has reached this computer', 'Not in the last 10 minutes.'));
 
   const at = (a) => timeOf(a.at, now);
@@ -173,7 +175,7 @@ function connect(data) {
   } else if (refused === removed && removed) {
     lines.push(failed('The phone isn\'t paired any more', `Tried at ${at(removed)}. It was removed under Phones.`));
   } else if (refused === skewed && skewed) {
-    lines.push(failed('The phone\'s clock is off', `${nameOf(skewed.device)}, tried at ${at(skewed)}.`));
+    lines.push(failed('The phone\'s clock is off', `${startOf(skewed.device)}, tried at ${at(skewed)}.`));
   } else if (!network.ok || page.cause === 'port' || !reached) {
     lines.push(skipped('The code', 'Not checked, because no phone got that far.'));
   } else if (paired && now - paired.at <= LATELY) {
@@ -191,7 +193,7 @@ function connect(data) {
   const says = (big, more = '') => ({ type: 'says', big, caption: `What the phone shows.${more}` });
   const noCamera = {
     text: 'No camera on the phone?',
-    link: { ...openPhones({ code: true, typed: true }), label: 'Type the short code instead' },
+    link: { ...openPhones({ code: true, typed: true }), label: 'Type a code instead' },
   };
   const base = {
     intro: `${product} checked ${COUNTS[lines.length]} things, in the order they usually go wrong.`,
@@ -239,7 +241,7 @@ function connect(data) {
   }
   if (used) {
     const first = arrivals.find((a) => a.what === 'paired' && a.made === used.made);
-    const who = first ? `${nameOf(first.device)} paired with this code at ${at(first)}. ` : '';
+    const who = first ? `${startOf(first.device)} paired with this code at ${at(first)}. ` : '';
     return found(cause(true, 'The code was already used', `${who}A second phone needs a code of its own.`,
       'Show a new code for the second phone.', newCode(), 'It opens in Phones.'),
     says(EXPIRED, ' It says the same when a code is too old.'), [noCamera]);
@@ -263,13 +265,13 @@ function connect(data) {
   }
   if (skewed) {
     return found(cause(true, 'The phone\'s clock is off',
-      `${nameOf(skewed.device)} was refused, because its time doesn't match the computer's.`,
+      `${startOf(skewed.device)} was refused, because its time doesn't match the computer's.`,
       'On the phone, set the date and time automatically.', checkAgain), { type: 'dark', caption: 'The phone was refused.' });
   }
   const again = data.had || Boolean(paired && arrivals.some((a) => a.at < paired.at
     && ['expired', 'used', 'unknown', 'removed', 'clock'].includes(a.what)));
   if (online.length) {
-    const names = listed(online.map((phone) => nameOf(phone.device)));
+    const names = listed(online.map((phone, i) => (i ? nameOf : startOf)(phone.device)));
     return {
       ...base,
       works: {
@@ -287,13 +289,13 @@ function connect(data) {
       'Show a new code and scan it.', newCode(), 'It opens in Phones.'), browser, []);
   }
   if (left) {
-    const name = nameOf(left.device);
+    const name = startOf(left.device);
     return found(cause(false, 'The deck isn\'t open on the phone', `${name} was connected until ${timeOf(left.left, now)}.`,
       'Open the deck on the phone again.', checkAgain), deckPhone(false));
   }
   if (seen) {
     return found(cause(false, devices?.length ? 'The phone reached this computer but isn\'t connected' : 'The phone isn\'t paired yet',
-      'A phone reached this computer a moment ago, and none is connected.',
+      'A phone reached this computer in the last 10 minutes, and none is connected.',
       devices?.length ? 'On the phone, open the deck again. If it asks for a code, show a new one.'
         : 'Show a new code and scan it.', newCode(), 'It opens in Phones.'),
     deckPhone(false), []);
@@ -334,7 +336,7 @@ function outcome(press) {
   }
 }
 
-function keyCause(press, name, phone) {
+function keyCause(press, name, phone, first) {
   const openKey = open('Open the key', 'deck', { key: press.key });
   switch (press.result) {
     case 'hold':
@@ -349,7 +351,7 @@ function keyCause(press, name, phone) {
       return cause(true, `${name} isn't finished`, 'It lacks something it needs, so it can\'t be used.',
         'Open the key and fill in what is missing.', openKey);
     case 'denied':
-      return cause(true, `${phone} may not use ${name}`, 'Each phone has its own rights.',
+      return cause(true, `${first} may not use ${name}`, 'Each phone has its own rights.',
         `Under Phones, change what ${phone} may do.`, openPhones({ phone: press.device }));
     case 'plain':
       return cause(true, `${name} needs an encrypted connection`, 'Some keys work only over a private connection.',
@@ -365,7 +367,9 @@ function keyCause(press, name, phone) {
 }
 
 function key(data) {
-  const { now, nameOf, product } = facts(data);
+  const {
+    now, nameOf, startOf, product,
+  } = facts(data);
   const { presses } = data.help;
   const names = keyNames(data.config);
   const known = (press) => names.has(press.key);
@@ -412,7 +416,7 @@ function key(data) {
       phone: deckPhone(true),
     };
   }
-  let found = keyCause(press, nameFor(press), nameOf(press.device));
+  let found = keyCause(press, nameFor(press), nameOf(press.device), startOf(press.device));
   if (!known(press) && found.go.page === 'deck') {
     found = { ...found, step: 'Open the deck and look at what is there now.', go: open('Open the deck', 'deck') };
   }
@@ -432,7 +436,7 @@ function key(data) {
 
 function request(data) {
   const {
-    now, devices, online, nameOf, product,
+    now, devices, online, nameOf, startOf, product,
   } = facts(data);
   const last = data.help.asked[0];
   const { claude, codex, config } = data;
@@ -469,7 +473,7 @@ function request(data) {
   if (closedAll) {
     let text = last ? `The request came at ${timeOf(last.at, now)}, with no phone open.` : 'None has the deck open now.';
     if (last && gone) {
-      text = `${nameOf(gone.device)} closed the deck at ${timeOf(gone.left, now)}. The request came at ${timeOf(last.at, now)}.`;
+      text = `${startOf(gone.device)} closed the deck at ${timeOf(gone.left, now)}. The request came at ${timeOf(last.at, now)}.`;
     }
     lines.push(failed(last ? 'No phone was open' : 'No phone is open now', text));
   } else if (last) {
@@ -477,7 +481,7 @@ function request(data) {
       ? `${last.phones} ${last.phones === 1 ? 'phone' : 'phones'} could answer when the request came at ${timeOf(last.at, now)}.`
       : 'It was opened while the request waited.'));
   } else if (isOpen.length) {
-    lines.push(passed('A phone is open now', `${listed(isOpen.map((p) => nameOf(p.device)))} ${isOpen.length > 1 ? 'are' : 'is'} connected.`));
+    lines.push(passed('A phone is open now', `${listed(isOpen.map((p, i) => (i ? nameOf : startOf)(p.device)))} ${isOpen.length > 1 ? 'are' : 'is'} connected.`));
   } else lines.push(skipped('A phone was open', 'Not checked.'));
 
   // What became of the last request.
@@ -615,7 +619,7 @@ function notify(data) {
   for (const { device, signed } of told) {
     if (!signed) lines.push(failed(`${device.name} is not signed up`, 'It hasn\'t signed up for notifications.'));
     else if (signed.error) lines.push(failed(`${device.name}: the last one was refused`, signed.error));
-    else lines.push(passed(`${device.name} is signed up`, signed.at ? `The last one was sent ${timeOf(signed.at, now)}.` : `Nothing was sent since ${product} was started.`));
+    else lines.push(passed(`${device.name} is signed up`, signed.at ? `The last one was sent at ${timeOf(signed.at, now)}.` : `Nothing was sent since ${product} was started.`));
   }
   if (!told.length) {
     lines.push(skipped('The phones', sending && devices?.length === 0 ? 'No phone is paired.' : 'Not checked.'));
@@ -670,7 +674,7 @@ function notify(data) {
   if (unsigned.length) {
     const name = unsigned.length === 1 ? unsigned[0].name : `${unsigned.length} phones`;
     const who = listed(unsigned.map((d) => d.name));
-    const turnOn = 'tap the profile\'s name, “Notify when locked” and “Turn on”.';
+    const turnOn = 'tap the profile name, “Notify when locked” and “Turn on”.';
     // What kind of phone it is, only its name can say.
     const apple = unsigned.every((d) => /iphone|ipad/i.test(d.name));
     return found(cause(true, `${name} ${unsigned.length === 1 ? 'is' : 'are'} not signed up`,
@@ -695,7 +699,7 @@ function notify(data) {
 
 function old(data) {
   const {
-    now, devices, online, all, nameOf, product,
+    now, devices, online, all, startOf, product,
   } = facts(data);
   const { config } = data;
   // The newest change that was to a page, and the profile it was in.
@@ -712,10 +716,10 @@ function old(data) {
   } else lines.push(failed('A change is not saved', 'The phones show the deck as it was.'));
 
   const last = [...all].filter((p) => !p.online).sort((a, b) => b.left - a.left)[0];
-  if (phone) lines.push(passed(`${nameOf(phone.device)} is connected`, 'It takes each change at once.'));
+  if (phone) lines.push(passed(`${startOf(phone.device)} is connected`, 'It takes each change at once.'));
   else if (devices?.length === 0) lines.push(failed('No phone is paired', 'The deck needs one.'));
   else {
-    lines.push(failed(last ? `${nameOf(last.device)} isn't connected` : 'No phone is connected',
+    lines.push(failed(last ? `${startOf(last.device)} isn't connected` : 'No phone is connected',
       'It takes the deck when it connects again.'));
   }
 
@@ -728,21 +732,25 @@ function old(data) {
   if (!phone) lines.push(skipped('Which profile the phone shows'));
   else if (!shown) lines.push(skipped('Which profile the phone shows', 'Not known.'));
   else if (wrong) {
-    lines.push(failed(changed && shownId !== changedId ? `${nameOf(phone.device)} shows another profile` : `${nameOf(phone.device)} is pinned to a profile`,
+    lines.push(failed(changed && shownId !== changedId ? `${startOf(phone.device)} shows another profile` : `${startOf(phone.device)} is pinned to a profile`,
       changed && shownId !== changedId ? `It shows “${shown}”. You changed “${changed}”.` : `It shows “${shown}”, whatever app is in front.`));
-  } else lines.push(passed(`${nameOf(phone.device)} shows “${shown}”`, changed ? `You changed “${changed}”.` : 'No change to a page is kept.'));
+  } else lines.push(passed(`${startOf(phone.device)} shows “${shown}”`, changed ? `You changed “${changed}”.` : 'No change to a page is kept.'));
 
   lines.push(skipped('The page on the phone',
     `Not checked. ${product} can't tell its age. Only an unknown widget says “Reload this page”.`));
 
+  const listedProfiles = config.profiles.slice(0, 4);
+  const pinnedOne = phone?.pinned && config.profiles.find((p) => p.id === shownId);
+  if (pinnedOne && !listedProfiles.includes(pinnedOne)) listedProfiles[3] = pinnedOne;
   const rows = [{ text: 'Follow the front app', tick: phone && !phone.pinned },
-    ...config.profiles.slice(0, 4).map((p) => ({ text: p.name, tick: Boolean(phone?.pinned) && p.id === shownId }))];
+    ...listedProfiles.map((p) => ({ text: p.name, tick: Boolean(phone?.pinned) && p.id === shownId }))];
   const sheet = {
     type: 'sheet', rows, caption: 'The tick shows what the phone has pinned.',
   };
   const picture = phone && shown ? sheet : deckPhone(Boolean(phone));
   const more = [{
-    text: 'Nothing pinned? Then it follows the front app. If no change arrives at all:',
+    text: config.settings.followApp ? 'Nothing pinned? Then it follows the front app. If no change arrives at all:'
+      : 'If no change arrives at all:',
     link: ask('The phone can\'t connect', 'connect'),
   }];
   const base = {
@@ -760,7 +768,7 @@ function old(data) {
       return found(cause(true, 'No phone is paired', 'There is no phone for the deck to appear on.',
         'Show a new code and scan it.', newCode(), 'It opens in Phones.'));
     }
-    return found(cause(true, last ? `${nameOf(last.device)} isn't connected` : 'No phone is connected',
+    return found(cause(true, last ? `${startOf(last.device)} isn't connected` : 'No phone is connected',
       'A phone takes changes only while its deck is open.', 'Open the deck on the phone.',
       ask('The phone can\'t connect', 'connect')));
   }
@@ -768,7 +776,7 @@ function old(data) {
     const other = changed && shownId !== changedId;
     return found(cause(true, `The phone has pinned “${shown}”`,
       'A phone can pin one profile. It then stays there, whatever app is in front on this computer.',
-      `On the phone, tap the profile's name and choose “Follow the front app”${other ? `, or choose “${changed}”` : ''}.`,
+      `On the phone, tap the profile name and choose “Follow the front app”${other ? `, or choose “${changed}”` : ''}.`,
       openProfile(other ? changedId : shownId, other ? changed : shown), 'to see what it holds'));
   }
   if (wrong === 'follows') {
@@ -778,7 +786,7 @@ function old(data) {
   }
   if (wrong === 'chosen') {
     return found(cause(true, `The phone shows “${shown}”`, 'The phone stays on a profile until another is chosen.',
-      `On the phone, tap the profile's name and choose “${changed}”.`, openProfile(changedId, changed),
+      `On the phone, tap the profile name and choose “${changed}”.`, openProfile(changedId, changed),
       'to see what it holds'));
   }
   if (!shown) {
@@ -789,7 +797,7 @@ function old(data) {
     ...base,
     works: {
       title: data.had ? 'It works again' : 'Nothing wrong was found',
-      text: `${nameOf(phone.device)} shows “${shown}” and takes each change at once.`,
+      text: `${startOf(phone.device)} shows “${shown}” and takes each change at once.`,
     },
   };
 }

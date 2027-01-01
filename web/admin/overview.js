@@ -6,6 +6,7 @@ import { el } from '/s/shared/dom.js';
 import { icon } from './icons.js';
 import { cannot, empty, iconButton, lastSeen, pill } from './parts.js';
 import { openAt } from './open.js';
+import { QUESTIONS } from './help.js';
 import { createFirst, endFirstStart, firstStartOver, firstStartShown } from './first.js';
 import { LEVELS, levelOf, rightOf } from './rights.js';
 import { offCount, offText } from './templates.js';
@@ -71,6 +72,7 @@ function sentenceOf(facts) {
     const online = devices.filter((device) => device.online).length;
     const phones = all === 1 ? 'phone' : 'phones';
     if (!all) parts.push('Add one to see your deck on it.');
+    else if (all === 1) parts.push(online ? 'Your phone is online.' : 'Your phone isn\'t connected.');
     else if (online === 1) parts.push(`One of ${all} ${phones} is online.`);
     else if (!online) parts.push(`None of ${all} ${phones} is online.`);
     else parts.push(`${online} of ${all} phones are online.`);
@@ -215,6 +217,15 @@ export function mount(root, { api, config: first, tools, facts, whenSaved, retit
   unchanged.hidden = true;
   const unread = el('div', { class: 'ov-unread' });
 
+  // The questions a person asks most, as the help guide words them.
+  const ways = el('section', { class: 'card ov-help', 'aria-labelledby': 'ov-help' },
+    el('header', {}, el('div', {},
+      el('h2', { id: 'ov-help' }, 'If something does not work'),
+      el('p', {}, 'Start from what you see.'))),
+    el('div', { class: 'body' }, QUESTIONS.slice(0, 3).map(([id, name]) => el('button', {
+      type: 'button', class: 'btn', onClick: () => { location.hash = `help/${id}`; },
+    }, name, icon('chev')))));
+
   const column = el('div', { class: 'column', hidden: true },
     el('section', { class: 'ov-head' },
       lamp, el('div', { class: 'grow' }, heading, sentence), el('div', { class: 'right' }, add)),
@@ -224,7 +235,8 @@ export function mount(root, { api, config: first, tools, facts, whenSaved, retit
         el('header', {}, el('h2', {}, 'Worth a look'), count), list, more, nothing),
       el('section', { class: 'card' },
         el('header', {}, el('h2', { id: 'ov-recent' }, 'Recent changes'), el('div', { class: 'right' }, all)),
-        changes, after, unchanged, unread)));
+        changes, after, unchanged, unread)),
+    ways);
   const node = el('div', { class: 'page' }, column);
   root.append(node);
 

@@ -17638,9 +17638,92 @@ While no phone is paired and the first start has not been skipped, Overview show
 
 | Where | What happens |
 |---|---|
-| The first launch | It opens Phones, as before, so the welcome page is seen only by who goes to Overview |
-| The welcome page with Tailscale on | It still says that the phone needs only its browser, on the same Wi-Fi |
-| One paired phone | Overview says "One of 1 phone is online." |
 | Tailscale's steps | The page doesn't check by itself. "Make private" and "Cancel" stand as before |
 | "Go back to Wi-Fi", "Repair" | The mock and no test show how a real Tailscale answers |
-| The help guide | Not built before phase 7, so there is no "More help" |
+
+---
+
+## 104. The editor: help
+
+Phase 7 of the new editor.
+
+### 104.1 What it does
+
+Help is the ninth view of the editor. Its five questions, each with an address of its own, are what a person sees. Each shows what the program checked, one cause and one step. A cause is called "The cause" only if the program knows it; else it says "Most likely". A line that could not be checked says "Not checked". The checks run on the computer and send nothing.
+
+| Question | Address | What is checked |
+|---|---|---|
+| The phone can't connect | `#help/connect` | The network, the page for phones, whether a phone reached the computer, the code |
+| A key does nothing | `#help/key` | The last presses that reached the computer |
+| A request doesn't arrive | `#help/request` | A connected agent, the switch, a phone that may answer, an open deck, the last request |
+| No notification arrives | `#help/notify` | An encrypted connection, the switch, each phone's sign-up, the last message |
+| The phone shows an old deck | `#help/old` | Saved changes, a connected phone, the profile it shows and whether it is pinned |
+
+**Ways to it.** "Help" on Overview; the card "If something does not work" there, with the first three questions; "More help" on the welcome page, to the first question; "How" under Phones, Notifications, beside a phone that has not signed up, to the fourth.
+
+**A code asked for elsewhere.** "Show a new code" and "Type a code instead" in the guide, and "No camera?" on the welcome page, open Phones and show the code at once, with the keyboard on it. While a certificate is being set up the picture is shown, as only that works.
+
+**What is remembered**, in memory only, by ID. It holds no name of a key, command, text, question or network address, is gone when the program ends, and "Start again" empties it. Removing a phone removes its lines.
+
+| | Kept | At most |
+|---|---|---|
+| Tries to pair, and what came of them (102) | 1 hour | 50 |
+| Presses | 1 hour | 30 |
+| Requests of agents | 1 hour | 20 |
+| What a phone shows | until it disconnects | one for each phone |
+| When a phone was last connected | until quit | one for each phone |
+
+**Routes.** `GET /admin/help` gives the editor the network, the page for phones (tried from the computer itself, with the usual check of its certificate, answered anew at most once a second), what is remembered and each phone's state. `POST /admin/log/open` opens the folder of the log. `POST /api/shown`, signed as every request of a phone, says which profile the phone shows and whether it is pinned.
+
+**Not built:** keys on every page, folders and linked keys (Next 8), the monitor's tiles and "Health only" (Now 3).
+
+### 104.2 What changes in earlier sections
+
+| Where | Now reads |
+|---|---|
+| 99.1, "A first run still opens Phones", and the earlier sections that say so | The editor opens on Overview while no phone is paired, so that the welcome page is seen. With a phone paired it opens on Phones, as before. "Connect a phone…" opens Phones, as before |
+| The welcome page | "on the same Wi-Fi" is said on plain Wi-Fi and with the own certificate. With Tailscale it says "with Tailscale on the phone", and while the connection is being switched it says neither |
+| Overview with one paired phone | "Your phone is online." or "Your phone isn't connected." |
+| Settings, "Backup" | A restore, a step back, deleting the history and starting again each say that they were done, also to a screen reader |
+
+### 104.3 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **146** | What is remembered for the help guide is never written to a file or a log, never sent to a phone or another computer, and gone when the program ends | `TestRule146`, `internal/httpd` |
+| **147** | What a phone says it shows changes nothing but that line | `TestRule147`, `internal/httpd` |
+| **148** | The help guide calls something "The cause" only if the program knows it | `TestRule148`, `web` |
+
+### 104.4 Sizes and hand check
+
+| | After phase 5 | Measured | Figure |
+|---|---|---|---|
+| `web/admin`, packed | 242,378 | 260,778 | none: measured and reported |
+| Program | 10,496,786 | 10,579,458 | 10,485,760, watched: `make build` says when it is above |
+| First load | 30,284 | 30,623 | 32,768 |
+| `web/extra` | 37,624 | 37,624 | 40,960 |
+| Setup page | 2,952 | 2,952 | 6,144 |
+
+**Hand check by the user,** with a phone. Use a build under another name with a data folder of its own. Your running copy isn't touched.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Start it with an empty data folder | The welcome page, with a code |
+| 2 | Open each of the five questions while everything works | No cause, or one that is true for you |
+| 3 | Put the phone on mobile data, then open "The phone can't connect" | After ten minutes without a sign of the phone: "Most likely" and that it is on another network |
+| 4 | Pin a profile on the phone, change another one here, open "The phone shows an old deck" | Which profile the phone shows, and how to follow |
+| 5 | Close the deck on the phone and let an agent ask, then open "A request doesn't arrive" | That no phone was open |
+| 6 | Tap a key that needs a hold, then hold it | The tap is not in the list; the hold is, as done |
+| 7 | "Open the log" | The folder of the log |
+| 8 | With VoiceOver: go through the five questions, then restore a backup in Settings | Each answer is read once, and the restore says that it was done |
+
+### 104.5 Known, open
+
+| Where | What happens |
+|---|---|
+| The welcome page and a skipped start | The program can't know that the browser keeps "skipped". A first launch with an empty data folder in such a browser opens the overview without the welcome |
+| "A key does nothing" | A tap that the phone stops itself, and a key that is greyed out on the phone, send nothing, so the guide can't name them |
+| "The phone can't connect" | Another network and a firewall that refuses look the same from here, so it says "Most likely" |
+| The page for phones | It is tried from the computer itself, which shows that it is served, not that a phone gets through |
+| "The page on the phone" | Its age can't be told |
+

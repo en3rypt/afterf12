@@ -1,6 +1,6 @@
 # AfterF12 · Setup and field guide
 
-[Overview](../README.md) · [Pair a phone](#pair-a-phone) · [Build a deck](#make-a-deck) · [Coding agents](#claude-code-and-codex) · [Permissions](#security-and-privacy) · [Troubleshooting](#troubleshooting)
+[Overview](../README.md) · [Pair a phone](#pair-a-phone) · [Build a deck](#make-a-deck) · [Coding agents](#claude-code-and-codex) · [Permissions](#security-and-privacy) · [When something doesn’t work](#when-something-doesnt-work)
 
 If you want to explore the editor before granting any permissions, [run the local demo](../README.md#try-the-demo). It uses sample data in two browser windows.
 
@@ -10,7 +10,7 @@ On Apple silicon with macOS 13 or later, [download the DMG or install with Homeb
 
 For the DMG, drag AfterF12 to Applications and eject the disk image. Open AfterF12 from Applications. See the [source build instructions](../README.md#install) if you're developing the app. [Check device support](../README.md#platform-support) before pairing.
 
-The first launch opens **Phones** in your Mac’s browser. To get back there later, choose **AfterF12 → Connect a phone…** in the menu bar. To start automatically, choose **Start at login**.
+The first launch opens a welcome page in your Mac’s browser, with the code that pairs your first phone. To pair a phone later, choose **AfterF12 → Connect a phone…** in the menu bar. To start automatically, choose **Start at login**.
 
 ### Choose a connection
 
@@ -31,7 +31,7 @@ Both HTTPS modes also let you opt into notifications, conversation history, pull
 2. Tap **Quieter** on the phone to try the volume control.
 3. To change what a phone may do, click it under **Paired phones**.
 
-While no phone is paired, **Overview** shows a welcome page with the same code.
+While no phone is paired, **Overview** shows a welcome page with the same code. **Skip to the overview** puts it away.
 
 ### Pair a phone without a camera
 
@@ -151,9 +151,24 @@ Two permissions are separate even from **Full control** and require HTTPS:
 
 AfterF12 stores settings, device keys, and certificates in `~/Library/Application Support/AfterF12` unless you specify a folder with `-data`. Keep that folder private. Back it up with AfterF12 closed before you upgrade, because older builds may reject newer settings.
 
-## Troubleshooting
+## When something doesn’t work
 
-- **The phone can’t connect.** Check that both devices can reach each other on the same network, or that Tailscale is connected on both. Allow incoming connections for AfterF12 if macOS asks. For an expired QR code, click **Show a new code**.
+Open **Help** in the editor, or choose a question under **If something does not work** on **Overview**. Start from what you see:
+
+| You see | What Help checks |
+|---|---|
+| **The phone can’t connect** | This computer’s network, the page for phones, whether a phone reached it, and its code |
+| **A key does nothing** | The last presses that reached this computer, and what came of each |
+| **A request doesn’t arrive** | The last request, from the agent to the phone |
+| **No notification arrives** | The encrypted connection, the switch, and each phone’s sign-up |
+| **The phone shows an old deck** | What is saved here against the profile each phone shows |
+
+Each answer gives one cause and one step. It is called **The cause** only where the program knows it, and **Most likely** otherwise. The checks run on this computer and send nothing. To answer them, AfterF12 keeps the last presses, requests and tries to pair in memory for an hour, without names, commands or texts. All of it is gone when you quit. A tap on a key that needs a hold never leaves the phone, so it isn’t listed.
+
+If a question stays open, **Open the log** shows the folder with what the program noted, without your data.
+
+Two things Help doesn’t cover:
+
 - **The editor asks you to sign in again.** Use **Open editor** from the menu bar for a fresh link. Reopen the app if the menu icon is hidden.
 - **Keyboard actions stopped after rebuilding.** The default build uses an ad hoc signature. You may need to remove and re-add AfterF12 under **System Settings → Privacy & Security**. The editor’s **Keyboard** section names the pane for your macOS version.
 

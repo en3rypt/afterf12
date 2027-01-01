@@ -4,6 +4,7 @@
 
 import { el } from '/s/shared/dom.js';
 import { icon } from './icons.js';
+import { openAt } from './open.js';
 import { codeCard } from './phones.js';
 
 const NAME = document.documentElement.dataset.name;
@@ -14,6 +15,7 @@ const STEPS = [
   ['Later', 'Make it yours', 'Add keys, change the look, connect a coding agent.'],
 ];
 const MODES = ['wifi', 'own', 'tailscale']; // the ways to connect that are settled
+const TAKES = 'It takes about three minutes. The phone needs only its browser.';
 
 let shown = false; // the first start was on screen in this window
 let over = false; // it is over, also where nothing can be kept
@@ -76,7 +78,7 @@ export function createFirst({ api, onEnded, onSkip }) {
     onEnded,
     heading: 'Add your phone',
     // A code is typed on the Phones page.
-    onNoCamera: () => { location.hash = 'phones'; },
+    onNoCamera: () => openAt('phones', { code: true, typed: true }),
   });
 
   // Which of these two stands there follows the connection.
@@ -90,6 +92,11 @@ export function createFirst({ api, onEnded, onSkip }) {
   plain.hidden = broken.hidden = true;
 
   const heading = el('h2', { tabindex: '-1' }, 'Turn your phone into a deck for this computer');
+  // What they say follows the way that phones connect: see draw().
+  const needs = el('p', {}, TAKES);
+  const where = el('span', {});
+  const nothing = el('span', { id: 'fs-nothing' }, 'If the phone shows nothing');
+  const more = el('a', { class: 'link act', href: '#help/connect', 'aria-describedby': nothing.id }, 'More help');
   const skip = el('a', {
     class: 'link act',
     href: '#overview',
@@ -103,7 +110,7 @@ export function createFirst({ api, onEnded, onSkip }) {
     el('div', { class: 'column' },
       el('section', { class: 'fs-head' },
         heading,
-        el('p', {}, 'It takes about three minutes. The phone needs only its browser, on the same Wi-Fi.')),
+        needs),
       el('ol', { class: 'fs-steps' }, STEPS.map((one, i) => step(one, i))),
       el('div', { class: 'fs-pair' },
         el('div', { class: 'phones' }, codes.node),
@@ -114,7 +121,7 @@ export function createFirst({ api, onEnded, onSkip }) {
             broken,
             tip(icon('lock'), 'A phone can\'t do more than you allow',
               'Each phone has its own rights, and you can remove it at any time.'),
-            tip(icon('help'), 'If the phone shows nothing', 'It must be on the same Wi-Fi as this computer.'))))),
+            tip(icon('help'), nothing, where, more))))),
       el('div', { class: 'fs-past' }, el('span', { class: 'faint' }, `Used ${NAME} before?`), skip)));
 
   let asked = false; // the code is asked for once, however often the facts are read
@@ -125,7 +132,22 @@ export function createFirst({ api, onEnded, onSkip }) {
     draw(facts) {
       plain.hidden = facts.connection !== 'wifi';
       broken.hidden = facts.connection !== 'broken';
-      codes.connection(linkOf(facts));
+      const link = linkOf(facts);
+      const { kind } = link;
+      // With Tailscale a phone need not be on this network; while the way isn't
+      // settled, nothing is said of it.
+      let said = [TAKES, ''];
+      if (kind === 'tailscale') {
+        said = ['It takes about three minutes. The phone needs its browser, with Tailscale on the phone.',
+          'Open the deck with Tailscale on the phone.'];
+      } else if (kind) {
+        said = ['It takes about three minutes. The phone needs only its browser, on the same Wi-Fi.',
+          'It must be on the same Wi-Fi as this computer.'];
+      }
+      for (const [node_, text] of [[needs, said[0]], [where, said[1]]]) {
+        if (node_.textContent !== text) node_.textContent = text;
+      }
+      codes.connection(link);
       if (!facts.devices) return;
       codes.devices(facts.devices);
       if (asked) return;

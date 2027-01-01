@@ -58,7 +58,7 @@ The deck should be dependable whether you switch back to it on your everyday pho
 | One failed widget doesn't break the rest of the deck | Planned | A widget that throws shows its own error, and the other keys still work |
 | Pair without a camera | Built, not checked | A phone with a broken or covered camera can be paired |
 | Simpler HTTPS setup | Planned | Fewer steps than today, measured on a new phone. |
-| Setup diagnostics and guided troubleshooting | Planned | "The phone can't connect" leads to a named cause without reading a log |
+| Setup diagnostics and guided troubleshooting | Built, not checked | "The phone can't connect" leads to a named cause without reading a log |
 | Restore one older page without touching the others | Built, not checked | Restoring a page keeps other pages, newer edits and removed phones as they are |
 
 #### Real-device checks
@@ -213,7 +213,8 @@ None of these is scheduled. Each one names what would move it up.
 | Live state on keys | Partial: sound, sessions, requests, Git and usage are live. The outcome of a press is not | Now 1 |
 | No repeated action after a lost answer | Built | Now 1, to prove |
 | Pairing without a camera | Built, not checked | Now 1 |
-| Simpler HTTPS setup, a connection indicator, isolated widget failures, guided troubleshooting | Planned | Now 1 |
+| Simpler HTTPS setup, a connection indicator, isolated widget failures | Planned | Now 1 |
+| Guided troubleshooting | Built, not checked | Now 1 |
 | Backups and restoring single pages | Built, not checked | Now 1 |
 | Feedback after each action | Partial | Now 1 |
 | A history of actions | Planned | Later |
