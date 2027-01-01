@@ -17999,7 +17999,7 @@ A request of Codex says "Codex" where these say "Claude". With two or more waiti
 | Rule | Statement | Held by |
 |---|---|---|
 | **169** | A request of which any part was cut can't be allowed from a phone, and the page names the part | `TestRule169`, `internal/agent`, `internal/claude`, `internal/codex`, `web` |
-| **170** | No button that allows can be used before the end mark was whole on the visible screen and rested there for 0.4 s, and nothing above it was jumped over | `TestRule170`, `web`; `read.mjs`, 11 windows and zoomed |
+| **170** | No button that allows can be used before the end mark was whole on the visible screen and rested there for 0.4 s, and nothing above it was jumped over | `TestRule170`, `web`; `read.mjs`, every window and zoomed |
 | **172** | How a request ended is told without its content, only to phones that may answer, for ten minutes, and is never written down. Which other phone answered is not told | `TestRule172`, `internal/agent`, `internal/httpd` |
 | **173** | An answer, a prompt and a new session are sent only from a touch or a finished hold, while connected, for a request or a session that is still there, once. One whose outcome is not known is not offered again before it is known | `TestRule173`, `web`; scenes `answers`, `prompts`, `starts` |
 | **174** | What an agent, a repository or a person wrote gets into a page as text and nothing else | `TestRule174`, `web`; rule 77 for the conversation |
@@ -18039,7 +18039,7 @@ A build under another name with a data folder of its own; your running copy isn'
 
 ### 115.1 What it does
 
-1. **One session** shows its state and its facts: Git branch and files, pull request, checks, the last test run, usage. A fact that is missing says why. Its buttons: "Read the request", "Conversation", "Send a prompt", "Bring to the front", "Pull request", "Stop the session" by a hold. A failure stands in the button. A Codex session can be stopped only at the computer. A session that is gone says "This session is no longer listed".
+1. **One session** shows its state and its facts: Git branch and files, pull request, checks, the last test run, usage. A fact that is missing says why, such as "Not read. GitHub is off on the computer." Its buttons: "Read the request", "Conversation", "Send a prompt", "Bring to the front", "Pull request", "Stop the session" by a hold. A failure stands in the button. A Codex session can be stopped only at the computer. A session that is gone says "This session is no longer listed".
 2. The rules that a phone has allowed in a session are listed there, until it ends: "To take it back, end the session at the computer."
 3. **The conversation** opens at its end and shows the last 10 entries; "Show N earlier" puts the rest above them, and the line that was at the top stays there. With 50 entries and all shown it says "Older entries are gone. 50 are kept." Text between lines of three backticks is set in the code face; nothing else is interpreted. A failed tool says so.
 4. **Send a prompt** by a hold to a session that waits for one; else a tap copies it, to paste there. While one is on its way the others are flat. A session is chosen from those that wait and those that can take a copy.
@@ -18097,7 +18097,7 @@ The name of the profile, at the start of the list of pages, opens **Profiles**. 
 | Notify when locked | Its state, what the locked phone shows, and the button for that state |
 | Add to the home screen | The steps of this browser |
 
-**What a phone may do,** in words: "Full control"; else what it has and what it lacks of keys, macros, sessions and requests, such as "Keys and sessions, no macros"; "May only look" for nothing.
+**What a phone may do,** in words: "Full control"; else what it has and what it lacks of keys, macros, sessions and requests, such as "Keys and sessions, no macros or requests"; "May only look" for none of the four.
 
 **Rest screen,** off at first. After 20 minutes without a touch, with the screen kept on, the keys give way to a large clock, the date and three counts of sessions, and "Mic live". No name of a session, project, branch or command is shown. Without the computer it says so, with the two times. Each minute the group moves by a pixel or two. A touch brings the keys back and presses nothing. With it on, the phone lets go of its screen after 30 minutes without the computer or 2 hours without a touch.
 
@@ -18226,7 +18226,7 @@ The first load, what comes after it by itself and what comes when it is opened a
 
 | Rule | Statement | Held by |
 |---|---|---|
-| **181** | A page's file is sent without its comments and otherwise as it is | `TestSentFiles`, `internal/httpd`; `TestNoFalseComments`, `web` |
+| **181** | A page's file is sent without its comments and otherwise as it is | `TestRule181`, `internal/httpd`; `TestNoFalseComments`, `web` |
 
 **What changes in earlier sections:** every size of an earlier section is superseded by this table. Rule 52 no longer measures the setup page's text against `shared/tokens.css`: the page's colours are held by rule 168.
 

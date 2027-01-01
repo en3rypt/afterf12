@@ -18,8 +18,14 @@
 .fr .se-facts svg { display: inline-block; width: 12px; height: 12px; margin-right: var(--s1); vertical-align: -1px; }
 .fr .se-more { display: inline-block; margin-left: var(--s2); color: var(--ink-2); }
 
-/* The column of actions: all equally high, together as high as the panel */
-.fr .se-col > * { flex: 1 1 0; min-height: 44px; }
+/* The column of actions: all equally high, together as high as the panel. :where keeps the frame's own heights of a
+   button in force */
+.fr :where(.se-col) > * { flex: 1 1 0; min-height: 44px; }
+.fr:where([data-low][data-form="side"] *) .se-col > .btn { min-height: 44px; }
+/* A request, a pull request and everything else are six buttons: closer together, and scrolled where even that is too
+   much */
+.fr:where([data-form="side"] *) .se-col:has(> :nth-child(6)) { gap: 6px; overflow: hidden auto; }
+.fr:where([data-form="side"] *) .se-col:has(> :nth-child(6)) > .btn { min-height: 44px; }
 .fr .se-col > .btn:has(small.fr-failed) { min-height: min-content; }   /* why something failed is never cut */
 .fr .se-col .fr-need small { color: var(--on-need); }
 .fr .se-col .fr-dim small { color: var(--ink-3); }

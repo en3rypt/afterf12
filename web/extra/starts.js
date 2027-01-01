@@ -118,7 +118,7 @@ export function mount(box, tools) {
     drawn = key;
 
     const host = named(data.host, '') ? el('bdi', {}, data.host) : 'the computer';
-    const ready = [
+    const before = [
       el('h1', {}, 'Starts on ', host),
       el('p', {}, 'In the project\'s own folder, with your permissions there.'),
       note('ask', 'In a window: you type at the computer. In the background: it works on its own and asks you here.'),
@@ -135,7 +135,7 @@ export function mount(box, tools) {
       never: () => said('Not sure', 'Look at the computer.'),
       unsent: () => said('Not sent', 'Nothing happened.'),
     }[now?.phase];
-    told.box.replaceChildren(...(shown?.() ?? ready).filter(Boolean));
+    told.box.replaceChildren(...(shown?.() ?? before).filter(Boolean));
 
     fine.textContent = may ? 'Each one is a New session key you made in the editor.' : 'Not allowed on this phone';
     if (!shown || !may) right.append(fine);

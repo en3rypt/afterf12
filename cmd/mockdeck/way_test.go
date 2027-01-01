@@ -78,6 +78,7 @@ func TestPairingFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set("X-Deck-Auth", "v1 p_mock 0 n s")
 	if resp, err := http.DefaultClient.Do(req); err == nil {
 		resp.Body.Close()
 		t.Errorf("silent answered %d", resp.StatusCode)

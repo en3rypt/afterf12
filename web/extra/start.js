@@ -194,7 +194,6 @@ async function typed(id, secret) {
 
 // The same, for the code of the picture that is tried again.
 async function finish(id, secret) {
-  atField = false;
   const made = await pair(id, secret);
   if (made) taken(made);
 }
@@ -363,6 +362,7 @@ async function toName({ local, inst }, hash, stop) {
 // Gives the device, or null: the page then says why, is on its way to the computer's name, or was stopped.
 export async function pair(pairId, secret) {
   const wasTyped = atField;
+  atField = false;
   await styled;
   const stop = new AbortController();
   const view = showPairing(stop);

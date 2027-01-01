@@ -123,7 +123,7 @@ A key that runs a macro opens a page with its steps, how long each took and what
 
 ### Answer a request
 
-A request is something an agent asks of you: to run a command, change a file, approve a plan or answer a question. Tap the card, or the **Approvals** key, to read it. You need a phone that may answer requests.
+A request is something an agent asks of you: to run a command, change a file, approve a plan or answer a question. Tap the card to read it. The **Approvals** key lists everything that waits. You need a phone that may answer requests.
 
 **Read to the end first.** The button to approve stays shut until the end of the request has been on your screen for a moment, and everything above it too. It says **Read to the end first**. If you jump to the end, it says **Some lines went by unseen**, and **Back to what you missed** leads you there. If a part is too long to show, the phone can't approve it: tap **Answer at the computer**.
 
@@ -177,7 +177,7 @@ Tap **Settings** at the end of the list of pages.
 | **Larger text** | Enlarges names on keys and everything you read |
 | **Disconnect this phone** | Hold it. To come back you scan a new code |
 
-The page also says what this phone may do, such as **Full control** or **Keys and sessions, no macros**. You change that on the computer, under **Phones**.
+The page also says what this phone may do, such as **Full control** or **Keys and sessions, no macros or requests**. You change that on the computer, under **Phones**.
 
 ## Make a deck
 
@@ -283,15 +283,7 @@ Open **Help** in the editor, or choose a question under **If something does not 
 | **No notification arrives** | The encrypted connection, the switch, and each phone’s sign-up |
 | **The phone shows an old deck** | What is saved here against the profile each phone shows |
 
-On the phone, a card says what is wrong with the connection, and the deck keeps trying by itself. Tap **Try now**, or **Help** for what to check:
-
-1. Is the computer awake? A sleeping computer doesn't answer.
-2. Is AfterF12 running? Its icon is near the clock.
-3. Are both on the same Wi-Fi? Not mobile data, not a guest network.
-
-With your own certificate, also look under **Phones** whether it has ended. With Tailscale, check that it is on, on the phone and on the computer. **Pair again** keeps your pairing until the new one works. If the phone says **This page is out of date**, tap **Load it again**.
-
-Each answer in Help gives one cause and one step. It is called **The cause** only where the program knows it, and **Most likely** otherwise. The checks run on this computer and send nothing. To answer them, AfterF12 keeps the last presses, requests and tries to pair in memory for an hour, without names, commands or texts. All of it is gone when you quit. A tap on a key that needs a hold never leaves the phone, so it isn’t listed.
+Each answer gives one cause and one step. It is called **The cause** only where the program knows it, and **Most likely** otherwise. The checks run on this computer and send nothing. To answer them, AfterF12 keeps the last presses, requests and tries to pair in memory for an hour, without names, commands or texts. All of it is gone when you quit. A tap on a key that needs a hold never leaves the phone, so it isn’t listed.
 
 If a question stays open, **Open the log** shows the folder with what the program noted, without your data.
 
@@ -299,5 +291,15 @@ Two things Help doesn’t cover:
 
 - **The editor asks you to sign in again.** Use **Open editor** from the menu bar for a fresh link. Reopen the app if the menu icon is hidden.
 - **Keyboard actions stopped after rebuilding.** The default build uses an ad hoc signature. You may need to remove and re-add AfterF12 under **System Settings → Privacy & Security**. The editor’s **Keyboard** section names the pane for your macOS version.
+
+### What the phone says
+
+On the phone, a card says what is wrong with the connection, and the deck keeps trying by itself. Tap **Try now**, or **Help** for what to check:
+
+1. Is the computer awake? A sleeping computer doesn't answer.
+2. Is AfterF12 running? Its icon is near the clock.
+3. Are both on the same Wi-Fi? Not mobile data, not a guest network.
+
+With your own certificate, also look under **Phones** whether it has ended. With Tailscale, check that it is on, on the phone and on the computer. **Pair again** keeps your pairing until the new one works. If the phone says **This page is out of date**, tap **Load it again**.
 
 [Report a problem](https://github.com/en3rypt/afterf12/issues/new) · [Back to AfterF12](../README.md)

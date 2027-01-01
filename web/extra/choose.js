@@ -71,13 +71,13 @@ export function mount(box, tools, { promptId }) {
     const { row, session, state } = entry;
     const off = data.link !== 'on';
     const held = !!pending && pending.entry !== entry;
-    const line = state === 'never'
-      ? ['Look at the computer.']
-      : [session.project && el('bdi', {}, session.project), session.source === 'codex' && 'Codex', status(session, tools.now(), row.hold)]
-        .filter(Boolean)
-        .flatMap((part, i) => [i > 0 && ' · ', part].filter(Boolean))
-        .flat();
-    const words = [el('bdi', {}, session.name), el('small', { class: 'ru-state' }, line)];
+    const about = state === 'never' ? ['Look at the computer.'] : [
+      session.project && el('bdi', {}, session.project),
+      session.source === 'codex' && 'Codex',
+      status(session, tools.now(), row.hold),
+    ].filter(Boolean);
+    const words = [el('bdi', {}, session.name),
+      el('small', { class: 'ru-state' }, about.flatMap((part, i) => (i ? [' · ', part] : [part])))];
     const free = entry.there && (!row.hold || (session.canFollow && !entry.conflicted));
     let shown = { words, open: free && !off && !held, flat: off || held || (!row.hold && !entry.there) };
     if (state === 'sent') shown = { words, end: tick('Sent'), open: false };

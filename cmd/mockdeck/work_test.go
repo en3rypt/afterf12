@@ -159,7 +159,7 @@ func TestPreparedStarts(t *testing.T) {
 }
 
 func TestFollowGoneAndFifty(t *testing.T) {
-	_, phone := startedWith(t, withFollow("gone", 0), withTalk("fifty"), withStartsOn)
+	_, phone := startedWith(t, withFollow("gone", 0), withTalk("fifty"), readable)
 	s := heard(t, phone).state.Sessions[4]
 	if !s.CanFollow {
 		t.Fatalf("%+v", s)
@@ -179,9 +179,10 @@ func TestFollowGoneAndFifty(t *testing.T) {
 	}
 }
 
-// withStartsOn turns the private connection on, which a conversation needs.
-func withStartsOn(m *mock) error {
-	m.privateStart, m.private = "on", "on"
+// readable gives the phone every right and the private connection, which a
+// conversation needs.
+func readable(m *mock) error {
+	m.mayStart, m.privateStart = model.Rights(), "on"
 	return nil
 }
 
