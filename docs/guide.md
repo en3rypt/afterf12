@@ -84,11 +84,11 @@ Each page of the deck has 18 places. The four at the top left are one large card
 | **Failed** | It did not work. A tap shows why, and lets you try again |
 | **At the computer** | Something there stands in the way, such as a password field. A tap says what to do |
 | **Not sent** | It never arrived, and nothing happened |
-| **Not sure** | The press left and no answer came. A tap shows what is known, and the page changes once the phone has learned what happened. It offers to press again only if nothing arrived |
+| **Not sure** | The press left and no answer came. A tap shows what is known, and the page changes once the phone has learned what happened. It offers to press again only if nothing arrived. If it can't be learned any more, look at the computer, then tap **Got it**: the key can be pressed again |
 | **Let go too early** | A hold was not held long enough, and nothing was sent |
 | **Off in the editor**, **Not allowed**, **Not finished**, **Private link only**, **No microphone** | The key can't be used now, and says why |
 
-While a key says **Failed**, **Not sure** or **At the computer** with an arrow, no touch presses it: a tap or a hold opens the reason. It presses again once the word has gone.
+While a key says **Failed**, **Not sure** or **At the computer** with an arrow, no touch presses it: a tap or a hold opens the reason. It presses again once the word has gone. A key that shows what a script printed does the same while it says **Not sure**; one whose script failed says why and runs again at a tap.
 
 ## Make a deck
 

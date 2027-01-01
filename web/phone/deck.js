@@ -7,6 +7,7 @@ import {
 import { attachPress } from '/s/shared/press.js';
 import { mark } from '/s/shared/symbols.js';
 import { cardOf, makeCard, news } from './card.js';
+import { ASKABLE } from './net.js';
 import { SECURE, store } from './pair.js';
 
 const DEAF = 400; // ms after a change that no finger made
@@ -124,7 +125,7 @@ export function createDeck(root, {
   const widgetTools = {
     press, slide, openApproval, openSession, showPage, buzz, now, clock,
     sessionsPage: () => pages.find((p) => p.sessions)?.id,
-    deaf: deafNow,
+    deaf: deafNow, reason, guard, doubt: doubtedTile,
   };
   const cardTools = {
     deaf: deafNow, on: () => data.link === 'on', buzz, clock, now, openApproval, openSession, retry,
@@ -161,16 +162,7 @@ export function createDeck(root, {
     if (code === 'offline') {
       note(key, NOT_SENT, 60000);
     } else if (code === 'unsure') {
-      // It left and was never answered: the key says so until the computer is asked.
-      const doubt = {
-        view: { mark: 'warn', word: 'Not sure', unsure: true, opens: true },
-        key, sent: { rid, at }, ...call,
-        open: () => why(key, {
-          kind: 'unsure', at, again: call.again, follow: (tell) => follow(doubt, tell),
-        }),
-      };
-      setOver(key.id, doubt);
-      if (data.link === 'on') ask(doubt);
+      doubted(key, { rid, at }, call);
     } else {
       const view = CURE.test(message)
         ? { mark: 'computer', word: 'At the computer', two: true } : { failed: true, word: 'Failed' };
@@ -181,9 +173,37 @@ export function createDeck(root, {
     }
   }
 
+  // A press that left and was never answered: the key says so until it is known what became of it. call: again repeats
+  // it; done takes an answer that went well; failed and unsent, where given, the others.
+  function doubted(key, { rid, at }, call) {
+    const doubt = {
+      view: { mark: 'warn', word: 'Not sure', unsure: true, opens: true },
+      key, sent: { rid, at }, ...call,
+      open: () => why(key, {
+        kind: 'unsure', at, again: call.again, follow: (tell) => follow(doubt, tell),
+        // "Got it": the person has looked, and the key is at rest again.
+        forget: () => { if (overrides.get(key.id) === doubt) setOver(key.id); },
+      }),
+    };
+    setOver(key.id, doubt);
+    if (data.link === 'on') ask(doubt);
+  }
+
+  // A tile's press that got no answer is in doubt as a key's is. Once it is known the tile is at rest again, and tell
+  // is given what it then has to say, if anything.
+  function doubtedTile(key, sent, again, tell) {
+    const rest = (message) => {
+      setOver(key.id);
+      if (message) tell(message);
+    };
+    doubted(key, sent, {
+      again, done: () => rest(), unsent: () => rest('Not sent'), failed: ({ message }) => rest(message),
+    });
+  }
+
   // Asks what became of a press. Nothing is sent again.
   async function ask(doubt) {
-    if (doubt.asking) return;
+    if (doubt.asking || doubt.end) return;
     doubt.asking = true;
     const end = await settle(doubt.sent);
     doubt.asking = false;
@@ -191,19 +211,36 @@ export function createDeck(root, {
     if (end === 'unknown') return;
     doubt.end = end;
     doubt.told?.(end);
-    if (overrides.get(key.id) !== doubt) return;
-    if (end === 'unsent') note(key, NOT_SENT, 60000);
-    else if (end.ok) doubt.done(end.answer);
-    else failed(key, { code: end.answer.error, message: end.answer.message }, doubt);
+    // What can never be learned stays on the key until the person has looked.
+    if (end === 'never' || overrides.get(key.id) !== doubt) return;
+    if (end === 'unsent') {
+      if (doubt.unsent) doubt.unsent();
+      else note(key, NOT_SENT, 60000);
+    } else if (end.ok) {
+      doubt.done(end.answer);
+    } else {
+      const error = { code: end.answer.error, message: end.answer.message };
+      if (doubt.failed) doubt.failed(error);
+      else failed(key, error, doubt);
+    }
   }
 
   // An open page about a press that got no answer is told what became of it, now or later. The computer is asked again
   // when the page opens: the first time the connection may not have carried the question. Returns how to stop.
   function follow(doubt, tell) {
     doubt.told = tell;
-    if (doubt.end) tell(doubt.end);
-    else if (data.link === 'on') ask(doubt);
-    return () => { doubt.told = null; };
+    let late;
+    if (doubt.end) {
+      tell(doubt.end);
+    } else {
+      if (data.link === 'on') ask(doubt);
+      // The page may still be open when the time to ask runs out.
+      late = setTimeout(() => ask(doubt), Math.max(0, doubt.sent.at + ASKABLE - now()) + 50);
+    }
+    return () => {
+      clearTimeout(late);
+      doubt.told = null;
+    };
   }
 
   async function request(key, call, done) {
@@ -239,6 +276,20 @@ export function createDeck(root, {
     });
   }
 
+  // While there is a reason, a gesture on node opens it and presses nothing. One that began on the arrow presses
+  // nothing either, should the arrow go while the finger is down.
+  function guard(key, node) {
+    let shut = false;
+    node.addEventListener('pointerdown', () => { shut = !!reason(key); });
+    node.addEventListener('keydown', () => { shut = false; });
+    return (act) => () => {
+      const open = reason(key);
+      if (open) open();
+      else if (!shut) act();
+      shut = false;
+    };
+  }
+
   function handlers(key, node) {
     switch (key.kind) {
       case 'page': return { onTap: () => showPage(key.ref) };
@@ -246,16 +297,7 @@ export function createDeck(root, {
       case 'claude.approvals': return { onTap: () => items()[0] && openApproval(items()[0].id) };
       case 'claude.prompt': return { onTap: () => openPanel('chooser', { promptId: key.ref }) };
     }
-    // A gesture that began on the arrow presses nothing, also if the arrow goes while the finger is down.
-    let shut = false;
-    node.addEventListener('pointerdown', () => { shut = !!reason(key); });
-    node.addEventListener('keydown', () => { shut = false; });
-    const unless = (act) => () => {
-      const open = reason(key);
-      if (open) open();
-      else if (!shut) act();
-      shut = false;
-    };
+    const unless = guard(key, node);
     const running = () => runOf(key)?.status === 'running';
     const hint = () => note(key, { word: 'Hold to stop' }, 1200);
     const cut = () => {

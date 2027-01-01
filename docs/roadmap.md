@@ -31,11 +31,11 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 
 | What | Figure to watch | Measured | |
 |---|---|---|---|
-| The phone's first load, download | 32,768 bytes | 51,082 | above |
-| The phone's first load, source | 83,968 bytes | 149,171 | above |
-| Files loaded on demand, all together, download | 61,440 bytes | 61,828 | above |
-| One file loaded on demand, download | 8,192 bytes | 13,216 (the live tiles) | above |
-| What a phone loads by itself after the first load, download | 28,672 bytes | 29,391 | above |
+| The phone's first load, download | 32,768 bytes | 51,640 | above |
+| The phone's first load, source | 83,968 bytes | 150,870 | above |
+| Files loaded on demand, all together, download | 61,440 bytes | 62,393 | above |
+| One file loaded on demand, download | 8,192 bytes | 13,633 (the live tiles) | above |
+| What a phone loads by itself after the first load, download | 28,672 bytes | 29,808 | above |
 | The setup page, download | 6,144 bytes | 2,952 | below |
 | The editor, packed | none | 261,753 | |
 | The program | 10,485,760 bytes | 10,678,562 | above |

@@ -17740,10 +17740,10 @@ Help is the ninth view of the editor. Its five questions, each with an address o
 4. Nothing opens and no page turns by itself. "Go to sessions when needed" is gone.
 5. A key's number counts the keys of its profile from F13, the card first on each page.
 6. A key says what became of a press: Sent, Done, Not sent, Not sure, Failed. A failed or doubtful one opens a page that says why.
-7. An arrow behind a word says that a tap opens something. Without an arrow a tap presses. While a key carries the arrow after "Failed", "Not sure" or "At the computer", no gesture presses it: a tap, a hold and an early end all open the reason, and a gesture that began on the arrow presses nothing. It presses again once the word has gone, and from its page (`TestArrowNoPress`).
+7. An arrow behind a word says that a tap opens something. Without an arrow a tap presses. While a key carries the arrow after "Failed", "Not sure" or "At the computer", no gesture presses it: a tap, a hold and an early end all open the reason, and a gesture that began on the arrow presses nothing. It presses again once the word has gone, and from its page (`TestArrowNoPress`). A script tile whose press got no answer is a key in this: it says "Not sure" with the arrow until it is known (`TestScriptNotSure`). A script tile that failed says why on itself, and a tap runs it again.
 8. A key keeps 86 px where the width allows it. In a low or split window the keys scroll, and the pages and the line of status stay.
 9. A request wears the first look, whatever look the deck has.
-10. A "Not sure" page that is open follows the outcome. Nothing arrived: "Not sent", with "Press again". It was answered: what happened, without a control. Not known: it stays "Not sure", and offers nothing to press (`TestNotSureFollows`).
+10. A "Not sure" page that is open follows the outcome. Nothing arrived: "Not sent", with "Press again". It was answered: what happened, without a control. Still being asked: no control (`TestNotSureFollows`). It can't be learned any more, because 100 seconds have passed, the program was started anew or answers were forgotten: "… may or may not have run. Look at … to see." with "Got it", which sends nothing and puts the key back at rest (`TestNotSureForGood`).
 
 ### 110.2 What changes in earlier sections
 
@@ -17779,11 +17779,11 @@ Figures to watch, not limits. Measured on 1 January 2027, in bytes:
 
 | | Before the phase | Measured | Figure |
 |---|---|---|---|
-| First load, download | 30,623 | 51,082 | 32,768 |
-| First load, source | 76,451 | 149,171 | 83,968 |
-| `web/extra`, download | 37,624 | 61,828 | 61,440 |
-| `tiles.js`, download | – | 13,216 | 8,192 for one file |
-| Loaded ahead, download | not counted | 29,391 | 28,672 |
+| First load, download | 30,623 | 51,640 | 32,768 |
+| First load, source | 76,451 | 150,870 | 83,968 |
+| `web/extra`, download | 37,624 | 62,393 | 61,440 |
+| `tiles.js`, download | – | 13,633 | 8,192 for one file |
+| Loaded ahead, download | not counted | 29,808 | 28,672 |
 | Setup page, download | 2,952 | 2,952 | 6,144 |
 | `web/admin`, packed | 260,778 | 261,753 | none |
 | Program | 10,579,458 | 10,678,562 | 10,485,760 |

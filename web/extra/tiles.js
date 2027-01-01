@@ -626,9 +626,10 @@ const BRIEF = {
 };
 const brief = (text, wide) => (wide ? text : BRIEF[text] ?? text);
 
-// note: what the last press has to say, in the place of the last line for a while.
+// note: what the last press has to say, in the place of the last line for a while. doubt: nobody knows yet whether it
+// ran, and the tile says that in that place until it is known.
 function script(key, data, { now }, {
-  wide, tall, lost, note,
+  wide, tall, lost, note, doubt,
 }) {
   const view = data.widgets?.items[key.id];
   const head = view?.lines[0];
@@ -637,7 +638,18 @@ function script(key, data, { now }, {
   const message = (text) => div('sub fr-bad ti-lines', text);
   const raised = !key.ref && !lost;
   const cls = [raised ? 'ti-tile' : 'show', lost && 'old'];
+  // As on a key: the mark, the word, and the arrow that says a tap opens why.
+  const unsure = () => {
+    const warn = mark('warn');
+    warn.classList.add('pre');
+    return [warn, 'Not sure', mark('opens')];
+  };
   if (head === undefined) {
+    if (doubt) {
+      return {
+        cls: [lost ? 'off' : !raised && 'show', 'unsure'], kids: [label(key, ...unsure())], said: 'Not sure', tap: runs,
+      };
+    }
     if (failed) {
       return {
         cls,
@@ -662,26 +674,27 @@ function script(key, data, { now }, {
   const old = lost || !!view.error || (view.at > 0 && since > OLD_SCRIPT(key));
   // 1 × 1 two lines, 2 × 1 three, a tall tile all of them. A failure takes the room of all but the value.
   let room = wide ? 3 : 2;
-  if (view.error) room = 1;
+  if (view.error || doubt) room = 1;
   if (tall) room = view.lines.length;
   const rest = view.lines.slice(1, room);
   // A label with nothing else to tell stands under the value; else it is the caption.
-  const alone = !rest.length && !old;
+  const alone = !rest.length && !old && !doubt;
   // A script that says it is bad is red. No state is told by colour alone: a cross stands before its first line.
   const bad = view.state === 'bad' && !old;
   const cross = bad && mark('cross');
   let last = null;
-  if (note) last = message(brief(note, wide));
+  if (doubt) last = el('div', { class: 'state' }, ...unsure());
+  else if (note) last = message(brief(note, wide));
   else if (view.error) last = div('sub fr-bad ti-fail', mark('cross'), span(null, failed));
   else if (old) last = div('sub', age(since));
   else if (alone) last = div('sub ti-lines', el('bdi', {}, key.label));
   const short = head.length <= (wide ? 12 : 5);
   const mid = div('ti-mid', div(short ? 'val' : 'ti-words', cross, el('bdi', {}, head)),
     rest.map((line) => div('sub', el('bdi', {}, line))));
-  const said = [head, ...view.lines.slice(1), view.value !== undefined && `${view.value} percent`,
+  const said = [doubt && 'Not sure', head, ...view.lines.slice(1), view.value !== undefined && `${view.value} percent`,
     view.error || (old && age(since))].filter(Boolean);
   return {
-    cls: [...cls, 'script', old && !lost && 'old', raised && 'ti-ran', bad && 'ti-high'],
+    cls: [...cls, 'script', old && !lost && 'old', raised && 'ti-ran', bad && 'ti-high', doubt && 'unsure'],
     kids: [!alone && div('cap', name(key.label)), div('foot', mid, last && div('ti-last', last)),
       (view.value !== undefined || view.running) && strip(view.value ?? 100, view.running)],
     said: said.join(', '),
@@ -721,25 +734,29 @@ function mountTile(node, key, tools) {
     if (!data) return;
     const refusal = refusalOf(key, may);
     const lost = data.link !== 'on';
-    const view = refusal ? offView(key, lost ? '' : refusal) : draws(key, data, tools, {
-      wide, tall, lost, note,
+    const doubt = runs && !!tools.reason(key);
+    const view = refusal && !doubt ? offView(key, lost ? '' : refusal) : draws(key, data, tools, {
+      wide, tall, lost, note, doubt,
     });
-    const holding = node.dataset.press === 'hold' && view.tap;
+    // With the arrow there is nothing to hold.
+    const hold = key.hold && !doubt;
+    const holding = node.dataset.press === 'hold' && view.tap && !doubt;
     if (holding) {
       view.kids = view.cls.includes('script') ? view.kids.map((kid) => kid?.className === 'foot'
         ? div('foot', div('ti-words', 'Keep holding')) : kid) : [label(key, 'Keep holding')];
     }
-    node.className = ['key', wide && 'w2', tall && 'h2', key.hold && 'hold', ...view.cls].filter(Boolean).join(' ');
+    node.className = ['key', wide && 'w2', tall && 'h2', hold && 'hold', ...view.cls].filter(Boolean).join(' ');
     node.dataset.c = colourOf(key);
-    put(node, [...view.kids, key.hold && sig()]);
+    put(node, [...view.kids, hold && sig()]);
     tap = view.tap ?? null;
-    if (node.localName === 'button') node.disabled = !tap;
+    // Why a press got no answer can be opened also while the computer is not there.
+    if (node.localName === 'button') node.disabled = !tap && !doubt;
     else if (tap) {
       node.setAttribute('role', 'button');
       node.setAttribute('tabindex', '0');
     }
     const said = view.said ? `${key.label}: ${view.said}` : key.label;
-    node.setAttribute('aria-label', runs && key.hold && tap ? `${said}. Needs a hold. Activate twice.` : said);
+    node.setAttribute('aria-label', runs && hold && tap ? `${said}. Needs a hold. Activate twice.` : said);
     fitKey(node);
   }
 
@@ -751,12 +768,14 @@ function mountTile(node, key, tools) {
   }
 
   const run = (held) => tools.press(key.id, held).catch((error) => {
-    say(error.message, 3000);
+    // A press that got no answer may have run: the tile is in doubt until it is known, as a key is.
+    if (error.code === 'unsure') tools.doubt(key, error, () => run(held), (message) => say(message, 3000));
+    else say(error.message, 3000);
     tools.buzz('fail');
   });
 
   // Like the deck's keys, deaf after the page has moved by itself.
-  const enabled = () => !!tap && data?.link === 'on' && !tools.deaf();
+  const enabled = () => !tools.deaf() && (!!tools.reason(key) || (!!tap && data?.link === 'on'));
   node.addEventListener('pointerdown', (e) => {
     downAt = performance.now();
     if (e.button === 0 && enabled()) tools.buzz('down');
@@ -776,6 +795,9 @@ function mountTile(node, key, tools) {
       if (data.link !== 'on') say('Not connected', 1000);
     },
   } : { onTap: () => (runs ? run(false) : tap?.()) };
+  // The deck's rule for a key in doubt: a gesture opens why and runs nothing.
+  const unless = tools.guard(key, node);
+  for (const kind of ['onTap', 'onHold', 'onEarly']) if (press[kind]) press[kind] = unless(press[kind]);
   const detach = attachPress(node, { ...press, enabled });
   if (node.localName !== 'button') {
     node.addEventListener('keydown', (e) => {

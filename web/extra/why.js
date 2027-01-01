@@ -39,9 +39,9 @@ const WHEN = { run: 'failed at', key: 'not done at', unsure: 'sent at' };
 
 // kind: 'run' (with load, which gives the run's output), 'key' (a refused press) or 'unsure'. again repeats the press;
 // hold says that the key needs one. follow, of an 'unsure' press, tells what became of it once that is known, and
-// returns how to stop.
+// returns how to stop; forget puts its key back at rest.
 export function mountWhy(box, {
-  name, hold, kind, message = '', code, at, load, again, follow, close, back, computer, buzz,
+  name, hold, kind, message = '', code, at, load, again, follow, forget, close, back, computer, buzz,
 }) {
   const when = at ? `${WHEN[kind]} ${time.format(at)}` : '';
   const frame = page(box, {
@@ -120,9 +120,13 @@ export function mountWhy(box, {
     }
   }
 
-  // What became of the press that got no answer: it never arrived, or the answer of then.
+  // What became of the press that got no answer: it never arrived, or the answer of then, or nobody can tell any more.
   function settled(end) {
-    if (end === 'unsent') {
+    if (end === 'never') {
+      // The person looks, and says so. Nothing is sent, and the key can then be pressed on purpose.
+      show(...head('Not sure', el('bdi', {}, name), ' may or may not have run. Look at ', there(), ' to see.'));
+      offer(button('fr-b fr-prime', 'Got it', { onTap: () => { close(); forget(); } }));
+    } else if (end === 'unsent') {
       frame.title(name);
       show(...head('Not sent', 'Nothing happened.'));
       offer(control('Press again'));

@@ -23,10 +23,10 @@ func part(t *testing.T, what, src, start, end string) string {
 func TestArrowNoPress(t *testing.T) {
 	deck := readFile(t, "phone/deck.js")
 	handlers := part(t, "handlers", deck, "\n  function handlers(key, node) {\n", "\n  }\n")
-	inOrder(t, "the guard", handlers, "shut = !!reason(key);", "const unless = (act) => () => {",
-		"const open = reason(key);", "if (open) open();", "else if (!shut) act();")
+	inOrder(t, "the guard", part(t, "guard", deck, "\n  function guard(key, node) {\n", "\n  }\n"),
+		"shut = !!reason(key);", "return (act) => () => {", "const open = reason(key);", "if (open) open();", "else if (!shut) act();")
 	// After the kinds that send no press, every handler of a key goes through the guard.
-	_, presses, found := strings.Cut(handlers, "const unless = ")
+	_, presses, found := strings.Cut(handlers, "const unless = guard(key, node);")
 	if !found {
 		t.Fatal("no guard")
 	}
@@ -47,13 +47,43 @@ func TestArrowNoPress(t *testing.T) {
 	face := part(t, "face", deck, "\n  function face(key, node) {\n", "\n  }\n")
 	inOrder(t, "face", face, "if (outcome?.sent) {", "hold: false,",
 		"return reason(key) ? { ...shown, hold: false } : shown;")
+}
 
-	// No script tile draws the arrow, so there is none that a gesture could press
-	// past. One that gets it needs the rule of the keys.
+// A script tile whose press got no answer is a key in that: it says "Not sure"
+// with the arrow until it is known, and no gesture runs it.
+func TestScriptNotSure(t *testing.T) {
 	tiles := readFile(t, "extra/tiles.js")
-	if strings.Contains(part(t, "the script tile", tiles, "\nfunction script(", "\n}\n"), "opens") {
-		t.Error("a script tile draws the arrow, and its presses know nothing of it")
+	inOrder(t, "the script tile", part(t, "the script tile", tiles, "\nfunction script(", "\n}\n"),
+		"return [warn, 'Not sure', mark('opens')];", "if (doubt) {", "...unsure()", "if (view.error || doubt) room = 1;",
+		"if (doubt) last = ")
+	inOrder(t, "a tile", part(t, "a tile", tiles, "\nfunction mountTile(", "\n}\n"),
+		"const doubt = runs && !!tools.reason(key);",
+		// The word stays: it is not one of the notes that go after 3 s.
+		"if (error.code === 'unsure') tools.doubt(", "else say(error.message, 3000);",
+		"!!tools.reason(key) || (!!tap && data?.link === 'on')",
+		"const unless = tools.guard(key, node);",
+		"for (const kind of ['onTap', 'onHold', 'onEarly']) if (press[kind]) press[kind] = unless(press[kind]);",
+		"attachPress(node, { ...press, enabled });")
+}
+
+// What can never be learned has a way out: the page says to look, and "Got it"
+// sends nothing and puts the key back at rest.
+func TestNotSureForGood(t *testing.T) {
+	net := readFile(t, "phone/net.js")
+	inOrder(t, "settle", part(t, "settle", net, "\n  async function settle({ rid, at }) {\n", "\n  }\n"),
+		"if (started > at || now() - at > ASKABLE) return 'never';", "return lost ? 'never' : 'unsent';", "return 'unknown';")
+	why := readFile(t, whyFile)
+	inOrder(t, "settled", why, "function settled(end) {", "if (end === 'never') {",
+		"head('Not sure', el('bdi', {}, name), ' may or may not have run. Look at ', there(), ' to see.')",
+		"offer(button('fr-b fr-prime', 'Got it', { onTap: () => { close(); forget(); } }));",
+		"} else if (end === 'unsent') {")
+	deck := readFile(t, "phone/deck.js")
+	if !strings.Contains(deck, "forget: () => { if (overrides.get(key.id) === doubt) setOver(key.id); },") {
+		t.Error("\"Got it\" does not put the key back at rest")
 	}
+	// A page that is open when the time to ask runs out is told.
+	inOrder(t, "follow", part(t, "follow", deck, "\n  function follow(doubt, tell) {\n", "\n  }\n"),
+		"late = setTimeout(() => ask(doubt), ", "clearTimeout(late);")
 }
 
 // A "Not sure" page that is open follows the outcome. Only when nothing arrived
@@ -78,7 +108,7 @@ func TestNotSureFollows(t *testing.T) {
 	ask := part(t, "ask", deck, "\n  async function ask(doubt) {\n", "\n  }\n")
 	// The page is told before the key is looked at, and never of "unknown".
 	inOrder(t, "ask", ask, "if (end === 'unknown') return;", "doubt.end = end;", "doubt.told?.(end);",
-		"if (overrides.get(key.id) !== doubt) return;")
+		"if (end === 'never' || overrides.get(key.id) !== doubt) return;")
 }
 
 // A script that says it is bad shows it with a mark, not by its colour alone.

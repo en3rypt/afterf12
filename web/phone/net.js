@@ -9,6 +9,9 @@ import { authHeader } from '/s/shared/sign.js';
 const offline = () => ({ code: 'offline', message: 'Not connected' });
 const unsure = (at) => ({ code: 'unsure', message: 'Not sure whether it arrived', at });
 
+// ms after a press in which what became of it can still be asked.
+export const ASKABLE = 100000;
+
 export function createNet({ device, onEvent, onLink, onAuthLost }) {
   let link = 'off';
   let offset = null; // server time minus ours
@@ -175,14 +178,15 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
 
   // What became of the request rid, which left at the time at and was never
   // answered: 'unsent' if it did nothing and now never will, {ok, answer} with
-  // the answer of then, or 'unknown'. The program keeps an answer for 2 minutes
-  // and no longer than it runs.
+  // the answer of then, 'never' if that can't be learned any more, or 'unknown'
+  // if the question didn't get through. The program keeps an answer for 2
+  // minutes and no longer than it runs.
   async function settle({ rid, at }) {
-    if (started > at || now() - at > 100000) return 'unknown';
+    if (started > at || now() - at > ASKABLE) return 'never';
     try {
       const { known, ok = false, answer, lost } = await act('/api/outcome', { of: rid });
       if (known) return { ok, answer };
-      return lost ? 'unknown' : 'unsent';
+      return lost ? 'never' : 'unsent';
     } catch {
       return 'unknown';
     }
