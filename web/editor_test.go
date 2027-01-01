@@ -15,7 +15,14 @@ const editorTheme = "admin/theme.css"
 // comingUp are the scripts, pictures and colours whose first user is still to
 // come, with the task or view that brings it. An entry is taken out once it is
 // used; it is empty between the phases of a build.
-var comingUp = map[string]string{}
+var comingUp = map[string]string{
+	"admin/places.js":  "the Deck view of phase 6",
+	"admin/preview.js": "the Deck view of phase 6",
+	"side":             "the choice of the device on the Deck view of phase 6",
+	"up":               "the choice of the device on the Deck view of phase 6",
+	"tablet":           "the choice of the device on the Deck view of phase 6",
+	"--e-hues":         "the sliders of the Style page of phase 6",
+}
 
 // editorIcons are the names of the pictures that icons.js draws.
 func editorIcons(t *testing.T) map[string]bool {
@@ -262,6 +269,7 @@ func TestRule115(t *testing.T) {
 	dark, light, _, _ := themeBlocks(t)
 	surfaces := []string{"bg", "panel", "raise", "raise-2", "field", "trough"}
 	text := []string{"ink", "ink-2", "ink-3", "lit-ink", "ok", "bad-ink", "busy", "warn-ink"}
+	marks := []string{"c-blue", "c-sky", "c-violet", "c-teal", "c-pink", "c-slate"}
 	pairs := []struct {
 		need         float64
 		backs, texts []string
@@ -271,6 +279,8 @@ func TestRule115(t *testing.T) {
 		{4.5, []string{"lit"}, []string{"on-lit"}},
 		{4.5, []string{"bad"}, []string{"on-bad"}},
 		{3, []string{"bg", "panel", "raise", "raise-2"}, []string{"bad"}},
+		// The colours of a key are marks.
+		{3, []string{"bg", "panel", "raise", "raise-2"}, marks},
 	}
 	for _, version := range []struct {
 		name string
@@ -302,7 +312,19 @@ func TestRule115(t *testing.T) {
 				}
 			}
 		}
-		t.Logf("%s: lowest text %.2f, lowest mark %.2f", version.name, lowest[4.5], lowest[3])
+		// A mark also stands on a field of its own colour, which lies on one of
+		// those surfaces.
+		field := 21.0
+		for _, name := range marks {
+			for _, back := range []string{"bg", "panel", "raise", "raise-2"} {
+				behind := get(name + "-soft").over(get(back))
+				field = min(field, contrast(get(name), behind))
+			}
+		}
+		if field < 3 {
+			t.Errorf("%s: a colour of a key is %.2f on its own field, under 3", version.name, field)
+		}
+		t.Logf("%s: lowest text %.2f, lowest mark %.2f, on its field %.2f", version.name, lowest[4.5], lowest[3], field)
 	}
 
 	red := regexp.MustCompile(`var\(\s*--e-bad\s*[,)]`)
@@ -382,12 +404,12 @@ func TestRule116(t *testing.T) {
 	for _, m := range regexp.MustCompile(`<link rel="stylesheet" href="/s/([^"]*)">`).FindAllStringSubmatch(page, -1) {
 		sheets = append(sheets, m[1])
 	}
-	want := []string{"shared/tokens.css", "shared/keys.css", editorTheme, "admin/editor.css"}
+	want := []string{"shared/tokens.css", "shared/keys.css", editorTheme, "shared/deck.css", "admin/editor.css", "admin/preview.css"}
 	if len(sheets) < len(want) || !slices.Equal(sheets[:len(want)], want) {
 		t.Errorf("index.html links %v, which does not begin with %v", sheets, want)
 	}
 	for _, name := range files(t, "admin") {
-		if path.Ext(name) == ".css" && name != editorTheme && name != "admin/editor.css" {
+		if path.Ext(name) == ".css" && !slices.Contains(want, name) {
 			want = append(want, name)
 		}
 	}
