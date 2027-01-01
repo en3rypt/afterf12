@@ -17,8 +17,8 @@ import { createKeyPanel, artOf, drawArt } from './keypanel.js';
 import { createPages, createDrag, moveKey, pageLimit } from './pages.js';
 import { createHistory } from './history.js';
 
-const COLUMNS = 4;
-const ROWS = 6;
+const COLUMNS = 6;
+const ROWS = 3;
 const SLOTS = COLUMNS * ROWS;
 const GAP = 6; // px between cells, as in layout.css
 const MAX_PROFILES = 8;
@@ -50,10 +50,15 @@ const inside = ({ x, y, w, h }) => x >= 0 && y >= 0 && x + w <= COLUMNS && y + h
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const touched = (keys, area) => keys.filter((k) => meets(area, areaOf(k.slot, k)));
 
+// The place of the request, at the top left of every page: no key stands on it.
+const KEPT = { x: 0, y: 0, w: 2, h: 2 };
+const kept = (area) => meets(area, KEPT);
+const KEPT_SAYS = 'This place is kept for requests';
+
 // What a drop on the area would do on the page: null where it is not allowed,
 // else the slot and the key that is there. moved is the dragged key, if any.
 function landing(on, area, moved) {
-  if (!inside(area)) return null;
+  if (!inside(area) || kept(area)) return null;
   const slot = area.y * COLUMNS + area.x;
   const met = touched(on.keys.filter((k) => k !== moved), area);
   const [there] = met;
@@ -64,11 +69,13 @@ function landing(on, area, moved) {
   return { slot, there };
 }
 
-// The cell beyond a key in the direction, or the key's own at the grid's edge.
+// The cell beyond a key in the direction, or the key's own at the grid's edge and
+// next to the kept place.
 function beyond(slot, { w, h }, [dx, dy]) {
   const x = column(slot) + (dx > 0 ? w : dx);
   const y = row(slot) + (dy > 0 ? h : dy);
-  return x >= 0 && x < COLUMNS && y >= 0 && y < ROWS ? y * COLUMNS + x : slot;
+  const there = x >= 0 && x < COLUMNS && y >= 0 && y < ROWS && !kept({ x, y, ...ONE });
+  return there ? y * COLUMNS + x : slot;
 }
 
 // The profile and page shown last, so that the next mount opens on them.
@@ -115,7 +122,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
   const frame = el('div', { class: 'l-drop', hidden: true }); // where a key would be
   const corner = makeCorner(); // of the selected key
-  const grid = el('div', { class: 'l-grid deck' }, cells, frame, corner);
+  const grid = el('div', { class: 'l-grid deck' }, cells,
+    el('div', { class: 'l-kept' }, 'Kept for requests'), frame, corner);
   const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
   const board = el('div', { class: 'l-board' }, grid, sessions);
   const full = el('p', { class: 'error l-say', role: 'alert' });
@@ -185,6 +193,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     sayReplaced: (old, key) => sayReplaced(old, key),
     // What pages.js needs while something is dragged.
     landing: (on, area, moved) => landing(on, area, moved),
+    keptSays: (area) => (kept(area) ? KEPT_SAYS : ''),
+    // "Got it" on a page that took keys when a page became 18 places.
+    seen: (on) => {
+      change(() => { delete on.moved; });
+      render();
+    },
     under: (e) => under(e),
     showFrame: (area, fits) => showFrame(area, fits),
     mark: (dragging) => box.toggleAttribute('data-dragging', dragging),
@@ -217,7 +231,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       return true;
     },
     // What pages.js reads and does.
-    limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, columns: COLUMNS, slots: SLOTS, scripts: MAX_SCRIPTS },
+    limits: {
+      profiles: MAX_PROFILES, pages: MAX_PAGES, columns: COLUMNS, slots: SLOTS - KEPT.w * KEPT.h, scripts: MAX_SCRIPTS,
+    },
     get chosenKeys() { return chosenKeys(); },
     get chosenIds() { return chosenIds(); },
     keyAt: (slot) => keyAt(slot),
@@ -310,7 +326,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (on.kind !== 'keys') return null;
     const slot = cells.findIndex((_, i) => {
       const area = areaOf(i, size);
-      return inside(area) && !touched(on.keys, area).length;
+      return inside(area) && !kept(area) && !touched(on.keys, area).length;
     });
     return slot < 0 ? null : slot;
   }
@@ -319,6 +335,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   function unfit(key, w, h) {
     const area = areaOf(key.slot, { w, h });
     if (!inside(area)) return 'The key would leave the page';
+    if (kept(area)) return KEPT_SAYS;
     if (touched(shownKeys().filter((k) => k !== key), area).length) return 'Another key is in the way';
     if (key.action.type === 'slider.volume' && h < 2) return 'A slider is two keys high';
     return '';
@@ -872,9 +889,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     paintSay();
     const earlier = !!timeline.keys();
     const marked = timeline.marks();
+    let empty = 0; // the free places are counted from 1
     cells.forEach((cell, slot) => {
       const key = keyAt(slot);
-      cell.hidden = !key && !!keyOver(slot); // a larger key covers it
+      // The card's place has it, or a larger key covers it.
+      cell.hidden = kept(areaOf(slot, ONE)) || (!key && !!keyOver(slot));
+      if (!key && !cell.hidden) empty += 1;
       cell.style.gridArea = gridArea(areaOf(slot, key ?? ONE));
       if (key) Object.assign(cell.dataset, { w: key.w, h: key.h });
       else {
@@ -892,7 +912,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       cell.toggleAttribute('data-selected', selected);
       if (selected) cell.setAttribute('aria-current', 'true');
       else cell.removeAttribute('aria-current');
-      const name = key ? key.label || TYPES[key.action.type]?.[0] : `Empty slot ${slot + 1}`;
+      const name = key ? key.label || TYPES[key.action.type]?.[0] : `Empty place ${empty}`;
       cell.setAttribute('aria-label', `${name}${key?.draft ? ', not finished' : ''}${marked.has(slot) ? ', differs from now' : ''}`);
       const view = key ? { art: artOf(ed, key), label: key.label } : null;
       const mark = JSON.stringify(view);
@@ -1171,9 +1191,10 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       if (!key || x < 0 || x >= COLUMNS || y < 0 || y >= ROWS) return;
       const on = page();
       const moved = keyAt(at);
-      const spot = landing(on, { x, y, w: moved.w, h: moved.h }, moved);
+      const area = { x, y, w: moved.w, h: moved.h };
+      const spot = landing(on, area, moved);
       if (!spot) {
-        notice = "It doesn't fit there";
+        notice = kept(area) ? KEPT_SAYS : "It doesn't fit there";
         render();
         return;
       }

@@ -8,9 +8,10 @@
   .layout > .stage { grid-area: 1 / 2; }
   .layout > .l-side { grid-area: 1 / 3; border-left: 1px solid var(--e-line); }
 }
-/* The page of keys is upright, so from 960 px what is chosen stays at the right. */
+/* From 960 px what is chosen stays at the right. The page of keys is wide, so the panel
+   gives way first: the stage keeps 640 px. */
 @media (min-width: 960px) and (max-width: 1369.98px) {
-  .work.layout:has(> .p-side:not([hidden])) { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 320px; }
+  .work.layout:has(> .p-side:not([hidden])) { grid-template: minmax(0, 1fr) / minmax(640px, 1fr) minmax(0, 320px); }
   .work.layout > .p-side { grid-area: 1 / 2; border-top: 0; border-left: 1px solid var(--e-line); }
   .layout > .p-side > .scroll { display: block; }
   .layout > .p-side > .scroll > * { border-left: 0; }
@@ -49,25 +50,37 @@
 .l-shelf .group:last-child { padding-bottom: var(--s3); }
 .layout .group > .error { padding: 0 var(--s2) var(--s2); }
 
-/* The phone with the page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart. Rows get
-   lower in a low window, down to 62 px. */
+/* The phone with the page of keys, held sideways: 6 x 3 cells of 88 px, 6 px apart. In a
+   window that is narrower than that, the page scrolls sideways in its own place. */
 .layout .canvas { gap: var(--s2); overflow: auto; padding: var(--s3); justify-content: safe center; }
 .layout .canvas > * { flex: none; }
 /* In a low window the line under the grid fits only with less room between. */
 @media (max-height: 647.98px) {
   .layout .canvas { gap: 4px; padding-block: 4px; }
 }
-.layout .device { display: flex; flex: 1 1 0; min-height: 444px; max-height: 624px; }
-.layout .device .screen { display: flex; width: auto; height: auto; padding: 12px; }
-.layout .l-board { container-type: size; width: 370px; }
+.layout .device { display: flex; max-width: 100%; }
+.layout .device .screen { display: flex; width: auto; min-width: 0; height: auto; padding: 12px; overflow: auto hidden; }
+.layout .l-board { flex: none; width: 558px; }
 .layout .l-grid {
   display: grid;
-  grid-template-columns: repeat(4, 88px);
-  grid-auto-rows: calc((100cqh - 30px) / 6);
+  grid-template-columns: repeat(6, 88px);
+  grid-auto-rows: 88px;
   gap: 6px;
 }
-/* A page that has no keys of its own */
-.layout .deck .empty { display: grid; height: 100%; place-content: center; text-align: center; color: var(--dim); }
+/* The place of the request, where no key goes */
+.layout .deck .l-kept {
+  display: grid;
+  grid-area: 1 / 1 / span 2 / span 2;
+  place-content: center;
+  padding: var(--s3);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--dim);
+  pointer-events: none;
+}
+/* A page that has no keys of its own, as high as one that has */
+.layout .deck .empty { display: grid; height: 276px; place-content: center; text-align: center; color: var(--dim); }
 /* Under the phone: what letting go does, why no page can be added, and why something
    was not done. Its room is kept, so that nothing jumps under a dragged key. */
 .layout .l-under { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 36px; max-width: 100%; text-align: center; }

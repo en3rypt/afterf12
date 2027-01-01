@@ -31,11 +31,12 @@ function text(node, value) {
 
 const area = (slot, columns, { w = 1, h = 1 } = {}) => `${Math.floor(slot / columns) + 1} / ${(slot % columns) + 1} / span ${h} / span ${w}`;
 
-// The cells that no key covers.
-function free(keys, at, columns) {
-  const taken = new Set(keys.flatMap((k) => [0, 1, columns, columns + 1]
-    .filter((_, i) => i % 2 < k.w && i >> 1 < k.h).map((d) => k[at] + d)));
-  return Array.from({ length: 24 }, (_, i) => i).filter((i) => !taken.has(i));
+// The cells that no key covers and that are not the card's, two by two at the top left.
+function free(keys, at, columns, rows) {
+  const square = [0, 1, columns, columns + 1];
+  const taken = new Set([...square, ...keys.flatMap((k) => square
+    .filter((_, i) => i % 2 < k.w && i >> 1 < k.h).map((d) => k[at] + d))]);
+  return Array.from({ length: columns * rows }, (_, i) => i).filter((i) => !taken.has(i));
 }
 
 const isLive = (key) => /^(slider|widget)\./.test(key?.kind);
@@ -336,9 +337,9 @@ export function createDeck(root, {
     keys = [];
     pages = want.pages.flatMap((page) => (page.kind === 'sessions'
       ? Array.from({ length: count || 1 }, (_, n) => ({ id: page.id, n, sessions: true }))
-      : [{ id: page.id, n: 0, keys: page.keys }]));
+      : [{ id: page.id, n: 0, keys: page.keys, rows: page.rows }]));
     pager.replaceChildren(...pages.map((page) => {
-      const section = el('section', { class: 'page', 'data-page': page.id });
+      const section = el('section', { class: 'page', 'data-page': page.id, 'data-sessions': page.sessions });
       if (page.sessions && !count) {
         section.append(el('p', { class: 'empty' }));
         return section;
@@ -348,15 +349,19 @@ export function createDeck(root, {
         return section;
       }
       // Upright and sideways are both set here, so that turning needs no script.
-      const place = (node, up, turned, key) => {
-        node.style.setProperty('--up', area(up, 4, key));
-        node.style.setProperty('--side', area(turned, 6, key));
+      // The card's place, at the top left, stays empty.
+      const place = (node, up, side, key) => {
+        node.style.setProperty('--up', area(up, 3, key));
+        if (side === undefined) node.dataset.up = '';
+        else node.style.setProperty('--side', area(side, 6, key));
         return node;
       };
-      const turned = free(page.keys, 'side', 6);
+      section.style.setProperty('--rows', page.rows);
+      const sides = free(page.keys, 'slot', 6, 3);
       section.append(
-        ...page.keys.map((key) => place(makeKey({ key }), key.slot, key.side, key)),
-        ...free(page.keys, 'slot', 4).map((slot, i) => place(makeKey({}), slot, turned[i])),
+        ...page.keys.map((key) => place(makeKey({ key }), key.up, key.slot, key)),
+        // With more than 6 rows, upright has more free places than sideways.
+        ...free(page.keys, 'up', 3, page.rows).map((up, i) => place(makeKey({}), up, sides[i])),
       );
       return section;
     }));

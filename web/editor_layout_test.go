@@ -10,8 +10,8 @@ import (
 )
 
 // The deck view has room for three parts from 1,370 px and keeps the right
-// panel at the right from 960 px, its grid is the phone's
-// 4 x 6 in the script and in the stylesheet, and what the right panel shows with
+// panel at the right from 960 px, its grid is the phone's sideways
+// 6 x 3 in the script and in the stylesheet, and what the right panel shows with
 // nothing chosen is said in one place.
 func TestLayoutParts(t *testing.T) {
 	sheet := cssFile(t, "admin/layout.css")
@@ -35,7 +35,8 @@ func TestLayoutParts(t *testing.T) {
 		t.Errorf("layout.css: from 1,370 px .layout has the columns %q", got)
 	}
 	middle := "@media (min-width: 960px) and (max-width: 1369.98px)"
-	if got := value(middle, ".work.layout:has(> .p-side:not([hidden]))", "grid-template"); got != "minmax(0, 1fr) / minmax(0, 1fr) 320px" {
+	// The page of keys is 558 px wide, so it is the panel that gives way.
+	if got := value(middle, ".work.layout:has(> .p-side:not([hidden]))", "grid-template"); got != "minmax(0, 1fr) / minmax(640px, 1fr) minmax(0, 320px)" {
 		t.Errorf("layout.css: from 960 to 1,369 px .layout has the grid %q", got)
 	}
 	// Laid over a small window's stage, what was done would cover a control.
@@ -63,16 +64,27 @@ func TestLayoutParts(t *testing.T) {
 		return n
 	}
 	columns, rows, gap := number("COLUMNS"), number("ROWS"), number("GAP")
-	if columns != 4 || rows != 6 || gap != 6 {
+	if columns != 6 || rows != 3 || gap != 6 {
 		t.Errorf("layout.js has a grid of %d x %d, %d px apart", columns, rows, gap)
 	}
 	for _, want := range [][2]string{
 		{"grid-template-columns", fmt.Sprintf("repeat(%d, 88px)", columns)},
-		{"grid-auto-rows", fmt.Sprintf("calc((100cqh - %dpx) / %d)", (rows-1)*gap, rows)},
+		{"grid-auto-rows", "88px"},
 		{"gap", fmt.Sprintf("%dpx", gap)},
 	} {
 		if got := value("", ".layout .l-grid", want[0]); got != want[1] {
 			t.Errorf("layout.css: the grid has %s: %q, layout.js asks for %q", want[0], got, want[1])
+		}
+	}
+	// The grid's size is its own: no height of the window makes the keys lower.
+	if got, want := value("", ".layout .l-board", "width"), fmt.Sprintf("%dpx", columns*88+(columns-1)*gap); got != want {
+		t.Errorf("layout.css: .l-board is %q wide, the grid %q", got, want)
+	}
+	for _, at := range [][2]string{
+		{".layout .l-board", "container-type"}, {".layout .device", "min-height"}, {".layout .device", "max-height"},
+	} {
+		if got := value("", at[0], at[1]); got != "" {
+			t.Errorf("layout.css: %s has %s: %q", at[0], at[1], got)
 		}
 	}
 

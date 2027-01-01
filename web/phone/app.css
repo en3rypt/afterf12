@@ -131,10 +131,14 @@ body {
 .page {
   flex: 0 0 100%;
   display: grid;
-  grid-template: repeat(6, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
+  grid-template: repeat(var(--rows, 6), minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
   gap: 6px;
   padding: 0 12px;
   scroll-snap-align: start;
+}
+
+.page[data-sessions] {
+  grid-template: repeat(6, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
 }
 
 .page > .key {
@@ -380,11 +384,20 @@ body {
   }
 
   .page {
-    grid-template: repeat(4, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
+    grid-template: repeat(3, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
     padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  }
+
+  .page[data-sessions] {
+    grid-template: repeat(4, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
   }
 
   .page > .key {
     grid-area: var(--side, auto);
+  }
+
+  /* A free place that only the upright page has. */
+  .page > .key[data-up] {
+    display: none;
   }
 }

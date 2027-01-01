@@ -13,7 +13,11 @@ import { folderChooser } from './choose.js';
 import { TOO_MANY, isWidget, short, sizeOf } from './kinds.js';
 import { part, artOf, drawArt } from './keypanel.js';
 
-const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
+// As many as a profile can hold: the editor makes 10, the move to 18 places up to 30.
+const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth',
+  'Eleventh', 'Twelfth', 'Thirteenth', 'Fourteenth', 'Fifteenth', 'Sixteenth', 'Seventeenth', 'Eighteenth',
+  'Nineteenth', 'Twentieth', 'Twenty-first', 'Twenty-second', 'Twenty-third', 'Twenty-fourth', 'Twenty-fifth',
+  'Twenty-sixth', 'Twenty-seventh', 'Twenty-eighth', 'Twenty-ninth', 'Thirtieth'];
 const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
@@ -200,16 +204,22 @@ export function createDrag(ed, pages) {
     const dropped = drag;
     const { area, key, spot } = aim(e);
     end();
+    const kept = ed.keptSays(area); // why nothing comes to the place of the request
     if (dropped.type === 'item') {
-      // An item is grabbed at its first cell, so the area starts in the grid.
-      ed.place(dropped.item, area.y * ed.limits.columns + area.x);
+      if (kept) {
+        ed.say(kept);
+        ed.render();
+      } else {
+        // An item is grabbed at its first cell, so the area starts in the grid.
+        ed.place(dropped.item, area.y * ed.limits.columns + area.x);
+      }
       return;
     }
     const from = ed.profile.pages.find((p) => p.id === dropped.from);
     const to = ed.page;
     const moves = key && spot && (from !== to || key.slot !== spot.slot);
     if (moves) ed.change(() => moveKey(from, key, to, spot.slot));
-    else if (key && !spot) ed.say("It doesn't fit there");
+    else if (key && !spot) ed.say(kept || "It doesn't fit there");
     ed.render();
     // A move within the page says nothing.
     if (moves && from !== to) ed.done(`Moved ${ed.keyName(key)} to the page ${to.name}.`, ed.undoLast);
@@ -564,6 +574,22 @@ export function createPages(ed) {
   const atMost = (is, label, n, max, what) => (is
     ? { 'aria-disabled': 'true', 'aria-label': `${label}. ${n} of ${max} ${what}.` } : {});
 
+  // A page that took the keys for which another had no place, until it is seen.
+  function movedNote(current) {
+    const n = current.keys.length;
+    if (!current.moved || !n) return null;
+    const from = ed.profile.pages.find((p) => p.id === current.moved);
+    return part(null, note('info', el('p', {},
+      `A page now has 18 places. ${n === 1 ? 'This key' : `These ${n} keys`} `,
+      from && ['stood on “', el('span', { class: 'l-name', title: from.name }, from.name), '” and '],
+      'moved here. Nothing was removed.')),
+    button('got-it', 'Got it', () => {
+      const held = ed.holdsFocus();
+      ed.seen(current);
+      if (held) ed.focusTab();
+    }));
+  }
+
   function pagePanel() {
     const { pages, name } = ed.profile;
     const current = ed.page;
@@ -580,6 +606,7 @@ export function createPages(ed) {
       title: current.name,
       kind: 'page',
       body: [
+        movedNote(current),
         part(null, textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 })),
         current.kind === 'keys'
           ? part('Keys', fact('On this page', plural(current.keys.length, 'key')),

@@ -27,6 +27,12 @@ const PRINTS = "What it prints is shown on the key. A line '@value 42' draws a b
   + "'@state ok' or '@state bad' gives it a colour. It may take up to 30 seconds.";
 const WHEN = 'Runs only while a phone is connected that may run macros. Such phones see what it prints.';
 
+// The colours a key can have, and "" for the colour of what it does.
+const COLOURS = [
+  ['', 'Automatic'], ['blue', 'Blue'], ['sky', 'Sky'], ['violet', 'Violet'], ['teal', 'Teal'], ['pink', 'Pink'],
+  ['slate', 'Grey'],
+];
+
 // The sizes of a key, as width x height.
 const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
 
@@ -230,6 +236,13 @@ export function createKeyPanel(ed) {
         (value) => { key.icon = { type: 'text', value }; }, { chars: 3 })];
     }
     return [kind];
+  }
+
+  function colourField(key) {
+    return selectField('colour', 'Colour', key.colour, COLOURS, (value) => {
+      if (value) key.colour = value;
+      else delete key.colour;
+    });
   }
 
   // A shortcut is chosen with four buttons and a field or a list, or recorded
@@ -699,7 +712,8 @@ export function createKeyPanel(ed) {
     const off = offSection(key);
     const looks = part(null,
       labelled && nameField(key),
-      !widget && iconFields(key));
+      !widget && iconFields(key),
+      !widget && colourField(key));
     view.does = el('p', {});
     view.open = key.action.type === 'macro'
       ? button('open-macro', 'Open', () => openAt('macros', { macro: key.action.macro })) : null;
