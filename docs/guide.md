@@ -92,7 +92,7 @@ While a key says **Failed**, **Not sure** or **At the computer** with an arrow, 
 
 ## Make a deck
 
-Choose **Open editor** on the Mac, then **Deck**. Drag an app, action, or widget onto a page. A page has 18 places, six by three when the phone is held sideways and three by six upright. The four at the top left are kept for requests from your agents, so 14 are yours. If your deck is older, keys that no longer had a place moved to a new page after it, such as “Desk 2”; nothing was removed. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
+Choose **Open editor** on the Mac, then **Deck**. Drag an app, action, or widget onto a page. A page has 18 places, six by three when the phone is held sideways and three by six upright. The four at the top left are kept for requests from your agents, so 14 are yours. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
 
 Press **/** to search the keys on your deck and everything you can add; **Enter** takes the first result. Click keys with **⌘** or **⇧** held to move, copy, or remove several at once. A new key that runs a command asks for a hold; you can change that on the key. For a shortcut key, click **Record** and press the keys. The browser keeps some of them for itself, such as ⌘W, so choose those with the buttons.
 
@@ -174,7 +174,7 @@ Two permissions are separate even from **Full control** and require HTTPS:
 - **Read titles, names and conversations** unlocks pull request titles, check names, and optional conversation history. History is off by default; turn it on under **Agents** with **Keep conversations for your phones**. When it’s enabled, AfterF12 keeps the last 50 entries per session in memory until it quits.
 - **Press shortcuts and type stored text** allows only shortcuts and text configured on the Mac. Launch `AfterF12.app`, enable **Settings → Keyboard** in the editor, then choose **Ask macOS**. Media keys also need that Mac permission, but use the phone’s ordinary **Press keys** permission.
 
-AfterF12 stores settings, device keys, and certificates in `~/Library/Application Support/AfterF12` unless you specify a folder with `-data`. Keep that folder private. Back it up with AfterF12 closed before you upgrade, because older builds may reject newer settings.
+AfterF12 stores settings, device keys, and certificates in `~/Library/Application Support/AfterF12` unless you specify a folder with `-data`. Keep that folder private. Before you update, quit AfterF12 and copy the folder: for now a new version can start with new settings. It then keeps your file beside them, as `config.json.broken-` and a number, and your phones stay paired.
 
 ## When something doesn’t work
 

@@ -147,7 +147,7 @@ internal/platform/   interface, darwin.go (composes osx/*), windows.go, fake/
 internal/osx/apps/   cgo: apps, icons, running, front, open
 internal/osx/audio/  cgo: volume, mute, mic
 internal/osx/shell/  cgo: main loop, menu, clipboard, lock, QR, activity
-internal/store/      config, devices, migration, atomic writes, defaults
+internal/store/      config, devices, atomic writes, defaults
 internal/auth/       pairing, signatures, nonces, limits, admin sessions
 internal/hub/        state holder and SSE fan-out
 internal/macro/      macro engine
@@ -356,7 +356,7 @@ Page at `/`. Auth is `Authorization: Bearer <token>`. The menu opens `http://127
 
 IDs match `^[a-z0-9_-]{1,32}$` and are unique per list. At most 8 profiles, 10 pages per profile, 64 macros, 30 steps.
 
-**Files:** `config.json`, `devices.json` (keys, 0600), `hook.hdr` (0600, one line `X-Deck-Hook: <token>`), `control.token` (0600), `logs/`. Write to a temp file in the same folder, `fsync`, rename; keep the previous copy as `.bak`. `version` drives `migrate(n→n+1)`; a newer version than known refuses to start with a clear message.
+**Files:** `config.json`, `devices.json` (keys, 0600), `hook.hdr` (0600, one line `X-Deck-Hook: <token>`), `control.token` (0600), `logs/`. Write to a temp file in the same folder, `fsync`, rename; keep the previous copy as `.bak`. A file of a newer version is refused with a clear message. Any other that can't be used is kept beside it under another name, and the program goes on with the copy, or else with its defaults (113).
 
 **First run:** page "Apps" with up to 20 Dock apps in slots 0–19, then mic mute, volume down, volume up, lock in 20–23. Page "Claude" if `claude` is found.
 
@@ -1757,7 +1757,7 @@ func (l *Limiter) Blocked(ip string) bool
 
 ### 11.6 A2 Store
 
-**Files:** `store.go`, `files.go`, `validate.go`, `defaults.go`, `migrate.go`, tests alongside.
+**Files:** `store.go`, `files.go`, `validate.go`, `defaults.go`, tests alongside.
 
 ```go
 var ErrConflict = errors.New("changed in another window")
@@ -1784,12 +1784,11 @@ func DefaultConfig(pinned []platform.App, hasClaude bool) model.Config
 func Validate(c model.Config) *ValidationError
 ```
 
-- Directory 0700, files 0600. `devices.json` is `{"version":1,"inst":"i_…","devices":[]}`. Tokens are 32 random bytes, created once. `hook.hdr` is `X-Deck-Hook: <token>\n`.
+- Directory 0700, files 0600. `devices.json` is `{"version":2,"inst":"i_…","devices":[]}`. Tokens are 32 random bytes, created once. `hook.hdr` is `X-Deck-Hook: <token>\n`.
 - Returned configs are deep copies (marshal and unmarshal).
 - **Revision** is in memory and starts at 1. Order in `SaveConfig`: validate, compare revision, write, increment, notify.
 - **Atomic write:** temp file `.<name>.tmp-<random>` in the same folder, write, `Sync`, close; copy the current file to `<name>.bak` the same way; rename; sync the folder. On open, delete leftover temp files.
-- **Loading:** read `version` leniently first. Higher → `ErrNewer`. Lower → `migrate`. Then `DecodeStrict` and `Validate`. If that fails: move the file to `config.json.broken-<unix seconds>`, try `.bak`; if that fails too, behave as fresh and log a warning. `devices.json` broken → same, ending with no devices.
-- `migrations` is a `map[int]func(map[string]any) error`, empty now.
+- **Loading:** read `version` leniently first. Higher → `ErrNewer`. Lower → `errOtherVersion`. Then `DecodeStrict` and `Validate`. If the file fails, other than as newer, try `.bak`. If that can be used: move the file to `config.json.broken-<unix seconds>` and write the copy as `config.json`. If there is no copy that can be used: keep the copy, if there is one, as `config.json.bak.broken-<unix seconds>`, then the file as `config.json.broken-<unix seconds>`, behave as fresh and log a warning. With no `config.json`, a usable `.bak` becomes it, and an unusable one is kept the same way. A newer `.bak` that would be read gives `ErrNewer`, and nothing is moved. A name that exists is never taken: the next second is tried. `devices.json` broken → moved aside the same way, ending with no devices.
 - **DefaultConfig:** settings of 3.7; empty projects, prompts, macros; profile `main` "Main"; page `apps` "Apps" with `k_app0…` (label = app name, icon auto, up to 20); then slot 20 `k_mic` "Mic", 21 `k_voldn` "Quieter", 22 `k_volup` "Louder", 23 `k_lock` "Lock", icons `symbol` `mic`, `vol-down`, `vol-up`, `lock`, no hold; page `claude` "Claude" when found. If F1's `config/default.json` differs, report it; do not edit it.
 
 **Validation**, first error wins, walking in file order:
@@ -2778,7 +2777,7 @@ This section wins over sections 1–14. The planner read `internal/store/`; the 
 
 ### Gaps
 
-**1. `version`: change.** `Validate` checks it first: if `c.Version != model.ConfigVersion`, return path `version`, "Unknown value". `SaveConfig` therefore never writes another version. Loading is unchanged, because `migrate` has already brought the file to the current version.
+**1. `version`: change.** `Validate` checks it first: if `c.Version != model.ConfigVersion`, return path `version`, "Unknown value". `SaveConfig` therefore never writes another version. Loading sets a file of an older version aside (113).
 
 **2. Backups with keys: change.** Only `config.json` keeps a `.bak`. For the other files a backup could bring back a removed phone or an old token, and pairing again takes seconds.
 - `writeAtomic` gets a parameter `keep bool`; `true` only for `config.json`. `writeJSON` passes it on.
@@ -6106,7 +6105,7 @@ Rules 1–37 are unchanged.
 | **40** | A change of rights ends the phone's streams within 1 s, and the next request follows the new rights | `TestRule40`, `internal/httpd` |
 | **41** | A phone can't choose or change its rights. They come from the code made on the Mac, or from the editor | `TestRule41`, `internal/httpd`: `PairRequest` has only `name` and `pairId`; an added `may` gives 400; a "View only" code gives a phone without rights |
 | **42** | Claude is held only while a phone that may answer is connected | `TestRule42`, `cmd/deck`: view-only alone, both, then the other leaves, then the right is taken away |
-| **43** | A missing or unknown right in the file grants nothing. A version 1 file gives each phone full control | `TestRule43`, `internal/store` |
+| **43** | A missing or unknown right in the file grants nothing | `TestRule43`, `internal/store` |
 
 ### 41.5 Sizes, estimated before building
 
@@ -7179,7 +7178,7 @@ Rules 1–50 are unchanged. The test of rule 37 now expects `admin`, `extra`, `p
 | **52** | In every theme and style, all text reaches 4.5:1 against the worst point behind it | `TestRule52`: calculates it from `tokens.css` and `look.css`, with the pairs below |
 | **53** | Gradients, shadows and blur are only in `look.css`, and colour values only there and in `tokens.css`. `look.css` has no `url(`, `@import` or address. For `web/admin` see rule 114 | `TestRule53`; `make lint-web` as well |
 | **54** | A look can't hide or fake anything. `look.css` uses only custom properties and these: `color-scheme`, `background`, `background-image`, `box-shadow`, `border-top`, `border-radius`, `backdrop-filter` with its prefix, `font-weight`, `transform`. It never names a class of the approval screen (`.ap…`, `.opt`, `.ln`) | `TestRule54` |
-| **55** | Only the fixed words are accepted as a look. The phone treats anything else as the default look | `TestRule55`, `internal/store`; the phone's part in Chrome |
+| **55** | As a look only the fixed words are accepted, and as the worn style only a stored one. The phone treats anything else as the default look | `TestRule55`, `internal/store`; the phone's part in Chrome |
 
 **Pairs for rule 52**
 - *Solid:* text, dim, accent, ok, bad, busy on `key`; text, dim, faint, accent, bad on `bg`; dim, faint, ok, bad on `well`; text on `down`; `bg` on `accent` and on `text`.
@@ -17734,7 +17733,7 @@ Help is the ninth view of the editor. Its five questions, each with an address o
 
 ### 110.1 Decisions in short
 
-1. One look, Tide. `settings.look.theme` is `tide`, `graphite` or `mono`; the words of before stay valid and show Tide until they are drawn. `style: contrast` gives solid keys and stronger greys.
+1. The phone draws Tide, Graphite and Mono. Solid keys and stronger greys come when the phone asks for them.
 2. The window decides the form, never the device: `side`, `up`, `wide`, `tall`. Large from 880 × 640 sideways and 740 × 900 upright.
 3. The place of two by two at the top left of every page is the card's. It shows, in this order: a request, the connection, a request this phone may not answer, news, a session that waits at the computer, "Nothing waits". While nothing waits it is called "Requests".
 4. Nothing opens and no page turns by itself. "Go to sessions when needed" is gone.
@@ -17794,14 +17793,32 @@ Figures to watch, not limits. Measured on 1 January 2027, in bytes:
 
 1. A page has 18 places, counted row by row in six columns. Places 0, 1, 6 and 7 are kept for the card, so 14 are free.
 2. Upright the program works out the places in three columns: in the order of the slots the first place where a key fits, or the large keys first if that takes fewer rows. A page has 6 to 9 rows.
-3. **Settings of version 12** (24 places) are changed when they are read: the keys of a page, in the order of their places, each take the first free place where they fit. Those that find none go, in order, to a new page after it, at most two such pages. No key is removed, no ID changes. The new page says in `moved` where its keys come from, until the editor's reader has seen it.
-4. At most 30 pages in a profile are read. The editor makes at most 10.
-5. A key may have a colour: blue, sky, violet, teal, pink, slate. Without one it has the colour of what it does.
-6. Template files have format 2. Those of format 1 are read, with the same change.
-7. The history of changes starts anew with this version, because a page of 24 places can't be put back.
+3. A profile has at most 10 pages.
+4. A key may have a colour: blue, sky, violet, teal, pink, slate. Without one it has the colour of what it does.
+5. Template files have format 2.
 
 | Rule | Statement | Test |
 |---|---|---|
 | **64** (new wording) | Upright, every key of every valid page has a place, inside three columns, without overlap, in at most nine rows | `TestRule64`, `internal/actions` |
 | **162** | No key ever stands on the place of the card, and the card is on every page | `TestKeptPlace`, `internal/store`; `TestRule162`, `web` |
-| **164** | Reading settings or a template with 24 places loses no key, doubles none and keeps their order | `TestRule164`, `TestConfigVersion12`, `internal/store` |
+
+## 113. One format of everything
+
+The owner's decision of 2 January 2027: AfterF12 is a fresh app. A feature improves or replaces what was there, and nothing of an earlier version is read, until the owner says otherwise.
+
+1. The settings have version 15. The number only goes up. A file of a higher number is refused, one of a lower number isn't converted. `devices.json` has version 2.
+2. Settings that can't be used, because they are older, can't be read or break a rule, are never converted. The file is kept in the same folder as `config.json.broken-<seconds>`, where `<seconds>` counts from 1970. The paired phones are in another file and stay.
+   - If the copy `config.json.bak` can be used, the program goes on with it. The editor says nothing.
+   - If there is no copy that can be used, the program starts with its defaults. A copy that is there is then set aside too, as `config.json.bak.broken-<seconds>`, before the file.
+   - A copy with no `config.json` beside it becomes the settings if it can be used: it is written as `config.json`, the copy stays, and only the log says so, in one warning line. If it can't be used, it is kept as `config.json.bak.broken-<seconds>`, and the program starts with its defaults.
+   - A kept file is never replaced: if a name is taken, the next second is tried. "Start again" leaves it where it is.
+   - A file of a newer version refuses the folder, and nothing is written (101). So does a newer copy, where the file is missing or can't be used.
+3. The editor says it once, with the first sign-in after that start (`LoginResponse.kept`), in a bar that stays until "Got it": "The settings could not be read, so AfterF12 started with new ones and kept the file in its data folder as `config.json.broken-1767312000`." The name is that of the file, or of a copy that stood alone.
+4. A backup of another version is refused. So is a template of another format.
+5. A look is one word, `settings.look.theme`, or a style of one's own, `wear`.
+
+**What changes in earlier sections:** every sentence in sections 41 to 103 about a step from one version of a file to the next, and every test named there for one (`TestOldDevices`, `TestConfigVersion…`), is void. In 46 and 49 the key styles of a look (`settings.look.style`, "Strong outlines") are gone; Matte, Soft, Glass and Contrast are surfaces of a made style. Rule 164 is gone and its number isn't used again.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **175** | Settings that this version can't use are never converted, overwritten or deleted. A file that is older, can't be read or breaks a rule is kept in its folder under another name, and so is a copy that can't be used. Where nothing usable is left, the program starts with its defaults, and the editor says so once | `TestRule175`, `internal/store`, `cmd/deck` and `web` |

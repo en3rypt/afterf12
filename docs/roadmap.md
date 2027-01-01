@@ -93,6 +93,7 @@ Add a row or a date whenever something is tried on a real device.
 | Lasting identifiers, settled before the first public release | Implemented | `com.en3rypt.afterf12` for the app, `com.en3rypt.afterf12.agent` for login, and `https://afterf12.en3rypt.com/` as the Web Push subject. |
 | A product page at `afterf12.en3rypt.com` | Live | [AfterF12](https://afterf12.en3rypt.com/) |
 | A trademark search for the name | Planned | Before the first public release |
+| Bring a person's settings to a new version | Planned | Not before people depend on it. Until then a new version may start with new settings and keeps the old file beside them. |
 
 **Done when** someone who has never seen the project can download it, start it, pair a phone and press a key within three minutes, without building anything.
 
