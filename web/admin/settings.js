@@ -406,7 +406,7 @@ export function mount(root, { api, config, save, whenSaved, reload }) {
     type: 'button',
     'data-clock': value,
     onClick: () => {
-      if ((current.settings.clock ?? '') === value) return;
+      if (current.settings.clock === value) return;
       current.settings.clock = value;
       fill();
       store();
@@ -479,7 +479,7 @@ export function mount(root, { api, config, save, whenSaved, reload }) {
           el('h3', {}, 'Addresses'),
           addresses),
         card('Git', {}, gitShow.row, gitHub.row, gitState),
-        note('', 'Conversations and waiting requests are under ', el('a', { href: '#agents' }, 'Agents'), ' now.')),
+        note('', 'Conversations and waiting requests are under ', el('a', { href: '#agents' }, 'Agents'), '.')),
       el('div', { class: 'column' },
         card('Keyboard', {}, typing.row, inputState, askRow, addIt, again, inputError),
         backup.node,
@@ -496,7 +496,7 @@ export function mount(root, { api, config, save, whenSaved, reload }) {
     follow.input.checked = current.settings.followApp;
     awake.input.checked = current.settings.keepAwake;
     for (const button of clocks) {
-      button.setAttribute('aria-pressed', String(button.dataset.clock === (current.settings.clock ?? '')));
+      button.setAttribute('aria-pressed', String(button.dataset.clock === current.settings.clock));
     }
     gitShow.input.checked = current.settings.git.show;
     gitHub.input.checked = current.settings.git.github;

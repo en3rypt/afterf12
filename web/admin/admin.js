@@ -6,7 +6,6 @@ import { createApi } from './api.js';
 import { icon, mark } from './icons.js';
 import { ask, cannot, note, pill, search } from './parts.js';
 import { createSaver } from './save.js';
-import { askFor } from './open.js';
 import { createFacts } from './facts.js';
 import * as overview from './overview.js';
 import * as layout from './layout.js';
@@ -31,8 +30,6 @@ const PAGES = [
   ['settings', 'Settings', 'settings', settings, `how ${NAME} behaves on this computer`],
   ['help', 'Help', 'help', help, 'start from what you see'],
 ];
-// The addresses of before, and where they lead now.
-const OLD = { layout: 'deck', look: 'style', claude: 'agents', codex: 'agents' };
 // How long after the program stopped answering it is asked again, and then.
 const FIRST_LOOK = 3000; // ms
 const NEXT_LOOK = 10000; // ms
@@ -52,6 +49,7 @@ let retry; // the button that then asks again
 let misses = 0; // requests in a row that got no answer
 let away = null; // {node, line, timer, looking} while the program does not answer
 let under = null; // {node, of, text}: what stands under the top line
+let kept = ''; // under which name the program kept settings that it could not read, until the person has seen it
 
 // The shell's nodes, set by build().
 let links;
@@ -137,6 +135,18 @@ function askOverwrite() {
   }));
 }
 
+// The program started without the settings it had, and says so until it is seen.
+function keptBar() {
+  const seen = () => {
+    kept = '';
+    place(null);
+  };
+  return el('div', { class: 'er-bar', role: 'status' }, icon('warn'),
+    el('p', {}, `The settings could not be read, so ${NAME} started with new ones and kept the file in its data folder as `,
+      el('code', {}, kept), '.'),
+    el('div', { class: 'er-choices' }, el('button', { type: 'button', class: 'btn', onClick: seen }, 'Got it')));
+}
+
 function paintUnder() {
   // While a save is under way, what stands there stays until the outcome.
   if (status.kind === 'saving' || under?.of === status) return;
@@ -149,7 +159,10 @@ function paintUnder() {
       text);
     }
   } else if (status.kind === 'conflict') place(conflictBar());
-  else place(null);
+  else if (kept) {
+    // The same bar stays, so that it is not drawn or read out anew with every save.
+    if (under?.text !== kept) place(keptBar(), kept);
+  } else place(null);
   if (under) under.of = status;
 }
 
@@ -364,19 +377,10 @@ function unmount() {
   clear(tools);
 }
 
-// The name of a page today. An address of one agent's page also says which
-// agent was meant.
-function renamed(id) {
-  if (!Object.hasOwn(OLD, id)) return id;
-  if (OLD[id] === 'agents') askFor('agents', { agent: id });
-  return OLD[id];
-}
-
 // Shows the page named in location.hash, and after a "/" one of its parts. A page
 // stays as it is between its parts.
 function show() {
   let [wanted, part = ''] = location.hash.slice(1).split('/');
-  if (Object.hasOwn(OLD, wanted)) wanted = renamed(wanted);
   const [id, name, , module, text = ''] = PAGES.find(([key]) => key === wanted) ?? PAGES[0];
   if (!module.PARTS?.includes(part)) part = '';
   const right = part ? `${id}/${part}` : id;
@@ -453,19 +457,20 @@ async function start() {
   const link = /^#c=([^&]*)(?:&p=(.*))?/.exec(location.hash);
   if (link) {
     // The code works once, so it leaves the address bar at once.
-    const asked = renamed(link[2]);
-    const known = PAGES.some(([id]) => id === asked);
-    const target = known ? `#${asked}` : '';
+    const known = PAGES.some(([id]) => id === link[2]);
+    const target = known ? `#${link[2]}` : '';
     history.replaceState(null, '', location.pathname + location.search + target);
     const answer = await api.post('/admin/login', { code: link[1] });
     sessionStorage.setItem('deck.token', answer.token);
     // The name of the program's start, which tells a restart from an old sign-in.
     sessionStorage.setItem('deck.start', answer.start ?? '');
+    kept = answer.kept ?? '';
   }
   const { config, rev } = await api.get('/admin/config');
   saver.start(config, rev);
   facts = createFacts(api);
   build();
+  if (kept) paint();
 }
 
 // A file dropped where none is taken would replace the editor in this tab.

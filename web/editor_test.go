@@ -1,7 +1,6 @@
 package web
 
 import (
-	"maps"
 	"os"
 	"path"
 	"regexp"
@@ -358,33 +357,15 @@ func editorPages(t *testing.T) []string {
 	return ids
 }
 
-// oldAddresses are the addresses of before, each with the one it leads to.
-func oldAddresses(t *testing.T) map[string]string {
-	t.Helper()
-	_, rest, found := strings.Cut(readFile(t, "admin/admin.js"), "const OLD = {")
-	block, _, closed := strings.Cut(rest, "};")
-	if !found || !closed {
-		t.Fatal("OLD not found")
-	}
-	old := map[string]string{}
-	for _, m := range regexp.MustCompile(`(\w+): '(\w+)'`).FindAllStringSubmatch(block, -1) {
-		old[m[1]] = m[2]
-	}
-	return old
-}
-
 // The shell lists the nine views in one table, Overview first, and marks the one
 // on screen; the page loads every file of the editor. The map is decision 1 of
 // the plan of the redesign: Overview; Deck, Style, Macros, Shared; Phones,
-// Agents; Settings. The addresses it gave up keep working.
+// Agents; Settings.
 func TestRule116(t *testing.T) {
 	shell := readFile(t, "admin/admin.js")
 	ids := editorPages(t)
 	if want := []string{"overview", "deck", "style", "macros", "shared", "phones", "agents", "settings", "help"}; !slices.Equal(ids, want) {
 		t.Errorf("PAGES holds %v, want %v", ids, want)
-	}
-	if old, want := oldAddresses(t), map[string]string{"layout": "deck", "look": "style", "claude": "agents", "codex": "agents"}; !maps.Equal(old, want) {
-		t.Errorf("OLD holds %v, want %v", old, want)
 	}
 	for _, want := range []string{`'aria-current'`, `'aria-label': 'Views'`} {
 		if !strings.Contains(shell, want) {
@@ -551,15 +532,9 @@ func TestRule118(t *testing.T) {
 	}
 }
 
-// Every address that the editor ever had leads somewhere, and so does the one
-// that the menu opens.
+// The address that the menu opens is one of the views.
 func TestRule120(t *testing.T) {
-	ids, old := editorPages(t), oldAddresses(t)
-	for _, id := range []string{"layout", "look", "macros", "phones", "claude", "codex", "settings"} {
-		if !slices.Contains(ids, id) && !slices.Contains(ids, old[id]) {
-			t.Errorf("the address %s leads nowhere", id)
-		}
-	}
+	ids := editorPages(t)
 	menu, err := os.ReadFile("../cmd/deck/menu.go")
 	if err != nil {
 		t.Fatal(err)

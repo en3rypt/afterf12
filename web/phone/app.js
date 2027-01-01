@@ -539,8 +539,6 @@ function start(device) {
   net.start();
 }
 
-store.set('deck.visit', null); // "Go to sessions when needed" is gone
-
 // The look of last time, so that a reload has it from the start.
 let stored;
 try { stored = JSON.parse(store.get('deck.look')); } catch { /* unreadable: the first look */ }

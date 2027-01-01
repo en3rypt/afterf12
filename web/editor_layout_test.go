@@ -146,39 +146,13 @@ func TestLayoutUpright(t *testing.T) {
 	}
 }
 
-// The banner of keys that moved counts them, one and several, on the page they
-// left and on the one they came to, and "Got it" is one step for all pages that
-// took keys of one.
-func TestMovedSaid(t *testing.T) {
-	banner := bodyOf(t, "admin/stage.js", "function paintMoved(")
-	for _, want := range []string{
-		"const n = page.keys.length;", "n === 1 ? 'This key' : `These ${n} keys`", "stood on “",
-		"const n = to.reduce((sum, p) => sum + p.keys.length, 0);",
-		"' One key stood in a place that no longer exists. It moved to '",
-		"keys stood in places that no longer exist. They moved to ", "A page now has 18 places. This one had 24.",
-		"gotIt(page.moved)", "gotIt(page.id)",
-	} {
-		if !strings.Contains(banner, want) {
-			t.Errorf("stage.js: paintMoved has no %q", want)
-		}
-	}
-	seen := bodyOf(t, "admin/layout.js", "seen: (from) => {")
-	if strings.Count(seen, "change(") != 1 || !strings.Contains(seen, "if (on.moved === from) delete on.moved;") {
-		t.Error(`layout.js: "Got it" is not one step for every page that took keys of one`)
-	}
-}
-
-// A profile can have more pages than the editor makes, since the move to 18
-// places: the count says how many there are, and how many to delete.
-func TestLayoutTooManyPages(t *testing.T) {
-	pages := readFile(t, "admin/pages.js")
-	for _, want := range []string{
-		"`A profile can have ${max}. These came from the move to 18 places. Delete ${pages - max + 1} to ${what}.`",
-		"`${pages} pages`",
-	} {
-		if !strings.Contains(pages, want) {
-			t.Errorf("pages.js has no %s", want)
-		}
+// The limit of pages is one sentence, said the same where a page is added and
+// where a deleted one is brought back.
+func TestLayoutPageLimit(t *testing.T) {
+	const want = "export const pagesSaid = (max, what = 'add another') => " +
+		"`${max} pages is the most. Delete one to ${what}.`;"
+	if !strings.Contains(readFile(t, "admin/pages.js"), want) {
+		t.Errorf("pages.js has no %s", want)
 	}
 	if !strings.Contains(bodyOf(t, "admin/history.js", "function paintDeleted("), "pagesSaid(") {
 		t.Error("history.js says a limit of pages of its own")
@@ -271,10 +245,6 @@ func TestRule130Deck(t *testing.T) {
 		if !made.MatchString(copies) {
 			t.Errorf("pages.js: %s is not with the copies", name)
 		}
-	}
-	// A copy of a page took no keys from another page.
-	if !strings.Contains(bodyOf(t, "admin/pages.js", "const copyPage = "), "const { moved: _, ...copied } = structuredClone(page);") {
-		t.Error(`pages.js: a copy of a page says that keys moved to it`)
 	}
 	if n := strings.Count(copies, "structuredClone("); n != 3 {
 		t.Errorf("pages.js copies the whole of a thing %d times, want 3", n)

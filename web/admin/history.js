@@ -336,7 +336,7 @@ export function createHistory(ed) {
     const profile = ed.config.profiles.find((p) => p.id === profileId);
     const list = profile ? deleted(profileId) : [];
     const full = !!profile && profile.pages.length >= ed.limits.pages;
-    const most = full && limit(pagesSaid(profile.pages.length, ed.limits.pages, 'bring one back'));
+    const most = full && limit(pagesSaid(ed.limits.pages, 'bring one back'));
     node.hidden = !list.length && !wrong;
     const items = list.map((page) => el('li', { class: 'line' },
       el('div', { class: 'grow' }, twoLines(page.name, `Deleted ${dayOf(page.at)}`)),

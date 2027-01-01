@@ -18,6 +18,11 @@
 :where(.er-bar) p { margin: 0; color: var(--e-ink-2); }
 .er-bar b { font-weight: 600; color: var(--e-ink); }
 .er-choices { display: flex; flex-wrap: wrap; gap: var(--s2); margin-left: auto; }
+/* The name of a kept file may break anywhere. Its sentence takes the room beside the sign, and in a narrow window
+   "Got it" stands under the text. */
+.er-bar code { overflow-wrap: anywhere; font: var(--e-t-code); color: var(--e-ink); }
+.er-bar p:has(code) { flex: 1 1 0; min-width: 0; }
+@media (max-width: 959.98px) { .er-bar p:has(code) { flex-basis: calc(100% - 40px); } }
 
 /* A block in the middle of an empty area. It stays in reach when the window is
    too low for it. */

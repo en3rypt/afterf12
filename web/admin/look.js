@@ -41,7 +41,6 @@ function swatch(colours) {
 
 export function mount(root, { api, config: given, save, describe }) {
   let config = given;
-  config.styles ??= [];
   let alive = true;
   let looks = null; // the looks of the program, once it has said them
   let most = 12; // styles there can be
@@ -522,7 +521,7 @@ export function mount(root, { api, config: given, save, describe }) {
 
   function showAll() {
     epoch++;
-    sample.clock(config.settings.clock ?? '');
+    sample.clock(config.settings.clock);
     maker.failed();
     able(undo, past.length > 0);
     able(redo, future.length > 0);
@@ -732,7 +731,6 @@ export function mount(root, { api, config: given, save, describe }) {
     // A newer version of the deck is shown where the person is. The steps back led to the older one.
     update(next) {
       config = next;
-      config.styles ??= [];
       past.length = 0;
       future.length = 0;
       if (looking && !find(looking)) looking = null;

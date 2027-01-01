@@ -29,11 +29,7 @@ const canHold = ({ action }) => !isWidget(action.type) || action.type === 'widge
 // switched off stays off.
 const copyName = (name) => `${short(name, 38).trimEnd()} 2`;
 const copyKey = (key, slot = key.slot) => ({ ...structuredClone(key), id: newId('k'), slot });
-// The copy took no keys from another page, so it does not say so.
-const copyPage = (page) => {
-  const { moved: _, ...copied } = structuredClone(page);
-  return { ...copied, id: newId('pg'), keys: page.keys.map((key) => copyKey(key)) };
-};
+const copyPage = (page) => ({ ...structuredClone(page), id: newId('pg'), keys: page.keys.map((key) => copyKey(key)) });
 
 function copyProfile(profile) {
   const ids = new Map();
@@ -65,16 +61,12 @@ export function moveKey(from, key, to, slot) {
 
 // --- A limit ---
 
-// A profile can have more pages than max only since the move to 18 places.
-export const pagesSaid = (pages, max, what = 'add another') => (pages > max
-  ? `A profile can have ${max}. These came from the move to 18 places. Delete ${pages - max + 1} to ${what}.`
-  : `${max} pages is the most. Delete one to ${what}.`);
-const pagesCount = (pages, max) => (pages > max ? el('span', { class: 'tag full' }, `${pages} pages`) : count(pages, max));
+export const pagesSaid = (max, what = 'add another') => `${max} pages is the most. Delete one to ${what}.`;
 
 // "New page" is off at the most. Why stands under the phone while the pointer or
 // the keyboard is on the button.
 export function pageLimit(button, max) {
-  const node = limit(pagesSaid(max, max));
+  const node = limit(pagesSaid(max));
   node.hidden = true;
   const look = () => {
     node.hidden = !(button.getAttribute('aria-disabled') === 'true'
@@ -85,9 +77,7 @@ export function pageLimit(button, max) {
     node,
     paint(pages) {
       const most = pages >= max;
-      let label = most ? `New page. ${pages} of ${max} pages.` : 'New page';
-      if (pages > max) label = `New page. ${pages} pages.`;
-      node.lastChild.textContent = pagesSaid(pages, max);
+      const label = most ? `New page. ${pages} of ${max} pages.` : 'New page';
       button.setAttribute('aria-label', label);
       button.title = label;
       if (most) {
@@ -355,7 +345,7 @@ export function createPages(ed) {
 
   // A button that is off at a limit keeps the focus, and says why in its name.
   const atMost = (is, label, n, max, what) => (is
-    ? { 'aria-disabled': 'true', 'aria-label': `${label}. ${n > max ? n : `${n} of ${max}`} ${what}.` } : {});
+    ? { 'aria-disabled': 'true', 'aria-label': `${label}. ${n} of ${max} ${what}.` } : {});
 
   function pagePanel() {
     const { pages, name } = ed.profile;
@@ -390,7 +380,7 @@ export function createPages(ed) {
             el('span', { class: 'l-name', title: name }, name)),
           arrow('left', 'Move left', at - 1),
           arrow('right', 'Move right', at + 1))),
-        sect(['Pages', pagesCount(pages.length, max)], full && limit(pagesSaid(pages.length, max))),
+        sect(['Pages', count(pages.length, max)], full && limit(pagesSaid(max))),
       ],
       foot: [
         button('duplicate', 'Duplicate page', duplicatePage,
@@ -497,7 +487,7 @@ export function createPages(ed) {
           error,
           el('p', {}, 'When one of these is in front on this computer, the phone shows this profile.')),
         needs(),
-        sect(['Pages', pagesCount(pages.length, ed.limits.pages)],
+        sect(['Pages', count(pages.length, ed.limits.pages)],
           el('ul', { class: 'l-pages' }, pages.map((page, at) => pageRow(page, at, pages.length))),
           pages.length > 1 && el('p', { class: 'hint' }, 'Drag, or press ⌥ with an arrow, to change the order.')),
         ed.deletedPages(fresh),

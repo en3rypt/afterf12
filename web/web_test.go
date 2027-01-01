@@ -413,8 +413,7 @@ func TestRule166(t *testing.T) {
 		"press(next, () => tools.openApproval(view.id));")
 }
 
-// Sound is off until switched on, on that phone. "Go to sessions when needed"
-// is gone, and its stored choice with it (D12).
+// Sound is off until switched on, on that phone.
 func TestRule70(t *testing.T) {
 	const want = `export const choices = {
   buzz: choice('deck.buzz', true),
@@ -424,9 +423,6 @@ func TestRule70(t *testing.T) {
 `
 	if !strings.Contains(readFile(t, "phone/feel.js"), want) {
 		t.Errorf("feel.js does not have these choices:\n%s", want)
-	}
-	if !strings.Contains(readFile(t, "phone/app.js"), "store.set('deck.visit', null);") {
-		t.Error("app.js does not clear the choice that is gone")
 	}
 }
 

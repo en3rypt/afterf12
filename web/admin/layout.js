@@ -186,14 +186,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     landing: (on, area, moved) => landing(on, area, moved),
     keptSays: (area, up) => (kept(area, up ? 3 : COLUMNS) ? KEPT_SAYS : ''),
     sayPlaces: () => say(SIDEWAYS_SAYS),
-    // "Got it" on the banner of keys that moved when a page became 18 places: of all that came from one page.
-    seen: (from) => {
-      change(() => {
-        for (const on of profile().pages) if (on.moved === from) delete on.moved;
-      });
-      render();
-      tabs.querySelector('[aria-current]').focus();
-    },
     under: (e) => stage.under(e),
     showFrame: (area, fits) => stage.showFrame(area, fits),
     uprightArea: (slot, size) => stage.uprightArea(slot, size),
@@ -296,7 +288,6 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       el('div', { class: 'bar l-bar' }, adder, el('span', { class: 'sep for-narrow' }), tabs, newPage, bar),
       el('div', { class: 'canvas' },
         timeline.banner,
-        stage.moved,
         stage.sizeLine,
         stage.holder,
         timeline.keeps,
@@ -740,10 +731,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     tabbed.forEach((p, i) => {
       const tab = tabs.children[i];
       tab.dataset.id = p.id;
-      // A page that took keys of another says so until that is seen.
-      const small = p.moved ? 'new' : span(numbered[i]);
+      const small = span(numbered[i]);
       if (tab.lastChild.textContent !== small) tab.lastChild.textContent = small;
-      tab.lastChild.classList.toggle('tag', !!p.moved);
       if (tab.firstChild.textContent !== p.name) tab.firstChild.textContent = p.name;
       if (tab.title !== p.name) tab.title = p.name;
       if (p.id === current) tab.setAttribute('aria-current', 'page');

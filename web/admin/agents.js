@@ -288,13 +288,6 @@ export function mount(root, { api, config, save }) {
   };
   wide.addEventListener('change', onWidth);
 
-  // An address of one agent's page, typed while this view is on screen.
-  const onHash = () => {
-    const asked = takeAsked('agents');
-    if (asked?.agent) choose(asked.agent);
-  };
-  addEventListener('hashchange', onHash);
-
   choose(takeAsked('agents')?.agent ?? chosen);
   ready = true;
   paint();
@@ -313,7 +306,6 @@ export function mount(root, { api, config, save }) {
       ready = false;
       closed.disconnect();
       wide.removeEventListener('change', onWidth);
-      removeEventListener('hashchange', onHash);
       open?.sheet?.destroy();
       open = null;
       for (const part of parts) part.destroy();

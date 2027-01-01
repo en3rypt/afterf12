@@ -67,7 +67,6 @@ export function createStage(ed, { cell, corner }) {
   let wanted = ''; // what was asked to be worn
   let seats = new Map(); // slot of a cell → {x, y, w, h, key}
   let readouts = null; // what stands for the board of a tablet while it shows
-  let banner = ''; // what the banner of moved keys says
   let rows = ROWS; // of the grid on screen
 
   const phone = createPhone({ name: 'The deck', onScale: () => paintSize() });
@@ -96,10 +95,6 @@ export function createStage(ed, { cell, corner }) {
   const scrolls = el('span');
   const upNote = el('p', { class: 'l-hint l-upright' },
     el('span', {}, 'Upright, the same keys stand three by six. Their order and their numbers stay.'), scrolls);
-  // Keys that moved when a page became 18 places, on the page they left and on the one they came to.
-  const movedText = el('p', { role: 'status' });
-  const movedActs = el('div', { class: 'l-moved-acts' });
-  const moved = el('div', { class: 'l-moved', hidden: true }, icon('chev'), movedText, movedActs);
 
   // The choice of the device, in the bar.
   const device = (kind, picture) => el('button', {
@@ -136,7 +131,7 @@ export function createStage(ed, { cell, corner }) {
   // Wears what the settings name: a drawn look by its words, everything else as the program works it out.
   function dress() {
     const { look: set } = ed.config.settings;
-    let made = set.wear ? ed.config.styles?.find((s) => s.id === set.wear) : undefined;
+    let made = set.wear ? ed.config.styles.find((s) => s.id === set.wear) : undefined;
     if (!made && !DRAWN.includes(set.theme)) {
       const ready = looks?.find((l) => l.id === set.theme);
       if (ready) made = ready.style;
@@ -287,7 +282,6 @@ export function createStage(ed, { cell, corner }) {
     upNote.hidden = !(page.kind === 'keys' && shownOn === 'up');
     scrolls.textContent = long ? `This page needs ${rows} rows upright, so it scrolls there.` : '';
     scrolls.hidden = !long;
-    paintMoved(earlier);
   }
 
   // --- The board of a tablet ---
@@ -327,55 +321,6 @@ export function createStage(ed, { cell, corner }) {
         el('p', {}, 'It shows on windows of 880 by 640 px or more, and upright from 740 by 900.')),
     ],
   });
-
-  // --- Keys that moved ---
-
-  const numbers = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
-  const named = (page) => el('span', { class: 'l-name', title: page.name }, page.name);
-  const showButton = (page) => el('button', { type: 'button', class: 'btn', onClick: () => ed.showPage(page.id) },
-    el('span', {}, 'Show ', named(page)));
-  const gotIt = (from) => el('button', {
-    type: 'button', class: 'btn quiet', 'data-focus': 'got-it', onClick: () => ed.seen(from),
-  }, 'Got it');
-
-  function paintMoved(earlier) {
-    const { page, profile } = ed;
-    let text = null;
-    let acts = [];
-    let mark = '';
-    if (!earlier && page.moved && page.keys.length) {
-      // The keys came to this page.
-      const from = profile.pages.find((p) => p.id === page.moved);
-      const n = page.keys.length;
-      const these = n === 1 ? 'This key' : `These ${n} keys`;
-      const they = n === 1 ? 'it' : 'they';
-      text = from
-        ? [el('b', {}, `${these} stood on “`, named(from), '”.'), ` A page now has 18 places, so ${they} moved here.`
-          + ' Nothing was removed.']
-        : [el('b', {}, `${these} moved here.`), ' A page now has 18 places. Nothing was removed.'];
-      acts = [from && showButton(from), gotIt(page.moved)];
-      mark = JSON.stringify(['came', page.id, from?.name, n]);
-    } else if (!earlier) {
-      // The keys left this page.
-      const to = profile.pages.filter((p) => p.moved === page.id && p.keys.length);
-      const n = to.reduce((sum, p) => sum + p.keys.length, 0);
-      if (n) {
-        const names = to.flatMap((p, i) => [i ? (i === to.length - 1 ? ' and ' : ', ') : '', '“', named(p), '”']);
-        text = [el('b', {}, 'A page now has 18 places. This one had 24.'),
-          n === 1 ? ' One key stood in a place that no longer exists. It moved to '
-            : ` ${numbers[n] ?? n} keys stood in places that no longer exist. They moved to `,
-          ...names, ', in the same order. Nothing was removed.'];
-        acts = [showButton(to[0]), gotIt(page.id)];
-        mark = JSON.stringify(['left', page.id, to.map((p) => [p.id, p.name]), n]);
-      }
-    }
-    moved.hidden = !text;
-    // Said once, not with every drawing.
-    if (mark === banner) return;
-    banner = mark;
-    movedText.replaceChildren(...text ?? []);
-    movedActs.replaceChildren(...acts.filter(Boolean));
-  }
 
   // --- The pointer and the keyboard ---
 
@@ -443,7 +388,6 @@ export function createStage(ed, { cell, corner }) {
     node: phone.node,
     cells,
     seg,
-    moved,
     sizeLine,
     holder,
     hints: [keysHint, upNote],

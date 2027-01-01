@@ -2,6 +2,7 @@ package web
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -87,6 +88,50 @@ func TestRule139(t *testing.T) {
 	question := regexp.MustCompile(`(?s)ask\(\{\s*title: 'Overwrite the newer version\?'.{0,400}?onGo: \(\) => saver\.overwrite\(\)`)
 	if calls != 1 || !question.MatchString(shell) {
 		t.Errorf("overwrite is called in %d places; want only as the answer to the question in admin.js", calls)
+	}
+}
+
+// Rule 175, the editor's part: settings that the program could not use are kept
+// under another name, and a bar says so once, under the top line, until "Got
+// it". A save that failed and a conflict come before it, and only the sign-in
+// says the name.
+func TestRule175(t *testing.T) {
+	bar := bodyOf(t, "admin/admin.js", "function keptBar(")
+	for _, want := range []string{
+		"`The settings could not be read, so ${NAME} started with new ones and kept the file in its data folder as `,",
+		// The name stands in an element of its own.
+		"el('code', {}, kept), '.'),",
+		"}, 'Got it')",
+		"kept = '';",
+		"place(null);",
+		"{ class: 'er-bar', role: 'status' }",
+	} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("admin.js: keptBar has no %q", want)
+		}
+	}
+	inOrder(t, "what stands under the top line", bodyOf(t, "admin/admin.js", "function paintUnder("),
+		"if (status.kind === 'failed') {",
+		"else if (status.kind === 'conflict') place(conflictBar());",
+		"else if (kept) {",
+		"if (under?.text !== kept) place(keptBar(), kept);",
+		"} else place(null);")
+
+	shell := readFile(t, "admin/admin.js")
+	sets := regexp.MustCompile(`\bkept = [^;]+;`).FindAllString(shell, -1)
+	if want := []string{"kept = '';", "kept = '';", "kept = answer.kept ?? '';"}; !slices.Equal(sets, want) {
+		t.Errorf("admin.js sets kept with %v, want the declaration, \"Got it\" and the sign-in: %v", sets, want)
+	}
+	start := bodyOf(t, "admin/admin.js", "async function start(")
+	inOrder(t, "the sign-in", start,
+		"api.post('/admin/login'", "kept = answer.kept ?? '';", "build();", "if (kept) paint();")
+	for _, name := range files(t, "admin") {
+		if name != "admin/admin.js" && strings.Contains(readFile(t, name), "answer.kept") {
+			t.Errorf("%s reads the name of the kept file: only the sign-in does", name)
+		}
+	}
+	if !strings.Contains(readFile(t, "admin/shell.css"), ".er-bar code { overflow-wrap: anywhere;") {
+		t.Error("shell.css: the name of the kept file does not break")
 	}
 }
 
