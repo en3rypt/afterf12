@@ -397,7 +397,7 @@ func TestRule116(t *testing.T) {
 	for _, m := range regexp.MustCompile(`<link rel="stylesheet" href="/s/([^"]*)">`).FindAllStringSubmatch(page, -1) {
 		sheets = append(sheets, m[1])
 	}
-	want := []string{"shared/tokens.css", "shared/keys.css", editorTheme, "shared/deck.css", "admin/editor.css", "admin/preview.css"}
+	want := []string{"shared/tokens.css", editorTheme, "shared/deck.css", "admin/editor.css", "admin/preview.css"}
 	if len(sheets) < len(want) || !slices.Equal(sheets[:len(want)], want) {
 		t.Errorf("index.html links %v, which does not begin with %v", sheets, want)
 	}

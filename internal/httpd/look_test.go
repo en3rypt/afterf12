@@ -16,7 +16,7 @@ import (
 
 // The three files that a page loads only when it needs them.
 var extraFiles = map[string]string{
-	"/s/extra/look.css":   "text/css; charset=utf-8",
+	"/s/extra/mono.css":   "text/css; charset=utf-8",
 	"/s/extra/sheets.js":  "text/javascript; charset=utf-8",
 	"/s/extra/session.js": "text/javascript; charset=utf-8",
 }
@@ -101,7 +101,7 @@ func TestPageFolders(t *testing.T) {
 			}
 			// Nothing outside the folders, however it is spelled.
 			for _, path := range []string{
-				"/s/extra", "/s/extra/", "/extra/look.css", "/s/extra/../admin/admin.js", "/s/shared/../extra/look.css",
+				"/s/extra", "/s/extra/", "/extra/mono.css", "/s/extra/../admin/admin.js", "/s/shared/../extra/mono.css",
 				"/s/web/embed.go", "/s/embed.go",
 			} {
 				wantError(t, ask("GET", path), http.StatusNotFound, "notfound", "Not found")

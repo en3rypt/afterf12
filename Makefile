@@ -15,9 +15,8 @@ MAX_EXTRA     := 61440
 MAX_EXTRA_ONE := 8192
 MAX_EXTRA_SRC := 24576
 MAX_AHEAD     := 28672
-# Drawn by today's editor and the setup page only. No phone file names them
-# (rule 160). They go with the editor's new deck.
-NOT_PHONE := web/shared/tokens.css web/shared/keys.css web/extra/widgets.js web/extra/widgets.css web/extra/look.css
+# Drawn by the editor and the setup page only. No phone file names them (rule 160).
+NOT_PHONE := web/shared/tokens.css
 # What a phone loads by itself in the first minute after the first load.
 AHEAD     := tiles.js tiles.css alerts.js frame.js frame.css request.js request.css
 SRC      := cmd internal web test
@@ -58,10 +57,9 @@ windows:
 lint-web:
 	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
 	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
-	@! grep -rnE 'https?://|@import|backdrop-filter' web --include='*.html' --include='*.css' | grep -v '^web/extra/look\.css:'
-	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -vE '^web/(extra/look|extra/mono|extra/frame|shared/deck)\.css:'
-	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' | grep -vE '^web/(extra/look|extra/mono|admin/theme)\.css:'
-	@! grep -nE 'https?://|@import|url\(' web/extra/look.css
+	@! grep -rnE 'https?://|@import|backdrop-filter' web --include='*.html' --include='*.css'
+	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -vE '^web/(extra/mono|extra/frame|shared/deck)\.css:'
+	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' | grep -vE '^web/(extra/mono|admin/theme)\.css:'
 
 size-web:
 	@n=0; for f in $(filter-out $(NOT_PHONE),$(wildcard web/phone/* web/shared/*)); do \
@@ -90,7 +88,7 @@ size-web:
 	echo "loaded ahead: $$n bytes to download"; \
 	test $$n -le $(MAX_AHEAD) || echo "loaded ahead: above the figure to watch, $(MAX_AHEAD) bytes"
 	@n=0; for f in $(NOT_PHONE); do s=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); done; \
-	echo "for the editor only: $$n bytes"
+	echo "for the editor and the setup page only: $$n bytes"
 	@n=0; for f in web/admin/*; do s=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); done; \
 	echo "web/admin: $$n bytes packed"
 

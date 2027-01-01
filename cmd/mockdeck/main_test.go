@@ -327,9 +327,9 @@ func TestLook(t *testing.T) {
 	t.Cleanup(func() { cancel(); phone.Close(); admin.Close() })
 
 	for _, s := range []*httptest.Server{phone, admin} {
-		resp := request(t, ctx, "GET", s.URL+"/s/extra/look.css", "")
+		resp := request(t, ctx, "GET", s.URL+"/s/extra/mono.css", "")
 		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/css; charset=utf-8" {
-			t.Errorf("look.css: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+			t.Errorf("mono.css: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 		}
 	}
 

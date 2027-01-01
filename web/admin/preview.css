@@ -110,13 +110,7 @@
 :where(.device .key) .act { height: auto; font: inherit; }
 :where(.device) .cap.code { max-height: none; margin: 0; overflow: hidden; padding: 0; border-radius: 0; background: none; box-shadow: none; white-space: nowrap; }
 
-/* ---------- 6. Until shared/keys.css goes, what it says of a .key is taken back ---------- */
-:where(.device) .key { container-type: normal; transition: none; }
-:where(.device) .key .label { display: block; overflow: visible; white-space: normal; text-overflow: clip; font: inherit; text-align: inherit; }
-:where(.device) .key .name { position: static; inset: auto; -webkit-line-clamp: none; hyphens: manual; }
-:where(.device) .key.slide .fill { display: block; top: auto; transform: none; }
-
-/* ---------- 7. The six colours of a key as marks in the editor ---------- */
+/* ---------- 6. The six colours of a key as marks in the editor ---------- */
 .glyph[data-c="blue"] { color: var(--e-c-blue); background: var(--e-c-blue-soft); }
 .glyph[data-c="sky"] { color: var(--e-c-sky); background: var(--e-c-sky-soft); }
 .glyph[data-c="violet"] { color: var(--e-c-violet); background: var(--e-c-violet-soft); }

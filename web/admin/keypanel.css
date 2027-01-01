@@ -72,8 +72,5 @@
 .k-preview .dk[data-light] { color-scheme: light; }
 .k-preview .grid { grid-template-columns: repeat(var(--cols, 1), var(--u)); }
 :where(.k-preview) svg { flex: 0 1 auto; }
-/* Until shared/keys.css goes, what it says of a .key is taken back, and what editor.css says of a .foot. */
-.k-preview .key { container-type: normal; transition: none; }
-.k-preview .key .label { display: block; overflow: visible; white-space: normal; text-overflow: clip; font: inherit; text-align: inherit; }
-.k-preview .key .name { position: static; inset: auto; -webkit-line-clamp: none; hyphens: manual; }
+/* What editor.css says of a .foot, the foot of a panel, is taken back from the foot of a tile. */
 :where(.k-preview .key) .foot { display: block; flex-wrap: nowrap; gap: normal; margin: 0; padding: 0; border: 0; }

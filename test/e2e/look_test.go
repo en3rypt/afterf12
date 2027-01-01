@@ -142,7 +142,7 @@ func TestLook(t *testing.T) {
 	}
 
 	// The files that dress a phone are on its port.
-	for _, path := range []string{"/s/extra/look.css", "/s/extra/sheets.js", "/s/extra/session.js"} {
+	for _, path := range []string{"/s/extra/mono.css", "/s/extra/sheets.js", "/s/extra/session.js"} {
 		if status, data := send(t, d.client, "GET", d.phoneURL(path), nil, nil); status != http.StatusOK {
 			t.Errorf("phone port, %s: %d %.120s", path, status, data)
 		}
@@ -155,6 +155,6 @@ func TestLook(t *testing.T) {
 	if status, data := send(t, d.client, "GET", d.setupURL("/s/shared/tokens.css"), nil, nil); status != http.StatusOK {
 		t.Fatalf("setup port, tokens.css: %d %.120s", status, data)
 	}
-	status, data := send(t, d.client, "GET", d.setupURL("/s/extra/look.css"), nil, nil)
+	status, data := send(t, d.client, "GET", d.setupURL("/s/extra/mono.css"), nil, nil)
 	wantError(t, status, data, http.StatusNotFound, "notfound")
 }

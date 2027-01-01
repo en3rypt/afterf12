@@ -239,135 +239,57 @@ type pair struct {
 	texts []string
 }
 
-// Every theme in every style keeps all text at 4.5:1 against the worst point
-// behind it. The colours are those of tokens.css and look.css.
+// The setup page wears the colours of tokens.css: all its text keeps 4.5:1 on
+// each ground of that file. The looks of the deck are held by rules 152 and 168.
 func TestRule52(t *testing.T) {
 	const need = 4.5
-	sheets := map[string][]cssRule{"tokens": cssFile(t, "shared/tokens.css"), "look": cssFile(t, "extra/look.css")}
-	six := []string{"text", "dim", "accent", "ok", "bad", "busy"}
-	solid := []pair{
-		{"key", six},
+	vars := map[string]string{}
+	for _, rule := range cssFile(t, "shared/tokens.css") {
+		if rule.at == "" && rule.selector == ":root" {
+			for _, decl := range rule.decls {
+				vars[decl[0]] = decl[1]
+			}
+		}
+	}
+	get := func(name string) colour {
+		t.Helper()
+		c, ok := hexColour(vars["--"+name])
+		if !ok {
+			t.Fatalf("--%s is %q, not a colour", name, vars["--"+name])
+		}
+		return c
+	}
+	lowest := 99.0
+	for _, p := range []pair{
+		{"key", []string{"text", "dim", "accent", "ok", "bad", "busy"}},
 		{"bg", []string{"text", "dim", "faint", "accent", "bad"}},
 		{"well", []string{"dim", "faint", "ok", "bad"}},
 		{"down", []string{"text"}},
 		{"accent", []string{"bg"}},
 		{"text", []string{"bg"}},
-	}
-	for _, theme := range []string{"graphite", "midnight", "moss", "paper"} {
-		// env holds the custom properties of an element: those of the theme, then
-		// of the given selectors, later ones winning as in the files.
-		env := func(selectors ...string) map[string]string {
-			t.Helper()
-			vars := map[string]string{}
-			add := func(file, selector string) {
-				found := false
-				for _, rule := range sheets[file] {
-					if rule.at != "" || rule.selector != selector {
-						continue
-					}
-					found = true
-					for _, decl := range rule.decls {
-						if name, custom := strings.CutPrefix(decl[0], "--"); custom {
-							vars[name] = decl[1]
-						}
-					}
-				}
-				if !found {
-					t.Fatalf("%s.css has no rule %s", file, selector)
-				}
-			}
-			add("tokens", ":root")
-			add("look", "[data-theme]")
-			add("look", `[data-theme="`+theme+`"]`)
-			for _, selector := range selectors {
-				add("look", selector)
-			}
-			return vars
-		}
-		get := func(vars map[string]string, name string) colour {
-			t.Helper()
-			value := vars[name]
-			for range len(vars) {
-				inner, ok := strings.CutPrefix(value, "var(--")
-				if !ok {
-					break
-				}
-				value = vars[strings.TrimSuffix(inner, ")")]
-			}
-			c, ok := hexColour(value)
-			if !ok {
-				t.Fatalf("%s: --%s is %q, not a colour", theme, name, value)
-			}
-			return c
-		}
-		lowest := map[string]float64{}
-		check := func(group, text, back string, fore, behind colour) {
-			t.Helper()
-			ratio := contrast(fore, behind)
+	} {
+		for _, text := range p.texts {
+			ratio := contrast(get(text), get(p.back))
 			if ratio < need {
-				t.Errorf("%s, %s: %s on %s is %.2f, under %.1f", theme, group, text, back, ratio, need)
+				t.Errorf("%s on %s is %.2f, under %.1f", text, p.back, ratio, need)
 			}
-			if was, ok := lowest[group]; !ok || ratio < was {
-				lowest[group] = ratio
-			}
+			lowest = min(lowest, ratio)
 		}
-		solidPairs := func(group string, vars map[string]string) {
-			t.Helper()
-			for _, p := range solid {
-				for _, text := range p.texts {
-					check(group, text, p.back, get(vars, text), get(vars, p.back))
-				}
-			}
-		}
-
-		solidPairs("solid", env())
-
-		soft := env(`[data-style="soft"]`)
-		sheen := get(soft, "sheen").over(get(soft, "key"))
-		for _, text := range six {
-			check("soft", text, "key under the sheen", get(soft, text), sheen)
-		}
-
-		key := env(`[data-style="glass"]`, `[data-style="glass"] :is(.key, .strip, .empty)`, `[data-style="glass"] .key`)
-		for _, behind := range []string{"bg", "pool-a", "pool-b"} {
-			wall := get(key, behind)
-			on := func(surface string, texts ...string) {
-				t.Helper()
-				for _, text := range texts {
-					check("glass", text, surface+" over "+behind, get(key, text), get(key, surface).over(wall))
-				}
-			}
-			// Faint is the text of a well only, so it is not measured on --glass.
-			on("key", "text", "dim", "accent", "ok", "bad", "busy") // --glass
-			on("well", "faint")                                     // --glass-well
-			on("down", "text")                                      // --glass-down
-			on(behind, "dim", "bad")                                // the bare wall
-			on(behind, "text", "accent")                            // the line of the alerts, on the bare wall
-			// The slider's level is --glass-down over the --glass of its key.
-			check("glass", "text", "down over key over "+behind,
-				get(key, "text"), get(key, "down").over(get(key, "key").over(wall)))
-		}
-
-		solidPairs("contrast", env(`[data-style="contrast"]`, `[data-style="contrast"] .key`))
-		outlined := env(`[data-style="contrast"]`, `[data-style="contrast"] .key`)
-		t.Logf("%s: lowest on solid %.2f, soft %.2f, glass %.2f, contrast %.2f; contrast style: text %.2f, unavailable outline %.2f",
-			theme, lowest["solid"], lowest["soft"], lowest["glass"], lowest["contrast"],
-			contrast(get(outlined, "text"), get(outlined, "key")), contrast(get(outlined, "faint"), get(outlined, "well")))
 	}
+	t.Logf("lowest %.2f", lowest)
 }
 
-// Gradients, shadows and blur are only in look.css, colour values only there
-// and in tokens.css, and look.css loads nothing. The editor has its own rule,
-// 114. Rule 161 holds deck.css, mono.css, frame.css, whose shadows are the
-// design's and whose colours are all tokens, light.css, and the tokens of
-// sheets.css.
+// Gradients, shadows and blur are in no stylesheet but those named here, colour
+// values only in tokens.css and those. The editor has its own rule, 114. Rule
+// 161 holds deck.css, mono.css, frame.css, whose shadows are the design's and
+// whose colours are all tokens, light.css, and the tokens of sheets.css.
 func TestRule53(t *testing.T) {
-	const looks, tokens = "extra/look.css", "shared/tokens.css"
+	const tokens = "shared/tokens.css"
 	effects := regexp.MustCompile(`(?i)gradient\(|shadow|blur\(|backdrop-filter`)
 	blur := regexp.MustCompile(`(?i)blur\(|backdrop-filter`)
 	colours := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(`)
 	for _, name := range files(t, ".") {
-		if path.Ext(name) != ".css" || name == looks || name == deckSheet || name == "extra/mono.css" || name == frameSheet {
+		if path.Ext(name) != ".css" || name == deckSheet || name == "extra/mono.css" || name == frameSheet {
 			continue
 		}
 		src := cssComments.ReplaceAllString(readFile(t, name), "")
@@ -382,44 +304,15 @@ func TestRule53(t *testing.T) {
 			t.Errorf("%s has the colour %q", name, found)
 		}
 	}
-	if found := regexp.MustCompile(`(?i)url\(|@import|https?://`).FindString(readFile(t, looks)); found != "" {
-		t.Errorf("%s has %q", looks, found)
-	}
-}
-
-// A look can't hide or fake anything: it sets only custom properties and a few
-// of the surface, and never names a part of the approval screen.
-func TestRule54(t *testing.T) {
-	allowed := []string{
-		"color-scheme", "background", "background-image", "box-shadow", "border-top", "border-radius",
-		"backdrop-filter", "-webkit-backdrop-filter", "transform",
-	}
-	approval := regexp.MustCompile(`\.(ap[\w-]*|opt|ln)([^\w-]|$)`)
-	rules := cssFile(t, "extra/look.css")
-	if len(rules) == 0 {
-		t.Fatal("look.css has no rules")
-	}
-	for _, rule := range rules {
-		if found := approval.FindString(rule.selector); found != "" {
-			t.Errorf("%s names %q of the approval screen", rule.selector, found)
-		}
-		for _, decl := range rule.decls {
-			if !strings.HasPrefix(decl[0], "--") && !slices.Contains(allowed, decl[0]) {
-				t.Errorf("%s sets %s", rule.selector, decl[0])
-			}
-		}
-	}
 }
 
 // The slider takes up and down only, so a sideways swipe that starts on it still
-// turns the page. What a tap and a swipe do is checked in a browser. The editor
-// draws it with widgets.css, the phone with deck.css and tiles.css.
+// turns the page. What a tap and a swipe do is checked in a browser.
 func TestRule67(t *testing.T) {
 	for _, sheet := range []struct {
 		name, slider string
 		sets         bool // whether it is the file that gives the slider its touch-action
 	}{
-		{"extra/widgets.css", "slider", true},
 		{deckSheet, ".slide", true},
 		{"extra/tiles.css", ".slide", false},
 	} {
@@ -493,8 +386,6 @@ func TestRule166(t *testing.T) {
 		"extra/tiles.js: if (approval) openApproval(approval.id);",
 		// The onTap of a row of the board.
 		"extra/tiles.js: if (waiting) openApproval(waiting.id);",
-		// In tap(), which a widget's onTap calls.
-		"extra/widgets.js: if (approval) openApproval(approval.id);",
 		// answer, which is the onTap of the line over a conversation.
 		"phone/app.js: answer: () => openApproval(data.approvals.items[0].id),",
 		// The onTap of an Approvals key, of a session's tile and of the card.
@@ -506,12 +397,7 @@ func TestRule166(t *testing.T) {
 		t.Errorf("a request is opened by\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 	// What makes those lines run in a tap.
-	widgets, deck, card := readFile(t, "extra/widgets.js"), readFile(t, "phone/deck.js"), readFile(t, "shared/card.js")
-	inOrder(t, "a widget", widgets, "    tap() {\n", "if (approval) openApproval(approval.id);")
-	inOrder(t, "a widget's press", widgets, "tap = view.tap;", "{ onTap: () => (runs ? run(false) : tap?.()) };")
-	if n := strings.Count(widgets, "tap?.(") + strings.Count(widgets, ".tap("); n != 1 {
-		t.Errorf("widgets.js calls tap in %d places, want one, the onTap", n)
-	}
+	deck, card := readFile(t, "phone/deck.js"), readFile(t, "shared/card.js")
 	tiles := readFile(t, "extra/tiles.js")
 	inOrder(t, "the sessions tile", tiles, "tap: open ? () => {", "if (approval) openApproval(approval.id);")
 	inOrder(t, "a tile's press", tiles, "tap = view.tap ?? null;", "{ onTap: () => (runs ? run(false) : tap?.()) };")
@@ -594,7 +480,7 @@ func TestRule78(t *testing.T) {
 			show = append(show, name)
 		}
 	}
-	if want := []string{"extra/session.js", "extra/tiles.js", "extra/widgets.js"}; !slices.Equal(show, want) {
+	if want := []string{"extra/session.js", "extra/tiles.js"}; !slices.Equal(show, want) {
 		t.Fatalf("limits are shown in %v, want %v", show, want)
 	}
 	for _, name := range show {
@@ -618,7 +504,6 @@ func TestRule78(t *testing.T) {
 		}
 		t.Errorf("%s does not keep the last line of a usage or script tile in place: %s wants %v", sheet, selector, decls)
 	}
-	has("extra/widgets.css", `.key:is([data-live="usage"], [data-live="script"]) .facts > small`, [2]string{"position", "absolute"})
 	has("extra/tiles.css", ".key .ti-last", [2]string{"flex", "none"})
 	has("extra/tiles.css", ".key .ti-mid", [2]string{"min-height", "0"}, [2]string{"overflow", "hidden"})
 }

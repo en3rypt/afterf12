@@ -854,25 +854,6 @@ func TestDrawnBeforeHello(t *testing.T) {
 		"if (link === 'on' && !can('approve')) {")
 }
 
-// The phone's tiles took over the logic of the editor's widgets. While both are
-// there, what the slider, an old limit and the order of sessions go by is the
-// same in both.
-func TestTilesSame(t *testing.T) {
-	constant := func(file, name string) string {
-		t.Helper()
-		m := regexp.MustCompile(`(?m)^const ` + name + ` = ([^;]*);`).FindStringSubmatch(readFile(t, file))
-		if m == nil {
-			t.Fatalf("%s has no %s", file, name)
-		}
-		return m[1]
-	}
-	for _, name := range []string{"DEAD", "TRAVEL", "GAP", "QUIET", "OLD", "ORDER"} {
-		if tiles, widgets := constant("extra/tiles.js", name), constant("extra/widgets.js", name); tiles != widgets {
-			t.Errorf("%s is %s in tiles.js and %s in widgets.js", name, tiles, widgets)
-		}
-	}
-}
-
 // Two letters as wide as they are high don't fit on a plate, a round one least:
 // such a mark shows one. A count of requests is a number and stays.
 func TestFullWidthLetter(t *testing.T) {
