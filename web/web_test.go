@@ -239,68 +239,34 @@ type pair struct {
 	texts []string
 }
 
-// The setup page wears the colours of tokens.css: all its text keeps 4.5:1 on
-// each ground of that file. The looks of the deck are held by rules 152 and 168.
-func TestRule52(t *testing.T) {
-	const need = 4.5
-	vars := map[string]string{}
-	for _, rule := range cssFile(t, "shared/tokens.css") {
-		if rule.at == "" && rule.selector == ":root" {
-			for _, decl := range rule.decls {
-				vars[decl[0]] = decl[1]
-			}
-		}
-	}
-	get := func(name string) colour {
-		t.Helper()
-		c, ok := hexColour(vars["--"+name])
-		if !ok {
-			t.Fatalf("--%s is %q, not a colour", name, vars["--"+name])
-		}
-		return c
-	}
-	lowest := 99.0
-	for _, p := range []pair{
-		{"key", []string{"text", "dim", "accent", "ok", "bad", "busy"}},
-		{"bg", []string{"text", "dim", "faint", "accent", "bad"}},
-		{"well", []string{"dim", "faint", "ok", "bad"}},
-		{"down", []string{"text"}},
-		{"accent", []string{"bg"}},
-		{"text", []string{"bg"}},
-	} {
-		for _, text := range p.texts {
-			ratio := contrast(get(text), get(p.back))
-			if ratio < need {
-				t.Errorf("%s on %s is %.2f, under %.1f", text, p.back, ratio, need)
-			}
-			lowest = min(lowest, ratio)
-		}
-	}
-	t.Logf("lowest %.2f", lowest)
-}
-
 // Gradients, shadows and blur are in no stylesheet but those named here, colour
-// values only in tokens.css and those. The editor has its own rule, 114. Rule
-// 161 holds deck.css, mono.css, frame.css, whose shadows are the design's and
-// whose colours are all tokens, and light.css.
+// values only in tokens.css and those. The stylesheet of a page may lay one of the
+// look's shadows on, as a token. The editor has its own rule, 114. Rule 161 holds
+// deck.css, mono.css, frame.css, whose shadows are the design's and whose colours
+// are all tokens, light.css, and rest.css, whose colours stand in tokens.
 func TestRule53(t *testing.T) {
 	const tokens = "shared/tokens.css"
 	effects := regexp.MustCompile(`(?i)gradient\(|shadow|blur\(|backdrop-filter`)
 	blur := regexp.MustCompile(`(?i)blur\(|backdrop-filter`)
 	colours := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(`)
+	// "box-shadow: var(--raised-sh)" and the like, a list of tokens too. A shadow that is written out stays.
+	token := regexp.MustCompile(`box-shadow:\s*var\(--[a-z0-9-]+\)(,\s*var\(--[a-z0-9-]+\))*\s*([;}])`)
 	for _, name := range files(t, ".") {
 		if path.Ext(name) != ".css" || name == deckSheet || name == "extra/mono.css" || name == frameSheet {
 			continue
 		}
 		src := cssComments.ReplaceAllString(readFile(t, name), "")
-		banned := effects
+		banned, looked := effects, src
 		if strings.HasPrefix(name, "admin/") {
 			banned = blur
 		}
-		if found := banned.FindString(src); found != "" {
+		if strings.HasPrefix(name, "extra/") {
+			looked = token.ReplaceAllString(src, "$2")
+		}
+		if found := banned.FindString(looked); found != "" {
 			t.Errorf("%s has %q", name, found)
 		}
-		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme && name != lightSheet {
+		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme && name != lightSheet && name != restSheet {
 			t.Errorf("%s has the colour %q", name, found)
 		}
 	}

@@ -6,7 +6,6 @@ import {
 } from '/s/extra/frame.js';
 import { openStart, SECURE, TAILNET } from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
-import { MARKS } from '/s/shared/symbols.js';
 
 const styled = new Promise((settle) => {
   document.head.append(el('link', {
@@ -83,7 +82,7 @@ export function mount(box, tools) {
         el('small', {}, 'Up to ten seconds'))];
     }
     return [again, button(`fr-b fr-grow cn-try${address ? '' : ' fr-prime'}`, 'Try now', { onTap: tryNow },
-      { icon: Object.hasOwn(MARKS, 'retry') ? 'retry' : undefined })];
+      { icon: 'retry' })];
   }
 
   // Two refusals say that the address is no longer the computer's.

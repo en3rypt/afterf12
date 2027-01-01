@@ -41,6 +41,7 @@ export function mount(box, tools, { promptId }) {
 
   // The side of those that wait.
   const waits = reading('row');
+  waits.node.classList.add('ru-fit'); // as high as its rows, so that the note stays under them
   const working = note(null, 'The agent is working.');
   const waitCaption = el('div', { class: 'cap' }, 'Waiting: hold to send');
   const busyNew = starts();

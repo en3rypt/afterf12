@@ -154,7 +154,8 @@ func TestFilledJoin(t *testing.T) {
 // Every class that a stylesheet of the deck names is one that a script or a page
 // gives: a rule for none of them is loaded for nothing.
 func TestNoDeadClasses(t *testing.T) {
-	for _, sheet := range []string{deckSheet, appSheet, "extra/tiles.css"} {
+	// The stylesheets of the pages are held to the same by pageSheet.
+	for _, sheet := range []string{deckSheet, appSheet, frameSheet, "extra/tiles.css"} {
 		deadClasses(t, sheet)
 	}
 }

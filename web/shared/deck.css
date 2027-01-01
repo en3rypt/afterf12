@@ -20,6 +20,8 @@
   --ok: #3ccb7f; --bad: #ff6257; --busy: #6fb1ff;
   /* The accent colours as words, readable on the worst ground a key can have. The marks keep the colours above. */
   --need-ink: #ff9b3f; --busy-ink: #7ab7ff; --bad-ink: #ff968e;
+  /* The tint behind an added and a removed line of a change. The light version of a request has its own. */
+  --add-bg: rgba(60, 203, 127, .12); --del-bg: rgba(255, 98, 87, .12);
   --w: 255 255 255;                    /* the thin white of lines, tracks and rules */
 
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;

@@ -18,8 +18,10 @@ MAX_AHEAD     := 28672
 # Drawn by the editor and the setup page only. No phone file names them (rule 160).
 NOT_PHONE := web/shared/tokens.css
 # What a phone loads by itself in the first minute after the first load.
-AHEAD     := tiles.js tiles.css alerts.js frame.js frame.css why.js request.js request.css more.js after.js \
-	question.js waiting.js waiting.css rest.js rest.css
+AHEAD     := tiles.js tiles.css alerts.js frame.js frame.css why.js request.js request.css answer.css more.js \
+	check.js link.css \
+	after.js question.js question.css session.js sessions.css settings.js phone.css push.js waiting.js waiting.css \
+	rest.js rest.css
 # A page file as the program sends it, without its comments (internal/httpd,
 # withoutComments), and its size packed.
 SENT      := perl -0777 -pe 'if ($$ARGV =~ /\.js$$/) { s{^[ \t]*//[^\r\n]*}{}mg } \
@@ -64,7 +66,10 @@ lint-web:
 	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
 	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
 	@! grep -rnE 'https?://|@import|backdrop-filter' web --include='*.html' --include='*.css'
-	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -vE '^web/(extra/mono|extra/frame|extra/rest|shared/deck)\.css:'
+	@# The stylesheet of a page may also lay one of the look's shadows on, as a token: box-shadow: var(--…). Such a
+	@# declaration is taken out of its line before the line is looked at.
+	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -vE '^web/(extra/mono|extra/frame|extra/rest|shared/deck)\.css:' \
+	  | sed -E -e :a -e '/^web\/extra\/[^:]*\.css:/s/box-shadow: *var\(--[a-z0-9-]+\)(, *var\(--[a-z0-9-]+\))* *([;}]|$$)/\2/' -e ta | grep -E 'gradient\(|box-shadow'
 	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' | grep -vE '^web/(extra/mono|extra/rest|admin/theme)\.css:'
 
 size-web:

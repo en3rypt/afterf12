@@ -143,7 +143,7 @@ function showStart(ask) {
   const words = el('div', { class: 'fr-read' }, el('h1', {}, 'Type the code'),
     el('p', {}, '26 letters and digits. On the computer: No camera?, beside the picture.'));
   const plain = !SECURE && note('warn', 'Wi-Fi is not encrypted. Use it only on a network you trust.');
-  plain?.classList.add('fr-foot');
+  if (plain) plain.classList.add('fr-foot');
   view.main.append(
     panel({
       new: 'This phone is not paired yet',

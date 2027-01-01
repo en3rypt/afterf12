@@ -37,7 +37,7 @@
 .fr .codebox.rd-diff .ln > span .rd-mark { color: inherit; }
 .fr .sheet p:has(.rd-cut-in) { line-height: 1.6; }   /* the mark stands in running text: room, so that its line does not reach into the line above */
 .fr .rd-cut-in { padding: 3px var(--s2); }
-.fr .rd-cut { margin: var(--s3) calc(-1 * var(--s3)) 0; padding: var(--s2) var(--s3) 0; border-top: 1px dashed rgb(var(--w) / .16); font: var(--t-m); text-align: center; }
+.fr .rd-cut { margin: var(--s3) calc(-1 * var(--s3)) 0; padding: var(--s2) var(--s3) 0; border-top: 1px dashed var(--lamp); font: var(--t-m); text-align: center; }
 
 /* ---------- 6. The answers ---------- */
 .fr .waits > svg { flex: none; width: 16px; height: 16px; }

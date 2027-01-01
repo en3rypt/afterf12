@@ -95,8 +95,8 @@ func TestWhy(t *testing.T) {
 		}
 	}
 	inOrder(t, "the buttons", src, "holdButton('fr-b fr-act', label, () => {", "go();", "button(", "label, { onTap: go }, { net: true }));")
-	// What repeats a press needs the computer.
-	if n := strings.Count(src, "{ net: true }"); n != 2 {
-		t.Errorf("why.js has %d buttons that need the computer, want 2", n)
+	// What repeats a press, and "Stop", need the computer.
+	if n := strings.Count(src, "{ net: true }"); n != 3 {
+		t.Errorf("why.js has %d buttons that need the computer, want 3", n)
 	}
 }

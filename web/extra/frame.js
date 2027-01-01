@@ -355,7 +355,8 @@ export function reading(unit, {
       drawn = up;
       bar.replaceChildren(...[mark(up ? 'up' : 'down'), words, strip].filter(Boolean));
     }
-    strip?.firstChild.style.setProperty('--v', `${Math.round((100 * (box.scrollTop + box.clientHeight)) / box.scrollHeight)}%`);
+    // Only what counts lines has a strip: of the others it is false.
+    if (strip) strip.firstChild.style.setProperty('--v', `${Math.round((100 * (box.scrollTop + box.clientHeight)) / box.scrollHeight)}%`);
   }
 
   // Whether the bar is there, and which lines stay. Asked when a size or the content changes, never while a finger scrolls.
@@ -670,7 +671,7 @@ export function outcome(control, text, { bad = false, ms = bad ? 60000 : 2000 } 
 export function when(ms, tools) {
   const day = (at) => new Date(at).toDateString();
   const now = new Date(tools?.now?.() ?? Date.now());
-  const time = () => tools?.clock?.(ms) ?? new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(ms);
+  const time = () => tools.clock(ms);
   if (day(ms) === day(now)) return time();
   now.setDate(now.getDate() - 1);
   if (day(ms) === day(now)) return `yesterday, ${time()}`;

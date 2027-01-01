@@ -80,7 +80,7 @@ const empty = () => el('div', { class: 'key empty', 'aria-hidden': 'true' });
 // onPressed(keyId) hears of every tap that did something; refresh draws the deck anew with what the phone knows now.
 export function createDeck(root, {
   press, slide, cancel, openApproval, openSession, openPage, setProfile, buzz, can, now, shown,
-  settle, retry, load, onPressed, refresh,
+  settle, retry, onPressed, refresh,
 }) {
   const $ = (selector) => root.querySelector(selector);
   const rail = $('.rail');
@@ -332,7 +332,7 @@ export function createDeck(root, {
     const run = runOf(key);
     if (run?.status !== 'failed' || !(now() - run.endedAt < RECENT)) return undefined;
     return () => why(key, {
-      kind: 'run', run, message: run.error, at: run.endedAt, load: () => load(run.id), again: () => send(key, key.hold),
+      kind: 'run', run, message: run.error, at: run.endedAt,
     });
   }
 

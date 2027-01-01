@@ -175,7 +175,7 @@ function notes(item) {
     item.tool === 'NotebookEdit' && item.bodyKind === 'diff' && note('warn', 'Only the new text of the cell is shown.'),
     warning(item),
     !item.truncated && lines.length > 200
-      && note('ask', `${lines.length.toLocaleString('en-US')} lines. You can read them here, or answer at the computer.`),
+      && note('ask', `${new Intl.NumberFormat('en-US').format(lines.length)} lines. You can read them here, or answer at the computer.`),
   ];
 }
 
@@ -277,10 +277,6 @@ function read(item, state) {
   const [folder, inFolder] = folderOf(item);
   const tool = /^Use (.+)$/.exec(item.title)?.[1];
   const short = item.cut?.includes('reason') && el('span', { class: 'rd-cut-in' }, 'cut here');
-  const after = item.bodyKind === 'text' && !item.raw && {
-    WebSearch: 'If the search is limited to some sites, that is not shown.',
-    Read: 'If only a part of the file is read, that is not shown.',
-  }[item.tool];
   return [
     el('div', { class: 'cap' }, item.agent ? [`${who}'s `, el('bdi', {}, item.agent), ' agent asks'] : `${who} asks`),
     el('div', { class: 'fr-ask' }, el('h1', {}, tool ? ['Use ', el('bdi', {}, tool)] : item.title),
@@ -290,7 +286,6 @@ function read(item, state) {
     notes(item),
     state,
     content(item),
-    after && note('ask', after, { end: true }),
   ];
 }
 
@@ -628,10 +623,11 @@ export function mount(box, tools, { id }) {
     const k = keptOf(of.id);
     const state = stateOf(of);
     if (state === 'unsure') {
-      const maybe = 'It may have arrived. Look at the computer.';
-      return note('warn', k.sent.how.allows ? `Your approval was sent, but no answer came back. ${maybe}` : maybe);
+      return note('warn', `Your ${k.sent.how.allows ? 'approval' : 'answer'} may have arrived. Look at the computer.`);
     }
+    // A question's page says under its button that the choice is kept, and offers nothing else.
     if (state === 'away') {
+      if (of.kind === 'question' && !of.truncated) return null;
       return note('lost', ['The connection dropped at ', time(lostAt()), '. Nothing was sent. Answer this one at the computer.']);
     }
     if (state) return null;
@@ -647,7 +643,8 @@ export function mount(box, tools, { id }) {
     if (state === 'unsure') return { label: 'Not sure', small: 'Look at the computer', shut: true };
     if (state === 'sending') return { label: 'Sending', small: [computer(), ' has not answered yet'], shut: true };
     if (state === 'away') {
-      return { label: 'Not connected', small: of.kind === 'question' ? 'Your choice is kept' : 'Nothing can be sent now', shut: true };
+      const chosen = of.kind === 'question' && !of.truncated;
+      return { label: 'Not connected', small: chosen ? 'Your choice is kept' : 'Nothing can be sent now', shut: true };
     }
     if (of.truncated || !styled) {
       return { label: 'Answer at the computer', release: true, act: () => send(of, 'release') };

@@ -143,7 +143,7 @@ func TestLook(t *testing.T) {
 	}
 
 	// The files that dress a phone are on its port.
-	for _, path := range []string{"/s/extra/mono.css", "/s/extra/sheets.js", "/s/extra/session.js"} {
+	for _, path := range []string{"/s/extra/mono.css", "/s/extra/frame.js", "/s/extra/session.js"} {
 		if status, data := send(t, d.client, "GET", d.phoneURL(path), nil, nil); status != http.StatusOK {
 			t.Errorf("phone port, %s: %d %.120s", path, status, data)
 		}

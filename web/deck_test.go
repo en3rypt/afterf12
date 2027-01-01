@@ -107,8 +107,9 @@ var (
 )
 
 // On a phone, colours, gradients and coloured shadows are written only in the
-// token blocks of deck.css, in light.css, and in mono.css. There is no blur and
-// no address.
+// token blocks of deck.css, in light.css, and in mono.css. The quiet deck and the
+// rest view look the same in every look, so rest.css writes colours into tokens.
+// There is no blur and no address.
 func TestRule161(t *testing.T) {
 	readFile(t, deckSheet)
 	banned := regexp.MustCompile(`(?i)blur\(|backdrop-filter|url\(|@import`)
@@ -120,7 +121,7 @@ func TestRule161(t *testing.T) {
 			continue
 		}
 		for _, rule := range sheetRules(t, name) {
-			if name == deckSheet && tokenBlock(rule) ||
+			if name == deckSheet && tokenBlock(rule) || name == restSheet && onlyTokens(rule) ||
 				name == lightSheet && rule.selector == fixedLight { // Rule151 holds that it is that block alone
 				continue
 			}
@@ -651,9 +652,8 @@ func TestClock(t *testing.T) {
 			got = append(got, name)
 		}
 	}
-	// deck.js has the formatter. The conversation is a sheet of before and still
-	// writes its own: phase 5 takes it off this list.
-	if want := []string{"phone/deck.js", "extra/talk.js"}; !slices.Equal(got, want) {
+	// deck.js has the formatter.
+	if want := []string{"phone/deck.js"}; !slices.Equal(got, want) {
 		t.Errorf("times of day are written in %v, want %v", got, want)
 	}
 	deck := readFile(t, "phone/deck.js")

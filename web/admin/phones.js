@@ -37,7 +37,7 @@ const COMPANY = 'On a work computer, check that your company allows it to contac
 const ASLEEP = 'While your Mac sleeps, nothing is sent.';
 const PHONE_FIRST = 'With \'Phone first\', requests go to the computer while the phone is locked. '
   + 'To answer them on the phone, choose \'Both at once\' under Agents.';
-const NOBODY = 'On each phone: tap the profile name, then \'Notify when locked\'.';
+const NOBODY = 'On each phone: tap \'Settings\', then \'Notify when locked\'.';
 const FORGOTTEN = 'Off. The phones forget it the next time they open the deck.';
 
 // What a new phone may do, by the level that is chosen for it.
@@ -421,7 +421,7 @@ export function codeCard({
     el('div', { id: 'ph-typed', class: 'ph-words' },
       el('p', {}, 'On the phone, open'),
       typedAddress,
-      el('p', {}, 'Then choose “Type a code” and enter'),
+      el('p', {}, 'Then choose “Type the code” and enter'),
       letters,
       el('p', { class: 'dim' }, 'Works for five minutes, for one phone.')),
     pictureButton);

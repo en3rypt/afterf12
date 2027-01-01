@@ -1,4 +1,4 @@
-// Alerts in the open page: the line in the strip and sound. It reads the status
+// Alerts in the open page: the news of the deck and sound. It reads the status
 // of sessions and sends nothing.
 
 import { buzz, choices } from '/s/phone/feel.js';
@@ -100,8 +100,8 @@ export function createAlerts({ can, deck, openSession, isOpen, changed }) {
       if (first || prior === status) continue;
       if (NEEDS.includes(status)) {
         const fresh = !NEEDS.includes(prior);
-        // What this phone can answer has the orange strip and its own signal. An
-        // open sheet of the session shows the rest.
+        // What this phone can answer has the orange card and its own signal. An
+        // open page of the session shows the rest.
         if ((status === 'waiting' || !can('approve')) && !isOpen(id)) {
           news.set(id, { status, at: now });
           loud ||= fresh;
@@ -117,7 +117,7 @@ export function createAlerts({ can, deck, openSession, isOpen, changed }) {
     if (ending.size) endTimer ||= setTimeout(settle, SETTLE);
   }
 
-  // The line for the strip, or null. items are what it tells of, the newest first
+  // The news, or null. items are what it tells of, the newest first
   // within each kind, and since is when the oldest of them came.
   function line() {
     if (!news.size) return null;
@@ -136,7 +136,7 @@ export function createAlerts({ can, deck, openSession, isOpen, changed }) {
       open() {
         news.clear();
         changed();
-        // One session, or a profile without a page of them: its sheet.
+        // One session, or a profile without a page of them: its page.
         if (items.length === 1 || !deck.showSessions()) openSession(top.id);
       },
     };

@@ -2,6 +2,8 @@
 
 .fr .an-head { display: flex; justify-content: space-between; gap: var(--s2); }
 .fr .an-opts { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
+/* The end mark after the options. It has a height, or it would never count as seen and no answer could be sent. */
+.fr .an-opts + i { flex: none; height: 1px; }
 /* An option is a button of the frame, which gives it its surface, its press and its flat form. */
 .fr .btn.an-opt { flex: none; justify-content: flex-start; gap: var(--s3); min-height: 60px; padding: var(--s2) var(--s3); border-radius: var(--r-in); text-align: left; }
 .fr .an-opt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

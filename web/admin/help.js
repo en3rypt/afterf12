@@ -28,7 +28,7 @@ const AGENTS = { claude: 'Claude Code', codex: 'Codex' };
 const COUNTS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 
 // The phone's own words, as it shows them.
-const EXPIRED = 'This code has expired. Click New code on the computer and scan again.';
+const EXPIRED = 'This code doesn\'t work any more';
 const ANSWERS = [
   ['Not allowed on this phone', 'Phones'],
   ['App not found', 'the key'],
@@ -261,7 +261,7 @@ function connect(data) {
   if (removed) {
     return found(cause(true, 'The phone was removed', 'A phone that isn\'t paired any more tried to connect.',
       'Show a new code and scan it.', newCode(), 'It opens in Phones.'),
-    says(`Open ${product} on your computer and choose Connect a phone.`));
+    says('Scan the code on the computer'));
   }
   if (skewed) {
     return found(cause(true, 'The phone\'s clock is off',
@@ -666,7 +666,7 @@ function notify(data) {
     return { ...base, info: { title: 'Not every state is known', text: 'Check again in a moment.' } };
   }
   const unsigned = told.filter((p) => !p.signed).map((p) => p.device);
-  const signUp = 'On each phone: tap the profile name, then “Notify when locked”.';
+  const signUp = 'On each phone: tap “Settings”, then “Notify when locked”.';
   if (unsigned.length === told.length) {
     return found(cause(true, 'No phone is signed up',
       'A phone signs up from its own page. An iPhone or iPad can do that only from a page that was added to the home screen.',
@@ -680,7 +680,7 @@ function notify(data) {
   if (unsigned.length) {
     const name = unsigned.length === 1 ? unsigned[0].name : `${unsigned.length} phones`;
     const who = listed(unsigned.map((d) => d.name));
-    const turnOn = 'tap the profile name, “Notify when locked” and “Turn on”.';
+    const turnOn = 'tap “Settings”, “Notify when locked” and “Turn on”.';
     // What kind of phone it is, only its name can say.
     const apple = unsigned.every((d) => /iphone|ipad/i.test(d.name));
     return found(cause(true, `${name} ${unsigned.length === 1 ? 'is' : 'are'} not signed up`,
@@ -748,7 +748,7 @@ function old(data) {
   const listedProfiles = config.profiles.slice(0, 4);
   const pinnedOne = phone?.pinned && config.profiles.find((p) => p.id === shownId);
   if (pinnedOne && !listedProfiles.includes(pinnedOne)) listedProfiles[3] = pinnedOne;
-  const rows = [{ text: 'Follow the front app', tick: phone && !phone.pinned },
+  const rows = [{ text: 'Follow the app in front', tick: phone && !phone.pinned },
     ...listedProfiles.map((p) => ({ text: p.name, tick: Boolean(phone?.pinned) && p.id === shownId }))];
   const sheet = {
     type: 'sheet', rows, caption: 'The tick shows what the phone has pinned.',
@@ -782,7 +782,7 @@ function old(data) {
     const other = changed && shownId !== changedId;
     return found(cause(true, `The phone has pinned “${shown}”`,
       'A phone can pin one profile. It then stays there, whatever app is in front on this computer.',
-      `On the phone, tap the profile name and choose “Follow the front app”${other ? `, or choose “${changed}”` : ''}.`,
+      `On the phone, tap the profile name and turn on “Follow the app in front”${other ? `, or choose “${changed}”` : ''}.`,
       openProfile(other ? changedId : shownId, other ? changed : shown), 'to see what it holds'));
   }
   if (wrong === 'follows') {

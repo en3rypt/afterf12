@@ -45,7 +45,7 @@ const DOES = {
   shortcut: 'Runs a shortcut made in the Shortcuts app. It does not press keys on the keyboard. '
     + 'Type the name as it is there.',
   page: 'Turns the phone to this page of the same profile.',
-  profile: 'The phone changes to this profile and stays on it, until you choose “Follow the front app” there.',
+  profile: 'The phone changes to this profile and stays on it, until you turn on “Follow the app in front” there.',
   'claude.approvals': 'Shows how many requests from agents are waiting. A tap opens the oldest one.',
   'claude.new': 'In the background, it needs a prompt.',
   'claude.prompt': 'You pick a session on the phone. Hold one that is waiting to send it. '

@@ -416,7 +416,8 @@ function start(device) {
     warmed = true;
     const ahead = (file) => import(`/s/extra/${file}.js`).catch(() => {});
     ['frame', 'why', 'request'].forEach(ahead);
-    setTimeout(() => ['session', 'settings', 'waiting'].forEach(ahead), 3000);
+    // "What to check" is opened when the computer can't be reached: then it could not be had any more.
+    setTimeout(() => ['session', 'settings', 'waiting', 'check'].forEach(ahead), 3000);
   }
 
   function arrived() {
@@ -537,7 +538,6 @@ function start(device) {
     now: net.now,
     settle: net.settle,
     retry: net.retry,
-    load: (id) => net.get(`/api/run?id=${encodeURIComponent(id)}`),
   });
 
   // The keys move under the finger.
