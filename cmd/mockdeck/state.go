@@ -212,6 +212,9 @@ type mock struct {
 	resetStart   string             // the -reset flag
 	// The flags -pair, -cause and -arrivals.
 	pairStart, causeStart, arrivalsStart string
+	helpStart                            string        // the -help flag; a reset returns to it
+	recent                               *recent.Log   // presses and what phones show; guarded by mu
+	helpSeen                             helpMemory    // what -help says was seen; guarded by mu
 	choosing                             atomic.Bool   // the window for choosing a folder is open
 	inputAsked                           bool          // the permission to send keys was asked for; guarded by mu
 	tapRun                               time.Duration // a tapped script runs this long; tests shorten it
@@ -282,6 +285,83 @@ func withPhones(pair, cause, arrivals string) func(*mock) error {
 	}
 }
 
+// The values of -help.
+var helpStates = []string{"none", "expired", "used", "hold", "closed", "unsigned", "pinned", "fixed"}
+
+// withHelp sets -help.
+func withHelp(state string) func(*mock) error {
+	return func(m *mock) error {
+		if !slices.Contains(helpStates, state) {
+			return fmt.Errorf("-help must be one of %s, not %q", strings.Join(helpStates, ", "), state)
+		}
+		m.helpStart = state
+		return nil
+	}
+}
+
+// helpMemory is what -help says the program remembers, as of the last reset.
+type helpMemory struct {
+	arrivals []recent.Arrival // nil if -arrivals says it
+	presses  []recent.Press
+	asked    []recent.Asked
+	left     int64 // when the mock's phone was last connected
+}
+
+// resetHelp returns to the state of -help. It is the last part of a reset. The
+// caller holds the lock.
+func (m *mock) resetHelp(now time.Time) {
+	m.recent, m.helpSeen = recent.New(nil), helpMemory{}
+	if m.helpStart == "none" {
+		return
+	}
+	ago := func(d time.Duration) int64 { return model.Ms(now.Add(-d)) }
+	arrival := func(what, device string, d, made time.Duration) recent.Arrival {
+		a := recent.Arrival{At: ago(d), What: what, Device: device}
+		if made != 0 {
+			a.Made = ago(made)
+		}
+		return a
+	}
+	page := func(d time.Duration) recent.Arrival { return arrival(recent.Page, "", d, 0) }
+	shown := recent.Shown{Profile: m.config.Config.Profiles[0].ID}
+	seen := &m.helpSeen
+	switch m.helpStart {
+	case "expired": // the code was made 6 minutes ago and tried 4 minutes later
+		seen.arrivals = []recent.Arrival{
+			arrival(recent.Expired, "", 2*time.Minute, 6*time.Minute), page(2*time.Minute + time.Second)}
+	case "used": // by the mock's phone, a minute after it was made
+		seen.arrivals = []recent.Arrival{
+			arrival(recent.Used, "", 2*time.Minute, 7*time.Minute), page(2*time.Minute + time.Second),
+			arrival(recent.Paired, pairedPhone, 6*time.Minute, 7*time.Minute)}
+	case "fixed": // a code had run out, and the next one paired
+		seen.arrivals = []recent.Arrival{
+			arrival(recent.Paired, pairedPhone, 12*time.Second, 40*time.Second),
+			arrival(recent.Expired, "", 2*time.Minute, 5*time.Minute), page(2*time.Minute + time.Second)}
+	case "hold": // a key that needs a hold was tapped, and two keys worked
+		press := func(key string, held bool, result, message string, d time.Duration) recent.Press {
+			return recent.Press{At: ago(d), Device: pairedPhone, Key: key, Held: held, Result: result, Message: message}
+		}
+		seen.presses = []recent.Press{
+			press("k_start", false, recent.ResultHold, "Hold to run", 20*time.Second),
+			press("k_mic", false, recent.ResultOK, "", 80*time.Second),
+			press("k_test", true, recent.ResultOK, "", 5*time.Minute)}
+	case "closed": // the deck was closed, and then Claude asked
+		m.devices[0].Online, m.installed = false, true
+		seen.left = ago(5 * time.Minute)
+		m.devices[0].LastSeen = seen.left
+		seen.asked = []recent.Asked{{At: ago(2 * time.Minute), Source: model.SourceClaude, Way: recent.WayComputer}}
+	case "unsigned": // encrypted and on, with one of the two phones signed up
+		if m.own.state == "off" && m.private != "on" {
+			m.own = ownMock{state: "on", tag: ownTag, ends: now.Add(ownValidity)}
+		}
+		m.config.Config.Settings.Push.On = true
+		m.push.phones = []model.PushPhone{{Device: pairedPhone, At: ago(pushAge)}}
+	case "pinned":
+		shown = recent.Shown{Profile: m.config.Config.Profiles[len(m.config.Config.Profiles)-1].ID, Pinned: true}
+	}
+	m.recent.Showing(pairedPhone, shown)
+}
+
 // offer is one pairing code shown by the editor.
 type offer struct {
 	created time.Time
@@ -304,7 +384,7 @@ func newMock(fx *fixtures, web string) *mock {
 		gitStart: "busy", githubStart: "ok", audioStart: "ok", pushStart: "off",
 		usageStart: "normal", wrapStart: "off", talkStart: "long", followStart: true,
 		scriptStart: "ok", inputStart: "off", runStart: "ok", chooseStart: "ok", resetStart: "ok", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
-		pairStart: "ok", causeStart: "missing", arrivalsStart: "none",
+		pairStart: "ok", causeStart: "missing", arrivalsStart: "none", helpStart: "none",
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
 		subscribers: map[*subscriber]struct{}{}}
 	m.talk = talk.New(m.keep.Load)
@@ -374,6 +454,7 @@ func (m *mock) reset() {
 	m.repos = gitSessions(m.gitStart, now)
 	m.downUntil = time.Time{}
 	m.resetSafe(now)
+	m.resetHelp(now)
 }
 
 // startOver returns to the start state, as trigger 0 does. The caller holds the

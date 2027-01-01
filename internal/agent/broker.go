@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"deck/internal/model"
+	"deck/internal/recent"
 )
 
 // Errors of Decide.
@@ -33,8 +34,8 @@ const (
 // Notifier tells the user about a new approval.
 type Notifier interface{ Notify(model.Approval) }
 
-// Options connects a Broker to the rest of the program. OnChange and OnEvent
-// must not call the Broker's Decide, RequestStop or ReleaseAll, nor hand it a
+// Options connects a Broker to the rest of the program. OnChange, OnEvent and
+// OnAsked must not call the Broker's Decide, RequestStop or ReleaseAll, nor hand it a
 // hook.
 type Options struct {
 	Adapters []Adapter
@@ -44,7 +45,10 @@ type Options struct {
 	Notify   Notifier               // may be nil
 	OnChange func([]model.Approval) // full list, oldest first
 	OnEvent  func(Event)
-	Log      *slog.Logger
+	// OnAsked is told of each permission request, when it arrives and, if it was
+	// held, once more when it is over. It may be nil.
+	OnAsked func(recent.Asked)
+	Log     *slog.Logger
 }
 
 // pending is one held permission request.
@@ -61,6 +65,8 @@ type pending struct {
 	done     chan struct{} // closed once, when answered
 	reply    []byte        // set before done is closed
 	handed   bool          // given back to the computer; set before done is closed
+	ended    string        // how it was over, for OnAsked; set before done is closed
+	by       string        // the device that answered it, if known; set likewise
 }
 
 // Broker holds the permission prompts that wait for an answer.
@@ -96,6 +102,9 @@ func NewBroker(o Options) *Broker {
 	if o.OnEvent == nil {
 		o.OnEvent = func(Event) {}
 	}
+	if o.OnAsked == nil {
+		o.OnAsked = func(recent.Asked) {}
+	}
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
@@ -105,6 +114,11 @@ func NewBroker(o Options) *Broker {
 // Decide answers the approval with the given ID. It returns ErrGone, ErrInvalid
 // or ErrHold, checked in that order.
 func (b *Broker) Decide(id string, d model.Decision) error {
+	return b.DecideBy("", id, d)
+}
+
+// DecideBy is Decide of the phone device, which OnAsked is told of.
+func (b *Broker) DecideBy(device, id string, d model.Decision) error {
 	b.emit.Lock()
 	defer b.emit.Unlock()
 	b.mu.Lock()
@@ -121,6 +135,10 @@ func (b *Broker) Decide(id string, d model.Decision) error {
 	}
 	p.reply = reply
 	p.handed = d.Choice == "release"
+	p.ended, p.by = recent.EndedPhone, device
+	if p.handed {
+		p.ended = recent.EndedComputer
+	}
 	b.items = slices.Delete(b.items, i, i+1)
 	b.mu.Unlock()
 	b.finish([]*pending{p})
@@ -196,7 +214,7 @@ func (b *Broker) adapter(source string) Adapter {
 func (b *Broker) RequestStop(sessionID string) (immediate bool) {
 	denied := b.resolve(
 		func(p *pending) bool { return p.session == sessionID },
-		func(p *pending) []byte { return p.deny("", true) }, false)
+		func(p *pending) []byte { return p.deny("", true) }, false, recent.EndedPhone)
 	if denied {
 		return true
 	}
@@ -253,18 +271,18 @@ func (b *Broker) graceOver(gen int) {
 	}
 	b.mu.Unlock()
 	// The match runs under b.mu, so a phone that has returned is seen.
-	b.resolve(func(p *pending) bool { return p.handoff && gen == b.graceGen }, nil, true)
+	b.resolve(func(p *pending) bool { return p.handoff && gen == b.graceGen }, nil, true, recent.EndedLeft)
 }
 
 // ReleaseAll gives every pending prompt back to the computer.
 func (b *Broker) ReleaseAll() {
-	b.resolve(func(*pending) bool { return true }, nil, true)
+	b.resolve(func(*pending) bool { return true }, nil, true, recent.EndedComputer)
 }
 
 // resolve answers every pending prompt that match selects, with reply or with
 // an empty body if reply is nil. handed says that the prompts go back to the
-// computer. It reports whether there was any.
-func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte, handed bool) bool {
+// computer, and ended how they are over. It reports whether there was any.
+func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte, handed bool, ended string) bool {
 	b.emit.Lock()
 	defer b.emit.Unlock()
 	b.mu.Lock()
@@ -276,7 +294,7 @@ func (b *Broker) resolve(match func(*pending) bool, reply func(*pending) []byte,
 		if reply != nil {
 			p.reply = reply(p)
 		}
-		p.handed = handed
+		p.handed, p.ended = handed, ended
 		out = append(out, p)
 		return true
 	})

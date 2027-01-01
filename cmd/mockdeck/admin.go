@@ -112,6 +112,7 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("DELETE /admin/pair", m.endOffer)
 	mux.HandleFunc("GET /admin/devices", m.listDevices)
 	mux.HandleFunc("GET /admin/arrivals", m.arrivals)
+	mux.HandleFunc("GET /admin/help", m.getHelp)
 	mux.HandleFunc("PATCH /admin/devices/{id}", action(maxAdminBody, m.updateDevice))
 	mux.HandleFunc("DELETE /admin/devices/{id}", delayed(m.deleteDevice))
 	mux.HandleFunc("POST /admin/script/test", action(maxAdminBody, m.testScript))
@@ -147,6 +148,7 @@ func (m *mock) adminHandler() http.Handler {
 	answer := delayed(func(http.ResponseWriter, *http.Request) reply { return done })
 	mux.HandleFunc("POST /admin/release", answer)
 	mux.HandleFunc("POST /admin/quit", answer)
+	mux.HandleFunc("POST /admin/log/open", answer) // the mock opens nothing
 	mux.HandleFunc("GET /admin/history", m.getHistory)
 	mux.HandleFunc("GET /admin/history/page", m.historyPage)
 	mux.HandleFunc("POST /admin/history/back", action(maxAdminBody, m.historyBack))
@@ -362,9 +364,21 @@ func (m *mock) newOffer(w http.ResponseWriter, r *http.Request) reply {
 	return ok(shown)
 }
 
-// arrivals tells what -arrivals says a phone did, a moment ago.
+// arrivals tells what phones did lately.
 func (m *mock) arrivals(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	list := m.arrivalList()
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, list)
+}
+
+// arrivalList is what -help says was seen, or else what -arrivals says a phone
+// did, a moment ago. The caller holds the lock.
+func (m *mock) arrivalList() model.List[recent.Arrival] {
 	list := model.List[recent.Arrival]{}
+	if m.helpSeen.arrivals != nil {
+		return append(list, m.helpSeen.arrivals...)
+	}
 	if m.arrivalsStart != "none" {
 		at := time.Now().Add(-20 * time.Second)
 		a := recent.Arrival{At: model.Ms(at), What: m.arrivalsStart}
@@ -376,7 +390,60 @@ func (m *mock) arrivals(w http.ResponseWriter, _ *http.Request) {
 		}
 		list = append(list, a)
 	}
-	writeJSON(w, http.StatusOK, list)
+	return list
+}
+
+// helpPage is what the check of the page for phones would find with the flags of
+// the connection. The caller holds the lock.
+func (m *mock) helpPage() model.HelpPage {
+	switch {
+	case m.pairStart == "nonetwork":
+		return model.HelpPage{Message: "Connect this computer to Wi-Fi first"}
+	case m.pairStart == "port":
+		return model.HelpPage{Message: "Port 47800 is in use", Cause: "port"}
+	case len(m.devices) == 0 && len(m.offers) == 0:
+		return model.HelpPage{Message: "The page opens when a code is shown", Cause: "closed"}
+	case m.private == "broken":
+		return model.HelpPage{Message: "The page didn't answer"}
+	case m.own.state == "ended":
+		return model.HelpPage{Message: "The certificate wasn't accepted"}
+	case m.own.state == "moved" || m.own.state == "broken":
+		return model.HelpPage{}
+	}
+	return model.HelpPage{OK: true}
+}
+
+// getHelp is GET /admin/help. The program makes it anew at most once a second;
+// the mock each time.
+func (m *mock) getHelp(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	view := model.HelpView{
+		Now:      model.Ms(time.Now()),
+		Network:  model.HelpNetwork{OK: true, Address: "192.168.0.10"},
+		Page:     m.helpPage(),
+		Arrivals: m.arrivalList(),
+		Presses:  append(model.List[recent.Press](m.recent.Presses()), m.helpSeen.presses...),
+		Asked:    model.List[recent.Asked](m.helpSeen.asked),
+	}
+	if m.pairStart == "nonetwork" {
+		view.Network = model.HelpNetwork{}
+	}
+	for _, d := range m.devices {
+		phone := model.HelpPhone{Device: d.ID, Online: d.Online}
+		if d.Online {
+			shown, _ := m.recent.Phone(d.ID)
+			phone.Profile, phone.Pinned = shown.Profile, shown.Pinned
+		} else if d.ID == pairedPhone {
+			phone.Left = m.helpSeen.left
+		}
+		view.Phones = append(view.Phones, phone)
+	}
+	// A removed phone has no line.
+	gone := func(device string) bool { return device != "" && m.findDevice(device) < 0 }
+	view.Arrivals = slices.DeleteFunc(view.Arrivals, func(a recent.Arrival) bool { return gone(a.Device) })
+	view.Presses = slices.DeleteFunc(view.Presses, func(p recent.Press) bool { return gone(p.Device) })
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, view)
 }
 
 // qrSVG draws black modules on a white square with a 4-module quiet zone.

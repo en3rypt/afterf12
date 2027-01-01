@@ -73,6 +73,12 @@ type admin struct {
 	// choosing says that the window for choosing a folder is open.
 	choosing atomic.Bool
 
+	// helpMu guards the latest answer of the help guide, and keeps one check at a
+	// time.
+	helpMu   sync.Mutex
+	helpAt   time.Time
+	helpBody []byte // nil if there is none to give again
+
 	mu        sync.Mutex // guards what follows
 	plans     []plan     // oldest first
 	setupURL  string     // the address of the last setup page code drawn
@@ -89,6 +95,17 @@ func NewAdmin(d Deps) http.Handler {
 		files:  loadStatic(d.Static, "admin", log, "shared", "admin", "extra"),
 		policy: claudecli.Policy,
 		now:    time.Now,
+	}
+	// Starting again forgets what is remembered of the phones too.
+	if reset := d.Reset; reset != nil {
+		a.d.Reset = func(rev int) (int, string, error) {
+			rev, message, err := reset(rev)
+			if err == nil {
+				d.Recent.Clear()
+				a.forgetHelp()
+			}
+			return rev, message, err
+		}
 	}
 	a.routes = map[string]http.HandlerFunc{
 		"GET /admin/config":            a.getConfig,
@@ -140,6 +157,8 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/backup/restore":   a.restoreBackup,
 		"POST /admin/reset":            a.reset,
 		"POST /admin/choose":           a.choose,
+		"GET /admin/help":              a.getHelp,
+		"POST /admin/log/open":         a.openLog,
 	}
 	return a
 }
@@ -512,6 +531,7 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 
 // arrivals tells the editor what phones did lately.
 func (a *admin) arrivals(w http.ResponseWriter, _ *http.Request) {
+	a.prune()
 	writeJSON(w, http.StatusOK, model.List[recent.Arrival](a.d.Recent.Arrivals()))
 }
 
@@ -639,6 +659,7 @@ func (a *admin) revoke(id string) error {
 	}
 	a.d.Hub.Kick(id)
 	a.d.pushChanged() // its registration went with it
+	a.forgetHelp()    // an answer given again would still have its lines
 	a.log.Info("phone removed", "device", id)
 	return nil
 }

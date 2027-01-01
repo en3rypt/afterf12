@@ -66,6 +66,10 @@ func NewPhone(d Deps) http.Handler {
 	// The stored reasons come with the requests, so a stream looks at them
 	// after each save.
 	d.Store.OnConfig(func(model.Config, int) { p.saves.saved() })
+	// When a phone was last connected is remembered for the editor's help.
+	if d.Hub != nil {
+		d.Hub.OnGone(d.Recent.Gone)
+	}
 	return p
 }
 
@@ -267,6 +271,8 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 		p.talk(w, r, by, secret)
 	case post && r.URL.Path == "/api/press":
 		p.act(w, r, by, body, strict(p.press))
+	case post && r.URL.Path == "/api/shown":
+		p.act(w, r, by, body, strict(p.shown))
 	case post && r.URL.Path == "/api/slide":
 		p.act(w, r, by, body, strict(p.slide))
 	case post && r.URL.Path == "/api/approval":
@@ -402,9 +408,24 @@ func (p *phone) act(w http.ResponseWriter, r *http.Request, by caller, body []by
 func (p *phone) press(ctx context.Context, by caller, req model.PressRequest) (any, error) {
 	answer, err := p.d.Actions.Press(ctx, req.KeyID, req.Held, by.may)
 	if errors.Is(err, actions.ErrForbidden) && by.plain && p.d.Actions.Need(req.KeyID) == model.MayType {
-		return nil, &apiError{model.ErrForbidden, msgNotEncrypted}
+		err = &apiError{model.ErrForbidden, msgNotEncrypted}
 	}
-	return answer, err
+	p.d.Recent.Pressed(pressed(by.device, req, answer, err))
+	if err != nil {
+		return nil, err
+	}
+	return answer, nil
+}
+
+// shown takes what a phone says it shows. It needs no right, as it does nothing
+// but tell the editor's help what is on the phone.
+func (p *phone) shown(_ context.Context, by caller, req model.ShownRequest) (any, error) {
+	config, _ := p.d.Store.Config()
+	if !slices.ContainsFunc(config.Profiles, func(pr model.Profile) bool { return pr.ID == req.Profile }) {
+		return nil, errBadRequest
+	}
+	p.d.Recent.Showing(by.device, recent.Shown{Profile: req.Profile, Pinned: req.Pinned})
+	return done, nil
 }
 
 func (p *phone) slide(ctx context.Context, by caller, req model.SlideRequest) (any, error) {
@@ -425,7 +446,7 @@ func (p *phone) approval(_ context.Context, by caller, req model.ApprovalRequest
 		}
 		req.Message = "Denied by the user: " + reasons[i].Text
 	}
-	if err := p.d.Broker.Decide(req.ID, req.Decision); err != nil {
+	if err := p.d.Broker.DecideBy(by.device, req.ID, req.Decision); err != nil {
 		return nil, err
 	}
 	return done, nil

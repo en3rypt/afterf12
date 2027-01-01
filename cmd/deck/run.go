@@ -69,6 +69,7 @@ type app struct {
 	hub      *hub.Hub
 	table    *sessions.Table
 	broker   *agents.Broker
+	recent   *recent.Log // what phones and agents did lately, for the editor's help
 	macros   *macro.Engine
 	admin    *auth.Admin
 	icons    *httpd.Icons
@@ -304,6 +305,7 @@ func (a *app) assemble(cacheDir string) {
 	a.poller = newPoller(a.hub.Phones, a.pollRoster)
 	a.poller.away = a.signedUp
 	a.menu = &menu{phones: a.connectedPhones, login: a.platform.LoginItem}
+	a.recent = recent.New(time.Now)
 	a.broker = agents.NewBroker(agents.Options{
 		Adapters: []agents.Adapter{claude.Adapter{}, codex.Adapter{}},
 		Hold:     a.hold,
@@ -311,6 +313,7 @@ func (a *app) assemble(cacheDir string) {
 		Describe: a.table.Describe,
 		OnChange: a.approvalsChanged,
 		OnEvent:  a.hookEvent,
+		OnAsked:  a.asked,
 		Log:      a.log,
 	})
 	a.macros = macro.New(macro.Env{
@@ -463,7 +466,8 @@ func (a *app) deps() httpd.Deps {
 		Macros:       a.macros,
 		Broker:       a.broker,
 		Pairing:      auth.NewPairing(nil),
-		Recent:       recent.New(time.Now),
+		Recent:       a.recent,
+		PhoneAt:      a.phoneAt,
 		Admin:        a.admin,
 		Platform:     loginWatcher{a.platform, a.menu.refresh},
 		CLI:          a.cli,
@@ -658,6 +662,97 @@ func (a *app) phoneURL() (string, error) {
 		err = &httpd.PortError{Message: portMessage(a.phone.number(), true), Err: err}
 	}
 	return url, err
+}
+
+// errPortBlocked is the cause of a PortError of phoneAt: the failure itself was
+// logged when the port was not opened.
+var errPortBlocked = errors.New("a port for phones is not open")
+
+// phoneAt says where a phone would ask for its page now, without opening any
+// port for it. It is httpd's PhoneAt.
+func (a *app) phoneAt() (string, error) {
+	if port, other := a.menu.failed(); port != 0 {
+		return "", &httpd.PortError{Message: portMessage(port, !other), Err: errPortBlocked}
+	}
+	if _, shut := a.phone.holder(); shut {
+		return a.own.at()
+	}
+	return a.phone.at()
+}
+
+// failed is the port for phones that cannot be opened, or 0, and whether that is
+// for another reason than that it is in use.
+func (m *menu) failed() (port int, other bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.blocked, m.other
+}
+
+// at is url for a port that is open to phones, and ErrNotOpen for one that is
+// not. It opens nothing.
+func (p *phonePort) at() (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case p.closed:
+		return "", errShut
+	case p.private:
+		if p.name == "" {
+			return "", errNoName
+		}
+		if p.listener == nil {
+			return "", httpd.ErrNotOpen
+		}
+		return address(p.name), nil
+	}
+	host := loopback
+	if p.lan {
+		addrs := p.addrs()
+		if len(addrs) == 0 {
+			return "", httpd.ErrNoNetwork
+		}
+		host = addrs[0].String()
+	}
+	if p.listener == nil || p.lan && !p.network {
+		return "", httpd.ErrNotOpen
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(p.port)), nil
+}
+
+// at is url for a certificate port that is open, and ErrNotOpen for one that is
+// not. It opens nothing.
+func (c *ownConn) at() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.made.Server == nil {
+		return "", errNotOpened
+	}
+	addr, ok := c.reach()
+	switch {
+	case !ok && len(c.here()) == 0:
+		return "", httpd.ErrNoNetwork
+	case !ok:
+		return "", errNotOpened
+	case c.encrypted == nil:
+		return "", httpd.ErrNotOpen
+	}
+	return c.address(addr), nil
+}
+
+// asked notes a permission request for the editor's help.
+func (a *app) asked(r recent.Asked) {
+	// The broker counts streams, and a phone may have more than one.
+	if r.Phones > 1 {
+		var may []string
+		for _, id := range a.hub.Devices() {
+			if model.Allows(a.store.May(id), model.MayApprove) {
+				may = append(may, id)
+			}
+		}
+		slices.Sort(may)
+		r.Phones = len(slices.Compact(may))
+	}
+	a.recent.Request(r)
 }
 
 // connKind is the kind of connection that is on or being set up.

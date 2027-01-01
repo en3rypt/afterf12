@@ -1,5 +1,7 @@
 package model
 
+import "deck/internal/recent"
+
 // LoginRequest exchanges a one-time code for a token.
 type LoginRequest struct {
 	Code string `json:"code"`
@@ -280,4 +282,50 @@ type BackupHolds struct {
 type ResetResponse struct {
 	Rev     int    `json:"rev"`
 	Message string `json:"message"` // what could not be done, or ""
+}
+
+// ShownRequest says what the calling phone shows, for the editor's help. It
+// changes nothing but that line there.
+type ShownRequest struct {
+	RID     string `json:"rid"`
+	Profile string `json:"profile"` // ID
+	Pinned  bool   `json:"pinned"`  // it stays on it, whatever app is in front
+}
+
+// HelpView is what the editor's help guide is told: what the program has just
+// checked, and what it remembers of the last hour, newest first. It holds no
+// name, command, text or question.
+type HelpView struct {
+	Now      int64                `json:"now"`
+	Network  HelpNetwork          `json:"network"`
+	Page     HelpPage             `json:"page"`
+	Arrivals List[recent.Arrival] `json:"arrivals"`
+	Presses  List[recent.Press]   `json:"presses"`
+	Asked    List[recent.Asked]   `json:"asked"`
+	Phones   List[HelpPhone]      `json:"phones"`
+}
+
+// HelpNetwork says whether this computer is on a network a phone could reach.
+type HelpNetwork struct {
+	OK      bool   `json:"ok"`
+	Address string `json:"address"` // this computer's on it, or ""
+}
+
+// HelpPage says whether the page for phones answers, asked from this computer at
+// the address a phone would use. It does not show that a phone gets through.
+type HelpPage struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"` // why not, or "" if there is nothing to add
+	// Cause is "port" if another program has the port, "closed" if it is not
+	// open to phones now, and else "".
+	Cause string `json:"cause,omitempty"`
+}
+
+// HelpPhone is what is known of one paired phone.
+type HelpPhone struct {
+	Device  string `json:"device"`
+	Online  bool   `json:"online"`
+	Left    int64  `json:"left"`    // when it was last connected, ms; 0: it is, or not since the start
+	Profile string `json:"profile"` // the one it shows, or "" if that is not known
+	Pinned  bool   `json:"pinned"`
 }

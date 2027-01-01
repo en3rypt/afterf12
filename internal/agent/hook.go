@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"deck/internal/model"
+	"deck/internal/recent"
 )
 
 // MaxBody is the size of the largest hook call that is read.
@@ -95,7 +96,7 @@ func (b *Broker) apply(adapter Adapter, c Call) []byte {
 	case evPostToolUse, evPostToolUseFailure:
 		b.resolve(func(p *pending) bool {
 			return sameSession(p) && p.tool == c.Tool && p.hash == c.Hash
-		}, nil, false)
+		}, nil, false, recent.EndedComputer)
 		if b.Stopping(ev.SessionID) {
 			return adapter.StopReply(true)
 		}
@@ -104,11 +105,11 @@ func (b *Broker) apply(adapter Adapter, c Call) []byte {
 			b.ClearStop(ev.SessionID)
 		}
 		// Each agent's event says something about its own prompts only.
-		b.resolve(func(p *pending) bool { return sameSession(p) && p.agent == ev.AgentID }, nil, false)
+		b.resolve(func(p *pending) bool { return sameSession(p) && p.agent == ev.AgentID }, nil, false, recent.EndedComputer)
 	case evSessionEnd:
 		if ev.AgentID == "" {
 			b.ClearStop(ev.SessionID)
-			b.resolve(sameSession, nil, false)
+			b.resolve(sameSession, nil, false, recent.EndedComputer)
 		}
 	}
 	return nil
@@ -121,14 +122,19 @@ func (b *Broker) permission(ctx context.Context, adapter Adapter, c Call) []byte
 	b.o.OnEvent(ev)
 
 	hold := b.o.Hold(ev.Source)
+	phones := b.o.Phones()
+	asked := recent.Asked{Source: ev.Source, Phones: phones, Way: recent.WayOff}
 	if hold == HoldOff {
+		b.o.OnAsked(asked)
 		return nil
 	}
+	asked.Way = recent.WayComputer // unless it is held below
 	can := adapter.Can()
 	// An agent that shows no prompt of its own meanwhile is held phone first.
 	handoff := !can.Race || hold != model.HoldRace && !c.Race
-	if handoff && b.o.Phones() == 0 {
+	if handoff && phones == 0 {
 		b.released(ev)
+		b.o.OnAsked(asked)
 		return nil
 	}
 	wait := RaceHold
@@ -140,6 +146,7 @@ func (b *Broker) permission(ctx context.Context, adapter Adapter, c Call) []byte
 	p, ok := newPending(c, can, name, project)
 	if !ok {
 		b.released(ev)
+		b.o.OnAsked(asked)
 		return nil
 	}
 	p.handoff = handoff
@@ -148,8 +155,11 @@ func (b *Broker) permission(ctx context.Context, adapter Adapter, c Call) []byte
 	p.approval.ExpiresAt = model.Ms(now.Add(wait))
 	if !b.add(p) {
 		b.released(ev)
+		b.o.OnAsked(asked)
 		return nil
 	}
+	asked.Way, asked.ID = recent.WayHeld, p.approval.ID
+	b.o.OnAsked(asked)
 	if b.o.Notify != nil {
 		go b.o.Notify.Notify(p.approval)
 	}
@@ -157,15 +167,19 @@ func (b *Broker) permission(ctx context.Context, adapter Adapter, c Call) []byte
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	// handed is true when the wait ran out, false when the connection closed.
-	release := func(handed bool) { b.resolve(func(q *pending) bool { return q == p }, nil, handed) }
+	release := func(handed bool, ended string) {
+		b.resolve(func(q *pending) bool { return q == p }, nil, handed, ended)
+	}
 	select {
 	case <-p.done:
 	case <-ctx.Done():
-		release(false)
+		release(false, recent.EndedComputer)
 	case <-timer.C:
-		release(true)
+		release(true, recent.EndedTime)
 	}
 	<-p.done
+	asked.Ended, asked.Device = p.ended, p.by
+	b.o.OnAsked(asked)
 	return p.reply
 }
 

@@ -20,6 +20,7 @@ import (
 	"deck/internal/model"
 	"deck/internal/platform"
 	"deck/internal/platform/fake"
+	"deck/internal/recent"
 )
 
 const (
@@ -52,6 +53,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("GET /api/talk", m.talkView)
 	mux.HandleFunc("POST /api/pair", action(maxPhoneBody, m.pair))
 	mux.HandleFunc("POST /api/press", phoneAction(m, m.press))
+	mux.HandleFunc("POST /api/shown", phoneAction(m, m.shownNow))
 	mux.HandleFunc("POST /api/slide", m.slide)
 	mux.HandleFunc("POST /api/approval", phoneAction(m, m.approval))
 	mux.HandleFunc("POST /api/session", phoneAction(m, m.sessionOp))
@@ -237,7 +239,59 @@ func (m *mock) pair(_ *http.Request, req model.PairRequest) reply {
 	return fail(model.ErrAuth, "Unknown pairing code")
 }
 
+// press is POST /api/press. It notes the press for the help guide, as the
+// program does.
 func (m *mock) press(r *http.Request, req model.PressRequest) reply {
+	answer := m.pressKey(r, req)
+	press := recent.Press{Device: deviceOf(r), Held: req.Held, Result: recent.ResultOK}
+	if model.ValidID(req.KeyID) {
+		press.Key = req.KeyID
+	}
+	switch body := answer.body.(type) {
+	case model.ActionResponse:
+		if body.Status != "ok" {
+			press.Result = recent.ResultRunning
+		}
+		press.RunID = body.RunID
+	case model.ErrorResponse:
+		press.Result, press.Message = pressResult(body), body.Message
+		if strings.HasPrefix(press.Message, "Only in ") { // it names an app
+			press.Message = ""
+		}
+	}
+	m.mu.Lock()
+	m.recent.Pressed(press)
+	m.mu.Unlock()
+	return answer
+}
+
+// pressResult is the Result of a press that was refused with e.
+func pressResult(e model.ErrorResponse) string {
+	switch {
+	case e.Message == switchedOffText:
+		return recent.ResultOff
+	case e.Message == "Needs an encrypted connection":
+		return recent.ResultPlain
+	case e.Error == model.ErrForbidden:
+		return recent.ResultDenied
+	case e.Error == model.ErrNotFound:
+		return recent.ResultNotFound
+	}
+	return e.Error
+}
+
+// shownNow is POST /api/shown.
+func (m *mock) shownNow(r *http.Request, req model.ShownRequest) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !slices.ContainsFunc(m.config.Config.Profiles, func(p model.Profile) bool { return p.ID == req.Profile }) {
+		return fail(model.ErrInvalid, "The request body is not valid")
+	}
+	m.recent.Showing(deviceOf(r), recent.Shown{Profile: req.Profile, Pinned: req.Pinned})
+	return done
+}
+
+func (m *mock) pressKey(r *http.Request, req model.PressRequest) reply {
 	m.mu.Lock()
 	key, found := m.keys[req.KeyID]
 	m.mu.Unlock()
@@ -456,6 +510,8 @@ func (m *mock) unpair(r *http.Request, _ model.UnpairRequest) reply {
 
 // switchedOff is the program's answer to what is switched off.
 var switchedOff = fail(actions.ErrOff.Code, actions.ErrOff.Message)
+
+var switchedOffText = actions.ErrOff.Message
 
 // promptOff reports whether the stored prompt with the ID is switched off. The
 // caller holds the lock.

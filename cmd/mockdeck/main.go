@@ -71,6 +71,8 @@ func main() {
 	cause := flag.String("cause", "missing",
 		"why a broken private connection is: missing, stopped, nohttps, renamed, rule or other")
 	arrivals := flag.String("arrivals", "none", "what a phone did lately: none, page, expired, used or removed")
+	help := flag.String("help", "none",
+		"what the help guide finds: none, expired, used, hold, closed, unsigned, pinned or fixed")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -81,7 +83,7 @@ func main() {
 		withUsage(*usage, *wrap), withTalk(*talk), withFollow(*follow, *reasons), withScript(*scripts),
 		withPush(*notify), withInput(*input),
 		withSafe(*historyState, *backup, *save, *refuse, *signin, *newer), withReset(*reset),
-		withMacros(*runs, *choose), withPhones(*pair, *cause, *arrivals))
+		withMacros(*runs, *choose), withPhones(*pair, *cause, *arrivals), withHelp(*help))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

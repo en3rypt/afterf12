@@ -7,6 +7,7 @@ package httpd
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"io/fs"
 	"log"
@@ -126,10 +127,18 @@ type Deps struct {
 	// new one and what could not be done, or "". nil means that it can't be.
 	Reset func(rev int) (int, string, error)
 	Log   *slog.Logger
-	// Recent is where the phones' arrivals are noted for the editor. nil means
-	// that none are kept.
+	// Recent is where what the phones and agents did lately is noted for the
+	// editor. nil means that nothing is kept.
 	Recent *recent.Log
+	// PhoneAt is the address a phone would use now, without a final slash, for
+	// the help guide to try. Unlike PhoneURL it opens nothing. It returns
+	// ErrNoNetwork, a *PortError, or ErrNotOpen if no phone is let in now. nil
+	// means that nothing is tried.
+	PhoneAt func() (string, error)
 }
+
+// ErrNotOpen is PhoneAt's error while the port is not open to phones.
+var ErrNotOpen = errors.New("httpd: the port isn't open to phones")
 
 // PortError is PhoneURL's error for a port that another program has. Message is
 // what the user is told.
