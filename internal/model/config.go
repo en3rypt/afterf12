@@ -47,6 +47,64 @@ const (
 	ThemePaper    = "paper"
 )
 
+// A DeckStyle is a look that a person made: twelve settings and a name. Every
+// colour is worked out from them.
+type DeckStyle struct {
+	ID       string `json:"id"`             // "st_…"
+	Name     string `json:"name"`           // 1 to MaxStyleName characters
+	From     string `json:"from,omitempty"` // the look of the program it was made from
+	Light    bool   `json:"light"`
+	Hue      int    `json:"hue"`      // 0 to MaxHue
+	Tint     int    `json:"tint"`     // 0 to MaxTint
+	Contrast string `json:"contrast"` // Contrast* below
+	Pools    bool   `json:"pools"`
+	Hue2     int    `json:"hue2"`    // 0 to MaxHue, used with pools
+	Surface  string `json:"surface"` // Style* above
+	Corners  int    `json:"corners"` // 0 to MaxCorners px
+	Gap      int    `json:"gap"`     // MinGap to MaxGap px
+	Weight   int    `json:"weight"`  // Weight* below
+	Mark     string `json:"mark"`    // Mark* below
+	Hold     string `json:"hold"`    // Signal* below
+}
+
+// Limits of a style.
+const (
+	MaxStyles    = 12
+	MaxStyleName = 40
+	MaxHue       = 359
+	MaxTint      = 100
+	MaxCorners   = 18
+	MinGap       = 4
+	MaxGap       = 10
+)
+
+// How far the keys of a style stand out from its ground.
+const (
+	ContrastGentle = "gentle"
+	ContrastNormal = "normal"
+	ContrastStrong = "strong"
+)
+
+// The weights a style can give the names on its keys.
+const (
+	WeightMedium   = 500
+	WeightSemibold = 600
+	WeightBold     = 700
+)
+
+// How the mark of a key stands on it.
+const (
+	MarkPlain = "plain" // a line drawing
+	MarkPlate = "plate" // on a coloured plate
+)
+
+// How a key shows that it must be held. A ring needs a plate to go round.
+const (
+	SignalRing = "ring"
+	SignalLine = "line" // on the lower edge
+	SignalKey  = "key"  // the whole key fills
+)
+
 // Kinds of page.
 const (
 	PageKeys     = "keys"
