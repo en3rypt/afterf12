@@ -1,8 +1,12 @@
 package agent
 
 import (
+	"slices"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
+
+	"deck/internal/model"
 )
 
 const (
@@ -10,16 +14,72 @@ const (
 	MaxLines = 2000     // lines of a shown body
 )
 
-// Shower prepares strings for the phone and remembers whether any was cut.
-type Shower struct{ Cut bool }
+// partOrder is the order of model.Approval.Cut.
+var partOrder = []string{
+	model.PartTitle, model.PartBody, model.PartReason, model.PartFolder,
+	model.PartSession, model.PartQuestion, model.PartAgent,
+}
+
+// Shower prepares strings for the phone, and remembers what it cut and where it
+// wrote hidden characters out.
+type Shower struct {
+	Cut    bool
+	Parts  []string                   // what was cut, as model.Approval.Cut
+	Hidden map[string]model.List[int] // as model.Approval.Hidden
+	part   string                     // of what is shown next
+}
+
+// At names the part of a request, model.Part*, that is shown next. A text with
+// no part of its own, such as the label of a rule, counts for the body when it
+// is cut, and nothing in it is marked.
+func (s *Shower) At(part string) *Shower {
+	s.part = part
+	return s
+}
 
 // Show returns v with hidden characters written out, cut to MaxShown bytes.
 func (s *Shower) Show(v string) string {
-	v = Visible(v)
+	v, at := visibleAt(v)
+	v = s.fit(v)
+	s.mark(v, at)
+	return v
+}
+
+// ShowLine is Show for a value that must stay on its line.
+func (s *Shower) ShowLine(v string) string {
+	v, at := OneLineAt(v)
+	v = s.fit(v)
+	s.mark(v, at)
+	return v
+}
+
+// ShowBody is Show for a body, which is also cut after MaxLines lines. written
+// are the places in v, in bytes and in order, where a hidden character is
+// written out already, as OneLineAt gives them.
+func (s *Shower) ShowBody(v string, written ...int) string {
+	v, at := write(v, false, written)
+	v = s.fit(v)
+	end := 0
+	for range MaxLines {
+		i := strings.IndexByte(v[end:], '\n')
+		if i < 0 {
+			s.mark(v, at)
+			return v
+		}
+		end += i + 1
+	}
+	s.cut()
+	v = v[:end-1]
+	s.mark(v, at)
+	return v
+}
+
+// fit cuts v to MaxShown bytes.
+func (s *Shower) fit(v string) string {
 	if len(v) <= MaxShown {
 		return v
 	}
-	s.Cut = true
+	s.cut()
 	n := MaxShown
 	for n > 0 && !utf8.RuneStart(v[n]) {
 		n--
@@ -27,20 +87,56 @@ func (s *Shower) Show(v string) string {
 	return v[:n]
 }
 
-// ShowLine is Show for a value that must stay on its line.
-func (s *Shower) ShowLine(v string) string { return s.Show(OneLine(v)) }
-
-// ShowBody is Show for a body, which is also cut after MaxLines lines.
-func (s *Shower) ShowBody(v string) string {
-	v = s.Show(v)
-	at := 0
-	for range MaxLines {
-		i := strings.IndexByte(v[at:], '\n')
-		if i < 0 {
-			return v
-		}
-		at += i + 1
-	}
+// cut notes that what is being shown was cut.
+func (s *Shower) cut() {
 	s.Cut = true
-	return v[:at-1]
+	part := s.part
+	if part == "" {
+		part = model.PartBody
+	}
+	s.Parts = inOrder(s.Parts, []string{part})
+}
+
+// mark notes where the escapes in v, a text as it is sent, start. at are their
+// places in bytes. One that a cut took, whole or in part, is left out.
+func (s *Shower) mark(v string, at []int) {
+	if s.part != model.PartBody && s.part != model.PartReason && s.part != model.PartFolder {
+		return
+	}
+	var starts model.List[int]
+	units, from := 0, 0
+	for _, i := range at {
+		n := len(`\u0000`)
+		if i+1 < len(v) && v[i+1] == 'U' {
+			n = len(`\U00000000`)
+		}
+		if i+n > len(v) {
+			break
+		}
+		// The page counts a text as JavaScript does.
+		for _, r := range v[from:i] {
+			units += utf16.RuneLen(r)
+		}
+		from = i
+		starts = append(starts, units)
+	}
+	if starts == nil {
+		return
+	}
+	if s.Hidden == nil {
+		s.Hidden = map[string]model.List[int]{}
+	}
+	s.Hidden[s.part] = starts
+}
+
+// inOrder returns the parts of both lists, each once, in the order of
+// model.Approval.Cut.
+func inOrder(a, b []string) []string {
+	var out []string
+	for _, part := range partOrder {
+		if slices.Contains(a, part) || slices.Contains(b, part) {
+			out = append(out, part)
+		}
+	}
+	return out
 }

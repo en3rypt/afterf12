@@ -16,6 +16,7 @@
   "stop": true,
   "always": [],
   "agent": "Explore",
+  "why": "service",
   "createdAt": 1798200000000,
   "expiresAt": 1798200045000
 }

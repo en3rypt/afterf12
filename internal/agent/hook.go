@@ -150,6 +150,7 @@ func (b *Broker) permission(ctx context.Context, adapter Adapter, c Call) []byte
 		return nil
 	}
 	p.handoff = handoff
+	p.approval.Both = !handoff
 	now := time.Now()
 	p.approval.CreatedAt = model.Ms(now)
 	p.approval.ExpiresAt = model.Ms(now.Add(wait))
@@ -208,11 +209,12 @@ func newPending(c Call, can Can, name, project string) (*pending, bool) {
 	a.Source = c.Event.Source
 	a.Stop = can.Stop
 	var s Shower
-	a.Session = s.ShowLine(name)
+	a.Session = s.At(model.PartSession).ShowLine(name)
 	a.Project = s.ShowLine(project)
 	// What is not shown whole can't be allowed, whichever part was cut.
 	if s.Cut {
-		a.Truncated, a.Always, a.Tier = true, nil, model.TierHold
+		a.Truncated, a.Always, a.Tier, a.Why = true, nil, model.TierHold, ""
+		a.Cut = inOrder(a.Cut, s.Parts)
 	}
 	return p, true
 }

@@ -293,6 +293,7 @@ approvals sent: [
         ]
       }
     ],
+    "both": true,
     "createdAt": "NOW",
     "expiresAt": "NOW+580000ms"
   }

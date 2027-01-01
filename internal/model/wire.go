@@ -46,6 +46,45 @@ const (
 	TierHold = "hold"
 )
 
+// The parts of a request that can be cut to fit. Approval.Cut names them in this
+// order.
+const (
+	PartTitle    = "title" // the title and the name of the tool
+	PartBody     = "body"
+	PartReason   = "reason"
+	PartFolder   = "folder"
+	PartSession  = "session" // the names of the session and of its project
+	PartQuestion = "question"
+	PartAgent    = "agent"
+)
+
+// Why an approval takes a tap or a hold.
+const (
+	WhyHarmless = "harmless" // a command on the list
+	WhyListed   = "listed"   // a command that is not on it
+	WhySandbox  = "sandbox"  // a command outside the sandbox
+	WhyNetwork  = "network"  // a command with network access
+	WhyInside   = "inside"   // a file or a search inside the session's folder
+	WhyOutside  = "outside"  // the same, and not
+	WhySimple   = "simple"   // a change that is not a simple one
+	WhyHidden   = "hidden"   // the name of the file holds a hidden character
+	WhyWeb      = "web"
+	WhySearch   = "search"
+	WhyService  = "service" // a tool of a connected service
+	WhyPlan     = "plan"
+	WhyUnknown  = "unknown" // shown as it arrived, or a tool without a view
+	WhyCodex    = "codex"
+)
+
+// What happens to the file that a line of a diff names.
+const (
+	FileUpdated  = ""
+	FileNew      = "new"
+	FileDeleted  = "deleted"
+	FileMoved    = "moved"    // the name it is moved to
+	FileReplaced = "replaced" // a file that is there is written anew
+)
+
 // Names of the stream events.
 const (
 	EvHello     = "hello"
@@ -263,8 +302,26 @@ type Approval struct {
 	Always    List[AlwaysChoice] `json:"always"`
 	Questions List[Question]     `json:"questions,omitempty"`
 	Agent     string             `json:"agent,omitempty"`
-	CreatedAt int64              `json:"createdAt"`
-	ExpiresAt int64              `json:"expiresAt"`
+	// Cut names the parts that were cut, as Part* above. There is one whenever
+	// Truncated is set.
+	Cut List[string] `json:"cut,omitempty"`
+	// Both says that the computer shows its own prompt at the same time.
+	Both bool `json:"both,omitempty"`
+	// Why says why Tier is what it is, as Why* above. It is left out for a
+	// question and for a request that was cut.
+	Why string `json:"why,omitempty"`
+	// Raw says that the request is shown as it arrived, because a part of it is
+	// not known.
+	Raw bool `json:"raw,omitempty"`
+	// Files has a word, File* above, for each line of a diff that names a file,
+	// in their order. The words a line ends with can be part of a name.
+	Files List[string] `json:"files,omitempty"`
+	// Hidden is where a hidden character was written out in the body, the reason
+	// or the folder, by Part*: where each escape starts, counted in UTF-16 units
+	// of the text as sent.
+	Hidden    map[string]List[int] `json:"hidden,omitempty"`
+	CreatedAt int64                `json:"createdAt"`
+	ExpiresAt int64                `json:"expiresAt"`
 }
 
 // AlwaysChoice is one "always allow" rule on offer.

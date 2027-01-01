@@ -427,8 +427,8 @@ func TestCodexAnswers(t *testing.T) {
 	}{
 		{"permission-bash", "allow", `,"held":true`, "Run a command", model.BodyCommand, codexAllow},
 		{"permission-bash", "deny", "", "Run a command", model.BodyCommand, codexDeny},
-		{"permission-patch", "allow", `,"held":true`, "Change files", model.BodyDiff, codexAllow},
-		{"permission-patch", "deny", "", "Change files", model.BodyDiff, codexDeny},
+		{"permission-patch", "allow", `,"held":true`, "Change 3 files", model.BodyDiff, codexAllow},
+		{"permission-patch", "deny", "", "Change 3 files", model.BodyDiff, codexDeny},
 		{"permission-mcp", "release", "", "Use github: create_issue", model.BodyJSON, ""},
 	} {
 		hook := p.ask(request, p.codexHook(c.file, nil), 1)

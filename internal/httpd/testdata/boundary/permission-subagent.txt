@@ -24,6 +24,7 @@ approvals sent: [
       }
     ],
     "agent": "Explore",
+    "why": "harmless",
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }
@@ -129,6 +130,8 @@ approvals sent: [
       }
     ],
     "agent": "Explore",
+    "both": true,
+    "why": "harmless",
     "createdAt": "NOW",
     "expiresAt": "NOW+580000ms"
   }

@@ -51,6 +51,9 @@ func TestPermissionFixtures(t *testing.T) {
 		base := func(a model.Approval) model.Approval {
 			a.SessionID, a.Source, a.Session, a.Project = session, "codex", "web", "Codex"
 			a.Cwd, a.Kind, a.Tier = "/Users/me/Work/web", model.KindTool, model.TierHold
+			if a.Why == "" {
+				a.Why = "codex"
+			}
 			a.CreatedAt, a.ExpiresAt = model.Ms(now), model.Ms(now.Add(agents.HandoffHold))
 			return a
 		}
@@ -63,13 +66,16 @@ func TestPermissionFixtures(t *testing.T) {
 			"permission-bash": bash,
 			"permission-bash-escalated": {
 				Tool: "Bash", Title: "Run a command outside the sandbox", Body: "touch /Users/me/Work/notes.txt",
-				BodyKind: "command", Reason: "Create a file outside the project",
+				BodyKind: "command", Reason: "Create a file outside the project", Why: "sandbox",
 			},
 			"permission-bash-network": {
 				Tool: "Bash", Title: "Run a command with network access", Body: "curl https://example.com/status",
-				BodyKind: "command", Reason: "network-access https://example.com:443",
+				BodyKind: "command", Reason: "network-access https://example.com:443", Why: "network",
 			},
-			"permission-patch": {Tool: "apply_patch", Title: "Change files", Body: patchFileDiff, BodyKind: "diff"},
+			"permission-patch": {
+				Tool: "apply_patch", Title: "Change 3 files", Body: patchFileDiff, BodyKind: "diff",
+				Files: model.List[string]{"new", "", "moved", "deleted"},
+			},
 			"permission-permissions": {
 				Tool: "request_permissions", Title: "Give more permissions", BodyKind: "json",
 				Body: inputOf(t, "permission-permissions"), Reason: "Write the build output next to the project",
@@ -136,12 +142,12 @@ func TestWholeInput(t *testing.T) {
 			"Run a command with network access", "json"},
 		"outside and network": {"Bash", `{"command":"ls","description":"network-access h","sandbox_permissions":"require_escalated"}`,
 			"Run a command outside the sandbox", "command"},
-		"patch":                 {"apply_patch", `{"command":"*** Begin Patch\n*** Delete File: a\n*** End Patch"}`, "Change files", "diff"},
-		"patch with a reason":   {"apply_patch", `{"command":"*** Begin Patch\n*** Delete File: a\n*** End Patch","description":"d"}`, "Change files", "diff"},
+		"patch":                 {"apply_patch", `{"command":"*** Begin Patch\n*** Delete File: a\n*** End Patch"}`, "Change a file", "diff"},
+		"patch with a reason":   {"apply_patch", `{"command":"*** Begin Patch\n*** Delete File: a\n*** End Patch","description":"d"}`, "Change a file", "diff"},
 		"patch with more":       {"apply_patch", `{"command":"*** Begin Patch\n*** Delete File: a\n*** End Patch","workdir":"/"}`, "Change files", "json"},
 		"broken patch":          {"apply_patch", `{"command":"*** Begin Patch\nx\n*** End Patch"}`, "Change files", "json"},
 		"patch not a string":    {"apply_patch", `{"command":["apply_patch"]}`, "Change files", "json"},
-		"patch with bare parts": {"apply_patch", `{"command":"*** Begin Patch\n*** Update File: a\n@@\n\n-1\n+2\n@@\n+3\n*** End Patch"}`, "Change files", "diff"},
+		"patch with bare parts": {"apply_patch", `{"command":"*** Begin Patch\n*** Update File: a\n@@\n\n-1\n+2\n@@\n+3\n*** End Patch"}`, "Change a file", "diff"},
 		"empty line after add":  {"apply_patch", `{"command":"*** Begin Patch\n*** Add File: a\n+1\n\n+2\n*** End Patch"}`, "Change files", "json"},
 		"empty line after del":  {"apply_patch", `{"command":"*** Begin Patch\n*** Delete File: a\n\n*** End Patch"}`, "Change files", "json"},
 		"mcp without its parts": {"mcp__alone", `{}`, "Use mcp__alone", "json"},

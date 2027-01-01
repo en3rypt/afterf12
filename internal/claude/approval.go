@@ -137,22 +137,27 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 	var questionTexts []asked
 	var rules map[int]model.PermissionUpdate
 	a.Kind = model.KindTool
-	a.Tool = s.ShowLine(in.ToolName)
-	a.Cwd = s.ShowLine(in.Cwd)
-	a.Agent = s.ShowLine(in.AgentType)
+	a.Tool = s.At(model.PartTitle).ShowLine(in.ToolName)
+	a.Cwd = s.At(model.PartFolder).ShowLine(in.Cwd)
+	a.Agent = s.At(model.PartAgent).ShowLine(in.AgentType)
 
 	var fields toolInput
 	if json.Unmarshal(in.ToolInput, &fields) != nil {
 		fields = nil
 	}
 
-	var title, body, reason, bodyKind string
+	var title, body, reason, bodyKind, why string
+	// written are the places in body where a hidden character is written out
+	// already, and files the words of its lines that name a file.
+	var written []int
+	var files []string
 	tap := false
 	// incomplete shows the whole input when an expected field is missing, or
 	// the view would leave something out. Such a request never gets tier tap.
 	incomplete := false
 	whole := func() {
 		body, bodyKind, incomplete = indentJSON(in.ToolInput), model.BodyJSON, true
+		written, files = nil, nil
 	}
 	field := func(name, kind string) {
 		v, ok := fields.str(name)
@@ -168,20 +173,24 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 	switch {
 	case in.ToolName == toolQuestion:
 		var ok bool
-		if a.Questions, questionTexts, ok = questions(fields["questions"], &s); !ok {
+		if a.Questions, questionTexts, ok = questions(fields["questions"], s.At(model.PartQuestion)); !ok {
 			return agent.Request{}, false
 		}
 		a.Kind, title, bodyKind, tap = model.KindQuestion, "Question", model.BodyText, true
 	case in.ToolName == toolPlan:
-		a.Kind, title, tap = model.KindPlan, "Approve this plan", true
+		a.Kind, title, tap, why = model.KindPlan, "Approve this plan", true, model.WhyPlan
 		field("plan", model.BodyText)
 	case isCommand:
 		title, body, bodyKind = "Run a command", command, model.BodyCommand
 		reason, _ = fields.str("description")
 		tap = in.ToolName == toolBash && safeCommand(in.Cwd, command)
+		why = model.WhyListed
+		if tap {
+			why = model.WhyHarmless
+		}
 		switch {
 		case fields.isTrue("dangerouslyDisableSandbox"):
-			title, tap = "Run a command outside the sandbox", false
+			title, tap, why = "Run a command outside the sandbox", false, model.WhySandbox
 		case fields.isTrue("run_in_background"):
 			title = "Run a command in the background"
 		}
@@ -200,21 +209,31 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 				whole()
 				break
 			}
-			body, bodyKind = editDiff(shownPath(in.Cwd, path), before, after), model.BodyDiff
-			tap = !everyMatch && safePath(in.Cwd, path)
+			shown := shownPath(in.Cwd, path)
+			body, bodyKind = editDiff(shown, before, after), model.BodyDiff
+			files, written = []string{model.FileUpdated}, nameAt(shown)
+			tap = !everyMatch && safePath(in.Cwd, path) && plainName(path)
+			why = pathWhy(path, tap)
+			if everyMatch && why != model.WhyHidden {
+				why = model.WhySimple
+			}
 		case "Write":
 			title = "Create a file"
+			word := model.FileNew
 			path, ok1 := fields.str("file_path")
 			content, ok2 := fields.str("content")
 			if ok1 && exists(in.Cwd, path) {
-				title = "Replace a file"
+				title, word = "Replace a file", model.FileReplaced
 			}
 			if !ok1 || !ok2 {
 				whole()
 				break
 			}
-			body, bodyKind = addedLines(shownPath(in.Cwd, path), content), model.BodyDiff
-			tap = safePath(in.Cwd, path)
+			shown := shownPath(in.Cwd, path)
+			body, bodyKind = addedLines(shown, content), model.BodyDiff
+			files, written = []string{word}, nameAt(shown)
+			tap = safePath(in.Cwd, path) && plainName(path)
+			why = pathWhy(path, tap)
 		case "NotebookEdit":
 			title = "Edit a notebook"
 			mode, known := "replace", true
@@ -239,35 +258,52 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 				whole()
 				break
 			}
-			header := addedLines(shownPath(in.Cwd, path), "")
-			added := strings.TrimPrefix(addedLines(shownPath(in.Cwd, path), source), header)
+			shown := shownPath(in.Cwd, path)
+			header := addedLines(shown, "")
+			added := strings.TrimPrefix(addedLines(shown, source), header)
+			files, written = []string{model.FileUpdated}, nameAt(shown)
 			if id, ok := fields.str("cell_id"); ok && id != "" {
-				header += "\n cell " + agent.OneLine(id)
+				header += "\n cell "
+				cell, at := agent.OneLineAt(id)
+				for _, i := range at {
+					written = append(written, len(header)+i)
+				}
+				header += cell
 			}
 			body, bodyKind = header+added, model.BodyDiff
+			why = model.WhySimple
+			if !plainName(path) {
+				why = model.WhyHidden
+			}
 		case "Read":
 			title = "Read a file"
 			field("file_path", model.BodyText)
 			path, ok := fields.str("file_path")
 			if ok {
-				body = agent.OneLine(body)
+				body, written = agent.OneLineAt(body)
 			}
-			tap = safePath(in.Cwd, path)
+			tap = safePath(in.Cwd, path) && plainName(path)
+			why = pathWhy(path, tap)
 		case "Glob", "Grep":
 			title, body, bodyKind = "Search files", indentJSON(in.ToolInput), model.BodyJSON
 			tap = fields != nil && optionalPathSafe(in.Cwd, fields, "path") && searchPatternSafe(in.ToolName, fields)
+			why = model.WhyOutside
+			if tap {
+				why = model.WhyInside
+			}
 		case "WebFetch":
-			title = "Open a web page"
+			title, why = "Open a web page", model.WhyWeb
 			field("url", model.BodyText)
 			if _, ok := fields.str("url"); ok {
-				body = agent.OneLine(body)
+				body, written = agent.OneLineAt(body)
 			}
 		case "WebSearch":
-			title, tap = "Search the web", true
+			title, tap, why = "Search the web", true, model.WhySearch
 			field("query", model.BodyText)
 		default:
-			title = "Use " + in.ToolName
+			title, why = "Use "+in.ToolName, model.WhyUnknown
 			if rest, ok := strings.CutPrefix(in.ToolName, "mcp__"); ok {
+				why = model.WhyService
 				if server, tool, ok := strings.Cut(rest, "__"); ok {
 					title = "Use " + server + ": " + tool
 				}
@@ -279,22 +315,29 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 	if fields.unexpected(in.ToolName) {
 		whole()
 	}
-
-	a.Title = s.ShowLine(title)
-	a.Body = s.ShowBody(body)
-	a.BodyKind = bodyKind
-	a.Reason = s.Show(reason)
-	if a.Kind == model.KindTool {
-		a.Always, rules = alwaysChoices(in, command, &s)
+	if incomplete {
+		why = model.WhyUnknown
 	}
 
-	a.Truncated = s.Cut
+	a.Title = s.At(model.PartTitle).ShowLine(title)
+	a.Body = s.At(model.PartBody).ShowBody(body, written...)
+	a.BodyKind = bodyKind
+	a.Reason = s.At(model.PartReason).Show(reason)
+	a.Raw, a.Files = incomplete, files
+	if a.Kind == model.KindTool {
+		a.Always, rules = alwaysChoices(in, command, s.At(""))
+	}
+
+	a.Truncated, a.Cut, a.Hidden = s.Cut, s.Parts, s.Hidden
 	if a.Truncated {
 		a.Always, rules = nil, nil
 	}
 	a.Tier = model.TierHold
 	if tap && !incomplete && !a.Truncated {
 		a.Tier = model.TierTap
+	}
+	if !a.Truncated {
+		a.Why = why
 	}
 	return replies(a, in.ToolInput, questionTexts, rules), true
 }
@@ -533,6 +576,31 @@ func folderRule(content string) bool {
 	}
 	folder = filepath.Clean(folder)
 	return folder != "." && folder != "/" && folder != "~"
+}
+
+// plainName reports whether a name is shown as it is. One with a hidden
+// character needs a hold, wherever the file is.
+func plainName(path string) bool { return agent.OneLine(path) == path }
+
+// pathWhy says why a request about one file takes a tap or a hold.
+func pathWhy(path string, tap bool) string {
+	switch {
+	case !plainName(path):
+		return model.WhyHidden
+	case tap:
+		return model.WhyInside
+	}
+	return model.WhyOutside
+}
+
+// nameAt is where the name on the first line of a diff has a character written
+// out, in bytes.
+func nameAt(path string) []int {
+	_, at := agent.OneLineAt(path)
+	for i := range at {
+		at[i] += len("@ ")
+	}
+	return at
 }
 
 // shownPath is path relative to cwd if it is inside cwd, else path itself.

@@ -112,6 +112,7 @@ approvals sent: [
         "label": "npm test"
       }
     ],
+    "why": "harmless",
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }
@@ -209,6 +210,7 @@ approvals sent: [
       }
     ],
     "agent": "Explore",
+    "why": "harmless",
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }

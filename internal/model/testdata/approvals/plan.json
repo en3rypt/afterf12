@@ -15,6 +15,7 @@
   "truncated": false,
   "stop": true,
   "always": [],
+  "why": "plan",
   "createdAt": 1798200000000,
   "expiresAt": 1798200045000
 }

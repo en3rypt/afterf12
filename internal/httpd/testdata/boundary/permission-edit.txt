@@ -23,6 +23,10 @@ approvals sent: [
         "label": "file edits, and commands such as mv and cp"
       }
     ],
+    "why": "inside",
+    "files": [
+      ""
+    ],
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }
@@ -126,6 +130,11 @@ approvals sent: [
         "index": 0,
         "label": "file edits, and commands such as mv and cp"
       }
+    ],
+    "both": true,
+    "why": "inside",
+    "files": [
+      ""
     ],
     "createdAt": "NOW",
     "expiresAt": "NOW+580000ms"
