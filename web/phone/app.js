@@ -345,6 +345,7 @@ function start(device) {
   function onEvent(name, value) {
     data[name] = value;
     if (name === 'layout') {
+      data.stream = net.stream(); // which connection this layout came over
       wear(value.look);
       warm();
     }
@@ -388,6 +389,7 @@ function start(device) {
     press: (keyId, held) => net.act('/api/press', { keyId, held }),
     slide: (keyId, value) => net.act('/api/slide', { keyId, value }),
     cancel: (runId) => net.act('/api/run/cancel', { runId }),
+    shown: (what) => net.act('/api/shown', what),
     openApproval,
     openSession,
     openPanel,

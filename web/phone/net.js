@@ -184,5 +184,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
     removeEventListener('online', retry);
   }
 
-  return { act, get: (path) => request('GET', path, ''), start, stop, retry, now };
+  return {
+    act, get: (path) => request('GET', path, ''), start, stop, retry, now, stream: () => stream,
+  };
 }

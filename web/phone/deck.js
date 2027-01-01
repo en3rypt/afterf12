@@ -48,7 +48,7 @@ function draw(art) {
 }
 
 export function createDeck(root, {
-  press, slide, cancel, openApproval, openSession, openPanel, setProfile, buzz, can, now,
+  press, slide, cancel, openApproval, openSession, openPanel, setProfile, buzz, can, now, shown,
 }) {
   const $ = (selector) => root.querySelector(selector);
   const strip = $('.strip');
@@ -71,6 +71,9 @@ export function createDeck(root, {
   let primed = false;
   let widgets = null; // the module, once it is there
   let asked = false;
+  let told; // what the computer was last told
+  let over; // and over which connection
+  let wait; // runs while nothing may be told
   const tools = {
     press, slide, openApproval, openSession, showPage, buzz, now,
     sessionsPage: () => pages.find((p) => p.sessions)?.id,
@@ -440,6 +443,25 @@ export function createDeck(root, {
     attr(side, 'data-tone', tone);
   }
 
+  // Tells the editor's help what is on the screen, once in 2 s at most.
+  function tell() {
+    if (wait || document.hidden || root.hidden || data.link !== 'on' || !profile) return;
+    const pin = store.get('deck.pin');
+    const pinned = pin === profile.id;
+    // A profile just chosen is told once it is on the screen.
+    if (!pinned && data.layout.profiles.some((p) => p.id === pin)) return;
+    const say = `${profile.id} ${pinned}`;
+    // With each new connection the computer has forgotten.
+    if (say === told && data.stream === over) return;
+    told = say;
+    over = data.stream;
+    wait = setTimeout(() => {
+      wait = 0;
+      tell();
+    }, 2000);
+    shown({ profile: profile.id, pinned }).catch(() => {});
+  }
+
   function update(next) {
     data = next;
     root.dataset.link = data.link;
@@ -455,6 +477,7 @@ export function createDeck(root, {
       for (const node of pager.querySelectorAll('.empty')) text(node, empty);
     }
     paintStrip();
+    tell();
   }
 
   main.append(el('span'), symbol('next', 16));
