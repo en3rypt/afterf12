@@ -166,8 +166,9 @@ func TestValidateTable(t *testing.T) {
 		{"version 11", func(c *model.Config) { c.Version = 11 }, "version", unknown},
 		{"version 12", func(c *model.Config) { c.Version = 12 }, "version", unknown},
 		{"version 13", func(c *model.Config) { c.Version = 13 }, "version", unknown},
-		{"version 15", func(c *model.Config) { c.Version = 15 }, "version", unknown},
-		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 15, 1 }, "version", unknown},
+		{"version 14", func(c *model.Config) { c.Version = 14 }, "version", unknown},
+		{"version 16", func(c *model.Config) { c.Version = 16 }, "version", unknown},
+		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 16, 1 }, "version", unknown},
 
 		// any id
 		{"bad id", func(c *model.Config) { c.Projects[0].ID = "Web" }, "projects[0].id", "Not a valid ID"},
@@ -260,8 +261,8 @@ func TestValidateTable(t *testing.T) {
 		{"eight profiles", tooManyProfiles(8), "", ""},
 		{"nine profiles", tooManyProfiles(9), "profiles", "Too many"},
 		{"no profiles", func(c *model.Config) { c.Profiles = nil }, "profiles", "Add at least one profile"},
-		{"thirty pages", pages(30), "", ""},
-		{"thirty-one pages", pages(31), "profiles[1].pages", "Too many"},
+		{"ten pages", pages(10), "", ""},
+		{"eleven pages", pages(11), "profiles[1].pages", "Too many"},
 		{"no page", func(c *model.Config) { c.Profiles[1].Pages = nil }, "profiles[1].pages", "Add at least one page"},
 		{"64 macros", macros(64), "", ""},
 		{"65 macros", macros(65), "macros", "Too many"},

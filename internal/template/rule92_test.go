@@ -38,6 +38,14 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		return strings.Join(s, ",")
 	}
 	long := strings.Repeat("x", 41)
+	// scripts is a page of n script keys.
+	scripts := func(id string, n int) string {
+		var keys []string
+		for i := range n {
+			keys = append(keys, key1(i, `{"type":"widget.script","script":"date"}`))
+		}
+		return page1(id, id, keys...)
+	}
 	return []struct{ name, text, want string }{
 		{"over 256 KiB", change(`"Web work"`, `"Web work"`+strings.Repeat(" ", maxBytes)), tooLarge},
 		{"nothing", "", notOne},
@@ -59,6 +67,7 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"no format", change(`"format": 2,`, ""), damaged},
 		{"format as text", change(`"format": 2`, `"format": "2"`), damaged},
 		{"format 0", change(`"format": 2`, `"format": 0`), damaged},
+		{"format 1", change(`"format": 2`, `"format": 1`), damaged},
 		{"an unknown field at the top", change(`"format": 2,`, `"format": 2, "settings": {},`), damaged},
 		{"off at the top", change(`"format": 2,`, `"format": 2, "off": false,`), damaged},
 		{"a capital at the top", change(`"name": "Web work"`, `"Name": "Web work"`), damaged},
@@ -94,11 +103,11 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"apps that are no names", change(`"Google Chrome"`, `1`), at + "apps"},
 		{"projects that are no list", change("[\n    { \"id\": \"project1\", \"name\": \"Project 1\" }\n  ]", "1"), at + "projects"},
 		{"a prompt that is no object", file1("", `1`, ""), at + "prompts[0]"},
-		{"no pages", `{"kind":"deck-template","format":1,"name":"T"}`, at + "pages"},
-		{"thirty-one pages", `{"kind":"deck-template","format":1,"name":"T","pages":[` +
-			repeated(31, func(i int) string { return fmt.Sprintf(`{"id":"p%d","name":"P","kind":"keys"}`, i) }) + `]}`, at + "pages"},
-		{"a page that is null", `{"kind":"deck-template","format":1,"name":"T","pages":[null]}`, at + "pages[0]"},
-		{"keys that are no list", `{"kind":"deck-template","format":1,"name":"T","pages":[{"id":"p","name":"P","kind":"keys","keys":{}}]}`, at + "pages[0].keys"},
+		{"no pages", `{"kind":"deck-template","format":2,"name":"T"}`, at + "pages"},
+		{"eleven pages", `{"kind":"deck-template","format":2,"name":"T","pages":[` +
+			repeated(11, func(i int) string { return fmt.Sprintf(`{"id":"p%d","name":"P","kind":"keys"}`, i) }) + `]}`, at + "pages"},
+		{"a page that is null", `{"kind":"deck-template","format":2,"name":"T","pages":[null]}`, at + "pages[0]"},
+		{"keys that are no list", `{"kind":"deck-template","format":2,"name":"T","pages":[{"id":"p","name":"P","kind":"keys","keys":{}}]}`, at + "pages[0].keys"},
 		{"a key that is no object", file1(`"key"`, "", ""), at + "pages[0].keys[0]"},
 		{"a page without a name", change(`"name": "Web",`, ""), at + "pages[0].name"},
 		{"a page's name that is no text", change(`"name": "Web",`, `"name": 1,`), at + "pages[0].name"},
@@ -120,7 +129,7 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"an empty operation", oneKey(`{"type":"system","op":""}`), at + "pages[0].keys[0].action.op"},
 		{"an operation that is no text", oneKey(`{"type":"system","op":1}`), at + "pages[0].keys[0].action.op"},
 		{"an empty operation of a step", step(`{"type":"system","op":""}`), at + "macros[0].steps[0].op"},
-		{"no action", file1(`{"slot":0,"w":1,"h":1}`, "", ""), at + "pages[0].keys[0].action"},
+		{"no action", file1(`{"slot":2,"w":1,"h":1}`, "", ""), at + "pages[0].keys[0].action"},
 		{"an action without a kind", oneKey(`{"app":"com.example.app"}`), at + "pages[0].keys[0].action.type"},
 		{"a kind that is no text", oneKey(`{"type":2}`), at + "pages[0].keys[0].action.type"},
 		{"a script address", oneKey(`{"type":"url","url":"javascript:alert(1)"}`), at + "pages[0].keys[0].action.url"},
@@ -136,14 +145,12 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"a field of another kind", oneKey(`{"type":"url","url":"https://a.b","script":"rm x"}`), at + "pages[0].keys[0].action.script"},
 		{"an interval that is none", oneKey(`{"type":"widget.script","script":"date","every":1}`), at + "pages[0].keys[0].action.every"},
 		{"an interval that is text", oneKey(`{"type":"widget.script","script":"date","every":"30"}`), at + "pages[0].keys[0].action.every"},
-		{"seventeen script keys", strings.Replace(file1(repeated(17, func(i int) string {
-			return strings.Replace(key1(0, `{"type":"widget.script","script":"date"}`), `"slot":2,`, `"slot":`+strconv.Itoa(i)+`,`, 1)
-		}), "", ""), `"format":2`, `"format":1`, 1), at + "pages[0].keys[16].action.type"},
+		{"seventeen script keys", file1Pages(scripts("p", 14), scripts("q", 3)), at + "pages[1].keys[2].action.type"},
 		{"the place in the file, after keys left out", file1(
 			key1(0, `{"type":"teleport"}`)+","+key1(1, `{"type":"url","url":"data:x"}`), "", ""), at + "pages[0].keys[1].action.url"},
 		{"an ID twice", file1("", "", macro1("")+","+macro1("")), at + "macros[1].id"},
 		{"an ID that is none", file1("", `{"id":"A B","name":"P","text":"x"}`, ""), at + "prompts[0].id"},
-		{"a page's ID twice", `{"kind":"deck-template","format":1,"name":"T","pages":[{"id":"p","name":"P","kind":"keys"},{"id":"p","name":"Q","kind":"keys"}]}`, at + "pages[1].id"},
+		{"a page's ID twice", `{"kind":"deck-template","format":2,"name":"T","pages":[{"id":"p","name":"P","kind":"keys"},{"id":"p","name":"Q","kind":"keys"}]}`, at + "pages[1].id"},
 		{"a project without a name", change(`"name": "Project 1" }`, `"name": "" }`), at + "projects[0].name"},
 		{"a prompt without text", file1("", `{"id":"prompt1","name":"P","text":""}`, ""), at + "prompts[0].text"},
 		{"a prompt that starts with a dash", file1("", `{"id":"prompt1","name":"P","text":"-p"}`, ""), at + "prompts[0].text"},
@@ -247,7 +254,7 @@ func TestRule92LeftOut(t *testing.T) {
 		t.Errorf("%s, %v", data, err)
 	}
 	// Even when the file says null.
-	mustMarshal, err := json.Marshal(mustRead(t, `{"kind":"deck-template","format":1,"name":"T","note":null,"apps":null,"macros":null,"pages":[{"id":"p","name":"P","kind":"keys","keys":null}]}`))
+	mustMarshal, err := json.Marshal(mustRead(t, `{"kind":"deck-template","format":2,"name":"T","note":null,"apps":null,"macros":null,"pages":[{"id":"p","name":"P","kind":"keys","keys":null}]}`))
 	if err != nil || strings.Contains(string(mustMarshal), "null") {
 		t.Errorf("%s, %v", mustMarshal, err)
 	}
@@ -278,12 +285,12 @@ func runs(parts model.TemplateParts) []string {
 
 func FuzzRead(f *testing.F) {
 	f.Add([]byte(example))
-	// A full page of 24 places, which becomes two.
+	// A full page, and one with a large key.
 	var full []string
-	for slot := range 24 {
-		full = append(full, keyAt1("k", slot, 1, 1, `{"type":"system","op":"lock"}`))
+	for n := range 14 {
+		full = append(full, keyAt1("k", free(n), 1, 1, `{"type":"system","op":"lock"}`))
 	}
-	f.Add([]byte(file1Pages(page1("p", "P", full...), page1("q", "Q", keyAt1("a", 0, 2, 2, `{"type":"page","page":"p"}`)))))
+	f.Add([]byte(file1Pages(page1("p", "P", full...), page1("q", "Q", keyAt1("a", 2, 2, 2, `{"type":"page","page":"p"}`)))))
 	for _, k := range keyKinds {
 		f.Add([]byte(file1(key1(0, k.action), prompt1, macro1(`{"type":"shell","script":"make"}`))))
 	}

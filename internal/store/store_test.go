@@ -240,11 +240,15 @@ func TestLeftoverTemp(t *testing.T) {
 }
 
 func TestBrokenUsesBackup(t *testing.T) {
+	// of is a file that says it is of the present version, so that what else it
+	// holds is what is wrong with it.
+	of := func(rest string) string { return fmt.Sprintf(`{"version":%d`, model.ConfigVersion) + rest }
 	for _, bad := range []struct{ name, content string }{
-		{"cut off", `{"version":1,"settings":{`},
-		{"unknown field", `{"version":1,"surprise":true}`},
-		{"invalid", `{"version":1}`},
-		{"older with no migration", `{"version":0}`},
+		{"cut off", of(`,"settings":{`)},
+		{"unknown field", of(`,"surprise":true}`)},
+		{"invalid", of(`}`)},
+		{"version 0", `{"version":0}`},
+		{"version 14", `{"version":14}`},
 		{"empty", ""},
 	} {
 		t.Run(bad.name, func(t *testing.T) {
@@ -309,6 +313,9 @@ func TestBothBroken(t *testing.T) {
 	if len(brokenFiles(t, dir, "config.json")) != 1 || len(brokenFiles(t, dir, "devices.json")) != 1 {
 		t.Fatal("broken files were not moved")
 	}
+	if kept := brokenFiles(t, dir, "config.json.bak"); len(kept) != 1 || read(t, dir, filepath.Base(kept[0])) != "{" {
+		t.Fatalf("the copy was not kept: %v", kept)
+	}
 	if exists(dir, "config.json") {
 		t.Fatal("config.json exists")
 	}
@@ -328,7 +335,7 @@ func TestBrokenWithoutBackup(t *testing.T) {
 }
 
 func TestNewerRefused(t *testing.T) {
-	const newer = `{"version":15,"something":"new"}`
+	newer := fmt.Sprintf(`{"version":%d,"something":"new"}`, model.ConfigVersion+1)
 	for _, name := range []string{"config.json", "devices.json"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -354,26 +361,6 @@ func TestNewerRefused(t *testing.T) {
 				t.Fatal("a file was touched")
 			}
 		})
-	}
-}
-
-func TestMigrate(t *testing.T) {
-	migrations[0] = func(doc map[string]any) error {
-		doc["macros"] = []any{}
-		delete(doc, "old")
-		return nil
-	}
-	t.Cleanup(func() { delete(migrations, 0) })
-
-	dir := t.TempDir()
-	s := open(t, dir)
-	save(t, s, defaults(t))
-	old := strings.Replace(read(t, dir, "config.json"), fmt.Sprintf(`"version": %d,`, model.ConfigVersion), `"version": 0, "old": 1,`, 1)
-	write(t, dir, "config.json", old)
-
-	c, _ := open(t, dir).Config()
-	if !reflect.DeepEqual(c, defaults(t)) || len(brokenFiles(t, dir, "config.json")) != 0 {
-		t.Fatal("the old configuration was not migrated")
 	}
 }
 

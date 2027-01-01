@@ -342,3 +342,30 @@ func TestSafeReset(t *testing.T) {
 		t.Errorf("history %+v", view)
 	}
 }
+
+// With -kept the first sign-in after each start and each reset says under which
+// name the settings were kept.
+func TestKept(t *testing.T) {
+	const name = "config.json.broken-1767312000"
+	r := newSafeRig(t, "", "", "", "", "", false)
+	login := func() string {
+		t.Helper()
+		return into[model.LoginResponse](r, "POST", "/admin/login", model.LoginRequest{Code: "mock"}).Kept
+	}
+	if got := login(); got != "" {
+		t.Errorf("without -kept: %q", got)
+	}
+	if err := withKept(true)(r.m); err != nil {
+		t.Fatal(err)
+	}
+	for _, when := range []string{"start", "reset"} {
+		r.m.trigger("0")
+		r.refusal("POST", "/admin/login", model.LoginRequest{}, 401, "The code is missing")
+		if got := login(); got != name {
+			t.Errorf("after a %s: %q, want %q", when, got, name)
+		}
+		if got := login(); got != "" {
+			t.Errorf("after a %s, the second sign-in: %q", when, got)
+		}
+	}
+}

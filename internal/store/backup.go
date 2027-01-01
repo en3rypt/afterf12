@@ -34,6 +34,7 @@ var (
 	errBackupDamaged = errors.New("This backup is damaged.")
 	errBackupLarge   = errors.New("This file is too large for a backup.")
 	errBackupHidden  = errors.New("This backup holds hidden characters, so it isn't opened.")
+	errBackupOther   = errors.New("This backup is of another version, so it can't be read.")
 )
 
 // versionText is what a version of the program can look like. A file says which
@@ -99,11 +100,12 @@ func (s *Store) ReadBackup(text []byte) (Backup, error) {
 	switch {
 	case errors.Is(err, ErrNewer):
 		return none, newerBackup(file.App)
+	case errors.Is(err, errOtherVersion):
+		return none, errBackupOther
 	case err != nil:
 		return none, errBackupDamaged
 	}
-	// The mark is of the configuration as the file holds it, so that an older one
-	// keeps it.
+	// The mark is of the configuration as the file holds it, as it was written.
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, file.Config); err != nil {
 		return none, errBackupDamaged

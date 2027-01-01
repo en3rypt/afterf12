@@ -1,8 +1,9 @@
 package main
 
 // What keeps work safe: the history, backups, starting again, saves that fail,
-// a sign-in that ends and settings of a newer version. The history is kept by the
-// program's own package, and the answers are made by its own functions.
+// a sign-in that ends and settings of a newer version or that could not be read.
+// The history is kept by the program's own package, and the answers are made by
+// its own functions.
 
 import (
 	"bytes"
@@ -44,6 +45,9 @@ const (
 	msgResetPhones  = "Your deck is new, but the phones couldn't be removed. Remove them under Phones."
 	msgResetHistory = "Your deck is new, but its history couldn't be removed."
 
+	// The name under which, with -kept, the settings were kept.
+	keptName = "config.json.broken-1767312000"
+
 	newerMessage = "The settings were made by a newer version of " + brand.Name + ", and this one is " +
 		brand.Version + ". The file was left as it is, so your deck is still in it. Update " + brand.Name + " to open it."
 )
@@ -53,6 +57,7 @@ type safeFlags struct {
 	history, backup, save, signin string
 	refuse                        string // a path of the configuration, or ""
 	newer                         bool
+	kept                          bool
 	slow                          time.Duration // of -save slow; tests shorten it
 }
 
@@ -68,6 +73,7 @@ type safeMock struct {
 	signedOut bool // every request of the editor answers 401 until a sign-in
 	ended     bool // the sign-in has ended once
 	backupAt  int64
+	kept      string // said with the next sign-in, and then no more
 }
 
 // withReset sets -reset.
@@ -77,6 +83,14 @@ func withReset(state string) func(*mock) error {
 			return fmt.Errorf("-reset must be one of %s, not %q", strings.Join(resetStates, ", "), state)
 		}
 		m.resetStart = state
+		return nil
+	}
+}
+
+// withKept sets -kept.
+func withKept(kept bool) func(*mock) error {
+	return func(m *mock) error {
+		m.safeStart.kept = kept
 		return nil
 	}
 }
@@ -96,7 +110,7 @@ func withSafe(historyState, backup, save, refuse, signin string, newer bool) fun
 			}
 		}
 		m.safeStart = safeFlags{history: historyState, backup: backup, save: save, refuse: refuse, signin: signin,
-			newer: newer, slow: m.safeStart.slow}
+			newer: newer, kept: m.safeStart.kept, slow: m.safeStart.slow}
 		return nil
 	}
 }
@@ -105,6 +119,9 @@ func withSafe(historyState, backup, save, refuse, signin string, newer bool) fun
 // the configuration.
 func (m *mock) resetSafe(now time.Time) {
 	m.safe = safeMock{save: m.safeStart.save, start: mockStart, backupAt: model.Ms(now.Add(-72 * time.Hour))}
+	if m.safeStart.kept {
+		m.safe.kept = keptName
+	}
 	if m.safeStart.history == "full" {
 		m.safe.history = pastChanges(m.config.Config, now)
 	}
@@ -261,7 +278,9 @@ func (m *mock) loginCode(_ *http.Request, req model.LoginRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.safe.signedOut = false
-	return ok(model.LoginResponse{Token: "mock", Start: m.safe.start})
+	kept := m.safe.kept
+	m.safe.kept = ""
+	return ok(model.LoginResponse{Token: "mock", Start: m.safe.start, Kept: kept})
 }
 
 // safeTrigger runs a trigger of this file and reports whether there is one by

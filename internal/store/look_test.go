@@ -11,40 +11,6 @@ import (
 
 var defaultLook = model.LookSettings{Style: "glass", Theme: "tide"}
 
-// Versions 1 and 2 had no look. They get the default one and keep the rest.
-func TestConfigOlderGetsLook(t *testing.T) {
-	for _, from := range []int{1, 2} {
-		old := defaults(t)
-		old.Settings.KeepAwake = false
-		old.Settings.AdminPort = 50000
-		// Version 2 knew Codex, so its choice stays. Version 1 gets the default.
-		old.Settings.Codex.Ask = from == 1
-		content := withVersion(t, old, from)
-
-		dir := t.TempDir()
-		write(t, dir, configName, content)
-		s := open(t, dir)
-		c, _ := s.Config()
-		if c.Version != model.ConfigVersion || c.Settings.Look != defaultLook {
-			t.Fatalf("from %d: version %d, look %+v", from, c.Version, c.Settings.Look)
-		}
-		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-			t.Fatalf("from %d: something else changed, or the file was taken as broken", from)
-		}
-		if read(t, dir, configName) != content {
-			t.Fatalf("from %d: Open rewrote config.json", from)
-		}
-		save(t, s, c)
-		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != model.ConfigVersion {
-			t.Fatalf("from %d: saved version %v, %v", from, version, err)
-		}
-		if read(t, dir, configName+bakSuffix) != content {
-			t.Fatalf("from %d: the backup is not the old file", from)
-		}
-	}
-}
-
 func TestDefaultLook(t *testing.T) {
 	for _, hasAgent := range []bool{false, true} {
 		c := DefaultConfig(nil, hasAgent)

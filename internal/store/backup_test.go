@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -393,32 +394,13 @@ func signed(t *testing.T, s *Store, config string) []byte {
 		Config: json.RawMessage(config), Mark: hex.EncodeToString(mark.Sum(nil))})
 }
 
-// An older backup is brought to the current version, and keeps its mark.
-func TestBackupOlder(t *testing.T) {
-	s := holding(t, defaults(t))
-	old := full(t)
-	for _, version := range []int{3, 11} {
-		// A version 3 file has no sizes, so it can't hold the fixture's slider.
-		content := withVersion(t, old, version)
-		if version == 3 {
-			content = withVersion(t, defaults(t), version)
-		}
-		got := readBackup(t, s, signed(t, s, content))
-		if !got.Own || got.Config.Version != model.ConfigVersion || got.App != "0.0.9" || got.At != 5 {
-			t.Errorf("version %d: own %v, version %d", version, got.Own, got.Config.Version)
-		}
-		if version == 11 && !reflect.DeepEqual(got.Config.Profiles, old.Profiles) {
-			t.Errorf("version %d: other pages", version)
-		}
-	}
-}
-
 func TestBackupRefused(t *testing.T) {
 	const (
 		notOne  = "This isn't a backup."
 		damaged = "This backup is damaged."
 		large   = "This file is too large for a backup."
 		unseen  = "This backup holds hidden characters, so it isn't opened."
+		other   = "This backup is of another version, so it can't be read."
 	)
 	newer := func(app string) string {
 		return "It was saved by a newer version (" + app + "). This one is " + brand.Version + "."
@@ -430,6 +412,10 @@ func TestBackupRefused(t *testing.T) {
 	}
 	good := string(mustJSON(t, defaults(t)))
 	with := func(old, new string) string { return strings.Replace(good, old, new, 1) }
+	// of is the settings saying that they are of a version.
+	of := func(version int) string {
+		return with(fmt.Sprintf(`"version":%d`, model.ConfigVersion), fmt.Sprintf(`"version":%d`, version))
+	}
 	for _, c := range []struct{ name, text, want string }{
 		{"empty", "", notOne},
 		{"text", "hello", notOne},
@@ -438,7 +424,7 @@ func TestBackupRefused(t *testing.T) {
 		{"a template", `{"kind":"deck-template","format":1}`, notOne},
 		{"the settings file itself", good, notOne},
 		{"a newer format", file("2", good, `"1.2"`), newer("1.2")},
-		{"newer settings", file("1", with(`"version":14`, `"version":15`), `"1.2"`), newer("1.2")},
+		{"newer settings", file("1", of(model.ConfigVersion+1), `"1.2"`), newer("1.2")},
 		{"a newer one with no name for itself", file("2", good, `"<b>\n"`),
 			"It was saved by a newer version. This one is " + brand.Version + "."},
 		{"no format", file("0", good, `"1"`), damaged},
@@ -448,7 +434,9 @@ func TestBackupRefused(t *testing.T) {
 		{"an unknown field beside", strings.Replace(data, `{`, `{"new":1,`, 1), damaged},
 		{"text after it", data + "x", notOne},
 		{"refused settings", file("1", with(`"port":47800`, `"port":1`), `"1"`), damaged},
-		{"a version without a step", file("1", with(`"version":14`, `"version":-1`), `"1"`), damaged},
+		{"no valid version", file("1", of(-1), `"1"`), damaged},
+		{"version 14, made here", string(signed(t, s, of(14))), other},
+		{"version 14, from elsewhere", file("1", of(14), `"1"`), other},
 		{"too large", data + strings.Repeat(" ", 4<<20), large},
 	} {
 		if _, err := s.ReadBackup([]byte(c.text)); err == nil || err.Error() != c.want {
@@ -526,8 +514,11 @@ func FuzzReadBackup(f *testing.F) {
 	f.Add(own)
 	f.Add(bytes.Replace(own, []byte(`"mark": "`), []byte(`"mark": "0`), 1))
 	f.Add(bytes.Replace(own, []byte(`"version": `), []byte(`"version": 1.`), 1))
-	f.Add([]byte(`{"kind":"afterf12-backup","format":1,"config":{"version":1,"settings":{}}}`))
-	f.Add([]byte(`{"kind":"afterf12-backup","format":1,"config":{"version":4,"profiles":[{"pages":[{"keys":[{}]}]}]}}`))
+	of := func(rest string) []byte {
+		return fmt.Appendf(nil, `{"kind":"afterf12-backup","format":1,"config":{"version":%d,%s}}`, model.ConfigVersion, rest)
+	}
+	f.Add(of(`"settings":{}`))
+	f.Add(of(`"profiles":[{"pages":[{"keys":[{}]}]}]`))
 	f.Add([]byte(`{"kind":"afterf12-backup","format":99,"app":"9"}`))
 	f.Add([]byte("{}"))
 	f.Add([]byte(""))

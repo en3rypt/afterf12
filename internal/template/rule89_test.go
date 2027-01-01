@@ -31,7 +31,7 @@ var decided = []struct {
 	{model.Icon{}, []string{"Type", "Value"}, nil},
 	{model.Macro{}, []string{"Name", "Project", "Icon", "Steps"}, []string{"ID", "Off"}},
 	{model.Prompt{}, []string{"Name", "Text"}, []string{"ID", "Off"}},
-	{model.Page{}, []string{"Name", "Kind", "Keys"}, []string{"ID", "Moved"}},
+	{model.Page{}, []string{"Name", "Kind", "Keys"}, []string{"ID"}},
 	{model.Project{}, nil, []string{"ID", "Name", "Path"}},
 	{model.Profile{}, []string{"Pages"}, []string{"ID", "Name", "Apps"}},
 	{model.Config{}, []string{"Prompts", "Profiles", "Macros"}, []string{"Version", "Settings", "Projects", "Reasons", "Styles"}},
@@ -194,7 +194,6 @@ func TestRule89(t *testing.T) {
 		}
 		// The pages have their IDs for names, which do go.
 		c.Profiles[0].Pages[0].Name = "Shown"
-		c.Profiles[0].Pages[0].Moved = "mark-other"
 		c.Profiles[0].Pages[0].Keys[0].Colour = "violet"
 		if err := store.Validate(c); err != nil {
 			t.Fatal(err)
@@ -205,7 +204,7 @@ func TestRule89(t *testing.T) {
 			t.Error("the configuration was changed")
 		}
 
-		for _, never := range []string{"mark", testHome, testUser, `"off"`, `"version"`, `"settings"`, `"moved"`, "secret"} {
+		for _, never := range []string{"mark", testHome, testUser, `"off"`, `"version"`, `"settings"`, "secret"} {
 			if strings.Contains(strings.ToLower(text), strings.ToLower(never)) {
 				t.Errorf("%q is in the file:\n%s", never, text)
 			}

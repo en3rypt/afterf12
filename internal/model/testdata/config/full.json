@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -449,8 +449,7 @@
                 "op": "lock"
               }
             }
-          ],
-          "moved": "apps"
+          ]
         },
         {
           "id": "claude",
@@ -819,30 +818,7 @@
                 "type": "widget.sessions"
               }
             }
-          ],
-          "moved": "sizes"
-        },
-        {
-          "id": "sizes_3",
-          "name": "Sizes 3",
-          "kind": "keys",
-          "keys": [
-            {
-              "id": "k_git_big",
-              "slot": 2,
-              "w": 2,
-              "h": 2,
-              "label": "Git status",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "widget.git"
-              }
-            }
-          ],
-          "moved": "sizes"
+          ]
         },
         {
           "id": "widgets",
@@ -969,8 +945,22 @@
               }
             },
             {
-              "id": "k_git",
+              "id": "k_git_big",
               "slot": 4,
+              "w": 2,
+              "h": 2,
+              "label": "Git status",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.git"
+              }
+            },
+            {
+              "id": "k_git",
+              "slot": 9,
               "w": 1,
               "h": 1,
               "label": "Git status",
@@ -984,7 +974,7 @@
             },
             {
               "id": "k_git_web",
-              "slot": 5,
+              "slot": 12,
               "w": 1,
               "h": 1,
               "label": "Git status",
@@ -997,8 +987,7 @@
                 "project": "web"
               }
             }
-          ],
-          "moved": "widgets"
+          ]
         },
         {
           "id": "usage",
@@ -1078,6 +1067,54 @@
               "action": {
                 "type": "widget.usage",
                 "agent": "claude"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meeting",
+      "name": "Meeting",
+      "apps": [
+        "us.zoom.xos"
+      ],
+      "pages": [
+        {
+          "id": "meet",
+          "name": "Meeting",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_m_mic",
+              "slot": 2,
+              "w": 1,
+              "h": 1,
+              "label": "Mic",
+              "icon": {
+                "type": "symbol",
+                "value": "mic"
+              },
+              "hold": false,
+              "action": {
+                "type": "system",
+                "op": "mic.mute"
+              }
+            },
+            {
+              "id": "k_m_lock",
+              "slot": 3,
+              "w": 1,
+              "h": 1,
+              "label": "Lock",
+              "icon": {
+                "type": "symbol",
+                "value": "lock"
+              },
+              "hold": false,
+              "action": {
+                "type": "system",
+                "op": "lock"
               }
             }
           ]
@@ -1302,54 +1339,6 @@
                 "every": 300
               },
               "off": true
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "meeting",
-      "name": "Meeting",
-      "apps": [
-        "us.zoom.xos"
-      ],
-      "pages": [
-        {
-          "id": "meet",
-          "name": "Meeting",
-          "kind": "keys",
-          "keys": [
-            {
-              "id": "k_m_mic",
-              "slot": 2,
-              "w": 1,
-              "h": 1,
-              "label": "Mic",
-              "icon": {
-                "type": "symbol",
-                "value": "mic"
-              },
-              "hold": false,
-              "action": {
-                "type": "system",
-                "op": "mic.mute"
-              }
-            },
-            {
-              "id": "k_m_lock",
-              "slot": 3,
-              "w": 1,
-              "h": 1,
-              "label": "Lock",
-              "icon": {
-                "type": "symbol",
-                "value": "lock"
-              },
-              "hold": false,
-              "action": {
-                "type": "system",
-                "op": "lock"
-              }
             }
           ]
         }

@@ -405,3 +405,34 @@ func TestStart(t *testing.T) {
 		}
 	}
 }
+
+// The name under which settings that could not be read were kept is said with the
+// first sign-in, once, and a refused one does not use it up.
+func TestKeptSaidOnce(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	broken, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, func(d *Deps) { d.Store = broken })
+	aside, err := filepath.Glob(filepath.Join(dir, "config.json.broken-*"))
+	if err != nil || len(aside) != 1 {
+		t.Fatalf("kept: %v, %v", aside, err)
+	}
+	refused := serve(r.admin, adminRequest("POST", "/admin/login", `{"code":"x"}`))
+	wantError(t, refused, http.StatusUnauthorized, model.ErrAuth, "")
+	login := func() model.LoginResponse {
+		t.Helper()
+		return decode[model.LoginResponse](t, serve(r.admin,
+			adminRequest("POST", "/admin/login", quoted(t, model.LoginRequest{Code: r.tokens.NewCode()}))))
+	}
+	if got := login().Kept; got != filepath.Base(aside[0]) {
+		t.Errorf("the first sign-in says %q, want %q", got, filepath.Base(aside[0]))
+	}
+	if got := login().Kept; got != "" {
+		t.Errorf("the second sign-in says %q", got)
+	}
+}

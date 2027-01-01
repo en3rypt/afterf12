@@ -197,7 +197,7 @@ func (a *admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(path, "/hook/"):
 		a.hook(w, r)
 	case path == "/admin/login" && post:
-		signIn(w, r, a.d.Admin)
+		signIn(w, r, a.d.Admin, a.d.Store.TakeKept)
 	case path == "/admin/open" && post:
 		showEditor(w, r, a.d.Store.ControlToken(), a.d.OpenEditor)
 	case path == "/admin" || strings.HasPrefix(path, "/admin/"):
@@ -261,8 +261,9 @@ func (a *admin) hook(w http.ResponseWriter, r *http.Request) {
 	a.d.Broker.HandleHook(w, r, source, event)
 }
 
-// signIn exchanges the code of the editor's address for a token.
-func signIn(w http.ResponseWriter, r *http.Request, tokens *auth.Admin) {
+// signIn exchanges the code of the editor's address for a token. kept, which the
+// editor of newer settings has not, is asked only once a code was accepted.
+func signIn(w http.ResponseWriter, r *http.Request, tokens *auth.Admin, kept ...func() string) {
 	var req model.LoginRequest
 	if !readInto(w, r, &req, msgTooLarge) {
 		return
@@ -272,7 +273,11 @@ func signIn(w http.ResponseWriter, r *http.Request, tokens *auth.Admin) {
 		writeError(w, model.ErrAuth, msgOpenFromMenu)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.LoginResponse{Token: token, Start: tokens.Start()})
+	answer := model.LoginResponse{Token: token, Start: tokens.Start()}
+	for _, name := range kept {
+		answer.Kept = name()
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // showEditor shows the editor for a second launch, which has the control token.

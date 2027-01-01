@@ -387,3 +387,16 @@ func TestExportRefuses(t *testing.T) {
 		t.Errorf("%v, %d bytes", err, len(f.Text))
 	}
 }
+
+// A key's colour goes into a file and comes back.
+func TestColourOutAndIn(t *testing.T) {
+	k := key("k1", 0, "Lock", model.Action{Type: model.ActSystem, Op: model.OpLock})
+	k.Colour = "pink"
+	f := mustExport(t, config(t, nil, keysPage("p", k)), "p")
+	if !strings.Contains(f.Text, `"colour": "pink"`) {
+		t.Errorf("the file:\n%s", f.Text)
+	}
+	if got := mustRead(t, f.Text).Pages[0].Keys[0].Colour; got != "pink" {
+		t.Errorf("colour %q", got)
+	}
+}

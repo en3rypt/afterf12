@@ -749,29 +749,6 @@
           ]
         },
         {
-          "id": "sizes_3",
-          "name": "Sizes 3",
-          "kind": "keys",
-          "rows": 6,
-          "keys": [
-            {
-              "id": "k_git_big",
-              "slot": 2,
-              "up": 6,
-              "w": 2,
-              "h": 2,
-              "label": "Git status",
-              "icon": {
-                "symbol": "branch"
-              },
-              "kind": "widget.git",
-              "ref": "",
-              "hold": false,
-              "need": ""
-            }
-          ]
-        },
-        {
           "id": "widgets",
           "name": "Widgets",
           "kind": "keys",
@@ -906,9 +883,24 @@
               "need": ""
             },
             {
-              "id": "k_git",
+              "id": "k_git_big",
               "slot": 4,
               "up": 7,
+              "w": 2,
+              "h": 2,
+              "label": "Git status",
+              "icon": {
+                "symbol": "branch"
+              },
+              "kind": "widget.git",
+              "ref": "",
+              "hold": false,
+              "need": ""
+            },
+            {
+              "id": "k_git",
+              "slot": 9,
+              "up": 9,
               "w": 1,
               "h": 1,
               "label": "Git status",
@@ -922,8 +914,8 @@
             },
             {
               "id": "k_git_web",
-              "slot": 5,
-              "up": 8,
+              "slot": 12,
+              "up": 12,
               "w": 1,
               "h": 1,
               "label": "Git status",
@@ -1017,6 +1009,53 @@
               "ref": "claude",
               "hold": false,
               "need": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meeting",
+      "name": "Meeting",
+      "apps": [
+        "us.zoom.xos"
+      ],
+      "pages": [
+        {
+          "id": "meet",
+          "name": "Meeting",
+          "kind": "keys",
+          "rows": 6,
+          "keys": [
+            {
+              "id": "k_m_mic",
+              "slot": 2,
+              "up": 2,
+              "w": 1,
+              "h": 1,
+              "label": "Mic",
+              "icon": {
+                "symbol": "mic"
+              },
+              "kind": "system",
+              "ref": "mic.mute",
+              "hold": false,
+              "need": "keys"
+            },
+            {
+              "id": "k_m_lock",
+              "slot": 3,
+              "up": 5,
+              "w": 1,
+              "h": 1,
+              "label": "Lock",
+              "icon": {
+                "symbol": "lock"
+              },
+              "kind": "system",
+              "ref": "lock",
+              "hold": false,
+              "need": "keys"
             }
           ]
         },
@@ -1236,53 +1275,6 @@
               "hold": false,
               "need": "macros",
               "off": true
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "meeting",
-      "name": "Meeting",
-      "apps": [
-        "us.zoom.xos"
-      ],
-      "pages": [
-        {
-          "id": "meet",
-          "name": "Meeting",
-          "kind": "keys",
-          "rows": 6,
-          "keys": [
-            {
-              "id": "k_m_mic",
-              "slot": 2,
-              "up": 2,
-              "w": 1,
-              "h": 1,
-              "label": "Mic",
-              "icon": {
-                "symbol": "mic"
-              },
-              "kind": "system",
-              "ref": "mic.mute",
-              "hold": false,
-              "need": "keys"
-            },
-            {
-              "id": "k_m_lock",
-              "slot": 3,
-              "up": 5,
-              "w": 1,
-              "h": 1,
-              "label": "Lock",
-              "icon": {
-                "symbol": "lock"
-              },
-              "kind": "system",
-              "ref": "lock",
-              "hold": false,
-              "need": "keys"
             }
           ]
         }

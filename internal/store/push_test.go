@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -23,76 +22,6 @@ import (
 	"deck/internal/model"
 	"deck/internal/push"
 )
-
-// Version 9 had no notifications. It gets the switch, off, and nothing else
-// changes but what later versions added.
-func TestConfigVersion9(t *testing.T) {
-	old := full(t)
-	old.Settings.KeepAwake = false
-	old.Settings.Talk.Keep = true
-	content := withVersion(t, old, 9)
-	if strings.Contains(content, `"push"`) {
-		t.Fatal("the old file names the switch")
-	}
-
-	data, err := migrate([]byte(content), 9)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := generic(t, []byte(content)).(map[string]any)
-	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != fmt.Sprint(model.ConfigVersion) {
-		t.Fatalf("became version %v", got["version"])
-	}
-	want["settings"].(map[string]any)["push"] = map[string]any{"on": false}
-	// What a later step adds.
-	want["settings"].(map[string]any)["input"] = map[string]any{"on": false}
-	delete(want, "version")
-	delete(got, "version")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the step did more than add the switch:\n%s", data)
-	}
-
-	dir := t.TempDir()
-	write(t, dir, configName, content)
-	s := open(t, dir)
-	c, _ := s.Config()
-	if s.Fresh() || c.Version != model.ConfigVersion || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
-	}
-	if read(t, dir, configName) != content || exists(dir, pushName) {
-		t.Fatal("Open rewrote config.json or made push.json")
-	}
-	save(t, s, c)
-	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != model.ConfigVersion || read(t, dir, configName+bakSuffix) != content {
-		t.Fatalf("saved as %v, %v", version, err)
-	}
-}
-
-func TestConfigOlderStepsUpToCurrent(t *testing.T) {
-	for from := 1; from <= 8; from++ {
-		old := defaults(t)
-		content := withVersion(t, old, from)
-		data, err := migrate([]byte(content), from)
-		if err != nil {
-			t.Fatalf("from %d: %v", from, err)
-		}
-		doc := generic(t, data).(map[string]any)
-		settings := doc["settings"].(map[string]any)
-		if fmt.Sprint(doc["version"]) != fmt.Sprint(model.ConfigVersion) ||
-			!reflect.DeepEqual(settings["push"], map[string]any{"on": false}) {
-			t.Fatalf("from %d: version %v, push %v", from, doc["version"], settings["push"])
-		}
-
-		dir := t.TempDir()
-		write(t, dir, configName, content)
-		c, _ := open(t, dir).Config()
-		if c.Version != model.ConfigVersion || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-			t.Errorf("from %d: version %d, or something else changed", from, c.Version)
-		}
-	}
-}
 
 // registration is one that no push service knows, with keys made now.
 func registration(t *testing.T, device string) push.Phone {

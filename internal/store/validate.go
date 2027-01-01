@@ -553,9 +553,6 @@ func (v *validator) pageList(profile string, pages []model.Page) *ValidationErro
 		if err := at(path+".kind", oneOf(p.Kind, model.PageKeys, model.PageSessions)); err != nil {
 			return err
 		}
-		if p.Moved != "" && !model.ValidID(p.Moved) {
-			return invalid(path+".moved", msgBadID)
-		}
 		taken := map[int]bool{} // the cells that earlier keys cover
 		for j, k := range p.Keys {
 			key := fmt.Sprintf("%s.keys[%d]", path, j)

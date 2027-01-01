@@ -10,42 +10,6 @@ import (
 
 var defaultGit = model.GitSettings{Show: true, GitHub: false}
 
-// Versions 1 to 3 had no Git settings. They get the default ones and keep the
-// rest.
-func TestConfigOlderGetsGit(t *testing.T) {
-	for _, from := range []int{1, 2, 3} {
-		old := defaults(t)
-		old.Settings.KeepAwake = false
-		if from == 3 {
-			// Version 3 knew the look, so its choice stays.
-			old.Settings.Look = model.LookSettings{Style: "glass", Theme: "moss"}
-		}
-		content := withVersion(t, old, from)
-
-		dir := t.TempDir()
-		write(t, dir, configName, content)
-		s := open(t, dir)
-		c, _ := s.Config()
-		if c.Version != model.ConfigVersion || c.Settings.Git != defaultGit {
-			t.Fatalf("from %d: version %d, git %+v", from, c.Version, c.Settings.Git)
-		}
-		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-			t.Fatalf("from %d: something else changed, or the file was taken as broken", from)
-		}
-		if read(t, dir, configName) != content {
-			t.Fatalf("from %d: Open rewrote config.json", from)
-		}
-		save(t, s, c)
-		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != model.ConfigVersion {
-			t.Fatalf("from %d: saved version %v, %v", from, version, err)
-		}
-		if read(t, dir, configName+bakSuffix) != content {
-			t.Fatalf("from %d: the backup is not the old file", from)
-		}
-	}
-}
-
 func TestDefaultGit(t *testing.T) {
 	for _, hasAgent := range []bool{false, true} {
 		c := DefaultConfig(nil, hasAgent)

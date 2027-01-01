@@ -1,9 +1,6 @@
 package model
 
-import (
-	"slices"
-	"strconv"
-)
+import "slices"
 
 // A Size is how many cells a key covers.
 type Size struct{ W, H int }
@@ -109,49 +106,3 @@ func Upright(keys []Size) (cells []int, rows int) {
 }
 
 func sizeRank(s Size) int { return 2*(MaxSpan-s.H) + (MaxSpan - s.W) }
-
-// Rearrange gives the keys of one page of 24 places, in the order of their slots,
-// places on pages of today: page 0 is the page itself, 1 and 2 are new ones after
-// it. On each page a key gets the first free place where it fits; those that find
-// none go, in order, to the next page. Every size must be 1 or 2 each way.
-func Rearrange(keys []Size) (page, cell []int) {
-	page, cell = make([]int, len(keys)), make([]int, len(keys))
-	left := make([]int, len(keys))
-	for i := range left {
-		left[i] = i
-	}
-	for n := 0; len(left) > 0; n++ {
-		g := newGrid(Columns, Rows)
-		var rest []int
-		for _, i := range left {
-			if c, ok := g.take(keys[i]); ok {
-				page[i], cell[i] = n, c
-			} else {
-				rest = append(rest, i)
-			}
-		}
-		if len(rest) == len(left) {
-			break // a size that fits no page
-		}
-		left = rest
-	}
-	return page, cell
-}
-
-// MovedPage names the nth page, counted from the page itself, that takes keys
-// for which the page with this ID and name has no place: newID is one that used
-// does not hold, and is added to it.
-func MovedPage(id, name string, nth int, used map[string]bool) (newID, newName string) {
-	// Cut, so that both stay as short as an ID and a name may be.
-	if len(id) > 28 {
-		id = id[:28]
-	}
-	if r := []rune(name); len(r) > 37 {
-		name = string(r[:37])
-	}
-	for n := 2; newID == "" || used[newID]; n++ {
-		newID = id + "_" + strconv.Itoa(n)
-	}
-	used[newID] = true
-	return newID, name + " " + strconv.Itoa(nth)
-}

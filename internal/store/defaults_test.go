@@ -78,7 +78,7 @@ func TestDefaultLayout(t *testing.T) {
 			appKeys := slices.Clone(keys[:tc.first])
 			if tc.second > 0 {
 				p := pages[1]
-				if p.ID != "apps_2" || p.Name != "Apps 2" || p.Kind != model.PageKeys || p.Moved != "" || len(p.Keys) != tc.second {
+				if p.ID != "apps_2" || p.Name != "Apps 2" || p.Kind != model.PageKeys || len(p.Keys) != tc.second {
 					t.Fatalf("second page: %+v", p)
 				}
 				appKeys = append(appKeys, p.Keys...)

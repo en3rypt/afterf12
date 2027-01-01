@@ -77,59 +77,83 @@ func removeKeyBackups(dir string) error {
 
 // load reads and parses the file name. ok is false if there is no usable
 // content. A file that does not parse is moved aside and, if backup is true, its
-// backup is used instead. A file from a newer version is left alone and gives
-// ErrNewer.
-func load[T any](dir, name string, backup bool, parse func([]byte) (T, error)) (value T, ok bool, err error) {
+// backup is used instead; one that is of no use either is moved aside too. aside
+// is the name the file got when nothing usable was left, else "". A file from a
+// newer version is left alone and gives ErrNewer.
+func load[T any](dir, name string, backup bool, parse func([]byte) (T, error)) (value T, ok bool, aside string, err error) {
 	var none T
 	path := filepath.Join(dir, name)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return none, false, nil
+		return none, false, "", nil
 	}
 	if err != nil {
-		return none, false, err
+		return none, false, "", err
 	}
 	value, perr := parse(data)
 	if perr == nil {
-		return value, true, nil
+		return value, true, "", nil
 	}
 	if errors.Is(perr, ErrNewer) {
-		return none, false, fmt.Errorf("%s: %w", name, ErrNewer)
+		return none, false, "", fmt.Errorf("%s: %w", name, ErrNewer)
 	}
 
 	// The backup is read before anything is moved, so that a newer backup
 	// leaves the folder as it was.
 	var previous []byte
+	copied := false // there is a backup, which may be empty
 	if backup {
 		previous, err = os.ReadFile(path + bakSuffix)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return none, false, err
+			return none, false, "", err
 		}
 		if err == nil {
 			v, berr := parse(previous)
 			if errors.Is(berr, ErrNewer) {
-				return none, false, fmt.Errorf("%s: %w", name+bakSuffix, ErrNewer)
+				return none, false, "", fmt.Errorf("%s: %w", name+bakSuffix, ErrNewer)
 			}
-			value, ok = v, berr == nil
+			value, ok, copied = v, berr == nil, true
 		}
 	}
 
-	broken := fmt.Sprintf("%s%s%d", path, brokenSuffix, time.Now().Unix())
-	if err := os.Rename(path, broken); err != nil {
-		return none, false, err
-	}
-	if err := os.Chmod(broken, fileMode); err != nil {
-		return none, false, err
+	broken, err := setAside(dir, name)
+	if err != nil {
+		return none, false, "", err
 	}
 	if !ok {
-		slog.Warn("store: file and backup are unusable, starting fresh", "file", name, "movedTo", filepath.Base(broken), "err", perr)
-		return none, false, nil
+		// The next save but one would write over the backup.
+		if copied {
+			if _, err := setAside(dir, name+bakSuffix); err != nil {
+				return none, false, "", err
+			}
+		}
+		slog.Warn("store: file and backup are unusable, starting fresh", "file", name, "movedTo", broken, "err", perr)
+		return none, false, broken, nil
 	}
-	slog.Warn("store: file is unusable, using the backup", "file", name, "movedTo", filepath.Base(broken), "err", perr)
+	slog.Warn("store: file is unusable, using the backup", "file", name, "movedTo", broken, "err", perr)
 	if err := writeAtomic(dir, name, previous, backup); err != nil {
-		return none, false, err
+		return none, false, "", err
 	}
-	return value, true, nil
+	return value, true, "", nil
+}
+
+// setAside gives the file name another name beside it, which is returned. It
+// never takes one that exists: what could not be read may be all there is.
+func setAside(dir, name string) (string, error) {
+	for at := time.Now().Unix(); ; at++ {
+		aside := fmt.Sprintf("%s%s%d", name, brokenSuffix, at)
+		_, err := os.Lstat(filepath.Join(dir, aside))
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if err := os.Rename(filepath.Join(dir, name), filepath.Join(dir, aside)); err != nil {
+			return "", err
+		}
+		return aside, os.Chmod(filepath.Join(dir, aside), fileMode)
+	}
 }
 
 // writeJSON writes v to the file name as indented JSON.

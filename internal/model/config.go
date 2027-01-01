@@ -2,9 +2,11 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 14
+	// ConfigVersion only goes up. A file of a lower number is set aside, not
+	// converted; one of a higher number is refused.
+	ConfigVersion = 15
 	MaxProfiles   = 8
-	MaxPages      = 30 // a page of 24 places can become three; the editor offers at most 10
+	MaxPages      = 10
 	MaxMacros     = 64
 	MaxReasons    = 12
 	MaxSteps      = 30
@@ -313,9 +315,6 @@ type Page struct {
 	Name string    `json:"name"`
 	Kind string    `json:"kind"` // PageKeys | PageSessions
 	Keys List[Key] `json:"keys"`
-	// Moved is the ID of the page whose keys stand here because it had no place
-	// for them (version 13). The editor removes it once the person has seen it.
-	Moved string `json:"moved,omitempty"`
 }
 
 // Key is one configured key.

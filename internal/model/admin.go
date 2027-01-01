@@ -11,6 +11,9 @@ type LoginRequest struct {
 type LoginResponse struct {
 	Token string `json:"token"`
 	Start string `json:"start"` // another one after each start of the program
+	// Kept is the name under which settings that could not be read were kept. It
+	// is said once, with the first sign-in after that start.
+	Kept string `json:"kept,omitempty"`
 }
 
 // ConfigEnvelope is a configuration with its revision.

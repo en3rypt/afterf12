@@ -14,8 +14,7 @@ import (
 
 const (
 	fileKind   = "deck-template"
-	fileFormat = 2 // a page of 18 places; keys may have a colour
-	oldFormat  = 1 // a page of 24 places, still read
+	fileFormat = 2 // a lower one is damaged, a higher one is newer
 	maxBytes   = 256 << 10
 	maxName    = 40
 	maxNote    = 300

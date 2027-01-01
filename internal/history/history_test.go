@@ -217,13 +217,6 @@ func TestSay(t *testing.T) {
 		}
 	}
 
-	// A page whose moved went says nothing: its reader has only seen where its
-	// keys came from.
-	seen := changed(func(c *model.Config) { c.Profiles[0].Pages[1].Moved = "apps" })
-	if what, pages, only := Changes(seen, base()); len(what) != 0 || len(pages) != 0 || only != "" {
-		t.Errorf("moved: %q about %q, pages %q", what, only, pageNames(pages))
-	}
-
 	// The order of what is stored, and a hold that goes.
 	two := changed(func(c *model.Config) {
 		c.Macros = append(c.Macros, model.Macro{ID: "m9", Name: "Day"})

@@ -11,47 +11,6 @@ import (
 	"deck/internal/model"
 )
 
-// Version 7 had no script keys. It becomes the current version and nothing else
-// changes.
-func TestConfigVersion7(t *testing.T) {
-	old := full(t)
-	content := withVersion(t, old, 7)
-
-	data, err := migrate([]byte(content), 7)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := generic(t, []byte(content)).(map[string]any)
-	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != fmt.Sprint(model.ConfigVersion) {
-		t.Fatalf("became version %v", got["version"])
-	}
-	// What later steps add.
-	want["settings"].(map[string]any)["push"] = map[string]any{"on": false}
-	want["settings"].(map[string]any)["input"] = map[string]any{"on": false}
-	delete(want, "version")
-	delete(got, "version")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the step changed more than the version:\n%s", data)
-	}
-
-	dir := t.TempDir()
-	write(t, dir, configName, content)
-	s := open(t, dir)
-	c, _ := s.Config()
-	if s.Fresh() || c.Version != model.ConfigVersion || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
-	}
-	if read(t, dir, configName) != content {
-		t.Fatal("Open rewrote config.json")
-	}
-	save(t, s, c)
-	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != model.ConfigVersion || read(t, dir, configName+bakSuffix) != content {
-		t.Fatalf("saved as %v, %v", version, err)
-	}
-}
-
 // scriptKey returns a script key at slot.
 func scriptKey(id string, slot int, a model.Action) model.Key {
 	k := sized(id, slot, 1, 1)

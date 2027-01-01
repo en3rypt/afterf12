@@ -50,7 +50,7 @@ func TestTemplatesOfTheMock(t *testing.T) {
 	}
 
 	var file model.TemplateFile
-	post("export", `{"profile":"main","pages":["template"],"name":"Mock","note":""}`, http.StatusOK, &file)
+	post("export", `{"profile":"meeting","pages":["template"],"name":"Mock","note":""}`, http.StatusOK, &file)
 	var parts model.TemplateParts
 	post("read", reading(file.Text), http.StatusOK, &parts)
 	if len(parts.Pages) != 1 || len(parts.Pages[0].Keys) != 8 || len(parts.Macros) != 1 || len(parts.Prompts) != 1 {

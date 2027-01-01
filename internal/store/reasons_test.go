@@ -10,50 +10,6 @@ import (
 	"deck/internal/model"
 )
 
-// Versions 1 to 6 had no reasons. They get an empty list and keep the rest.
-func TestConfigOlderGetsReasons(t *testing.T) {
-	for from := 1; from <= 6; from++ {
-		old := defaults(t)
-		old.Settings.KeepAwake = false
-		if from == 6 {
-			// Version 6 knew both switches, so their choice stays.
-			old.Settings.Talk.Keep, old.Settings.Usage.Codex = true, true
-		}
-		content := withVersion(t, old, from)
-		if strings.Contains(content, `"reasons"`) {
-			t.Fatalf("from %d: the old file names reasons", from)
-		}
-
-		// The step writes the list out.
-		data, err := migrate([]byte(content), from)
-		if err != nil {
-			t.Fatalf("from %d: %v", from, err)
-		}
-		if got := generic(t, data).(map[string]any)["reasons"]; !reflect.DeepEqual(got, []any{}) {
-			t.Fatalf("from %d: reasons %#v", from, got)
-		}
-
-		dir := t.TempDir()
-		write(t, dir, configName, content)
-		s := open(t, dir)
-		c, _ := s.Config()
-		if c.Version != model.ConfigVersion || c.Reasons == nil || len(c.Reasons) != 0 {
-			t.Fatalf("from %d: version %d, reasons %#v", from, c.Version, c.Reasons)
-		}
-		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-			t.Fatalf("from %d: something else changed, or the file was taken as broken", from)
-		}
-		if read(t, dir, configName) != content {
-			t.Fatalf("from %d: Open rewrote config.json", from)
-		}
-		save(t, s, c)
-		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != model.ConfigVersion || read(t, dir, configName+bakSuffix) != content {
-			t.Fatalf("from %d: saved as %v, %v", from, version, err)
-		}
-	}
-}
-
 // manyReasons returns n reasons with their own IDs.
 func manyReasons(n int) model.List[model.Reason] {
 	list := model.List[model.Reason]{}

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"deck/internal/model"
 	"deck/internal/platform"
 	"deck/internal/platform/fake"
 )
@@ -148,5 +150,84 @@ func TestNewerMenu(t *testing.T) {
 		t.Errorf("the editor's port is still open: %v", err)
 	} else {
 		l.Close()
+	}
+}
+
+// Settings of another version are kept under another name: the program starts
+// with the deck of a first start, the phones stay paired, and the first sign-in,
+// and no other, says under which name.
+func TestRule175(t *testing.T) {
+	g := startAgent(t)
+	data := g.data
+	token := signIn(t, g.editor, editorLine.FindStringSubmatch(g.stdout.String())[3])
+	first := get[model.ConfigEnvelope](t, g.editor, token, "/admin/config").Config
+	paired := pairPhone(t, g.editor, token)
+	g.end()
+
+	saved, err := os.ReadFile(filepath.Join(data, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := string(saved)
+	for old, new := range map[string]string{
+		`"version": ` + strconv.Itoa(model.ConfigVersion) + `,`: `"version": 14,`,
+		`"keepAwake": true`: `"keepAwake": false`,
+	} {
+		if !strings.Contains(older, old) {
+			t.Fatalf("config.json has no %s", old)
+		}
+		older = strings.Replace(older, old, new, 1)
+	}
+	for _, name := range []string{"config.json", "config.json.bak"} {
+		if err := os.WriteFile(filepath.Join(data, name), []byte(older), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	g = startAgentIn(t, data)
+	login := func(which int) model.LoginResponse {
+		t.Helper()
+		code := editorLine.FindAllStringSubmatch(g.stdout.String(), -1)[which][3]
+		status, body := call(t, http.MethodPost, g.editor+"/admin/login", mustJSON(t, model.LoginRequest{Code: code}))
+		var answer model.LoginResponse
+		if status != http.StatusOK || json.Unmarshal(body, &answer) != nil {
+			t.Fatalf("login: %d %s", status, body)
+		}
+		return answer
+	}
+	answer := login(0)
+	for _, name := range []string{"config.json", "config.json.bak"} {
+		aside, err := filepath.Glob(filepath.Join(data, name+".broken-*"))
+		if err != nil || len(aside) != 1 {
+			t.Fatalf("kept of %s: %v, %v", name, aside, err)
+		}
+		if got, err := os.ReadFile(aside[0]); err != nil || string(got) != older {
+			t.Errorf("%s is not the file as it was: %v", aside[0], err)
+		}
+		if name == "config.json" && answer.Kept != filepath.Base(aside[0]) {
+			t.Errorf("the first sign-in says %q, the file is %s", answer.Kept, filepath.Base(aside[0]))
+		}
+	}
+
+	if got := get[model.ConfigEnvelope](t, g.editor, answer.Token, "/admin/config").Config; !reflect.DeepEqual(got, first) {
+		t.Errorf("not the deck of a first start: %+v", got)
+	}
+	devices := get[[]model.DeviceView](t, g.editor, answer.Token, "/admin/devices")
+	if len(devices) != 1 || devices[0].ID != paired.id || !reflect.DeepEqual(devices[0].May, model.FullControl()) {
+		t.Errorf("the phones: %+v", devices)
+	}
+	paired.base = g.phoneURL
+	paired.stream(t).close() // refused if the phone were no longer paired
+
+	// A second launch asks for the editor, which signs in anew.
+	var out, problems syncBuffer
+	if code := run(context.Background(), g.args, &out, &problems); code != 0 {
+		t.Fatalf("a second launch: %d %s", code, problems.String())
+	}
+	eventually(t, "the editor is shown again", func() bool {
+		return len(editorLine.FindAllString(g.stdout.String(), -1)) == 2
+	})
+	if got := login(1).Kept; got != "" {
+		t.Errorf("the second sign-in says %q", got)
 	}
 }

@@ -1,80 +1,13 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
 	"deck/internal/model"
 )
-
-// fileOf13 is c as a file of version 13, which had no styles and no clock.
-func fileOf13(t *testing.T, c model.Config) string {
-	t.Helper()
-	var doc map[string]any
-	if err := json.Unmarshal(mustJSON(t, c), &doc); err != nil {
-		t.Fatal(err)
-	}
-	settings := doc["settings"].(map[string]any)
-	delete(doc, "styles")
-	delete(settings, "clock")
-	delete(settings["look"].(map[string]any), "wear")
-	doc["version"] = 13
-	return string(mustJSON(t, doc))
-}
-
-// The step to version 14 adds no style, no worn one and the phone's clock, and
-// changes nothing else.
-func TestConfigVersion13(t *testing.T) {
-	old := full(t)
-	old.Styles = model.List[model.DeckStyle]{}
-	old.Settings.Look = model.LookSettings{Style: model.StyleContrast, Theme: model.ThemeMoss}
-	content := fileOf13(t, old)
-	for _, name := range []string{`"styles"`, `"wear"`, `"clock":`} {
-		if strings.Contains(content, name) {
-			t.Fatalf("the file of version 13 holds %s", name)
-		}
-	}
-
-	data, err := migrate([]byte(content), 13)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := generic(t, []byte(content)).(map[string]any)
-	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != "14" {
-		t.Fatalf("became version %v", got["version"])
-	}
-	want["styles"] = []any{}
-	settings := want["settings"].(map[string]any)
-	settings["clock"] = ""
-	settings["look"].(map[string]any)["wear"] = ""
-	delete(want, "version")
-	delete(got, "version")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the step did more than add the three:\n%s", data)
-	}
-
-	dir := t.TempDir()
-	write(t, dir, configName, content)
-	s := open(t, dir)
-	c, _ := s.Config()
-	if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
-	}
-	if read(t, dir, configName) != content {
-		t.Fatal("Open rewrote config.json")
-	}
-	save(t, s, c)
-	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 14 || read(t, dir, configName+bakSuffix) != content {
-		t.Fatalf("saved as %v, %v", version, err)
-	}
-}
 
 // Styles, the worn one and the clock are checked for their words and bounds.
 func TestValidateStyles(t *testing.T) {

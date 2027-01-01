@@ -8,46 +8,6 @@ import (
 	"deck/internal/model"
 )
 
-// Versions 1 to 5 knew neither conversations nor usage limits. Both become off
-// and the rest is kept.
-func TestConfigOlderGetsTalkAndUsage(t *testing.T) {
-	for from := 1; from <= 5; from++ {
-		old := defaults(t)
-		old.Settings.KeepAwake = false
-		content := withVersion(t, old, from)
-
-		// The step writes both settings out, with their words.
-		data, err := migrate([]byte(content), from)
-		if err != nil {
-			t.Fatalf("from %d: %v", from, err)
-		}
-		settings := generic(t, data).(map[string]any)["settings"].(map[string]any)
-		if !reflect.DeepEqual(settings["talk"], map[string]any{"keep": false}) ||
-			!reflect.DeepEqual(settings["usage"], map[string]any{"codex": false}) {
-			t.Fatalf("from %d: talk %v, usage %v", from, settings["talk"], settings["usage"])
-		}
-
-		dir := t.TempDir()
-		write(t, dir, configName, content)
-		s := open(t, dir)
-		c, _ := s.Config()
-		if c.Version != model.ConfigVersion || c.Settings.Talk.Keep || c.Settings.Usage.Codex {
-			t.Fatalf("from %d: version %d, talk %+v, usage %+v", from, c.Version, c.Settings.Talk, c.Settings.Usage)
-		}
-		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-			t.Fatalf("from %d: something else changed, or the file was taken as broken", from)
-		}
-		if read(t, dir, configName) != content {
-			t.Fatalf("from %d: Open rewrote config.json", from)
-		}
-		save(t, s, c)
-		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != model.ConfigVersion || read(t, dir, configName+bakSuffix) != content {
-			t.Fatalf("from %d: saved as %v, %v", from, version, err)
-		}
-	}
-}
-
 func TestSavedTalkAndUsageStay(t *testing.T) {
 	if c := defaults(t); c.Settings.Talk.Keep || c.Settings.Usage.Codex {
 		t.Error("a first run has a switch on")

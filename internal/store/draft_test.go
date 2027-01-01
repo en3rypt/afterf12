@@ -2,51 +2,11 @@ package store
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"testing"
 
 	"deck/internal/model"
 )
-
-// Version 11 had no unfinished keys. It becomes the current version and nothing
-// else changes; the number makes an older program refuse the file.
-func TestConfigVersion11(t *testing.T) {
-	old := full(t)
-	content := withVersion(t, old, 11)
-
-	data, err := migrate([]byte(content), 11)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := generic(t, []byte(content)).(map[string]any)
-	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != fmt.Sprint(model.ConfigVersion) {
-		t.Fatalf("became version %v", got["version"])
-	}
-	delete(want, "version")
-	delete(got, "version")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the step changed more than the version:\n%s", data)
-	}
-
-	dir := t.TempDir()
-	write(t, dir, configName, content)
-	s := open(t, dir)
-	c, _ := s.Config()
-	if s.Fresh() || c.Version != model.ConfigVersion || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
-	}
-	if read(t, dir, configName) != content {
-		t.Fatal("Open rewrote config.json")
-	}
-	save(t, s, c)
-	// A program of version 11 refuses what is newer than it knows, by this number.
-	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version <= 11 || read(t, dir, configName+bakSuffix) != content {
-		t.Fatalf("saved as %v, %v", version, err)
-	}
-}
 
 // needing are the kinds of key that need something, each without it, with the
 // field that is then asked for.

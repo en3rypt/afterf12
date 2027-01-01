@@ -31,6 +31,9 @@ var (
 	ErrPhonesLost = errors.New("the phones were removed")
 )
 
+// errOtherVersion is why an older file is set aside.
+var errOtherVersion = errors.New("settings of another version")
+
 // ValidationError says which part of a configuration is wrong.
 type ValidationError struct{ Path, Message string }
 
@@ -86,6 +89,7 @@ type Store struct {
 	config   []byte // the current configuration as JSON
 	rev      int
 	fresh    bool
+	kept     string // the name under which unusable settings were kept, until told
 	watchers []func(model.Config, int)
 	devices  devicesFile
 	private  privateFile
@@ -158,17 +162,17 @@ func Open(dir string) (*Store, error) {
 }
 
 func (s *Store) openConfig() error {
-	c, ok, err := load(s.dir, configName, true, parseConfig)
+	c, ok, aside, err := load(s.dir, configName, true, parseConfig)
 	if err != nil {
 		return err
 	}
-	s.fresh = !ok
+	s.fresh, s.kept = !ok, aside
 	s.config, err = json.Marshal(c)
 	return err
 }
 
 func (s *Store) openDevices() error {
-	d, ok, err := load(s.dir, devicesName, false, parseDevices)
+	d, ok, _, err := load(s.dir, devicesName, false, parseDevices)
 	if err != nil {
 		return err
 	}
@@ -212,10 +216,9 @@ func parseConfig(data []byte) (model.Config, error) {
 	if version > model.ConfigVersion {
 		return c, ErrNewer
 	}
-	if version < model.ConfigVersion {
-		if data, err = migrate(data, int(version)); err != nil {
-			return c, err
-		}
+	// No version at all is for Validate to refuse.
+	if version >= 1 && version < model.ConfigVersion {
+		return c, errOtherVersion
 	}
 	if err := model.DecodeStrict(bytes.NewReader(data), &c); err != nil {
 		return c, err
@@ -227,8 +230,7 @@ func parseConfig(data []byte) (model.Config, error) {
 }
 
 // parseDevices never puts the content of the file into an error, because the
-// file holds device keys. Version 1 had no rights: its phones could do
-// everything, and keep doing so. The next write saves the current version.
+// file holds device keys.
 func parseDevices(data []byte) (devicesFile, error) {
 	var d devicesFile
 	version, err := readVersion(data)
@@ -238,13 +240,10 @@ func parseDevices(data []byte) (devicesFile, error) {
 	if version > devicesVersion {
 		return d, ErrNewer
 	}
-	if model.DecodeStrict(bytes.NewReader(data), &d) != nil || (d.Version != 1 && d.Version != devicesVersion) || d.Inst == "" {
+	if model.DecodeStrict(bytes.NewReader(data), &d) != nil || d.Version != devicesVersion || d.Inst == "" {
 		return d, errors.New("not a device list")
 	}
 	for i := range d.Devices {
-		if d.Version == 1 {
-			d.Devices[i].May = model.FullControl()
-		}
 		d.Devices[i].May = cloneMay(d.Devices[i].May)
 	}
 	return d, nil
@@ -308,6 +307,16 @@ func Peek(dir string) (controlToken string, adminPort int) {
 		}
 	}
 	return controlToken, adminPort
+}
+
+// TakeKept returns, once, the name under which settings that could not be read
+// were kept when the folder was opened, or "".
+func (s *Store) TakeKept() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := s.kept
+	s.kept = ""
+	return kept
 }
 
 // Fresh reports whether there is no config.json yet.
@@ -528,7 +537,6 @@ func (s *Store) withoutPhones(change func() error) (gone []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before := s.devices
-	before.Version = devicesVersion // what is written back is read as such
 	none := before
 	none.Devices = model.List[model.Device]{}
 	if err := writeJSON(s.dir, devicesName, none, false); err != nil {

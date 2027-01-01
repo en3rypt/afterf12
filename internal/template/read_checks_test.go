@@ -17,21 +17,21 @@ func TestMissingNamed(t *testing.T) {
 			slot, label, extra, action)
 	}
 	keys := []string{
-		key(0, "Kept", "", `{"type":"url","url":"https://example.com"}`),
-		key(1, "Timer", "", `{"type":"timer.start"}`),
-		key(2, "Volume", "", `{"type":"system","op":"volume.half"}`),
-		key(3, "New field", `"shape":"round",`, `{"type":"url","url":"https://example.com"}`),
-		key(4, "New setting", "", `{"type":"url","url":"https://example.com","how":"fast"}`),
-		key(5, "Newer macro", "", `{"type":"macro","macro":"macro1"}`),
-		key(6, "No macro", "", `{"type":"macro","macro":"none"}`),
-		key(7, "No prompt", "", `{"type":"claude.prompt","prompt":"none"}`),
-		key(8, "No page", "", `{"type":"page","page":"none"}`),
-		key(9, "No project", "", `{"type":"claude.new","project":"none","prompt":"x","mode":"background"}`),
-		key(10, "No app", "", `{"type":"app","app":"com.example.none"}`),
-		key(11, "A profile", "", `{"type":"profile","profile":"main"}`),
-		key(12, "Hid\u202eden", "", `{"type":"timer.start"}`),
+		key(free(0), "Kept", "", `{"type":"url","url":"https://example.com"}`),
+		key(free(1), "Timer", "", `{"type":"timer.start"}`),
+		key(free(2), "Volume", "", `{"type":"system","op":"volume.half"}`),
+		key(free(3), "New field", `"shape":"round",`, `{"type":"url","url":"https://example.com"}`),
+		key(free(4), "New setting", "", `{"type":"url","url":"https://example.com","how":"fast"}`),
+		key(free(5), "Newer macro", "", `{"type":"macro","macro":"macro1"}`),
+		key(free(6), "No macro", "", `{"type":"macro","macro":"none"}`),
+		key(free(7), "No prompt", "", `{"type":"claude.prompt","prompt":"none"}`),
+		key(free(8), "No page", "", `{"type":"page","page":"none"}`),
+		key(free(9), "No project", "", `{"type":"claude.new","project":"none","prompt":"x","mode":"background"}`),
+		key(free(10), "No app", "", `{"type":"app","app":"com.example.none"}`),
+		key(free(11), "A profile", "", `{"type":"profile","profile":"main"}`),
+		key(free(12), "Hid\u202eden", "", `{"type":"timer.start"}`),
 	}
-	text := `{"kind":"deck-template","format":1,"name":"Some","note":"",
+	text := `{"kind":"deck-template","format":2,"name":"Some","note":"",
 "apps":{},"projects":[],"prompts":[],
 "macros":[{"id":"macro1","name":"Newer","icon":{"type":"auto"},"steps":[{"type":"teleport"}]}],
 "pages":[{"id":"page1","name":"Desk","kind":"keys","keys":[` + strings.Join(keys, ",") + `]}]}`
@@ -66,7 +66,7 @@ func TestMissingNamed(t *testing.T) {
 // it can be read, it is a template, it is not newer, not damaged, and it holds
 // no hidden characters.
 func TestReadChecks(t *testing.T) {
-	const head = `"kind":"deck-template","format":1,"name":"N","note":""`
+	const head = `"kind":"deck-template","format":2,"name":"N","note":""`
 	for name, c := range map[string]struct {
 		text   string
 		passed int
@@ -82,7 +82,7 @@ func TestReadChecks(t *testing.T) {
 		"a name twice":       {`{` + head + `,"name":"M"}`, 3},
 		"an unknown field":   {`{` + head + `,"extra":1}`, 3},
 		"no list":            {`{` + head + `,"macros":5}`, 3},
-		"no name":            {`{"kind":"deck-template","format":1}`, 3},
+		"no name":            {`{"kind":"deck-template","format":2}`, 3},
 		"a wrong ID":         {`{` + head + `,"pages":[{"id":"Not an ID","name":"P","kind":"keys","keys":[]}]}`, 3},
 		"a rule of the deck": {`{` + head + `,"pages":[{"id":"page1","name":"","kind":"keys","keys":[]}]}`, 3},
 		"hidden characters": {`{` + head + `,"prompts":[{"id":"prompt1","name":"P","text":"a\u202eb"}],` +

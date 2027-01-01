@@ -22,9 +22,10 @@ const historyName = "history.json"
 // ErrNoPrevious says that there is no earlier configuration to go back to.
 var ErrNoPrevious = errors.New("there is no earlier configuration")
 
-// openHistory reads history.json. A file of a newer version or of another
-// version of the settings is empty here and replaced at the next change: it is
-// not worth refusing to start for.
+// openHistory reads history.json. A file of a newer version, or one that holds
+// another version of the settings, counts as empty: nothing of it could be put
+// back. It is replaced at the next change: it is not worth refusing to start
+// for.
 func (s *Store) openHistory() {
 	data, err := os.ReadFile(filepath.Join(s.dir, historyName))
 	if errors.Is(err, fs.ErrNotExist) {

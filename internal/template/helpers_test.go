@@ -2,6 +2,7 @@ package template
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -105,6 +106,22 @@ func key1(n int, action string) string {
 
 func macro1(steps string) string {
 	return `{"id":"macro1","name":"M","project":"project1","icon":{"type":"auto"},"steps":[` + steps + `]}`
+}
+
+// keyAt1 is a key of a file with a place and a size of its own.
+func keyAt1(label string, slot, w, h int, action string) string {
+	return fmt.Sprintf(`{"slot":%d,"w":%d,"h":%d,"label":"%s","icon":{"type":"auto"},"hold":false,"action":%s}`,
+		slot, w, h, label, action)
+}
+
+// file1Pages writes a file of these pages and of nothing else.
+func file1Pages(pages ...string) string {
+	return `{"kind":"deck-template","format":2,"name":"T","note":"","pages":[` + strings.Join(pages, ",") + `]}`
+}
+
+// page1 writes a page of keys, each written already.
+func page1(id, name string, keys ...string) string {
+	return `{"id":"` + id + `","name":"` + name + `","kind":"keys","keys":[` + strings.Join(keys, ",") + `]}`
 }
 
 const prompt1 = `{"id":"prompt1","name":"P","text":"Do it"}`
