@@ -1,4 +1,4 @@
-// The sheets opened by a tap: profiles, session chooser, output, home screen,
+// The sheets opened by a tap: profiles, session chooser, home screen,
 // certificate setup, help.
 
 import { button, holdButton, panel, say } from '/s/extra/panels.js';
@@ -97,32 +97,6 @@ export function mountChooser(root, {
     waits.length > 0 && others.length > 0 && note('Tap to copy. Paste it in the session.'),
     others.map(row),
     !sessions.length && note('No sessions'));
-  return own;
-}
-
-export function mountOutput(root, {
-  name, load, hold, again, close, buzz,
-}) {
-  const code = el('p', { class: 'dim' });
-  const lines = el('pre', { class: 'output', hidden: true });
-  const run = () => {
-    close();
-    again();
-  };
-  const own = panel(root,
-    el('div', { class: 'head' }, el('h2', {}, name), code),
-    lines,
-    el('div', { class: 'actions' },
-      hold ? holdButton('btn', 'Run again', () => {
-        buzz('hold');
-        run();
-      }) : button('btn', 'Run again', { onTap: run }),
-      button('btn', 'Close', { onTap: close })));
-  load().then(({ exitCode, error, tail }) => {
-    code.textContent = exitCode === null ? error : `Exit code ${exitCode}`;
-    lines.textContent = tail.join('\n');
-    lines.hidden = !tail.length;
-  }, (error) => { code.textContent = error.message; });
   return own;
 }
 

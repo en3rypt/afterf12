@@ -337,9 +337,14 @@ function start(device) {
   const openPanel = (name, args) => openLayer('old',
     lazy('sheets', (sheets, box, close) => panels[name](sheets, box, close, args)));
 
-  // A page of its own, from a file of the same name: why, and later ones.
-  const openPage = (file, args) => openLayer('page', lazy(file,
-    (module, box, close) => module[`mount${file[0].toUpperCase()}${file.slice(1)}`](box, { ...args, close })));
+  // A page of its own, from a file of the same name: why, and later ones. It is told the link as it changes.
+  const openPage = (file, args) => {
+    const mount = `mount${file[0].toUpperCase()}${file.slice(1)}`;
+    const layer = openLayer('page', lazy(file,
+      (module, box, close) => module[mount](box, { computer: data.host, buzz, ...args, close })));
+    layer.page = true;
+    layer.handle.update(data.link);
+  };
 
   // Shows the notice once for each certificate setup, and ends it with the
   // setup. An approval goes first: the notice waits, or closes and comes back.
@@ -426,6 +431,7 @@ function start(device) {
       if (link === 'off') away = true;
       if (link !== 'on') asking = false;
       refresh();
+      for (const { page, handle } of layers) if (page) handle.update(link);
     },
     onAuthLost: () => leave(() => paint('This phone was removed. Choose Connect a phone on the computer.')),
   });
