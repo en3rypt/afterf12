@@ -14,7 +14,12 @@ import (
 	"deck/internal/model"
 )
 
-const deckSheet = "shared/deck.css"
+const (
+	deckSheet = "shared/deck.css"
+	appSheet  = "phone/app.css"
+	// Until the sheets have the new look, their file has colours of its own.
+	oldSheet = "extra/sheets.css"
+)
 
 // notPhone reads the Makefile's list of the files that no phone loads, as names
 // of FS.
@@ -41,10 +46,8 @@ func TestRule160(t *testing.T) {
 	for _, name := range kept {
 		readFile(t, name)
 	}
-	// The three that still draw today's deck. The new deck takes them out.
-	still := []string{"phone/index.html", "phone/app.js", "phone/deck.js"}
 	for _, name := range files(t, "phone", "shared", "extra") {
-		if slices.Contains(kept, name) || slices.Contains(still, name) {
+		if slices.Contains(kept, name) {
 			continue
 		}
 		src := readFile(t, name)
@@ -85,11 +88,17 @@ func tokenBlock(rule cssRule) bool {
 			return false
 		}
 	}
+	return onlyTokens(rule)
+}
+
+// onlyTokens reports whether a rule sets nothing but custom properties.
+func onlyTokens(rule cssRule) bool {
 	return !slices.ContainsFunc(rule.decls, func(decl [2]string) bool { return !strings.HasPrefix(decl[0], "--") })
 }
 
 // On a phone, colours, gradients and coloured shadows are written only in the
-// token blocks of deck.css and in mono.css. There is no blur and no address.
+// token blocks of deck.css and of the old sheets, and in mono.css. There is no
+// blur and no address.
 func TestRule161(t *testing.T) {
 	readFile(t, deckSheet)
 	colours := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(` +
@@ -105,7 +114,7 @@ func TestRule161(t *testing.T) {
 			continue
 		}
 		for _, rule := range sheetRules(t, name) {
-			if name == deckSheet && tokenBlock(rule) {
+			if name == deckSheet && tokenBlock(rule) || name == oldSheet && rule.selector == ".old" && onlyTokens(rule) {
 				continue
 			}
 			for _, decl := range rule.decls {
@@ -187,7 +196,7 @@ func TestStyleTokens(t *testing.T) {
 	colours := []string{
 		"--ground", "--wall", "--solid", "--ink", "--ink-2", "--ink-3", "--raised-bg", "--raised-sh",
 		"--sunk-bg", "--sunk-sh", "--down-bg", "--down-sh", "--off-bg", "--off-sh", "--fill-bg", "--fill",
-		"--lit", "--lit-sh", "--ok", "--busy", "--bad", "--bad-ink",
+		"--lit", "--lit-sh", "--ok", "--busy", "--bad", "--need-ink", "--busy-ink", "--bad-ink",
 	}
 	// A shape has a plain number as its value: only where it shows is it looked for.
 	shapes := map[string]struct {
@@ -198,13 +207,13 @@ func TestStyleTokens(t *testing.T) {
 		"--space":  {regexp.MustCompile(`gap$`), "8px"},
 		"--w-name": {regexp.MustCompile(`^--t-m$`), "600"},
 	}
-	for _, name := range append(slices.Clone(colours), "--w", "--need-ink", "--corner", "--space", "--w-name") {
+	for _, name := range append(slices.Clone(colours), "--w", "--corner", "--space", "--w-name") {
 		if vars[name] == "" {
 			t.Errorf("the block .dk does not declare %s", name)
 		}
 	}
 	for name, want := range map[string]string{
-		"--w": "255 255 255", "--need-ink": "var(--need)", "--corner": "14px", "--space": "8px", "--w-name": "600",
+		"--w": "255 255 255", "--corner": "14px", "--space": "8px", "--w-name": "600",
 		"--gap": "var(--space)", "--r": "var(--corner)", "--r-in": "calc(var(--corner) * 5 / 7)",
 	} {
 		if vars[name] != want {
@@ -214,26 +223,29 @@ func TestStyleTokens(t *testing.T) {
 	if !strings.Contains(vars["--t-m"], "var(--w-name)") {
 		t.Errorf("--t-m is %q, without --w-name", vars["--t-m"])
 	}
-	for _, rule := range sheetRules(t, deckSheet) {
-		token := tokenBlock(rule)
-		for _, decl := range rule.decls {
-			value := strings.Join(strings.Fields(decl[1]), " ")
-			for name, shape := range shapes {
-				if shape.property.MatchString(decl[0]) && rule.selector != ".dk" && strings.Contains(" "+value+" ", " "+shape.value+" ") {
-					t.Errorf("%s writes %s: %s, the value of %s", rule.selector, decl[0], value, name)
+	for _, sheet := range []string{deckSheet, appSheet} {
+		for _, rule := range sheetRules(t, sheet) {
+			token := tokenBlock(rule)
+			for _, decl := range rule.decls {
+				value := strings.Join(strings.Fields(decl[1]), " ")
+				for name, shape := range shapes {
+					if shape.property.MatchString(decl[0]) && rule.selector != ".dk" && strings.Contains(" "+value+" ", " "+shape.value+" ") {
+						t.Errorf("%s: %s writes %s: %s, the value of %s", sheet, rule.selector, decl[0], value, name)
+					}
 				}
-			}
-			if token {
-				continue
-			}
-			for _, name := range colours {
-				if want := vars[name]; want != "" && strings.Contains(value, want) {
-					t.Errorf("%s writes the value of %s by hand: %s", rule.selector, name, value)
+				if token {
+					continue
 				}
-			}
-			// Orange as text or as a ring is --need-ink. --need is the card's ground.
-			if decl[0] != "background" && strings.Contains(value, "var(--need)") {
-				t.Errorf("%s sets %s: %s, want --need-ink", rule.selector, decl[0], value)
+				for _, name := range colours {
+					if want := vars[name]; want != "" && strings.Contains(value, want) {
+						t.Errorf("%s: %s writes the value of %s by hand: %s", sheet, rule.selector, name, value)
+					}
+				}
+				// A word in orange is --need-ink. --need is the card's ground, and the
+				// colour of a mark: a ring or a line.
+				if decl[0] == "color" && strings.Contains(value, "var(--need)") {
+					t.Errorf("%s: %s sets %s: %s, want --need-ink", sheet, rule.selector, decl[0], value)
+				}
 			}
 		}
 	}
@@ -360,11 +372,14 @@ func TestRule168(t *testing.T) {
 			behind      []colour
 			text, marks []string
 		}{
-			// On a raised key the accents are dots, rings and drawings.
-			{"the raised ground", raised, []string{"--ink", "--ink-2", "--ink-3", "--lit"}, []string{"--ok", "--busy", "--bad-ink", "--need-ink"}},
+			// On a raised key an accent is a mark, or a word in its own token; --ok
+			// serves as both.
+			{"the raised ground", raised, []string{"--ink", "--ink-2", "--ink-3", "--lit", "--ok", "--need-ink", "--busy-ink", "--bad-ink"},
+				[]string{"--busy", "--bad", "--need"}},
 			// What is sunk shows: there the accents are words.
-			{"the sunk ground", sunk, []string{"--ink", "--ink-2", "--ink-3", "--lit", "--ok", "--busy", "--bad-ink", "--need-ink"}, nil},
-			{"the ground", walls, []string{"--ink", "--ink-2", "--ink-3", "--bad-ink"}, []string{"--need-ink"}},
+			{"the sunk ground", sunk, []string{"--ink", "--ink-2", "--ink-3", "--lit", "--ok", "--need-ink", "--busy-ink", "--bad-ink"}, nil},
+			// No orange word stands on the bare ground: the line of status has --bad-ink.
+			{"the ground", walls, []string{"--ink", "--ink-2", "--ink-3", "--bad-ink"}, []string{"--need"}},
 		}
 		for _, g := range grounds {
 			for _, name := range g.text {
@@ -374,8 +389,8 @@ func TestRule168(t *testing.T) {
 				check(mark, name+" on "+g.name, one(name), g.behind)
 			}
 		}
-		// The slider's value lies on its level, in 22 px bold: large text.
-		check(mark, "--ink on --fill-bg", one("--ink"), over("--fill-bg", raised))
+		// What stands on a slider's level is --ink, and some of it is small text.
+		check(text, "--ink on --fill-bg", one("--ink"), over("--fill-bg", raised))
 		need := layers("--need-bg")
 		linear := need[len(need)-1]
 		ends := []colour{linear[0], linear[len(linear)-1]}
@@ -432,4 +447,129 @@ func plates(t *testing.T, mark, text float64) {
 		check(1, text, fmt.Sprintf("letters on the plain %s plate", word), c2)
 	}
 	t.Logf("plates: lowest drawing %.2f (%s), lowest letters %.2f (%s)", lowest[0], where[0], lowest[1], where[1])
+}
+
+// The card is the first key of every page, and the phone places nothing: where a
+// key stands is the computer's word.
+func TestRule162(t *testing.T) {
+	deck := readFile(t, "phone/deck.js")
+	_, rest, found := strings.Cut(deck, "\n  function draw(count) {\n")
+	draw, _, closed := strings.Cut(rest, "\n  }\n")
+	if !found || !closed {
+		t.Fatal("draw not found")
+	}
+	inOrder(t, "draw", draw, "const grid = el(", "grid.append(card.node);", "sessionsPage(grid,", "keysPage(grid,")
+	if first, _, _ := strings.Cut(draw, "grid.append(card.node);"); strings.Contains(first, "append(") {
+		t.Error("something stands in a grid before its card")
+	}
+	if found := regexp.MustCompile(`\.(slot|up)\s*([-+]?=[^=]|\+\+|--)`).FindString(deck); found != "" {
+		t.Errorf("deck.js writes a key's place: %q", found)
+	}
+}
+
+// For a moment after what lies under a finger was changed by something else,
+// keys, sessions, the card and the rail take no touch.
+func TestRule163(t *testing.T) {
+	deck, card := readFile(t, "phone/deck.js"), readFile(t, "phone/card.js")
+	for _, want := range []string{
+		"const DEAF = 400;",
+		"const deafNow = () => performance.now() < deaf;",
+		"const hush = () => { deaf = performance.now() + DEAF; };",
+		// What asks: a key, a session's tile, the card and the rail.
+		"return !deafNow() && !outcome?.busy && ",
+		"const enabled = () => data.link === 'on' && !deafNow();",
+		"deaf: deafNow, on: () => data.link === 'on',",
+		"enabled: () => !deafNow(),",
+		"{ onTap: () => openPanel('profiles'), enabled: () => !!data.layout && !deafNow() }",
+	} {
+		if !strings.Contains(deck, want) {
+			t.Errorf("deck.js does not have %q", want)
+		}
+	}
+	inOrder(t, "the card's press", card, "const enabled = () => !tools.deaf() && ", "attachPress(target, { onTap, enabled });")
+	// A press that is added must be named above.
+	if n := strings.Count(deck, "attachPress(") + strings.Count(card, "attachPress("); n != 5 {
+		t.Errorf("the deck attaches %d presses, want 5", n)
+	}
+
+	var calls []string
+	for _, name := range files(t, "phone", "extra") {
+		if path.Ext(name) != ".js" {
+			continue
+		}
+		for _, line := range strings.Split(readFile(t, name), "\n") {
+			if line = strings.TrimSpace(line); strings.Contains(line, "hush()") && !strings.HasPrefix(line, "const hush") &&
+				!strings.HasPrefix(line, "const deafNow") && (name == "phone/app.js" || name == "phone/deck.js") {
+				calls = append(calls, name+": "+line)
+			}
+		}
+	}
+	want := []string{
+		"phone/app.js: deck.hush();",
+		"phone/deck.js: if (!first) hush();",
+		"phone/deck.js: if (another) hush();",
+		"phone/deck.js: hush();",
+	}
+	if !slices.Equal(calls, want) {
+		t.Errorf("the keys are made deaf by\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+	// A layer that closes, pages drawn anew, another card and the link that is back.
+	inOrder(t, "a layer closing", readFile(t, "phone/app.js"), "addEventListener('popstate', () => {", "deck.hush();")
+	inOrder(t, "rebuild", deck, "function rebuild() {", "draw(count);", "if (!first) hush();")
+	inOrder(t, "the card", deck, "function paintCards() {", "if (another) hush();")
+	inOrder(t, "update", deck, "function update(next) {", "if (back) {", "hush();")
+}
+
+// The card shows a command only if a tap may answer it and it is one line. Else
+// it says how much there is to read, and never anything of it.
+func TestRule165(t *testing.T) {
+	card := regexp.MustCompile(`(?m)^\s*//.*$`).ReplaceAllString(readFile(t, "phone/card.js"), "")
+	const shown = "if (item.kind === 'tool' && item.bodyKind === 'command' && item.tier === 'tap' && lines.length === 1) return { code: lines[0] };"
+	inOrder(t, "card.js", card, "const lines = item.body.", shown)
+	if n := len(regexp.MustCompile(`\.body\b`).FindAllString(card, -1)); n != 1 {
+		t.Errorf("card.js reads the content %d times, want once", n)
+	}
+	// Else only the count of its lines leaves.
+	for _, use := range regexp.MustCompile(`\blines\b(\.\w+|\[| =)?`).FindAllString(strings.Replace(card, shown, "", 1), -1) {
+		if use != "lines =" && use != "lines.length" {
+			t.Errorf("card.js uses %q", use)
+		}
+	}
+	for _, name := range []string{"phone/card.js", "phone/deck.js"} {
+		if found := regexp.MustCompile(`\.(reason|cwd|always)\b`).FindString(readFile(t, name)); found != "" {
+			t.Errorf("%s reads %s of a request", name, found)
+		}
+	}
+}
+
+// A press, or anything else that changes something, is sent once. One that got no
+// answer may have run: only a question is asked a second time.
+func TestPostOnce(t *testing.T) {
+	_, rest, found := strings.Cut(readFile(t, "phone/net.js"), "\n  async function request(method, path, body) {\n")
+	request, _, closed := strings.Cut(rest, "\n  }\n")
+	if !found || !closed {
+		t.Fatal("request not found")
+	}
+	inOrder(t, "request", request, "} catch {", "if (method === 'POST') throw unsure(sent);",
+		"if (retried || signal.aborted) throw offline();", "retried = true;")
+	// The other way back: a request that the computer refused for its clock.
+	if n := strings.Count(request, "continue;"); n != 2 {
+		t.Errorf("request goes round %d ways, want 2", n)
+	}
+}
+
+// The link is on before the hello that brought it is stored, and the deck is
+// drawn in between: what reads the hello must not do so then, or the stream is
+// dropped by the error.
+func TestDrawnBeforeHello(t *testing.T) {
+	deck := readFile(t, "phone/deck.js")
+	inOrder(t, "the line of status", deck, "function paintStatus() {",
+		"if (link !== 'on' || !hello) word = ", "else if (hello.device.may.every(")
+	if n := strings.Count(deck, "hello.device"); n != 1 {
+		t.Errorf("deck.js reads the hello's device %d times, want once", n)
+	}
+	// The card asks for a right only once there is a layout, which comes after it.
+	inOrder(t, "the card", readFile(t, "phone/card.js"), "export function cardOf(",
+		"if (link === 'on' && items.length && can('approve')) {", "if (!layout || !state) return { kind: 'connecting'",
+		"if (link === 'on' && !can('approve')) {")
 }

@@ -7,6 +7,7 @@ import { createDeck } from './deck.js';
 import {
   buzz, canBuzz, canFull, choices, goFull,
 } from './feel.js';
+import { watchForm } from './form.js';
 import { createNet } from './net.js';
 import {
   isIOS, loadDevice, paint, SECURE, store, unpaired,
@@ -19,24 +20,40 @@ for (const type of ['contextmenu', 'gesturestart']) {
   document.addEventListener(type, (e) => e.preventDefault());
 }
 
-let looks; // settled once the file with the looks is there, or can't be had
-const tint = () => {
-  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement)
-    .getPropertyValue('--bg').trim();
+// The dress of the deck, as attributes. A request wears none: it looks the same in every look.
+const LOOKS = ['data-look', 'data-mark', 'data-hold', 'data-solid'];
+const wearOn = (node) => {
+  for (const name of LOOKS) {
+    if (document.body.hasAttribute(name)) node.setAttribute(name, document.body.getAttribute(name));
+    else node.removeAttribute(name);
+  }
 };
-// Dresses the page. The file with the looks is loaded only for one that isn't the default.
-function dress(look) {
-  const { dataset } = document.documentElement;
-  const plain = !look || (look.style === 'matte' && look.theme === 'graphite');
-  if (plain) {
-    delete dataset.style;
-    delete dataset.theme;
-  } else {
-    Object.assign(dataset, { style: look.style, theme: look.theme });
+const PLAIN = location.search === '?plain'; // the first look, whatever is set
+
+let looks; // settled once the file of the quieter look is there, or can't be had
+const tint = () => {
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body)
+    .getPropertyValue('--ground').trim();
+};
+// Only the fixed words make a look; anything else is the first one. Themes that aren't drawn yet show as it does.
+function wear(look) {
+  const { body } = document;
+  const theme = PLAIN ? null : look?.theme;
+  const dark = theme === 'graphite' || theme === 'mono' ? theme : null;
+  const solid = !PLAIN && look?.style === 'contrast';
+  const attributes = {
+    'data-look': dark, 'data-mark': dark === 'mono' && 'plain', 'data-hold': dark === 'mono' && 'line', 'data-solid': solid && '',
+  };
+  for (const [name, value] of Object.entries(attributes)) {
+    if (typeof value === 'string') body.setAttribute(name, value);
+    else body.removeAttribute(name);
+  }
+  for (const node of document.querySelectorAll('.layer')) if (!node.querySelector('.screen')) wearOn(node);
+  if (dark === 'mono') {
     looks ??= new Promise((settle) => {
       document.head.append(el('link', {
         rel: 'stylesheet',
-        href: '/s/extra/look.css',
+        href: '/s/extra/mono.css',
         onLoad: () => {
           tint();
           settle();
@@ -46,13 +63,20 @@ function dress(look) {
     });
   }
   tint();
-  store.set('deck.look', plain ? null : JSON.stringify(look));
+  if (!PLAIN) store.set('deck.look', dark || solid ? JSON.stringify({ style: look.style, theme: look.theme }) : null);
 }
 
-// Only the fixed words make a look; anything else is the default one.
-const STYLES = ['matte', 'soft', 'glass', 'contrast'];
-const THEMES = ['graphite', 'midnight', 'moss', 'paper'];
-const wear = (look) => dress(STYLES.includes(look?.style) && THEMES.includes(look?.theme) ? look : null);
+// The sheets and screens that still have the old look wait for its file.
+let old;
+const oldStyles = () => {
+  old ??= new Promise((settle) => {
+    document.head.append(el('link', {
+      rel: 'stylesheet', href: '/s/extra/sheets.css', onLoad: settle, onError: settle,
+    }));
+  });
+  return old;
+};
+const OLD = ['sheets', 'session', 'talk', 'push', 'approval'];
 
 function start(device) {
   const { hostname } = location;
@@ -70,7 +94,7 @@ function start(device) {
   let known = new Set(); // approval IDs
   let awake = true; // false once the screen could not be kept on
   let warmed = false; // the sheets' files have been asked for
-  let deck;
+  let deck = null;
   let net;
   let alerts = null;
   let asking = false;
@@ -83,11 +107,19 @@ function start(device) {
   // The Mac checks every request; this only says how things look.
   const can = (need) => !need || data.hello.device.may.includes(need);
 
-  // Layers: a screen covers everything, a sheet rises from the bottom.
+  // The form of the window is written on the page and on every layer.
+  const dressForm = watchForm(() => {
+    letGo();
+    deck?.fit();
+  });
+
+  // Layers: a page covers everything, a sheet rises from the bottom, and a request is a screen of its own.
   function openLayer(kind, mountFn) {
-    const box = el('div', { class: kind });
-    const node = el('div', { class: 'layer' }, box);
-    const layer = { node };
+    const box = el('div', { class: { page: 'full', old: 'old sheet', screen: 'old screen' }[kind] });
+    const node = el('div', { class: kind === 'page' ? 'layer dk whole' : 'layer dk' }, box);
+    if (kind !== 'screen') wearOn(node);
+    dressForm(node);
+    const layer = { node, had: kind === 'page' ? document.activeElement : null };
     let outside = false;
     layer.close = () => {
       if (layers.at(-1) !== layer || layer.closing) return;
@@ -112,6 +144,9 @@ function start(device) {
       if (layer === session?.layer) session = null;
       if (layer === talk) talk = null;
       app.inert = layers.length > 0;
+      if (layer.had?.isConnected) layer.had.focus();
+      // What lay under the layer has not been under a finger.
+      deck.hush();
       layer.node.classList.add('out');
       setTimeout(() => {
         layer.handle.destroy();
@@ -136,27 +171,31 @@ function start(device) {
     return node;
   }
 
+  // The two panels that stand in a layer whose file is on its way or can't be had.
+  const fallback = (text, close) => el('div', { class: 'panel fallback' }, el('p', { class: 'note' }, text),
+    el('div', { class: 'actions' }, closeButton(close)));
+
   // Fills a layer from a file that is loaded when it is first needed.
   const lazy = (file, mount) => (box, close) => {
     let handle;
     let last;
     let gone = false;
-    const slow = el('div', { class: 'panel' }, el('p', { class: 'note' }, 'Loading'),
-      el('div', { class: 'actions' }, closeButton(close)));
+    const slow = fallback('Loading', close);
     const wait = setTimeout(() => box.append(slow), 400);
-    import(`/s/extra/${file}.js`).then(async (module) => {
+    Promise.all([import(`/s/extra/${file}.js`), OLD.includes(file) && oldStyles()]).then(async ([module]) => {
       await module.ready; // its own styles, if it has some
       clearTimeout(wait);
       slow.remove();
       if (gone) return;
       handle = mount(module, box, close);
       if (last) handle.update?.(last);
+      // A page puts the reader on its title.
+      if (box.classList.contains('full')) box.querySelector('h1, [tabindex="-1"]')?.focus();
     }, () => {
       clearTimeout(wait);
       slow.remove();
       if (gone) return;
-      box.append(el('div', { class: 'panel' }, el('p', { class: 'note' }, "Didn't load. Try again."),
-        el('div', { class: 'actions' }, closeButton(close))));
+      box.append(fallback("Didn't load. Try again.", close));
     });
     return {
       update(value) {
@@ -189,7 +228,7 @@ function start(device) {
   function openSession(id) {
     const opened = sessionById(id); // later states reach the sheet through update
     session = { id };
-    session.layer = openLayer('sheet', lazy('session', (module, box, close) => module.mountSession(box, {
+    session.layer = openLayer('old', lazy('session', (module, box, close) => module.mountSession(box, {
       session: opened, prompts: data.layout.prompts, act: net.act, get: net.get, now: net.now, close, buzz, can,
       openTalk, usage: () => data.state.usage ?? [],
     })));
@@ -201,7 +240,7 @@ function start(device) {
   function openTalk(id) {
     if (talk) return;
     const opened = sessionById(id);
-    talk = openLayer('sheet', lazy('talk', (module, box) => module.mountTalk(box, {
+    talk = openLayer('old', lazy('talk', (module, box) => module.mountTalk(box, {
       session: opened,
       load: (after) => net.get(`/api/talk?id=${encodeURIComponent(id)}&after=${after}`),
       answer: () => openApproval(data.approvals.items[0].id),
@@ -236,7 +275,7 @@ function start(device) {
   const agree = () => SECURE && store.get('deck.push') && import('/s/extra/push.js')
     .then((push) => push.agree({ hello: data.hello, act: net.act, done: choices.done.on() }), () => {});
 
-  const openNotify = (changed) => openLayer('sheet', lazy('push', (push, box, close) => push.mountPush(box, {
+  const openNotify = (changed) => openLayer('old', lazy('push', (push, box, close) => push.mountPush(box, {
     hello: () => data.hello, act: net.act, done: choices.done.on, home: () => openPanel('home'), close, changed,
   })));
 
@@ -245,7 +284,8 @@ function start(device) {
     if (warmed) return;
     warmed = true;
     const ahead = (file) => import(`/s/extra/${file}.js`).catch(() => {});
-    ahead('approval');
+    oldStyles();
+    ['frame', 'why', 'approval'].forEach(ahead);
     setTimeout(() => ['sheets', 'session'].forEach(ahead), 3000);
   }
 
@@ -289,18 +329,17 @@ function start(device) {
       close,
       buzz,
     }),
-    output: (sheets, box, close, {
-      name, runId, hold, again,
-    }) => sheets.mountOutput(box, {
-      name, hold, again, close, buzz, load: () => net.get(`/api/run?id=${encodeURIComponent(runId)}`),
-    }),
     home: (sheets, box) => sheets.mountHome(box, { ios: isIOS, device }),
     setup: (sheets, box, close, { port }) => sheets.mountSetup(box, { port, close }),
     help: (sheets, box, close) => sheets.mountHelp(box, { retry: net.retry, close }),
   };
 
-  const openPanel = (name, args) => openLayer('sheet',
+  const openPanel = (name, args) => openLayer('old',
     lazy('sheets', (sheets, box, close) => panels[name](sheets, box, close, args)));
+
+  // A page of its own, from a file of the same name: why, and later ones.
+  const openPage = (file, args) => openLayer('page', lazy(file,
+    (module, box, close) => module[`mount${file[0].toUpperCase()}${file.slice(1)}`](box, { ...args, close })));
 
   // Shows the notice once for each certificate setup, and ends it with the
   // setup. An approval goes first: the notice waits, or closes and comes back.
@@ -345,10 +384,13 @@ function start(device) {
     data[name] = value;
     if (name === 'layout') {
       data.stream = net.stream(); // which connection this layout came over
+      data.fresh = false;
       wear(value.look);
       warm();
     }
     if (name === 'hello') {
+      // After a loss the deck on screen is of before, until its layout comes.
+      data.fresh = !!data.layout;
       data.host = value.host;
       if (approval && !can('approve')) approval.layer.close();
       shut();
@@ -374,9 +416,13 @@ function start(device) {
     device,
     onEvent,
     onLink: (link) => {
-      // A hold must not end in a press that can't be sent.
-      if (data.link === 'on') letGo();
+      const was = data.link;
       data.link = link;
+      if (link === 'on') delete data.lostAt;
+      // The loss began a second before it counts as one.
+      if (link === 'trying') data.lostAt ??= Date.now() - 1000;
+      // A hold must not end in a press that can't be sent.
+      if (was === 'on') letGo();
       if (link === 'off') away = true;
       if (link !== 'on') asking = false;
       refresh();
@@ -391,10 +437,14 @@ function start(device) {
     openApproval,
     openSession,
     openPanel,
+    openPage,
     setProfile,
     buzz,
     can,
     now: net.now,
+    settle: net.settle,
+    retry: net.retry,
+    load: (id) => net.get(`/api/run?id=${encodeURIComponent(id)}`),
   });
 
   // The keys move under the finger.
@@ -418,7 +468,7 @@ store.set('deck.visit', null); // "Go to sessions when needed" is gone
 
 // The look of last time, so that a reload has it from the start.
 let stored;
-try { stored = JSON.parse(store.get('deck.look')); } catch { /* unreadable: the default look */ }
+try { stored = JSON.parse(store.get('deck.look')); } catch { /* unreadable: the first look */ }
 wear(stored);
 const device = await loadDevice();
 // The deck appears in its look, but doesn't wait for it for long.

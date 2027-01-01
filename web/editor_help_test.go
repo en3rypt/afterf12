@@ -90,7 +90,7 @@ func TestHelpQuestions(t *testing.T) {
 		`'No notification arrives', 'While the phone is locked'`,
 		`'The phone shows an old deck', 'Changes here don\'t appear there'`,
 		"'The checks run on this computer. Nothing is sent anywhere.'",
-		"'A key that needs a hold says “Hold to run” when it is tapped. That press isn\\'t in this list.'",
+		"'A key that needs a hold says “Let go too early” when it is tapped. That press isn\\'t in this list.'",
 		"'Open the log. It holds what the program noted, without any of your data.'",
 		"'A key that is no longer there'",
 		"'It works again'",

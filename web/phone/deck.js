@@ -1,35 +1,54 @@
-// The grid: strip, pager, page marks and keys.
+// The deck: the rail, the line of status, the pages and their keys.
 
 import { el } from '/s/shared/dom.js';
+import {
+  colourOf, fitKey, makeKey, numbers, paintKey,
+} from '/s/shared/key.js';
 import { attachPress } from '/s/shared/press.js';
-import { symbol } from '/s/shared/symbols.js';
-import { canFull, goFull, isFull } from './feel.js';
-import { isIOS, store } from './pair.js';
+import { mark } from '/s/shared/symbols.js';
+import { cardOf, makeCard, news } from './card.js';
+import { SECURE, store } from './pair.js';
 
-// iPhones have no full screen API; there the home screen icon does it.
-const needsHome = () => isIOS && !navigator.standalone && !canFull();
-
-// status: fill, lamp, word on the key, words read aloud
-const SESSION = {
-  approval: ['call', 'none', 'Approve?', 'needs approval'],
-  question: ['call', 'none', 'Question', 'has a question'],
-  waiting: ['normal', 'call', 'At computer', 'at computer'],
-  busy: ['normal', 'busy', 'Working', 'working'],
-  done: ['normal', 'ok', 'Done', 'done'],
-  failed: ['normal', 'bad', 'Error', 'error'],
-  idle: ['normal', 'none', 'Idle', 'idle'],
+const DEAF = 400; // ms after a change that no finger made
+const RECENT = 600000; // ms for which a run shows how it ended
+const EARLY = 700; // ms from a finger coming down within which an early end is the finger's
+const TIGHT = 200; // px of height under which the card can't hold its large type
+// Failures whose cure is at the computer.
+const CURE = /^(A password field is active|The Mac is locked|A key is held on the Mac|Not allowed on this Mac|Only in )/;
+const OPENS = ['url', 'page', 'profile', 'claude.prompt']; // what a tap opens something for
+const TILES = [2, 4, 8, 10, 12, 14, 16]; // the cells of the sessions' tiles, in 6 columns
+const NOT_SENT = { mark: 'lost', word: 'Not sent', unsure: true };
+// What an outcome or a finger takes away from what a key says by itself.
+const PLAIN = {
+  mark: undefined, tone: undefined, word: '', opens: false, two: false, failed: false, unsure: false,
+};
+// status: word, its class, its mark, the mark's colour
+const STATUS = {
+  approval: ['Needs you', 'fr-needs', 'dot', 'need'],
+  question: ['Needs you', 'fr-needs', 'dot', 'need'],
+  waiting: ['At the computer', 'fr-needs', 'ring', 'need'],
+  busy: ['Working', 'fr-busy', 'dot', 'busy'],
+  failed: ['Failed', 'fr-bad', 'cross'],
+  done: ['Done', 'fr-ok', 'tick'],
+  idle: ['Idle', 'fr-weak', 'ring', 'weak'],
 };
 
-function attr(node, name, value) {
-  if (value === null) node.removeAttribute(name);
-  else if (node.getAttribute(name) !== value) node.setAttribute(name, value);
-}
+const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const clock = (ms) => time.format(ms);
 
-function text(node, value) {
-  if (node.textContent !== value) node.textContent = value;
+// How long, in the largest whole unit.
+function lasted(ms) {
+  const min = Math.floor(ms / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min`;
+  if (min < 1440) return `${Math.floor(min / 60)} h`;
+  const days = Math.floor(min / 1440);
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
 }
+const ago = (ms) => (ms < 60000 ? 'just now' : `${lasted(ms)} ago`);
 
-const area = (slot, columns, { w = 1, h = 1 } = {}) => `${Math.floor(slot / columns) + 1} / ${(slot % columns) + 1} / span ${h} / span ${w}`;
+const area = (row, column, w = 1, h = 1) => `${row} / ${column} / span ${h} / span ${w}`;
+const cell = (slot, columns, { w, h } = {}) => area(Math.floor(slot / columns) + 1, (slot % columns) + 1, w, h);
 
 // The cells that no key covers and that are not the card's, two by two at the top left.
 function free(keys, at, columns, rows) {
@@ -39,80 +58,153 @@ function free(keys, at, columns, rows) {
   return Array.from({ length: columns * rows }, (_, i) => i).filter((i) => !taken.has(i));
 }
 
-const isLive = (key) => /^(slider|widget)\./.test(key?.kind);
-const needsWidgets = (key) => key.w > 1 || key.h > 1 || isLive(key);
-
-function draw(art) {
-  if (art.app) return el('img', { src: art.app, alt: '', draggable: 'false' });
-  if (art.symbol) return symbol(art.symbol);
-  return el('b', { class: art.count ? 'count' : null }, art.count ?? art.text);
+// Puts a node on its cells, sideways and upright. One without an area is not in that form.
+function place(node, side, up) {
+  if (side) node.style.setProperty('--side', side);
+  else node.dataset.only = 'up';
+  if (up) node.style.setProperty('--up', up);
+  else node.dataset.only = 'side';
+  return node;
 }
 
+const isLive = (key) => /^(slider|widget)\./.test(key.kind);
+const large = () => /^(wide|tall)$/.test(document.body.dataset.form);
+const artOf = ({ icon: { app, symbol, text } }) => (app && { app }) || (symbol && { symbol }) || { text };
+const empty = () => el('div', { class: 'key empty', 'aria-hidden': 'true' });
+
 export function createDeck(root, {
-  press, slide, cancel, openApproval, openSession, openPanel, setProfile, buzz, can, now, shown,
+  press, slide, cancel, openApproval, openSession, openPanel, openPage, setProfile, buzz, can, now, shown,
+  settle, retry, load,
 }) {
   const $ = (selector) => root.querySelector(selector);
-  const strip = $('.strip');
-  const main = $('.strip-main');
-  const side = $('.strip-side');
+  const rail = $('.rail');
+  const profileButton = $('.rail .profile');
+  const pageList = $('.rail .pages');
+  const settings = $('.rail .set');
+  const main = $('main');
+  const status = $('.status');
+  const said = $('.said');
+  const hour = $('.status > time');
   const pager = $('.pager');
-  const dots = [$('.strip-marks'), $('.marks')];
-  const overrides = new Map(); // key ID → {lamp, label, timer}
-  const seen = new Map(); // macro ID → run ID and status
+  const overrides = new Map(); // key ID → {view, key, timer, open, busy, cut, sent}
+  const byNode = new WeakMap(); // a key's node → its record, to draw it when a finger holds it
   let data = { link: 'off' };
   let profile = null; // the one on screen
   let built = ''; // what the DOM was made from
-  let pages = []; // {id, n, keys, sessions}
-  let keys = []; // {node, key} or, for a session slot, {node, slot}
+  let rev; // the layout it was made from
+  let pages = []; // {id, name, n, keys, rows, sessions}
+  let keys = []; // {node, key, n}
+  let tiles = []; // the sessions' places: {node, slot, n}
+  let counts = []; // the upright page's tiles of counts
+  let cards = []; // one for each page
   let index = 0;
   let width = 0;
   let held = false; // a finger or the mouse button is down
-  let deaf = 0; // until when the keys take no touch; nothing sets it at present
-  let primed = false;
-  let widgets = null; // the module, once it is there
+  let deaf = 0; // until when the keys take no touch
+  let downAt = -Infinity; // when a finger last came down on the pages
+  let linked; // the link at the last drawing, once it was on
+  let shownCard; // what the card was about at the last drawing
+  let counting = false; // the card counts seconds down
+  let changed = false; // the computer has just changed what is on the screen
+  let changedTimer;
+  let timer;
+  let widgets = null; // the module of the live tiles, once it is there
+  let board = null; // of the large forms
   let asked = false;
   let told; // what the computer was last told
   let over; // and over which connection
   let wait; // runs while nothing may be told
-  const tools = {
-    press, slide, openApproval, openSession, showPage, buzz, now,
-    sessionsPage: () => pages.find((p) => p.sessions)?.id,
-    deaf: () => performance.now() < deaf,
-  };
 
+  const deafNow = () => performance.now() < deaf;
+  const hush = () => { deaf = performance.now() + DEAF; };
   const items = () => data.approvals?.items ?? [];
   const sessionAt = (slot) => data.state.sessions.find((s) => s.slot === slot);
   const runOf = (key) => (key.kind === 'macro'
     ? data.state.runs.find((r) => r.macroId === key.ref) : undefined);
+  const widgetTools = {
+    press, slide, openApproval, openSession, showPage, buzz, now, clock,
+    sessionsPage: () => pages.find((p) => p.sessions)?.id,
+    deaf: deafNow,
+  };
+  const cardTools = {
+    deaf: deafNow, on: () => data.link === 'on', buzz, clock, now, openApproval, openSession, retry,
+    openNews: () => data.news?.open(),
+    openHelp: () => openPanel('help'),
+  };
 
-  function setOver(id, over, ms) {
+  // ---- What became of a press ----
+
+  function setOver(id, next, ms) {
     clearTimeout(overrides.get(id)?.timer);
-    if (over) {
-      overrides.set(id, over);
-      if (ms) over.timer = setTimeout(() => setOver(id), ms);
+    if (next) {
+      overrides.set(id, next);
+      if (ms) next.timer = setTimeout(() => setOver(id), ms);
     } else {
       overrides.delete(id);
     }
-    for (const record of keys) if (record.key?.id === id) patch(record);
+    for (const record of keys) if (record.key.id === id) patch(record);
+  }
+
+  const note = (key, view, ms, more) => setOver(key.id, { view, ...more }, ms);
+
+  const why = (key, args) => openPage('why', {
+    key, name: key.label, hold: key.hold, back: pages[index]?.name ?? '', ...args,
+  });
+
+  function answered(key, { status: done }) {
+    if (done === 'ok') note(key, { mark: 'tick', word: 'Done' }, 2000);
+    else if (done === 'busy') note(key, { word: 'Hold to stop' }, 1200);
+    else setOver(key.id);
+  }
+
+  function failed(key, { code, message, rid, at }, call) {
+    if (code === 'offline') {
+      note(key, NOT_SENT, 60000);
+    } else if (code === 'unsure') {
+      // It left and was never answered: the key says so until the computer is asked.
+      const doubt = {
+        view: { mark: 'warn', word: 'Not sure', unsure: true, opens: true },
+        key, sent: { rid, at }, ...call,
+        open: () => why(key, { kind: 'unsure', at, again: call.again }),
+      };
+      setOver(key.id, doubt);
+      if (data.link === 'on') ask(doubt);
+    } else {
+      const view = CURE.test(message)
+        ? { mark: 'computer', word: 'At the computer', two: true } : { failed: true, word: 'Failed' };
+      const when = now();
+      note(key, { ...view, opens: true }, 60000, {
+        open: () => why(key, { kind: 'key', message, code, at: when, again: call.again }),
+      });
+    }
+  }
+
+  // Asks what became of a press. Nothing is sent again.
+  async function ask(doubt) {
+    if (doubt.asking) return;
+    doubt.asking = true;
+    const end = await settle(doubt.sent);
+    doubt.asking = false;
+    const { key } = doubt;
+    if (overrides.get(key.id) !== doubt || end === 'unknown') return;
+    if (end === 'unsent') note(key, NOT_SENT, 60000);
+    else if (end.ok) doubt.done(end.answer);
+    else failed(key, { code: end.answer.error, message: end.answer.message }, doubt);
   }
 
   async function request(key, call, done) {
-    const slow = setTimeout(() => setOver(key.id, { lamp: 'dim' }), 150);
+    const slow = setTimeout(() => note(key, { mark: 'ring', word: 'Sent' }, 0, { busy: true }), 150);
     try {
       done(await call());
     } catch (error) {
-      setOver(key.id, { lamp: 'bad', label: error.message }, 3000);
+      failed(key, error, { again: () => request(key, call, done), done });
       buzz('fail');
     } finally {
       clearTimeout(slow);
     }
   }
 
-  const send = (key, hold) => request(key, () => press(key.id, hold), ({ status }) => {
-    if (status === 'ok') setOver(key.id, { lamp: 'ok' }, 600);
-    else if (status === 'busy') setOver(key.id, { label: 'Hold to stop' }, 1200);
-    else setOver(key.id);
-  });
+  const send = (key, hold) => request(key, () => press(key.id, hold), (answer) => answered(key, answer));
 
   // A hold stops a running macro and otherwise runs the key.
   function toggle(key, hold) {
@@ -121,194 +213,275 @@ export function createDeck(root, {
     else send(key, hold);
   }
 
-  // A tap on a failed macro opens its output; on a running one it gives a hint.
+  // A tap on a macro that failed opens why; on a running one it gives a hint.
   function tapRun(key) {
     const run = runOf(key);
-    if (run?.status === 'failed') {
-      openPanel('output', {
-        name: key.label, runId: run.id, hold: key.hold, again: () => send(key, key.hold),
+    if (run?.status === 'running') {
+      note(key, { word: 'Hold to stop' }, 1200);
+    } else if (run?.status === 'failed' && now() - run.endedAt < RECENT) {
+      why(key, {
+        kind: 'run', run, message: run.error, at: run.endedAt, load: () => load(run.id), again: () => send(key, key.hold),
       });
-    } else if (run?.status === 'running') {
-      setOver(key.id, { label: 'Hold to stop' }, 1200);
     } else {
       return false;
     }
     return true;
   }
 
-  function bringWidgets() {
-    if (widgets || asked) return;
-    asked = true;
-    import('/s/extra/widgets.js').then(async (module) => {
-      await module.ready;
-      widgets = module;
-      update(data);
-    }, () => {}); // asked for again after the next loss of the connection
+  // A key that says it opens something about its last press does that first.
+  function opened(key) {
+    const open = overrides.get(key.id)?.open;
+    open?.();
+    return !!open;
   }
 
-  function handlers({ key, slot }) {
-    if (!key) {
-      return {
-        onTap: () => {
-          const session = sessionAt(slot);
-          if (!session) return;
-          const waiting = items().find((a) => a.sessionId === session.id);
-          if (waiting) openApproval(waiting.id);
-          else openSession(session.id);
-        },
-      };
-    }
-    if (isLive(key)) return {};
+  function handlers(key) {
     switch (key.kind) {
       case 'page': return { onTap: () => showPage(key.ref) };
       case 'profile': return { onTap: () => setProfile(key.ref) };
       case 'claude.approvals': return { onTap: () => items()[0] && openApproval(items()[0].id) };
       case 'claude.prompt': return { onTap: () => openPanel('chooser', { promptId: key.ref }) };
     }
+    const cut = () => {
+      if (data.link !== 'on') note(key, { word: 'Not connected' }, 1000, { cut: true });
+    };
     if (key.hold) {
       return {
         onHold: () => {
+          if (data.link !== 'on') return;
           buzz('hold');
           toggle(key, true);
         },
-        onEarly: () => tapRun(key) || setOver(key.id, { label: 'Hold to run' }, 1200),
+        // A finger that lets go early, or the first of two activations from a keyboard.
+        onEarly: () => {
+          if (opened(key) || tapRun(key)) return;
+          if (performance.now() - downAt < EARLY) note(key, { word: 'Let go too early', two: true }, 1000);
+          else note(key, { word: 'Press again' }, 3000);
+        },
+        onCut: cut,
       };
     }
     if (key.kind === 'macro') {
-      return { onTap: () => tapRun(key) || send(key, false), onHold: () => toggle(key, false) };
+      return {
+        onTap: () => opened(key) || tapRun(key) || send(key, false),
+        onHold: () => {
+          if (data.link === 'on' && !opened(key)) toggle(key, false);
+        },
+        onCut: cut,
+      };
     }
-    return { onTap: () => send(key, false) };
+    return { onTap: () => opened(key) || send(key, false) };
   }
 
-  const sizes = new ResizeObserver((entries) => {
-    for (const { target } of entries) {
-      target.toggleAttribute('data-compact', target.offsetHeight < 76);
-    }
-  });
+  // ---- What a key says ----
 
-  function makeKey(record) {
-    const session = record.slot !== undefined;
-    const parts = session ? ['lamp', 'fill', 'name', 'word', 'project'] : ['lamp', 'fill', 'art', 'label'];
-    const node = el('button', {
-      class: 'key', type: 'button', 'data-id': record.key?.id, 'data-w': record.key?.w, 'data-h': record.key?.h,
-    }, parts.map((part) => el('span', { class: part })));
-    sizes.observe(node);
-    if (!session && !record.key) {
-      // An empty slot
-      node.dataset.fill = 'well';
-      node.dataset.lamp = 'none';
-      node.disabled = true;
-      node.setAttribute('aria-hidden', 'true');
-      return node;
-    }
-    record.node = node;
-    keys.push(record);
-    if (widgets && isLive(record.key)) {
-      record.live = widgets.mountLive(node, record.key, tools);
-      return node;
-    }
-    const enabled = () => data.link === 'on' && node.dataset.fill !== 'well' && performance.now() >= deaf;
-    node.addEventListener('pointerdown', (e) => {
-      if (e.button === 0 && enabled()) buzz('down');
-    });
-    attachPress(node, { ...handlers(record), enabled });
-    return node;
-  }
-
-  // What the state says about a key, before local overrides.
-  function look(key) {
+  // What a key says by itself: a run, an app, a switch, or what a press does.
+  function standing(key, view, run) {
     const { state } = data;
-    const view = {
-      fill: 'normal', lamp: 'none', label: key.label, art: key.icon,
-      words: '', holdable: key.hold, steps: 0, done: 0,
-    };
-    const set = (change) => Object.assign(view, change);
-    if (key.kind === 'app') {
-      if (key.ref === state.front) set({ lamp: 'full', words: 'in front' });
-      else if (state.running.includes(key.ref)) set({ lamp: 'short', words: 'running' });
-    } else if (key.ref === 'mic.mute' && !state.audio.hasMic) {
-      set({ fill: 'well', words: 'unavailable' });
-    } else if (key.ref === 'mic.mute' && state.audio.micMuted) {
-      set({ fill: 'on', art: { symbol: 'mic-off' }, words: 'muted' });
-    } else if (key.ref === 'volume.mute' && state.audio.muted) {
-      set({ fill: 'on', words: 'muted' });
-    } else if (key.kind === 'macro') {
-      const run = runOf(key);
-      if (run?.status === 'running') {
-        set({
-          lamp: 'busy', steps: run.steps, done: run.step - 1, label: run.label || key.label,
-          words: `step ${run.step} of ${run.steps}`, holdable: true,
-        });
-      } else if (run?.status === 'ok') {
-        set({ lamp: 'ok', words: 'done' });
-      } else if (run?.status === 'failed') {
-        set({ lamp: 'bad', words: 'failed' });
-      }
-    } else if (key.kind === 'claude.approvals') {
-      const n = items().length;
-      if (n) set({ fill: 'call', art: { count: n }, label: 'Approvals', words: `${n} waiting` });
-      else set({ label: 'Approvals', words: 'nothing waiting' });
+    if (run?.status === 'running') {
+      const steps = run.steps || 1;
+      return {
+        ...view, art: { symbol: 'stop' }, mark: 'dot', tone: 'busy', word: `Step ${Math.max(run.step, 1)} of ${steps}`,
+        progress: Math.max(run.step - 1, 0) / steps,
+      };
     }
-    // Without the right the list of approvals is empty, so its count says nothing.
-    // Switched off is the same surface; the right comes first, as on the Mac. A
-    // macro that still runs stays as it is, so that it can be stopped.
-    const off = key.off && view.lamp !== 'busy' && 'unavailable';
-    const why = can(key.need) ? off : 'not allowed';
-    if (why) set({ fill: 'well', holdable: false, words: view.words && key.kind !== 'claude.approvals' ? `${view.words}, ${why}` : why });
-    return view;
+    if (run?.endedAt && now() - run.endedAt < RECENT) {
+      const min = Math.floor((now() - run.endedAt) / 60000);
+      const aged = (word) => (min < 1 ? word : `${word} ${min}m`);
+      if (run.status === 'ok') return { ...view, mark: 'dot', tone: 'ok', word: aged('Passed') };
+      if (run.status === 'failed') return { ...view, failed: true, word: aged('Failed'), opens: true };
+      if (run.status === 'cancelled') return { ...view, mark: 'cross', word: 'Stopped' };
+    }
+    if (key.kind === 'app') {
+      if (key.ref === state.front) return { ...view, mark: 'dot', tone: 'ink', word: 'In front' };
+      if (state.running.includes(key.ref)) return { ...view, mark: 'ring2', word: 'Running' };
+      return { ...view, opens: true, word: 'Opens' };
+    }
+    if (key.ref === 'mic.mute') {
+      const live = !state.audio.micMuted;
+      return { ...view, lit: live, word: live ? 'Live' : 'Muted', art: live ? view.art : { symbol: 'mic-off' } };
+    }
+    if (key.ref === 'volume.mute') return { ...view, lit: state.audio.muted, word: state.audio.muted ? 'Muted' : 'Off' };
+    if (key.kind === 'claude.approvals') {
+      const n = items().length;
+      return n ? { ...view, art: { count: n }, word: `${n} wait` } : { ...view, word: 'Nothing waits' };
+    }
+    if (OPENS.includes(key.kind)) return { ...view, opens: true, word: 'Opens' };
+    return { ...view, word: key.hold ? 'Hold' : '' };
+  }
+
+  // The view of a key: the first of these that fits.
+  function face(key, node) {
+    const { state, link } = data;
+    const outcome = overrides.get(key.id);
+    const run = runOf(key);
+    const running = run?.status === 'running';
+    const view = {
+      name: key.label, art: artOf(key), colour: colourOf(key), hold: key.hold || running,
+    };
+    const off = (word) => ({
+      ...view, hold: false, off: true, word,
+    });
+    if (outcome?.sent) {
+      return {
+        ...view, ...outcome.view, off: link !== 'on', hold: view.hold && link === 'on',
+      };
+    }
+    if (link !== 'on') return off(outcome?.cut ? 'Not connected' : '');
+    if (key.kind.startsWith('input.') && !SECURE) return off('Private link only');
+    if (!can(key.need)) return off('Not allowed');
+    if (key.draft) return off('Not finished');
+    // A macro that still runs stays as it is, so that it can be stopped.
+    if (key.off && !running) return off('Off in the editor');
+    if (key.ref === 'mic.mute' && !state.audio.hasMic) return off('No microphone');
+    const usual = standing(key, view, run);
+    if (node.dataset.press === 'hold' && view.hold) return { ...usual, ...PLAIN, word: 'Keep holding' };
+    return outcome ? { ...usual, ...PLAIN, ...outcome.view } : usual;
   }
 
   function patch(record) {
-    const { node, key, slot } = record;
+    const { node, key, n } = record;
     if (record.live) {
       record.live.update(data, can(key.need));
       return;
     }
-    const [lampNode, , art, label] = node.children;
-    if (!key) {
-      const session = sessionAt(slot);
-      const [fill, lamp, word, words] = session
-        ? SESSION[session.status] ?? SESSION.idle : ['well', 'none', '', ''];
-      const [, , name, status, project] = node.children;
-      node.disabled = !session;
-      attr(node, 'data-id', session?.id ?? null);
-      attr(node, 'data-fill', fill);
-      attr(node, 'data-lamp', lamp);
-      const note = session?.note ? `, ${session.note}` : '';
-      attr(node, 'aria-label', session ? `${session.name}, ${words}${note}` : null);
-      attr(node, 'aria-hidden', session ? null : 'true');
-      text(name, session?.name ?? '');
-      text(status, word);
-      attr(project, 'data-bad', session?.note ? '' : null);
-      text(project, session?.note ?? session?.project ?? '');
+    if (isLive(key)) {
+      paintKey(node, {
+        name: key.label, colour: colourOf(key), n, off: data.link !== 'on',
+      });
       return;
     }
-    const view = look(key);
-    // "Needs you" always wins over a local override.
-    const over = view.fill === 'call' ? undefined : overrides.get(key.id);
-    const lamp = over?.lamp ?? view.lamp;
-    // The label of a key that runs or waits for an answer is not its name.
-    const base = key.kind === 'claude.approvals' ? view.label : key.label;
-    const words = over?.label ?? view.words;
-    node.disabled = view.fill === 'well';
-    attr(node, 'data-fill', view.fill);
-    attr(node, 'data-lamp', lamp);
-    attr(node, 'data-holdable', view.holdable ? '' : null);
-    // Why nothing happened: such a text has the key for itself.
-    attr(node, 'data-note', over?.label && lamp === 'bad' ? '' : null);
-    attr(node, 'aria-label', words ? `${base}, ${words}` : base);
-    const steps = lamp === 'busy' ? view.steps : 0;
-    if (lampNode.children.length !== steps) {
-      lampNode.replaceChildren(...Array.from({ length: steps }, () => el('i')));
-    }
-    [...lampNode.children].forEach((bar, i) => attr(bar, 'data-on', i < view.done ? '' : null));
-    const mark = JSON.stringify(view.art);
-    if (art.dataset.art !== mark) {
-      art.dataset.art = mark;
-      art.replaceChildren(draw(view.art));
-    }
-    text(label, over?.label ?? view.label);
+    const view = { ...face(key, node), n };
+    paintKey(node, view);
+    node.disabled = !!view.off && !overrides.get(key.id)?.open;
   }
+
+  function addKey(key, n) {
+    const live = isLive(key);
+    // A tile that opens its page or runs at a tap is a button.
+    const tag = live && !/^widget\.(sessions|git|script)$/.test(key.kind) ? 'div' : 'button';
+    const node = makeKey({
+      w: key.w, h: key.h, tag, hold: key.hold,
+    });
+    node.dataset.id = key.id;
+    const record = { node, key, n };
+    keys.push(record);
+    byNode.set(node, record);
+    if (live && widgets?.mountLive) {
+      node.dataset.n = n;
+      record.live = widgets.mountLive(node, key, widgetTools);
+    } else if (live) {
+      node.classList.add('show', 'live');
+    } else {
+      const enabled = () => {
+        const outcome = overrides.get(key.id);
+        return !deafNow() && !outcome?.busy && (!!outcome?.open || (data.link === 'on' && !node.classList.contains('off')));
+      };
+      node.addEventListener('pointerdown', (e) => {
+        if (e.button === 0 && enabled()) buzz('down');
+      });
+      attachPress(node, { ...handlers(key), enabled });
+    }
+    return node;
+  }
+
+  // ---- Sessions ----
+
+  // What stands beside the word of a session's status.
+  function beside(session) {
+    const lapse = session.since ? now() - session.since : null;
+    switch (session.status) {
+      case 'approval': return (can('approve') && items().find((a) => a.sessionId === session.id)?.title) || 'A request';
+      case 'question': return 'A question';
+      case 'waiting':
+      case 'busy': return lapse === null ? '' : lasted(lapse);
+      case 'failed':
+      case 'done': return session.note || (lapse === null ? '' : ago(lapse));
+      default: return session.note ?? '';
+    }
+  }
+
+  // The node of a session's place: its tile, or the empty place that keeps its number.
+  function tileNode(record, session) {
+    if (!session) return empty();
+    const node = el('button', { class: 'key w2 se-tile', type: 'button' },
+      el('span', { class: 'cap code' }, el('bdi', { class: 'nm' }), mark('opens')),
+      el('bdi', { class: 'se-name' }),
+      el('span', { class: 'se-state' }, el('span', { class: 'se-word' }), el('span', { class: 'se-beside' })));
+    const enabled = () => data.link === 'on' && !deafNow();
+    node.addEventListener('pointerdown', (e) => {
+      if (e.button === 0 && enabled()) buzz('down');
+    });
+    attachPress(node, {
+      enabled,
+      onTap: () => {
+        const session_ = sessionAt(record.slot);
+        if (!session_) return;
+        const waiting = items().find((a) => a.sessionId === session_.id);
+        if (waiting) openApproval(waiting.id);
+        else openSession(session_.id);
+      },
+    });
+    return node;
+  }
+
+  function patchTile(record) {
+    const session = sessionAt(record.slot);
+    if (!!session !== record.filled || !record.filled) {
+      const node = tileNode(record, session);
+      for (const name of ['--side', '--up']) node.style.setProperty(name, record.node.style.getPropertyValue(name));
+      node.dataset.n = record.n;
+      record.node.replaceWith(node);
+      Object.assign(record, { node, filled: !!session, drawn: '' });
+    }
+    if (!session) return;
+    const { node } = record;
+    const [word, cls, sign, tone] = STATUS[session.status] ?? STATUS.idle;
+    const by = beside(session);
+    const project = session.project || (session.source === 'codex' ? 'Codex' : '');
+    const off = data.link !== 'on';
+    const all = JSON.stringify([session.name, project, session.status, by, off]);
+    if (record.drawn === all) return;
+    record.drawn = all;
+    const [head, name, state] = node.children;
+    const [wordNode, aside] = state.children;
+    head.firstChild.textContent = project;
+    name.textContent = session.name;
+    wordNode.className = `se-word ${cls}`;
+    wordNode.replaceChildren(sign === 'dot' || sign === 'ring'
+      ? el('i', { class: sign === 'ring' && 'ring', 'data-tone': tone }) : mark(sign), word);
+    aside.textContent = by;
+    aside.className = session.status === 'failed' && session.note ? 'se-beside fr-bad' : 'se-beside';
+    node.classList.toggle('se-need', session.status === 'approval' || session.status === 'question');
+    node.classList.toggle('off', off);
+    node.disabled = off;
+    node.dataset.id = session.id;
+    node.setAttribute('aria-label', [session.name, word, by, project].filter(Boolean).join(', '));
+  }
+
+  function patchSessions() {
+    tiles.forEach(patchTile);
+    const { sessions, claude } = data.state;
+    for (const node of counts) {
+      const rows = [['busy', 'busy', 'working'], ['failed', 'bad', 'failed'], ['done', 'ok', 'done']]
+        .map(([wanted, tone, word]) => [sessions.filter((s) => s.status === wanted).length, tone, word]);
+      const all = JSON.stringify(rows);
+      if (node.dataset.drawn === all) continue;
+      node.dataset.drawn = all;
+      node.replaceChildren(el('div', { class: 'cap' }, 'Sessions'), ...rows.map(([n, tone, word]) => el('div', {},
+        el('div', { class: 'val' }, n), el('div', { class: 'sub' }, el('i', { 'data-tone': tone }), word))));
+    }
+    const none = !claude.installed && claude.roster !== 'ok'
+      ? ['No agent is connected', 'On the computer, open Agents and turn on Claude Code or Codex.']
+      : ['No sessions', 'A session of Claude Code or Codex appears here by itself.'];
+    for (const node of pager.querySelectorAll('.se-empty')) {
+      none.forEach((text, i) => {
+        if (node.children[i].textContent !== text) node.children[i].textContent = text;
+      });
+    }
+  }
+
+  // ---- The pages ----
 
   function choose() {
     const { layout, state } = data;
@@ -318,69 +491,205 @@ export function createDeck(root, {
       || layout.profiles[0];
   }
 
+  function keysPage(grid, page, first) {
+    page.keys.forEach((key, i) => grid.append(place(addKey(key, first + 1 + i), cell(key.slot, 6, key), cell(key.up, 3, key))));
+    let taken = page.keys;
+    if (!taken.length && !page.waiting) {
+      // A page without keys says so, beside the card or, upright, under it.
+      taken = [{
+        slot: 2, up: 6, w: 2, h: 2,
+      }];
+      grid.append(place(el('div', { class: 'key show place none w2 h2' }, el('h2', {}, 'No keys here yet'),
+        el('p', {}, 'Add them on the computer, under Deck.')), area(1, 3, 2, 2), area(3, 1, 2, 2)));
+    }
+    const sides = free(taken, 'slot', 6, 3);
+    // With more than 6 rows, upright has more free places than sideways.
+    const ups = free(taken, 'up', 3, page.rows);
+    for (let i = 0; i < Math.max(sides.length, ups.length); i++) {
+      grid.append(place(empty(), i < sides.length && cell(sides[i], 6), i < ups.length && cell(ups[i], 3)));
+    }
+  }
+
+  function sessionsPage(grid, page, first, count) {
+    if (!count) {
+      grid.append(place(el('div', { class: 'key show h2 se-empty' }, el('h2'), el('p')), area(1, 3, 4, 2), area(3, 1, 3, 4)),
+        ...[1, 3, 5].map((column) => place(el('div', { class: 'key show w2 se-place', 'aria-hidden': 'true' }),
+          area(3, column, 2))));
+      return;
+    }
+    const sum = el('div', { class: 'key show se-counts' });
+    counts.push(sum);
+    grid.append(place(sum, null, area(1, 3, 1, 2)));
+    TILES.forEach((at, i) => {
+      const record = { node: place(empty(), cell(at, 6, { w: 2 }), area(3 + i, 1, 3)), slot: page.n * 7 + i, n: first + 1 + i };
+      tiles.push(record);
+      grid.append(record.node);
+    });
+  }
+
+  // The pages of a profile in the order of the rail: further pages of sessions stand at the end.
+  function pagesOf(want, count) {
+    const own = want.pages.map((p) => (p.kind === 'sessions'
+      ? {
+        id: p.id, name: p.name, n: 0, sessions: true,
+      }
+      : {
+        id: p.id, name: p.name, n: 0, keys: [...p.keys].sort((a, b) => a.slot - b.slot), rows: p.rows || 6,
+      }));
+    const more = own.filter((p) => p.sessions).flatMap((p) => Array.from({ length: Math.max(count - 1, 0) },
+      (_, i) => ({ ...p, name: `${p.name} ${i + 2}`, n: i + 1 })));
+    return [...own, ...more];
+  }
+
+  function draw(count) {
+    for (const { live } of keys) live?.destroy();
+    keys = [];
+    tiles = [];
+    counts = [];
+    cards = [];
+    const numbered = numbers(pages.map((p) => (p.sessions ? { sessions: true } : { keys: p.keys.length })));
+    pager.replaceChildren(...pages.map((page, i) => {
+      const grid = el('div', { class: 'grid' });
+      const section = el('section', { class: page.sessions ? 'page sessions' : 'page', 'data-page': page.id }, grid);
+      const { first } = numbered[i];
+      // The card is the first key of every page, and stands first in its grid.
+      const card = makeCard(cardTools);
+      cards.push(card);
+      place(card.node, area(1, 1, 2, 2), area(1, 1, 2, 2)).dataset.n = first;
+      grid.append(card.node);
+      if (page.sessions) {
+        sessionsPage(grid, page, first, count);
+      } else {
+        section.style.setProperty('--rows', page.rows);
+        keysPage(grid, page, first);
+      }
+      return section;
+    }));
+    profileButton.hidden = !profile;
+    profileButton.replaceChildren(...(profile ? [el('bdi', { class: 'nm' }, profile.name), mark('chevron')] : []));
+    if (profile) profileButton.setAttribute('aria-label', `Profile: ${profile.name}`);
+    pageList.replaceChildren(...pages.filter((p) => !p.waiting).map((page, i) => {
+      const { first, last } = numbered[i];
+      const node = el('button', { type: 'button' }, el('bdi', { class: 'nm' }, page.name),
+        el('small', {}, first === last ? `F${first}` : `F${first}–${last}`));
+      attachPress(node, {
+        enabled: () => !deafNow(),
+        onTap: () => {
+          go(i);
+          remember();
+        },
+      });
+      return node;
+    }));
+  }
+
   function rebuild() {
     const { layout, state } = data;
+    if (!layout || !state) {
+      // Before the first layout there is the card, and nothing it could not say truthfully.
+      if (built) return;
+      built = 'waiting';
+      pages = [{
+        id: '', name: '', keys: [], rows: 6, waiting: true,
+      }];
+      draw(0);
+      go(0);
+      return;
+    }
     let want = choose();
     // A change of profile waits for the finger to lift and the layers to close.
     const current = layout.profiles.find((p) => p.id === profile?.id);
     if (current && (held || document.getElementById('layers').childElementCount)) want = current;
     const count = state.sessions.length
-      ? Math.max(1, Math.ceil((Math.max(...state.sessions.map((s) => s.slot)) + 1) / 24)) : 0;
-    const mark = `${want.id} ${layout.rev} ${count} ${!!widgets}`;
-    if (mark === built || (held && built)) return;
-    const before = profile?.id === want.id ? pages[index] : null;
-    built = mark;
+      ? Math.max(1, Math.ceil((Math.max(...state.sessions.map((s) => s.slot)) + 1) / TILES.length)) : 0;
+    const signature = `${want.id} ${layout.rev} ${count} ${!!widgets}`;
+    if (signature === built || (held && built)) return;
+    const again = profile?.id === want.id;
+    const before = again ? pages[index] : null;
+    const was = JSON.stringify(before?.keys);
+    const first = !built || built === 'waiting';
+    built = signature;
     profile = want;
-    sizes.disconnect();
-    for (const { live } of keys) live?.destroy();
-    keys = [];
-    pages = want.pages.flatMap((page) => (page.kind === 'sessions'
-      ? Array.from({ length: count || 1 }, (_, n) => ({ id: page.id, n, sessions: true }))
-      : [{ id: page.id, n: 0, keys: page.keys, rows: page.rows }]));
-    pager.replaceChildren(...pages.map((page) => {
-      const section = el('section', { class: 'page', 'data-page': page.id, 'data-sessions': page.sessions });
-      if (page.sessions && !count) {
-        section.append(el('p', { class: 'empty' }));
-        return section;
-      }
-      if (page.sessions) {
-        for (let i = 0; i < 24; i++) section.append(makeKey({ slot: page.n * 24 + i }));
-        return section;
-      }
-      // Upright and sideways are both set here, so that turning needs no script.
-      // The card's place, at the top left, stays empty.
-      const place = (node, up, side, key) => {
-        node.style.setProperty('--up', area(up, 3, key));
-        if (side === undefined) node.dataset.up = '';
-        else node.style.setProperty('--side', area(side, 6, key));
-        return node;
-      };
-      section.style.setProperty('--rows', page.rows);
-      const sides = free(page.keys, 'slot', 6, 3);
-      section.append(
-        ...page.keys.map((key) => place(makeKey({ key }), key.up, key.slot, key)),
-        // With more than 6 rows, upright has more free places than sideways.
-        ...free(page.keys, 'up', 3, page.rows).map((up, i) => place(makeKey({}), up, sides[i])),
-      );
-      return section;
-    }));
-    for (const row of dots) row.replaceChildren(...pages.map(() => el('i')));
+    pages = pagesOf(want, count);
+    draw(count);
+    // What was drawn anew may have moved under a finger.
+    if (!first) hush();
     const id = before?.id ?? store.get(`deck.page.${want.id}`);
     const exact = pages.findIndex((p) => p.id === id && p.n === (before?.n ?? 0));
     go(Math.max(exact < 0 ? pages.findIndex((p) => p.id === id) : exact, 0));
+    if (again && layout.rev !== rev && was !== JSON.stringify(pages[index].keys)) {
+      changed = true;
+      clearTimeout(changedTimer);
+      changedTimer = setTimeout(() => {
+        changed = false;
+        paintStatus();
+      }, 4000);
+    }
+    rev = layout.rev;
+    fitNames();
   }
 
-  function mark() {
-    for (const row of dots) {
-      [...row.children].forEach((bar, i) => attr(bar, 'data-on', i === index ? '' : null));
+  // ---- The rail, and what does not fit ----
+
+  function showCurrent() {
+    [...pageList.children].forEach((node, i) => {
+      if (i === index) node.setAttribute('aria-current', 'page');
+      else node.removeAttribute('aria-current');
+    });
+    // The open page is in sight in its rail. Only the rail is moved, never the deck.
+    const open = pageList.querySelector('[aria-current]')?.getBoundingClientRect();
+    const box = pageList.getBoundingClientRect();
+    if (open) {
+      pageList.scrollBy(Math.min(0, open.left - box.left) + Math.max(0, open.right - box.right),
+        Math.min(0, open.top - box.top) + Math.max(0, open.bottom - box.bottom));
     }
+    fade();
+  }
+
+  function fade() {
+    const row = getComputedStyle(pageList).flexDirection === 'row';
+    const at = row ? pageList.scrollLeft : pageList.scrollTop;
+    const rest = row ? pageList.scrollWidth - pageList.clientWidth - at : pageList.scrollHeight - pageList.clientHeight - at;
+    pageList.dataset.more = [at > 1 && 'before', rest > 1 && 'after'].filter(Boolean).join(' ');
+  }
+
+  // data-over: the keys on screen don't fit, or the rail doesn't. Then the pages scroll, and the rail stays.
+  function measure() {
+    const section = pager.children[index];
+    const tall = (node) => node.firstElementChild.offsetHeight > node.clientHeight + 1;
+    document.body.toggleAttribute('data-over', rail.scrollHeight > rail.clientHeight + 1
+      || rail.getBoundingClientRect().bottom > innerHeight + 1
+      || (!!section && !section.classList.contains('sessions') && tall(section)));
+    for (const node of pager.querySelectorAll('.page.sessions')) node.classList.toggle('tall', tall(node));
+  }
+
+  const fitNames = () => {
+    for (const node of pager.querySelectorAll('.key')) fitKey(node);
+  };
+
+  // A card of small keys, as on a page of more rows than the window holds, takes the closer form. A title of two lines
+  // then gets its room.
+  function fitCard({ node }) {
+    node.classList.toggle('tight', node.offsetHeight < TIGHT);
+    const title = node.matches('.need') && node.querySelector('h2');
+    if (title) node.classList.toggle('two', title.clientHeight > 1.5 * parseFloat(getComputedStyle(title).lineHeight));
+  }
+
+  // The window has another size or form.
+  function fit() {
+    update(data);
+    fitNames();
+    cards.forEach(fitCard);
+    showCurrent();
+    measure();
   }
 
   function go(i) {
     index = i;
     width = pager.clientWidth;
     pager.scrollLeft = i * width;
-    mark();
+    showCurrent();
+    measure();
   }
 
   const remember = () => store.set(`deck.page.${profile.id}`, pages[index].id);
@@ -394,47 +703,105 @@ export function createDeck(root, {
 
   // false: the profile on screen has no page of sessions.
   function showSessions() {
-    const id = tools.sessionsPage();
+    const id = widgetTools.sessionsPage();
     if (id) showPage(id);
     return !!id;
   }
 
-  // A macro that has just failed shows the reason on its key for a while.
-  function watchRuns() {
-    for (const run of data.state.runs) {
-      const now = `${run.id} ${run.status}`;
-      if (primed && run.status === 'failed' && seen.get(run.macroId) !== now) {
-        for (const page of data.layout.profiles.flatMap((p) => p.pages)) {
-          for (const key of page.keys) {
-            if (key.kind === 'macro' && key.ref === run.macroId) {
-              setOver(key.id, { label: run.error || undefined }, 3000);
-            }
-          }
-        }
-      }
-      seen.set(run.macroId, now);
+  // ---- The line of status, and the card ----
+
+  const dot = el('i');
+  const computer = el('span', { class: 'nm' });
+  const words = el('span');
+  const spoken = el('span', { class: 'sr', role: 'status' });
+  said.append(el('b', {}, dot, computer), words, spoken);
+  let newsNode = null;
+  let newsShown = '';
+  let line = '';
+
+  function paintStatus() {
+    const { link, hello } = data;
+    const lost = link === 'lost';
+    let word = `since ${clock(data.lostAt)}`;
+    if (!lost) {
+      // The link is on a moment before the hello that brought it is here.
+      if (link !== 'on' || !hello) word = hello ? 'Connecting again' : 'Connecting';
+      else if (data.fresh) word = 'Getting the current state';
+      else if (changed) word = 'Changed on the computer';
+      else if (hello.device.may.every((right) => right === 'read')) word = 'May only look';
+      else word = SECURE ? 'Private, encrypted' : 'Wi-Fi, not encrypted';
     }
-    primed = true;
+    const all = JSON.stringify([lost, data.host, word]);
+    if (all !== line) {
+      line = all;
+      status.classList.toggle('fr-lost', lost);
+      status.classList.toggle('fr-try', !lost && link !== 'on');
+      computer.replaceChildren(...(lost ? ["Can't reach "] : []), el('bdi', {}, data.host));
+      words.textContent = word;
+    }
+    const [item] = data.news?.items ?? [];
+    const more = item ? data.news.items.length - 1 : 0;
+    const about = item ? `${item.status} ${more} ${item.name}` : '';
+    if (about !== newsShown) {
+      newsShown = about;
+      newsNode?.remove();
+      newsNode = null;
+      if (item) {
+        const [sign, ended, tone] = news(item.status);
+        const drawing = mark(sign);
+        if (tone) drawing.dataset.tone = tone;
+        newsNode = el('span', { class: 'news', 'data-tone': item.status }, drawing, el('bdi', { class: 'nm' }, item.name),
+          `\u00a0${ended}${more ? `, ${more} more` : ''}`);
+        spoken.before(newsNode);
+      }
+    }
+    const shownTime = clock(Date.now());
+    if (hour.textContent !== shownTime) hour.textContent = shownTime;
   }
 
-  function paintStrip() {
-    const n = items().length;
-    const alert = n > 0 && data.link === 'on';
-    attr(strip, 'data-mode', alert ? 'alert' : 'normal');
-    main.hidden = !alert && !profile;
-    text(main.firstChild, alert ? `${n} waiting for you` : profile?.name ?? '');
-    let label = '';
-    if (alert) label = profile?.name ?? '';
-    else if (data.link === 'trying') label = 'Reconnecting';
-    else if (data.link === 'lost') label = `Can't reach ${data.host}`;
-    else if (data.news) label = data.news.text;
-    else if ((canFull() && !isFull()) || needsHome()) label = 'Full screen';
-    side.hidden = !label;
-    text(side.firstChild, label);
-    let tone = null;
-    if (!alert && data.link === 'lost') tone = 'bad';
-    else if (!alert && data.news && label === data.news.text) tone = data.news.tone;
-    attr(side, 'data-tone', tone);
+  function paintCards() {
+    const view = cardOf(data, { can, now, lasted });
+    const about = `${view.kind} ${view.id ?? ''}`;
+    const another = shownCard !== undefined && about !== shownCard;
+    shownCard = about;
+    if (another) hush();
+    for (const card of cards) {
+      card.paint(view);
+      fitCard(card);
+    }
+    counting = view.kind === 'request';
+    // Only what can't wait is read out, and once.
+    if (another && ['request', 'trying', 'lost'].includes(view.kind)) {
+      spoken.textContent = [...cards[0].node.querySelectorAll('h2, p')].map((n) => n.textContent).join('. ');
+    } else if (another) {
+      spoken.textContent = '';
+    }
+  }
+
+  // One timer: each second while the card counts down, else at each full minute.
+  function schedule() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    const at = Date.now();
+    const minute = Math.floor(at / 60000);
+    timer = setTimeout(() => {
+      if (!counting || Math.floor(Date.now() / 60000) !== minute) {
+        update(data);
+        return;
+      }
+      paintCards();
+      schedule();
+    }, (counting ? 1000 - (at % 1000) : 60000 - (at % 60000)) + 20);
+  }
+
+  function bringWidgets() {
+    if (widgets || asked) return;
+    asked = true;
+    import('/s/extra/tiles.js').then(async (module) => {
+      await module.ready;
+      widgets = module;
+      update(data);
+    }, () => {}); // asked for again after the next loss of the connection
   }
 
   // Tells the editor's help what is on the screen, once in 2 s at most.
@@ -458,48 +825,59 @@ export function createDeck(root, {
 
   function update(next) {
     data = next;
-    root.dataset.link = data.link;
     if (data.link !== 'on') asked = false;
+    // The first connection is none that came back.
+    const back = data.link === 'on' && linked !== undefined && linked !== 'on';
+    if (data.link === 'on' || linked !== undefined) linked = data.link;
+    rebuild();
     if (data.layout && data.state) {
-      watchRuns();
-      rebuild();
-      if (data.link === 'on' && profile.pages.some((p) => p.keys.some(needsWidgets))) bringWidgets();
+      if (data.link === 'on' && (large() || profile.pages.some((p) => p.keys.some(isLive)))) bringWidgets();
+      if (widgets?.mountBoard && large()) board ??= widgets.mountBoard(main, widgetTools);
+      if (!large()) {
+        board?.destroy();
+        board = null;
+      }
+      board?.update(data);
       keys.forEach(patch);
-      const { claude } = data.state;
-      const empty = !claude.installed && claude.roster !== 'ok'
-        ? 'Connect Claude or Codex in the editor on your computer.' : 'No sessions';
-      for (const node of pager.querySelectorAll('.empty')) text(node, empty);
+      patchSessions();
     }
-    paintStrip();
+    paintCards();
+    if (back) {
+      hush();
+      for (const doubt of overrides.values()) if (doubt.sent) ask(doubt);
+    }
+    paintStatus();
+    schedule();
     tell();
   }
 
-  main.append(el('span'), symbol('next', 16));
-  side.append(el('span', { 'aria-live': 'polite' }));
-  attachPress(main, {
-    onTap: () => (strip.dataset.mode === 'alert'
-      ? openApproval(items()[0].id) : openPanel('profiles')),
+  settings.append(mark('sliders'), 'Settings');
+  for (const node of [profileButton, settings]) {
+    attachPress(node, { onTap: () => openPanel('profiles'), enabled: () => !!data.layout && !deafNow() });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) update(data);
+    else clearTimeout(timer);
   });
-  attachPress(side, {
-    onTap: () => {
-      if (strip.dataset.mode === 'alert') openPanel('profiles');
-      else if (data.link === 'lost') openPanel('help');
-      else if (data.link === 'trying') return;
-      else if (data.news) data.news.open();
-      else if (canFull()) goFull();
-      else openPanel('home');
-    },
-  });
-  document.addEventListener('fullscreenchange', paintStrip);
 
+  pager.addEventListener('pointerdown', () => { downAt = performance.now(); }, true);
   pager.addEventListener('scroll', () => {
     const i = Math.round(pager.scrollLeft / width);
     if (width !== pager.clientWidth || i === index || !pages[i]) return;
     index = i;
     remember();
-    mark();
+    showCurrent();
+    measure();
   }, { passive: true });
+  pageList.addEventListener('scroll', fade, { passive: true });
   new ResizeObserver(() => go(index)).observe(pager);
+  // A finger that holds a key that needs it changes what the key says, and so does its end.
+  new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      const record = byNode.get(target);
+      if (record) patch(record);
+    }
+  }).observe(pager, { subtree: true, attributeFilter: ['data-press'] });
 
   const release = () => {
     held = false;
@@ -516,5 +894,7 @@ export function createDeck(root, {
     watch(type, (e) => { if (e.pointerType !== 'touch') release(); });
   }
 
-  return { update, showSessions };
+  return {
+    update, showSessions, hush, fit,
+  };
 }

@@ -1,0 +1,11 @@
+{
+  "sessions": [
+    {"id": "s_0", "source": "claude", "slot": 0, "name": "API refactor", "project": "web", "in": "web", "kind": "interactive", "status": "busy", "startedAt": 1797997600000, "since": 1797999940000, "stopping": false, "canStop": true},
+    {"id": "s_1", "source": "claude", "slot": 1, "name": "Pick a framework", "project": "web", "in": "web", "kind": "interactive", "status": "busy", "startedAt": 1797998200000, "since": 1797999940000, "stopping": false, "canStop": true},
+    {"id": "s_2", "source": "claude", "slot": 2, "name": "docs", "project": "docs", "in": "docs", "kind": "interactive", "status": "waiting", "startedAt": 1797999100000, "since": 1797999820000, "stopping": false, "canStop": true},
+    {"id": "s_3", "source": "claude", "slot": 3, "name": "Namespace allocation preview component", "project": "backend", "in": "backend", "kind": "interactive", "status": "busy", "startedAt": 1797998500000, "since": 1797999280000, "stopping": false, "canStop": true},
+    {"id": "s_4", "source": "claude", "slot": 4, "name": "typescript-66", "project": "infra", "in": "infra", "kind": "interactive", "status": "failed", "startedAt": 1797998800000, "since": 1797999640000, "stopping": false, "canStop": false, "repo": {"branch": "typescript-66", "commit": "1a2b3c4", "upstream": true, "ahead": 0, "behind": 0, "changed": 2, "untracked": 0, "conflicts": 0, "stash": 0, "at": 1797999760000}, "test": {"name": "npm test", "ok": false, "at": 1797999640000}},
+    {"id": "s_5", "source": "claude", "slot": 5, "name": "api", "project": "web", "in": "web", "kind": "interactive", "status": "done", "startedAt": 1797996400000, "since": 1797998800000, "stopping": false, "canStop": false},
+    {"id": "s_6", "source": "claude", "slot": 6, "name": "web 2", "project": "web", "in": "web", "kind": "interactive", "status": "idle", "startedAt": 1797994600000, "since": 1797997300000, "stopping": false, "canStop": false}
+  ]
+}

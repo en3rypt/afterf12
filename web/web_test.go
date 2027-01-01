@@ -109,11 +109,11 @@ func files(t *testing.T, folders ...string) []string {
 }
 
 // The first load is web/phone and web/shared. It may name a file of web/extra
-// only in a dynamic import, in the link to the looks and as the source of the
-// video that keeps the screen on.
+// only in a dynamic import, in the links to the quieter look and to the old
+// sheets, and as the source of the video that keeps the screen on.
 func TestRule51(t *testing.T) {
 	allowed := regexp.MustCompile("\\bimport\\(\\s*[`'\"]/s/extra/[^`'\"]*[`'\"]\\s*\\)" +
-		`|\bhref: '/s/extra/look\.css'` +
+		`|\bhref: '/s/extra/(mono|sheets)\.css'` +
 		`|\bvideo\.src = '/s/extra/awake\.mp4'`)
 	extra := files(t, "extra")
 	for _, name := range files(t, "phone", "shared") {
@@ -122,11 +122,11 @@ func TestRule51(t *testing.T) {
 		}
 		rest := allowed.ReplaceAllString(readFile(t, name), "")
 		if strings.Contains(rest, "extra/") {
-			t.Errorf("%s names the extra folder outside import(), the look's link and the video", name)
+			t.Errorf("%s names the extra folder outside import(), the two links and the video", name)
 		}
 		for _, other := range extra {
 			if strings.Contains(rest, path.Base(other)) {
-				t.Errorf("%s names %s outside import(), the look's link and the video", name, other)
+				t.Errorf("%s names %s outside import(), the two links and the video", name, other)
 			}
 		}
 	}
@@ -357,7 +357,7 @@ func TestRule52(t *testing.T) {
 
 // Gradients, shadows and blur are only in look.css, colour values only there
 // and in tokens.css, and look.css loads nothing. The editor has its own rule,
-// 114. Rule 161 holds deck.css and mono.css.
+// 114. Rule 161 holds deck.css, mono.css and the tokens of sheets.css.
 func TestRule53(t *testing.T) {
 	const looks, tokens = "extra/look.css", "shared/tokens.css"
 	effects := regexp.MustCompile(`(?i)gradient\(|shadow|blur\(|backdrop-filter`)
@@ -375,7 +375,7 @@ func TestRule53(t *testing.T) {
 		if found := banned.FindString(src); found != "" {
 			t.Errorf("%s has %q", name, found)
 		}
-		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme {
+		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme && name != oldSheet {
 			t.Errorf("%s has the colour %q", name, found)
 		}
 	}
@@ -480,16 +480,16 @@ func TestRule166(t *testing.T) {
 		"extra/widgets.js: if (approval) openApproval(approval.id);",
 		// answer, which is the onTap of the line over a conversation.
 		"phone/app.js: answer: () => openApproval(data.approvals.items[0].id),",
-		// In the onTap of a session's tile, of an Approvals key and of the strip.
-		"phone/deck.js: if (waiting) openApproval(waiting.id);",
+		// The onTap of the card, of an Approvals key and of a session's tile.
+		"phone/card.js: if (view.kind === 'request') press(next, () => tools.openApproval(view.id));",
 		"phone/deck.js: case 'claude.approvals': return { onTap: () => items()[0] && openApproval(items()[0].id) };",
-		"phone/deck.js: ? openApproval(items()[0].id) : openPanel('profiles')),",
+		"phone/deck.js: if (waiting) openApproval(waiting.id);",
 	}
 	if !slices.Equal(calls, want) {
 		t.Errorf("a request is opened by\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 	// What makes those lines run in a tap.
-	widgets, deck := readFile(t, "extra/widgets.js"), readFile(t, "phone/deck.js")
+	widgets, deck, card := readFile(t, "extra/widgets.js"), readFile(t, "phone/deck.js"), readFile(t, "phone/card.js")
 	inOrder(t, "a widget", widgets, "    tap() {\n", "if (approval) openApproval(approval.id);")
 	inOrder(t, "a widget's press", widgets, "tap = view.tap;", "{ onTap: () => (runs ? run(false) : tap?.()) };")
 	if n := strings.Count(widgets, "tap?.(") + strings.Count(widgets, ".tap("); n != 1 {
@@ -497,7 +497,8 @@ func TestRule166(t *testing.T) {
 	}
 	inOrder(t, "the conversation", readFile(t, "extra/talk.js"), "button('talk-wait', '', { onTap: answer });")
 	inOrder(t, "a session's tile", deck, "onTap: () => {", "if (waiting) openApproval(waiting.id);")
-	inOrder(t, "the strip", deck, "attachPress(main, {", "onTap: () => (", "? openApproval(items()[0].id)")
+	inOrder(t, "the card's press", card, "const press = (target, onTap, needsLink = true) => {", "attachPress(target, { onTap, enabled });",
+		"press(next, () => tools.openApproval(view.id));")
 }
 
 // Sound is off until switched on, on that phone. "Go to sessions when needed"

@@ -124,16 +124,17 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
     again = setTimeout(connect, Math.min(500 * 2 ** fails++, 8000));
   }
 
+  // A POST is sent once: it may have done its work though no answer came. A
+  // question is asked once more.
   async function request(method, path, body) {
     const signal = AbortSignal.timeout(10000);
     let retried = false;
     let resigned = false;
-    let sent = 0; // when the first fetch was begun
     for (;;) {
       let res;
       let data;
+      const sent = now(); // when this fetch was begun
       try {
-        sent ||= now();
         res = await fetch(path, {
           method,
           headers: headers(method, path, body),
@@ -143,7 +144,8 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
         });
         data = await res.json();
       } catch {
-        if (retried || signal.aborted) throw method === 'POST' ? unsure(sent) : offline();
+        if (method === 'POST') throw unsure(sent);
+        if (retried || signal.aborted) throw offline();
         retried = true;
         await new Promise((done) => setTimeout(done, 500));
         continue;
@@ -152,8 +154,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
       if (data.error === 'clock' && !resigned) {
         resigned = true;
         offset = data.now - Date.now();
-        sent = 0; // that one was refused and did nothing
-        continue;
+        continue; // that one was refused and did nothing
       }
       if (data.error === 'auth') authLost();
       throw { code: data.error, message: data.message };

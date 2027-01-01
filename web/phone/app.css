@@ -1,403 +1,260 @@
-/* Phone deck. Colours, type and timings come from tokens.css. */
+/* The phone's page: the window, the rail, the line of status, the pages and the layers. Keys, colours and shadows are in
+   deck.css. The form of the window is on .dk (form.js); what depends on it stands under :where(), so that a look still wins. */
 
-* {
-  touch-action: manipulation;
-}
+*, *::before, *::after { box-sizing: border-box; }
+* { touch-action: manipulation; }
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+button, input, select, textarea { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; appearance: none; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+img, svg { display: block; }
+[hidden] { display: none !important; }
 
-html, body {
-  height: 100%;
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-
+html { color-scheme: dark; -webkit-text-size-adjust: 100%; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 body {
-  position: fixed;
-  inset: 0;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  -webkit-tap-highlight-color: transparent;
+  position: fixed; inset: 0; background: var(--ground); color: var(--ink); font: var(--t-s); overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
+/* Behind everything, so that Chrome keeps the screen on for it; the wall lies above it. */
+.awake { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: fill; z-index: -1; pointer-events: none; }
+body.dk::after, .layer.whole::after { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--wall); pointer-events: none; }
 
-/* Behind everything, so that Chrome keeps the screen on for it. */
-.awake {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-  z-index: -1;
-  pointer-events: none;
+/* Under the keyboard and under a switch: one line around what it is on. */
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.key:focus-visible, .rail button:focus-visible { outline-offset: -3px; }
+.key.need:focus-visible { outline-color: var(--on-need); outline-offset: -4px; }
+h1:focus-visible { outline: none; }
+
+/* A name on one line. */
+.nm { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; clip-path: inset(50%); }
+
+/* ---------- The deck: a rail, then the line of status over the keys ---------- */
+.deck { position: relative; display: flex; margin: 0 auto; }
+.deck main { display: flex; flex-direction: column; min-width: 0; min-height: 0; width: calc(var(--cols, 6) * var(--u) + (var(--cols, 6) - 1) * var(--gap)); }
+
+/* The rail lies above the pager, whose margins reach under its edge. */
+.rail { position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; gap: var(--s1); width: var(--rail); min-height: 0; padding: var(--s1); border-radius: var(--r); }
+.rail button { display: flex; flex-direction: column; flex: none; align-items: center; justify-content: center; gap: 2px; width: calc(var(--rail) - 8px); min-height: 52px; border-radius: var(--r-in); font: var(--t-s); font-weight: 600; color: var(--ink-2); }
+.rail button small { font: var(--t-tag); letter-spacing: .02em; color: var(--ink-3); }
+.rail button svg { width: 20px; height: 20px; }
+.rail .profile { flex-direction: row; gap: 3px; min-height: 44px; color: var(--ink); }
+.rail .profile svg { flex: none; width: 12px; height: 12px; color: var(--ink-3); }
+.rail .profile .nm { flex: 0 1 auto; padding: 0; }
+.rail hr { width: 36px; height: 1px; margin: 0 auto var(--s1); border: 0; background: var(--track); }
+.rail .nm { max-width: 100%; padding: 0 2px; }
+/* The pages scroll between the profile and Settings, which never leave the window. */
+.pages { display: flex; flex-direction: column; gap: inherit; flex: 1 1 0; min-height: 0; margin: 0 calc(-1 * var(--s1)); padding: 0 var(--s1); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+.pages::-webkit-scrollbar { display: none; }
+
+.status { display: flex; align-items: center; gap: var(--s2); min-width: 0; height: 16px; margin: 0 2px var(--s2); color: var(--ink-2); white-space: nowrap; }
+.said { display: flex; flex: 1; align-items: center; gap: var(--s2); min-width: 0; }
+.status b { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; color: var(--ink); }
+.status .said .nm { display: flex; white-space: pre; }
+.status .said .nm > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status > time { margin-left: auto; font: var(--t-code); color: var(--ink); }
+/* The newest line of news. It is text, not a button. The name gives way, the word after it never does. */
+.news { display: flex; align-items: center; min-width: 0; margin-left: auto; color: var(--bad-ink); white-space: nowrap; }
+.news svg { flex: none; width: 12px; height: 12px; margin-right: 6px; }
+.news .nm { flex: 0 1 auto; }
+/* Only a failure is red; of the others the mark has the colour. */
+.news:not([data-tone="failed"]) { color: var(--ink-2); }
+.news svg[data-tone] { color: var(--d); }
+
+/* The pages lie side by side. Its margins let the shadows and the glow of the keys out, 20 px of them. */
+.pager { display: flex; flex: 0 1 auto; min-height: 0; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: none; touch-action: pan-x; margin: -20px; padding: 20px 0; }
+.pager::-webkit-scrollbar, .page::-webkit-scrollbar { display: none; }
+.page { flex: 0 0 100%; min-width: 0; padding: 0 20px; scroll-snap-align: start; scrollbar-width: none; }
+.grid { justify-content: center; grid-auto-flow: dense; }
+.dk:where([data-form="up"]) .grid > [data-only="side"], .dk:where(:not([data-form="up"])) .grid > [data-only="up"] { display: none; }
+/* What the window can't hold scrolls, and the rail stays. */
+.dk[data-over] .page, .page.sessions.tall { overflow: hidden auto; touch-action: pan-x pan-y; overscroll-behavior-y: contain; }
+
+.page.sessions .grid { grid-template-rows: repeat(3, var(--u)); }
+
+/* ---------- A phone, sideways: six by three, the rail at the side ---------- */
+.dk:where([data-form="side"]) {
+  --u: max(68px, min(86px, calc((var(--W) - var(--rail) - 68px - var(--il) - var(--ir)) / 6)), min(104px, calc((var(--W) - var(--rail) - 68px - var(--il) - var(--ir)) / 6), calc((var(--H) - 58px - var(--ib)) / 3)));
+  /* The room inside a key follows its size, so that the mark never lies on the name. */
+  --pad: clamp(8px, calc(var(--u) * .12), 12px); --chip: clamp(18px, calc(var(--u) - 2 * var(--pad) - 38px), 40px);
 }
+.dk:where([data-form="side"]) .deck { column-gap: var(--s3); width: max-content; max-height: var(--H); padding: calc(10px + var(--it)) var(--ir) var(--ib) var(--il); }
 
-/* The wall again, above the video, which would hide the one of the body. */
-.wall::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background: var(--wall, var(--bg));
-  pointer-events: none;
+/* ---------- A phone, upright: three by six, the pages in a row along the lower edge ---------- */
+.dk:where([data-form="up"]) { --cols: 3; }
+.dk:where([data-form="up"]):has(.news) { --news: 20px; }
+/* A page with more than 6 rows has smaller keys; it never falls under 68 px. */
+.dk:where([data-form="up"]), .dk:where([data-form="up"]) .page {
+  --u: max(68px, min(86px, calc((var(--W) - 24px - 2 * var(--gap)) / 3)), min(104px, calc((var(--W) - 24px - 2 * var(--gap)) / 3), calc((var(--H) - 106px - var(--news, 0px) - (var(--rows, 6) - 1) * var(--gap) - var(--it) - var(--ib)) / var(--rows, 6))));
+  --pad: clamp(8px, calc(var(--u) * .12), 12px); --chip: clamp(18px, calc(var(--u) - 2 * var(--pad) - 38px), 40px);
 }
+.dk:where([data-form="up"]) .deck { flex-direction: column; align-items: center; height: var(--H); padding: calc(10px + var(--it)) 12px calc(8px + var(--ib)); }
+.dk:where([data-form="up"]) .deck main { order: 1; }
+.dk:where([data-form="up"]) .rail { flex-direction: row; align-items: stretch; order: 2; width: min(440px, 100%); margin-top: auto; }
+.dk:where([data-form="up"]) .rail button { flex: 1; width: auto; min-width: 0; }
+.dk:where([data-form="up"]) .rail hr { display: none; }
+.dk:where([data-form="up"]) .rail > .profile { flex: 0 1 72px; }
+.dk:where([data-form="up"]) .rail > .set { flex: none; width: 60px; }
+/* In a row the pages scroll sideways. Each keeps 56 px. */
+.dk:where([data-form="up"]) .pages { flex-direction: row; margin: 0; padding: 0; overflow: auto hidden; }
+.dk:where([data-form="up"]) .pages > button { flex: 1 0 56px; max-width: 104px; }
+/* News takes a line of its own under the connection. */
+.dk:where([data-form="up"]):has(.news) .status { align-items: flex-start; height: auto; }
+.dk:where([data-form="up"]):has(.news) .said { flex-wrap: wrap; row-gap: var(--s1); }
+.dk:where([data-form="up"]):has(.news) .status b { max-width: 34%; }
+.dk:where([data-form="up"]) .news { flex-basis: 100%; margin-left: 0; }
 
-.gate {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  padding: var(--s5);
-  text-align: center;
+/* The sessions become rows under the card, and their counts stand beside it. */
+.dk:where([data-form="up"]) .page.sessions .grid { grid-template-rows: var(--u) var(--u); grid-auto-rows: max(44px, calc((4 * var(--u) - 3 * var(--gap)) / 7)); }
+.dk:where([data-form="up"]) .key.se-tile { justify-content: center; padding: 0 var(--pad); }
+.dk:where([data-form="up"]) .page.sessions .grid > :is(.se-tile, .empty)[data-n]::after { top: calc(50% - 14px); }
+.dk:where([data-form="up"]) .key.se-tile .se-name { order: -1; display: block; margin: 0 32px 0 0; white-space: nowrap; text-overflow: ellipsis; }
+.dk:where([data-form="up"]) .key.se-tile .cap.code { max-width: 45%; }
+.dk:where([data-form="up"]) .key.se-tile .se-state { position: absolute; right: var(--pad); bottom: calc(50% - 17px); }
+.dk:where([data-form="up"]) .key.se-tile .se-beside { display: none; }
+
+/* Narrow and sideways: four columns, and the keys take their places in order. */
+.dk[data-slim] { --cols: 4; }
+.dk:where([data-slim]) .grid { grid-template-columns: repeat(4, var(--u)); }
+.dk:where([data-slim]) .pager .grid > .key { grid-area: var(--down, auto) / var(--across, auto); }
+.dk:where([data-slim]) .pager .grid > [data-only="up"] { display: none; }
+
+/* ---------- The smallest phone sideways, and a low upright window ---------- */
+/* The same parts, closer together. Text keeps its size, except the largest. */
+.dk:where([data-low]) { --gap: calc(var(--space) * .75); --t-l: 700 20px/24px var(--font); }
+.dk:where([data-low][data-form="side"]) { --rail: 64px; --r-in: calc(var(--corner) * 4 / 7); --glyph: 18px; }
+.dk:where([data-low][data-form="side"]) .deck { column-gap: var(--s2); padding-top: calc(var(--s2) + var(--it)); }
+.dk:where([data-low][data-form="side"]) .status { margin-bottom: 6px; }
+.dk:where([data-low]) .rail button { min-height: 48px; }
+.dk:where([data-low]) .key .stats { gap: var(--s2); }
+.dk:where([data-low][data-form="side"]) .key .sub { gap: 4px; }
+.dk:where([data-low][data-form="side"]) .key .state i { margin-right: 4px; }
+.dk:where([data-low]) .key .state { letter-spacing: -.02em; }
+/* "Passed 4m" and "Sessions" stay whole at 640 × 360: each is a pixel wider than its box would be. */
+.dk:where([data-low]) .key .label { right: 2px; }
+.dk:where([data-low][data-form="side"]) .rail .nm { padding: 0; }
+.dk:where([data-low]) .key.need { padding: var(--pad); }
+.dk:where([data-low]) .key.need h2 { margin-top: var(--s2); letter-spacing: -.04em; }
+.dk:where([data-low]) .key.need .about { font: var(--t-s); }
+.dk:where([data-low]) .key.need code { margin-top: var(--s2); padding: 6px var(--s2); }
+/* A title of two lines takes the room of the command. How much there is to read stays, as a plain line. */
+.dk:where([data-low]) .key.need.two code { display: none; }
+.dk:where([data-low]) .key.need.two .about { margin-top: 2px; padding: 0; background: none; }
+.dk:where([data-low]) .key.need .go { height: 32px; padding: 0 10px 0 var(--s3); }
+
+.dk:where([data-low][data-form="side"]) .key.se-tile { padding: var(--pad) var(--s2); }
+.dk:where([data-low][data-form="side"]) .page.sessions .grid > :is(.se-tile, .empty)[data-n]::after { right: var(--s2); }
+.dk:where([data-low][data-form="side"]) .key.se-tile .se-name { margin-top: 0; line-height: 17px; }
+.dk:where([data-low][data-form="side"]) .key.se-tile .se-state { flex-wrap: wrap; column-gap: var(--s1); row-gap: 0; line-height: 14px; }
+.dk:where([data-low][data-form="side"]) .key.se-need .se-name { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.dk:where([data-low][data-form="side"]) .key.se-empty { padding: var(--s3); }
+
+/* A card of small keys in a window that isn't low (a page of 7 to 9 rows): the same closer form, by its own size. */
+.dk .key.tight { --t-l: 700 20px/24px var(--font); }
+.dk .key.need.tight { padding: var(--pad); }
+.dk .key.need.tight h2 { margin-top: var(--s2); letter-spacing: -.04em; }
+.dk .key.need.tight code { margin-top: var(--s2); padding: 6px var(--s2); }
+.dk .key.need.tight.two code { display: none; }
+.dk .key.need.tight.two .about { margin-top: 2px; padding: 0; background: none; }
+.dk .key.need.tight .go { height: 32px; padding: 0 10px 0 var(--s3); }
+.dk .key.place.tight h2 { margin-top: var(--s2); }
+.dk .key.place.tight p { margin-top: 0; }
+.dk .key.since.tight h2 { margin: var(--s2) 0 var(--s1); }
+
+/* Keys under 84 px: the card leaves the command to the request's own page. */
+.dk:where([data-tiny]) .key.need :is(code, .about) { display: none; }
+.dk:where([data-tiny]) .key .stats .sub i { display: none; }
+.dk:where([data-tiny]) .key .stats { gap: var(--s1); justify-content: space-between; }
+.dk:where([data-tiny]) .key .name { letter-spacing: -.02em; }
+.dk:where([data-tiny]) .key .val { font-size: 20px; line-height: 22px; }
+
+/* ---------- A large window: a tablet, or a wide browser window ---------- */
+/* The keys sit low, where an outstretched arm reaches them, and text is larger, because the screen stands further away. */
+.dk:where([data-form="wide"], [data-form="tall"]) { --gap: calc(var(--space) * 1.5); --edge: 4px; --t-tag: 500 13px/16px var(--mono); --glyph: 56%; }
+.dk:where([data-form="wide"], [data-form="tall"]) .deck { height: var(--H); width: max-content; max-width: var(--W); }
+.dk:where([data-form="wide"], [data-form="tall"]) .pager { margin-top: auto; }
+.dk:where([data-form="wide"], [data-form="tall"]) .status { height: 20px; margin-bottom: var(--s3); }
+.dk:where([data-form="wide"], [data-form="tall"]) .status b i { width: 9px; height: 9px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key :is(.state, .sub) i { width: 8px; height: 8px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.tog::before { top: calc(var(--pad) + 4px); right: calc(var(--pad) + 34px); width: 8px; height: 8px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.hold .chip::after { inset: -5px; border-radius: calc(var(--r-in) + 5px); }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.need .go { height: 44px; padding: 0 var(--s4); }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.need .go svg { width: 18px; height: 18px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.git strong { font-size: 17px; line-height: 22px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key .cap.code { font-size: 14px; line-height: 18px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.slide > svg { width: 30px; height: 30px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .rail button svg { width: 24px; height: 24px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .rail .profile svg { width: 12px; height: 12px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.se-tile .se-name { margin-top: 0; line-height: 21px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key .se-state { line-height: 20px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key .se-word { gap: var(--s2); }
+.dk:where([data-form="wide"], [data-form="tall"]) .key .se-word i { width: 8px; height: 8px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key .se-word svg { width: 14px; height: 14px; margin: 0 -3px; }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.se-empty p { max-width: 420px; }
+
+/* Sideways: the rail at the side. A key is at most 140 px: beyond that, larger keys help neither the eye nor the finger. */
+.dk:where([data-form="wide"]) {
+  --rail: 92px; --pad: 16px; --chip: 54px; --r: calc(var(--corner) * 9 / 7); --r-in: calc(var(--corner) * 13 / 14);
+  --u: min(140px, calc((var(--W) - var(--rail) - 124px) / 6), calc((var(--H) - 320px) / 3));
+  --t-s: 500 16px/20px var(--font); --t-m: var(--w-name) 19px/24px var(--font); --t-l: 700 30px/34px var(--font); --t-code: 600 16px/22px var(--mono);
 }
-
-#app {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  max-width: 720px;
-  margin: 0 auto;
-  padding: env(safe-area-inset-top) 0 max(8px, env(safe-area-inset-bottom));
+.dk:where([data-form="wide"]) .deck { gap: var(--s4); padding: 24px 0; }
+.dk:where([data-form="wide"]) .rail { gap: 6px; width: calc(var(--rail) + 4px); padding: 6px; }
+.dk:where([data-form="wide"]) .rail button { min-height: 68px; }
+/* A low tablet, sideways, or a wide browser window with its bars: the keys are smaller, so their words are too. */
+.dk:where([data-short]) {
+  --pad: 12px; --chip: clamp(28px, calc(var(--u) - 2 * var(--pad) - 44px), 54px); --gap: calc(var(--space) * 1.25);
+  --t-s: 500 14px/18px var(--font); --t-m: var(--w-name) 16px/20px var(--font); --t-l: 700 26px/30px var(--font); --t-code: 600 15px/20px var(--mono);
 }
+.dk:where([data-short]) .deck { padding: 16px 0; }
+.dk:where([data-short]) .rail button { min-height: 60px; }
+.dk:where([data-short]) .key.need.two .about { margin-top: 2px; padding: 0; background: none; }
 
-.strip {
-  flex: none;
-  display: flex;
-  justify-content: space-between;
-  gap: var(--s2);
-  height: 44px;
-  padding: 0 12px;
-  font: var(--t-strip);
+/* Upright: the pages in a row along the lower edge. */
+.dk:where([data-form="tall"]) {
+  --pad: 14px; --chip: 46px; --r: calc(var(--corner) * 8 / 7); --r-in: calc(var(--corner) * 6 / 7);
+  --u: min(140px, calc((var(--W) - 108px) / 6));
+  --t-s: 500 14px/18px var(--font); --t-m: var(--w-name) 17px/22px var(--font); --t-l: 700 26px/30px var(--font); --t-code: 600 15px/20px var(--mono);
 }
+.dk:where([data-form="tall"]) .deck { flex-direction: column; align-items: center; gap: var(--gap); padding: 24px 0 16px; }
+.dk:where([data-form="tall"]) .deck main { order: 1; flex: 1; }
+.dk:where([data-form="tall"]) .rail { flex-direction: row; align-items: stretch; order: 2; gap: 6px; width: calc(6 * var(--u) + 5 * var(--gap)); padding: 6px; }
+.dk:where([data-form="tall"]) .rail button { flex: 1; width: auto; min-width: 0; min-height: 60px; }
+.dk:where([data-form="tall"]) .rail hr { display: none; }
+.dk:where([data-form="tall"]) .rail > .profile { flex: 0 1 140px; }
+.dk:where([data-form="tall"]) .rail > .set { flex: none; width: 96px; }
+.dk:where([data-form="tall"]) .pages { flex-direction: row; margin: 0; padding: 0; overflow: auto hidden; }
+.dk:where([data-form="tall"]) .pages > button { flex: 1 0 96px; }
 
-.strip-main, .strip-side {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-  white-space: nowrap;
-}
+/* The profile stays low where a window above gives the other buttons of the rail their height. */
+.dk .rail .profile { min-height: 44px; }
 
-.strip-main {
-  min-width: 0;
-}
+/* ---------- One sentence on the wall, and what a layer shows while its file loads ---------- */
+.gate { position: fixed; z-index: 2; inset: 0; display: grid; place-content: center; padding: var(--s5); overflow-y: auto; font: 400 16px/22px var(--font); text-align: center; }
+.fallback { padding: var(--s3) 0 var(--ib); background: var(--solid); font: 400 16px/22px var(--font); }
+:is(.gate, .fallback) .note { padding: var(--s3) var(--s4) 0; color: var(--ink-2); }
+/* The room under the label also keeps the field where the tap on "Type a code" ends, so that it keeps the focus. */
+.gate .note:has(+ .row) { padding-bottom: var(--s3); }
+:is(.gate, .fallback) .actions { display: flex; gap: var(--s3); padding: var(--s4) var(--s4) var(--s2); }
+:is(.gate, .fallback) .btn { flex: 1; min-height: 48px; padding: 0 var(--s4); border: 1px solid var(--track); border-radius: var(--r-in); font: 600 18px/22px var(--font); }
+:is(.gate, .fallback) .btn[data-press] { background: var(--down-bg); }
+.gate .row { display: block; width: 100%; min-height: 48px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--track); text-align: left; }
 
-.strip button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.strip-side {
-  margin-left: auto;
-  color: var(--dim);
-}
-
-.strip-side[data-tone="bad"] {
-  color: var(--bad);
-}
-
-.strip-side { min-width: 0; max-width: 60%; }
-.strip-side[data-tone="news"] { color: var(--text); }
-.strip-side[data-tone="call"] { color: var(--accent); }
-.strip svg { flex: none; }
-.strip-side { flex: none; }
-
-.strip[data-mode="alert"] {
-  padding: 0 0 6px;
-  background: var(--accent) content-box;
-  color: var(--bg);
-}
-
-.strip[data-mode="alert"] .strip-main { flex: 1; padding-left: 12px; }
-.strip[data-mode="alert"] .strip-side { max-width: 50%; overflow: hidden; padding: 0 12px; color: inherit; }
-.strip[data-mode="alert"] :is(.strip-marks, svg) { display: none; }
-
-.pager {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: auto hidden;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  overscroll-behavior: none;
-  touch-action: pan-x;
-}
-
-.pager::-webkit-scrollbar {
-  display: none;
-}
-
-#app:is([data-link="trying"], [data-link="lost"]) .pager {
-  opacity: 0.35;
-}
-
-.page {
-  flex: 0 0 100%;
-  display: grid;
-  grid-template: repeat(var(--rows, 6), minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: 0 12px;
-  scroll-snap-align: start;
-}
-
-.page[data-sessions] {
-  grid-template: repeat(6, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
-}
-
-.page > .key {
-  grid-area: var(--up, auto);
-}
-
-.page .empty {
-  grid-area: 1 / 1 / -1 / -1;
-  place-self: center;
-  color: var(--dim);
-  text-align: center;
-}
-
-.strip-marks, .marks {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s2);
-}
-
-.strip-marks {
-  display: none;
-}
-
-.marks {
-  flex: none;
-  height: 24px;
-}
-
-:is(.strip-marks, .marks) i {
-  width: 16px;
-  height: 3px;
-  background: var(--line);
-}
-
-:is(.strip-marks, .marks) i[data-on] {
-  background: var(--text);
-}
-
-/* Layers */
-
-.layer {
-  --slide: 12px;
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-.layer > * {
-  animation: rise var(--d-sheet) ease-out;
-}
-
-.layer.out > * {
-  animation: leave var(--d-close) ease-in forwards;
-}
+/* ---------- Layers ---------- */
+.layer { --slide: 12px; --d-sheet: 160ms; --d-close: 120ms; position: fixed; z-index: 2; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+.layer > * { animation: rise var(--d-sheet) ease-out; }
+.layer.out > * { animation: leave var(--d-close) ease-in forwards; }
+.layer:not(:last-child) > .sheet { visibility: hidden; }
+.layer > .full { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--it) var(--ir) var(--ib) var(--il); }
 
 @keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(var(--slide));
-  }
+  from { opacity: 0; transform: translateY(var(--slide)); }
 }
-
 @keyframes leave {
-  to {
-    opacity: 0;
-    transform: translateY(var(--slide));
-  }
+  to { opacity: 0; transform: translateY(var(--slide)); }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .layer {
-    --slide: 0px;
-  }
-}
-
-.layer:not(:last-child) > .sheet {
-  visibility: hidden;
-}
-
-.screen {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: var(--bg);
-}
-
-.screen > * {
-  flex: 1;
-  min-height: 0;
-}
-
-.sheet {
-  width: 100%;
-  max-width: 720px;
-  max-height: 80%;
-  margin: 0 auto;
-  padding-bottom: max(8px, env(safe-area-inset-bottom));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
-  background: var(--key);
-  border-top: 1px solid var(--line);
-}
-
-/* Panels */
-
-.panel .row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  width: 100%;
-  min-height: 48px;
-  padding: var(--s2) var(--s4);
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-}
-
-.panel .row > span:first-child {
-  flex: 1;
-  min-width: 0;
-}
-
-.panel a.btn {
-  display: grid;
-  place-content: center;
-  color: inherit;
-  text-decoration: none;
-}
-
-.panel .row[data-press], .panel .btn[data-press], .panel a.btn:active {
-  background: var(--down);
-}
-
-.panel .dim, .panel .note {
-  color: var(--dim);
-}
-
-.panel .note, .panel .head {
-  padding: var(--s3) var(--s4) 0;
-}
-
-.panel .note:has(+ .row) { padding-bottom: var(--s3); }
-
-.panel .head h2 {
-  font: var(--t-title);
-}
-
-.panel .output {
-  /* The lines scroll, so that the buttons stay in view. */
-  max-height: calc(80dvh - 180px - env(safe-area-inset-bottom));
-  overflow: auto;
-  margin: var(--s3) var(--s4) 0;
-  padding: var(--s3);
-  border-radius: var(--radius);
-  background: var(--well);
-  font: var(--t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.panel .actions {
-  display: flex;
-  gap: var(--s3);
-  padding: var(--s4) var(--s4) var(--s2);
-}
-
-.panel .btn {
-  position: relative;
-  flex: 1;
-  min-height: 48px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  font: var(--t-button);
-}
-
-/* The hold fill of a row, as on a key. */
-.panel .hold .fill {
-  position: absolute;
-  top: 0;
-  left: 6px;
-  right: 6px;
-  height: var(--lamp);
-  background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: left;
-}
-
-.panel .hold[data-press="hold"] .fill {
-  transform: scaleX(1);
-  transition: transform var(--hold) linear;
-}
-
-@media (orientation: landscape) {
-  #app {
-    max-width: 1080px;
-  }
-
-  .sheet {
-    max-width: 1080px;
-  }
-
-  .strip {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    height: 36px;
-    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
-  }
-
-  .strip-main {
-    grid-area: 1 / 1;
-    justify-self: start;
-  }
-
-  .strip-marks {
-    display: flex;
-    grid-area: 1 / 2;
-  }
-
-  .strip-side {
-    grid-area: 1 / 3;
-    justify-self: end;
-  }
-
-  .strip-side { max-width: 100%; }
-
-  .strip[data-mode="alert"] {
-    display: flex;
-    padding: 0 0 6px;
-  }
-
-  .strip[data-mode="alert"] .strip-main { padding-left: max(12px, env(safe-area-inset-left)); }
-  .strip[data-mode="alert"] .strip-side { padding-right: max(12px, env(safe-area-inset-right)); }
-
-  .marks {
-    display: none;
-  }
-
-  .page {
-    grid-template: repeat(3, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
-    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
-  }
-
-  .page[data-sessions] {
-    grid-template: repeat(4, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
-  }
-
-  .page > .key {
-    grid-area: var(--side, auto);
-  }
-
-  /* A free place that only the upright page has. */
-  .page > .key[data-up] {
-    display: none;
-  }
+  .layer { --slide: 0px; --d-sheet: 80ms; --d-close: 80ms; }
 }

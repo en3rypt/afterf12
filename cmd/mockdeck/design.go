@@ -1,7 +1,8 @@
 package main
 
-// The sample of the design's pages (-deck design), and the flags that say what
-// the deck shows at the start: -now, -calm, -waits and -look.
+// The samples of the design's pages (-deck design, and -deck sessions for the
+// page of sessions), and the flags that say what the deck shows at the start:
+// -now, -calm, -waits and -look.
 
 import (
 	"errors"
@@ -19,7 +20,7 @@ const designDay = "2026-12-30"
 
 // The values of -deck, -waits and -look. "" is as the fixtures have it.
 var (
-	deckStates  = []string{"full", "design"}
+	deckStates  = []string{"full", "design", "sessions"}
 	waitsStates = []string{"", "computer"}
 	lookStates  = []string{"", "tide", model.ThemeGraphite, model.ThemeMono, model.StyleContrast}
 )
@@ -51,21 +52,41 @@ func (c *calmFlag) Set(value string) error {
 func withDeck(deck, dir string) func(*mock) error {
 	return func(m *mock) error {
 		if !slices.Contains(deckStates, deck) {
-			return fmt.Errorf("-deck must be %s, not %q", strings.Join(deckStates, " or "), deck)
+			return fmt.Errorf("-deck must be %s, not %q", strings.Join(deckStates, ", "), deck)
 		}
-		if deck != "design" {
+		if deck == "full" {
 			return nil
 		}
+		dir := filepath.Join(dir, "design")
 		fx := &fixtures{tools: m.fx.tools, asks: m.fx.asks}
-		err := readFixtures(filepath.Join(dir, "design"), map[string]any{
+		err := readFixtures(dir, map[string]any{
 			"hello": &fx.hello, "state": &fx.state, "approvals": &fx.approvals, "config": &fx.config,
 		})
+		if err == nil && deck == "sessions" {
+			err = withSessionsPage(fx, dir)
+		}
 		if err != nil {
 			return err
 		}
 		m.fx, m.design = fx, true
 		return nil
 	}
+}
+
+// withSessionsPage puts the seven sessions of the design's page of sessions in
+// place of those of its board. There the question is of a session of its own.
+func withSessionsPage(fx *fixtures, dir string) error {
+	var page struct {
+		Sessions model.List[model.Session] `json:"sessions"`
+	}
+	if err := readFixtures(dir, map[string]any{"sessions": &page}); err != nil {
+		return err
+	}
+	fx.state.Sessions = page.Sessions
+	asking := page.Sessions[1]
+	question := &fx.approvals.Items[1]
+	question.SessionID, question.Session, question.Project = asking.ID, asking.Name, asking.Project
+	return nil
 }
 
 // withNow sets -now.
@@ -170,7 +191,8 @@ func (m *mock) resetOpening(now time.Time) {
 		}
 	}
 	// The design's card names a session that its board does not have.
-	if m.design && m.waitsStart == "computer" {
+	if m.design && m.waitsStart == "computer" &&
+		!slices.ContainsFunc(m.state.Sessions, func(s model.Session) bool { return s.Name == "docs" }) {
 		m.state.Sessions = append(m.state.Sessions, model.Session{
 			ID: "s_5", Source: model.SourceClaude, Slot: 5, Name: "docs", Project: "docs", In: "docs",
 			Kind: "interactive", Status: model.StWaiting,

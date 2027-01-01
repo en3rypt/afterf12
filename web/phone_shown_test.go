@@ -35,7 +35,7 @@ func TestPhoneShown(t *testing.T) {
 	if !found || !closed {
 		t.Fatal("update not found")
 	}
-	inOrder(t, "update", update, "rebuild();", "paintStrip();", "tell();")
+	inOrder(t, "update", update, "rebuild();", "paintStatus();", "tell();")
 
 	// A connection counts from its layout on: the program sends its hello again
 	// while the connection lasts.

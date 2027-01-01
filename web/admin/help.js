@@ -342,7 +342,7 @@ function keyCause(press, name, phone, first) {
     case 'hold':
       return cause(true, `${name} needs a hold`,
         'A key that runs a command usually asks for a hold, so that a touch by mistake starts nothing. '
-        + 'The phone says “Hold to run” on the key.',
+        + 'The phone says “Let go too early” on the key.',
         'Hold the key for 0.6 seconds, until its strip is full.', openKey, 'to let a tap run it.');
     case 'off':
       return cause(true, `${name} is switched off`, 'A switched-off key does nothing until you turn it on.',
@@ -386,7 +386,7 @@ function key(data) {
   if (!lines.length) {
     lines.push(skipped('No press has reached this computer', `Not in the last hour, or since ${product} was started.`));
   }
-  const more = [{ text: 'A key that needs a hold says “Hold to run” when it is tapped. That press isn\'t in this list.' }];
+  const more = [{ text: 'A key that needs a hold says “Let go too early” when it is tapped. That press isn\'t in this list.' }];
   if (presses.length) {
     more.push({ text: 'The press is not in the list? Then it never arrived.', link: ask('The phone can\'t connect', 'connect') });
   }

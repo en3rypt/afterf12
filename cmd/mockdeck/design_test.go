@@ -146,6 +146,26 @@ func TestDesignDeck(t *testing.T) {
 	}
 }
 
+// The page of sessions of the design has seven of its own, two of which ask.
+func TestDesignSessions(t *testing.T) {
+	m, phone := startedWith(t, withDeck("sessions", dataDir), withNow("16:32"))
+	if err := store.Validate(m.fx.config); err != nil {
+		t.Errorf("the configuration: %+v", err)
+	}
+	o := heard(t, phone)
+	want := []string{"API refactor approval 0", "Pick a framework question 0", "docs waiting 3",
+		"Namespace allocation preview component busy 12", "typescript-66 failed 6", "api done 20", "web 2 idle 45"}
+	if got := sessions(o.state, o.hello.Now); !slices.Equal(got, want) {
+		t.Errorf("sessions %q", got)
+	}
+	if s := o.state.Sessions[4]; s.Note != "Tests failed" {
+		t.Errorf("%s has the note %q", s.Name, s.Note)
+	}
+	if items := o.approvals.Items; len(items) != 2 || items[1].SessionID != "s_1" || items[1].Session != "Pick a framework" {
+		t.Errorf("requests %+v", items)
+	}
+}
+
 // A request of the sample goes when its time is up.
 func TestDesignRequestsExpire(t *testing.T) {
 	m, phone := startedWith(t, withDeck("design", dataDir), func(m *mock) error {

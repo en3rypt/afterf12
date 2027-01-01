@@ -1,0 +1,45 @@
+/* The sheets and screens that still have the look of before: the settings, a session, the conversation, notifications and a
+   request. Their colours are those of the deck around them. This file goes when they have the new look. */
+
+.old {
+  --bg: var(--ground); --key: rgb(20 25 28); --down: rgb(48 56 60); --well: rgb(5 10 12); --line: rgb(var(--w) / .12);
+  --text: var(--ink); --dim: var(--ink-2); --faint: var(--ink-3); --accent: var(--need); --bad: var(--bad-ink);
+  --t-key: 600 12px/14px var(--font); --t-strip: 600 13px/16px var(--font); --t-small: 400 11px/14px var(--font);
+  --t-body: 400 16px/22px var(--font); --t-title: 650 20px/26px var(--font); --t-button: 650 18px/22px var(--font);
+  --t-code: 400 14px/20px var(--mono);
+  --s6: 32px; --s7: 48px; --radius: 10px; --lamp: 3px;
+  --d-release: 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .old { --d-release: 80ms; }
+}
+
+.old { color: var(--text); font: var(--t-body); }
+.old :focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+
+.old.screen { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--it) var(--ir) var(--ib) var(--il); background: var(--bg); }
+.old.screen > * { flex: 1; min-height: 0; }
+
+.old.sheet {
+  width: 100%; max-width: 720px; max-height: 80%; margin: 0 auto; padding-bottom: max(8px, var(--ib));
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: var(--key); border-top: 1px solid var(--line);
+}
+@media (orientation: landscape) {
+  .old.sheet { max-width: 1080px; }
+}
+
+.old .panel .row { position: relative; display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 48px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); text-align: left; }
+.old .panel .row > span:first-child { flex: 1; min-width: 0; }
+.old .panel .btn { position: relative; flex: 1; min-height: 48px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); font: var(--t-button); text-align: center; }
+.old .panel a.btn { display: grid; place-content: center; color: inherit; text-decoration: none; }
+.old .panel .row[data-press], .old .panel .btn[data-press], .old .panel a.btn:active { background: var(--down); }
+.old .panel .dim, .old .panel .note { color: var(--dim); }
+.old .panel .note, .old .panel .head { padding: var(--s3) var(--s4) 0; }
+.old .panel .note:has(+ .row) { padding-bottom: var(--s3); }
+.old .panel .head h2 { font: var(--t-title); }
+/* The lines scroll, so that the buttons stay in view. */
+.old .panel .output { max-height: calc(80dvh - 180px - var(--ib)); overflow: auto; margin: var(--s3) var(--s4) 0; padding: var(--s3); border-radius: var(--radius); background: var(--well); font: var(--t-code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.old .panel .actions { display: flex; gap: var(--s3); padding: var(--s4) var(--s4) var(--s2); }
+/* The hold fill of a row, as on a key. */
+.old .panel .hold .fill { position: absolute; top: 0; left: 6px; right: 6px; height: var(--lamp); background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.old .panel .hold[data-press="hold"] .fill { transform: scaleX(1); transition: transform var(--hold) linear; }

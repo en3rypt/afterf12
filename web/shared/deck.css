@@ -13,12 +13,12 @@
   --ink-2: rgba(244, 244, 242, .76);   /* states, second lines */
   --ink-3: rgba(244, 244, 242, .64);   /* captions, key numbers */
   --need: #ff8a1f;                     /* needs you, and nothing else */
-  --need-ink: var(--need);             /* the same as text or as a ring */
   --on-need: #1c0f02;
   --on-need-2: rgba(28, 15, 2, .86);
   --lit: #cafa47;                      /* switched on, live, connected */
   --ok: #3ccb7f; --bad: #ff6257; --busy: #6fb1ff;
-  --bad-ink: #ff938b;
+  /* The accent colours as words, readable on the worst ground a key can have. The marks keep the colours above. */
+  --need-ink: #ff9b3f; --busy-ink: #7ab7ff; --bad-ink: #ff968e;
   --w: 255 255 255;                    /* the thin white of lines, tracks and rules */
 
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -82,16 +82,23 @@
   --lit-sh: inset 0 1px 0 rgba(202, 250, 71, .85), inset 0 0 0 1px rgba(202, 250, 71, .20), inset 0 16px 24px -16px rgba(202, 250, 71, .32), 0 0 28px -8px rgba(202, 250, 71, .42), 0 10px 18px -12px rgba(0, 0, 0, .9);
   --badge-ink: #1c0503;
   --badge-sh: 0 0 0 2.5px #1b1c20;
-  --fill-bg: linear-gradient(180deg, rgba(255, 255, 255, .30), rgba(255, 255, 255, .20));
+  --fill-bg: linear-gradient(180deg, rgba(255, 255, 255, .227), rgba(255, 255, 255, .20));
   --fill-sh: inset 0 1.5px 0 rgba(255, 255, 255, .75);
   --fill: rgb(var(--w) / .14);         /* a hold that fills the whole key */
   --grip: rgba(255, 255, 255, .55);
   --grip-2: rgba(255, 255, 255, .07);  /* the level while a finger drags it */
   --mask: linear-gradient(#000 0 0);
+  --dot-sh: 0 0 9px 1px rgba(202, 250, 71, .55);   /* the dot of a connected computer */
 }
+/* The rail's pages fade at an edge with more beyond it. Worked out on the list itself, which sets the two ends. */
+.dk .pages { --m0: #000; --m1: #000; --fade: linear-gradient(to bottom, var(--m0), #000 24px calc(100% - 24px), var(--m1)); }
+.dk .pages[data-more~="before"] { --m0: transparent; }
+.dk .pages[data-more~="after"] { --m1: transparent; }
+.dk:where([data-form="up"], [data-form="tall"]) .pages { --fade: linear-gradient(to right, var(--m0), #000 24px calc(100% - 24px), var(--m1)); }
 
 .dk[data-look="graphite"] {
   --ground: #08090a;
+  --need-ink: var(--need); --busy-ink: var(--busy); --bad-ink: #ff938b;   /* on black the words keep the marks' colours */
   --raised-bg: linear-gradient(180deg, rgba(255, 255, 255, .088), rgba(255, 255, 255, .03)), rgba(12, 13, 15, .64);
   --wall:
     radial-gradient(66% 84% at 72% 108%, rgba(202, 250, 71, .25), transparent 66%),
@@ -138,7 +145,7 @@
 .dk [data-tone="ok"]    { --d: var(--ok); }
 .dk [data-tone="busy"]  { --d: var(--busy); }
 .dk [data-tone="bad"]   { --d: var(--bad); }
-.dk [data-tone="need"]  { --d: var(--need-ink); }
+.dk [data-tone="need"]  { --d: var(--need); }
 .dk [data-tone="ink"]   { --d: var(--ink); }
 .dk [data-tone="weak"]  { --d: var(--ink-3); }
 .dk [data-tone="ring2"] { --d: var(--ink-2); }
@@ -249,6 +256,12 @@
 .key.slide .head { position: absolute; top: var(--pad); left: var(--pad); right: var(--pad); }
 .key.slide .head .val { margin-top: 2px; }
 .key.slide .head .sub, .key.slide .head .cn-unknown { margin-top: 2px; }
+/* Text that stands on the fill is --ink: the line under the value always, the caption, the value and the key's number once the
+   fill has reached them (data-high, at 53% or more). From there the fill's line and handle would strike through the words. */
+.key.slide .head .sub { color: var(--ink); }
+.key.slide[data-high] .cap, .key.slide[data-high] .val, .key.slide[data-high]::after { color: var(--ink); }
+.key.slide[data-high] .fill { box-shadow: none; }
+.key.slide[data-high] .fill::before { display: none; }
 .key.slide > svg { position: absolute; left: var(--pad); bottom: var(--pad); width: 24px; height: 24px; }
 .key.slide .foot.state { right: 2px; letter-spacing: -.02em; }
 
@@ -363,12 +376,51 @@
 .key.slide.ti-drag .fill::before { width: 32px; margin-left: -16px; }
 /* Muted: the level is only outlined. */
 .key.slide.ti-muted .fill { background: none; box-shadow: inset 0 0 0 1px var(--ink-3); border-radius: 0 0 var(--r) var(--r); }
+.key.slide.ti-drag[data-high] .fill::after { display: none; }
+/* Muted and high: no upper edge, which would run through the words. */
+.key.slide.ti-muted[data-high] .fill { box-shadow: inset 1px 0 0 var(--ink-3), inset -1px 0 0 var(--ink-3), inset 0 -1px 0 var(--ink-3); }
 .key.slide.off .ti-words { margin-top: var(--s1); color: var(--ink-3); }
 /* Refused: the words stand on the ground's own tone, so that the fill behind them does not weaken them. */
 .key .ti-refused { position: absolute; left: var(--s2); right: var(--s2); bottom: var(--s2); display: flex; align-items: center; justify-content: center; gap: var(--s1); padding: var(--s1) 0; border-radius: var(--r-s); background: var(--ground); color: var(--bad-ink); white-space: nowrap; }
 .key .ti-refused svg { flex: none; width: 12px; height: 12px; }
 
-/* ---------- 10. Forms ---------- */
+/* ---------- 10. A session's tile, and the sessions page ---------- */
+.key.se-tile { display: flex; flex-direction: column; align-items: stretch; }
+.key.se-tile .cap.code { flex: none; font-size: 12px; max-width: calc(100% - 28px); }
+.key .se-name { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; margin-top: var(--s1); font: var(--t-m); text-align: left; }
+.key .se-state { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: auto; font: var(--t-s); white-space: nowrap; }
+.key .se-word { display: inline-flex; align-items: center; gap: var(--s1); }
+.key .se-word svg { flex: none; width: 11px; height: 11px; margin: 0 -2px; }
+.key .se-word i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--d); }
+.key .se-word i.ring { background: none; border: 1.5px solid var(--d); }
+.key .se-beside { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.key .fr-needs[class] { color: var(--need-ink); }
+.key .fr-busy[class] { color: var(--busy-ink); }
+.key .fr-weak[class] { color: var(--ink-3); }
+.key.se-need { box-shadow: inset 0 0 0 1px var(--need), var(--raised-sh); }
+.key.se-need[data-press] { box-shadow: inset 0 0 0 1px var(--need), var(--down-sh); }
+/* Without the computer a tile is grey as any key, and its mark with it. */
+.key.off.se-tile .se-name, .key.off.se-tile .se-word, .key.off.se-tile .se-beside { color: var(--ink-3); }
+.key.off.se-tile .se-word > * { color: var(--ink-3); --d: var(--ink-3); }
+.key.se-empty { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: var(--s4); text-wrap: pretty; }
+.key.se-empty h2 { margin: 0; font: var(--t-l); letter-spacing: -.03em; }
+.key.se-empty p { max-width: 300px; margin: var(--s1) 0 0; font: var(--t-m); font-weight: 500; color: var(--ink-2); }
+.key.se-place { background: none; box-shadow: inset 0 0 0 1px var(--rule); }
+.key.se-counts { display: flex; flex-direction: column; justify-content: space-between; }
+.key.se-counts > .cap { max-width: 100%; }   /* no number stands beside it */
+/* A live tile before its own file is there: its label and nothing else. */
+.key.live .chip { display: none; }
+
+/* ---------- 11. The rail and the line of status ---------- */
+.dk .rail { background: var(--sunk-bg); box-shadow: var(--sunk-sh); }
+.dk .rail button[aria-current] { color: var(--ink); background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.dk .pages { -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+.dk .status b i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--lit); box-shadow: var(--dot-sh); }
+.dk .status.fr-try b i { background: none; border: 1.5px solid var(--ink-3); box-shadow: none; }
+.dk .status.fr-lost b { color: var(--bad-ink); }
+.dk .status.fr-lost b i { background: none; border: 1.5px solid var(--bad); box-shadow: none; }
+
+/* ---------- 12. Forms ---------- */
 /* Where the arrow follows, the mark before a word goes: the line around the key says it too. */
 .dk[data-low] .key .state svg:not(:last-child) { display: none; }
 .dk[data-low] .key.place h2 { margin-top: var(--s2); }

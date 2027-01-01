@@ -54,7 +54,7 @@ func TestHelpQuotesThePhone(t *testing.T) {
 	if strings.Contains(help, "short code") {
 		t.Error("help.js calls the typed code short")
 	}
-	for _, quoted := range []string{"Hold to run", "Notify when locked", "Follow the front app", "Reload this page"} {
+	for _, quoted := range []string{"Let go too early", "Notify when locked", "Follow the front app", "Reload this page"} {
 		var held bool
 		for _, name := range files(t, "phone", "extra") {
 			if path.Ext(name) == ".js" && strings.Contains(readFile(t, name), "'"+quoted+"'") {
