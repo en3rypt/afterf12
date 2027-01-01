@@ -1,0 +1,28 @@
+/* This phone: its settings and the profiles. Linked after frame.css. */
+
+/* ---------- 1. Settings: rows that open something at the left, rows that only tell at the right ---------- */
+/* The left column is a little wider, so that "Needs a private connection" stands beside its name. */
+.fr .ph-settings { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+/* The button that disconnects never gives up its height. The list over it does, and scrolls. */
+.fr .own .row.ph-bottom { flex: none; margin-top: auto; }
+.fr .own .row.fr-red > svg { color: var(--bad-ink); }
+.fr .own .row.fr-red.fr-dim > svg { color: var(--ink-3); }
+/* A row that leads nowhere now keeps its width, without the sign that it opens something. */
+.fr .own .row.ph-shut > svg.fr-chev { visibility: hidden; }
+.fr .own .row > svg.ph-brand { color: var(--lit); }
+/* Where the row is too narrow for a name and a long value side by side, the value stands under the name. */
+.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under { display: grid; grid-template-columns: 20px minmax(0, 1fr) 16px; grid-template-rows: auto auto; row-gap: 0; align-content: center; }
+.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > svg { grid-column: 1; grid-row: 1 / 3; }
+.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > .what { grid-column: 2; grid-row: 1; }
+.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > em { grid-column: 2; grid-row: 2; }
+.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > svg.fr-chev { grid-column: 3; }
+/* On the smallest phone the left column is wider still, so that the lines under the names stay whole words on few lines. */
+.fr:where([data-low][data-form="side"] *) .ph-settings { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+
+/* ---------- 2. Profiles: rows of 56 px, the one on show says Now ---------- */
+.fr .ph-profile .what { display: flex; flex-direction: column; justify-content: center; min-height: 44px; }
+.fr .own em.ph-now { display: flex; align-items: center; gap: 6px; }
+.fr .ph-now svg { width: 16px; height: 16px; }
+/* Upright, the panel under the list keeps its own height, so that a long list is what gives way. Very long names scroll inside it. */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-main > .sheet.ph-front:last-child { flex: 1 0 auto; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .ph-front .fr-read { max-height: 30dvh; }

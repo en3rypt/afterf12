@@ -54,4 +54,6 @@ type SetupInfo struct {
 	File string `json:"file"`
 	// Check is the HTTPS address the page fetches to learn that the phone trusts the certificate.
 	Check string `json:"check"`
+	// Left is how many whole seconds the page stays open.
+	Left int `json:"left"`
 }

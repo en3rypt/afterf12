@@ -79,13 +79,15 @@ func (m *mock) resetCodex() {
 	m.state.Sessions = append(slices.Clone(m.state.Sessions), s)
 	a := model.Approval{
 		ID: model.NewID("a"), SessionID: s.ID, Source: s.Source, Session: s.Name, Project: s.Project,
-		Kind: model.KindTool, Tool: "apply_patch", Title: "Change files", Body: codexDiff, BodyKind: "diff",
-		Cwd: "/Users/me/Work/web", Tier: model.TierHold,
-		CreatedAt: model.Ms(now), ExpiresAt: model.Ms(now.Add(approvalLife)),
+		Kind: model.KindTool, Tool: "apply_patch", Title: "Change 3 files", Body: codexDiff, BodyKind: "diff",
+		Cwd: "/Users/me/Work/web", Tier: model.TierHold, Why: model.WhyCodex,
+		// For each line of codexDiff that names a path.
+		Files:     model.List[string]{model.FileNew, model.FileUpdated, model.FileMoved, model.FileDeleted},
+		CreatedAt: model.Ms(now), ExpiresAt: model.Ms(now.Add(m.life())),
 	}
 	// Empty lists are sent as lists.
 	m.approvals.Items = append(m.approvals.Items, clone(a))
-	m.expireLater(a.ID, approvalLife)
+	m.expireLater(a.ID, m.life())
 }
 
 func (m *mock) codexStatus(w http.ResponseWriter, _ *http.Request) {

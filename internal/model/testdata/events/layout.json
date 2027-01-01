@@ -1289,5 +1289,14 @@
       "id": "pr_review",
       "name": "Review changes"
     }
+  ],
+  "starts": [
+    {
+      "key": "k_new",
+      "name": "New session",
+      "project": "Web",
+      "mode": "terminal",
+      "prompt": true
+    }
   ]
 }

@@ -1,68 +1,16 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-name="%NAME%">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#000000">
-<title>%NAME% · Let this phone trust your Mac</title>
-<link rel="stylesheet" href="/s/shared/tokens.css">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050a0c">
+<title>%NAME% · Let this phone trust the computer</title>
+<link rel="stylesheet" href="/s/shared/deck.css">
+<link rel="stylesheet" href="/s/extra/frame.css">
 <link rel="icon" type="image/png" href="/s/shared/icon.png">
 <link rel="stylesheet" href="/s/setup/setup.css">
 <script type="module" src="/s/setup/setup.js"></script>
 </head>
-<body>
-<main>
-<h1>Let this phone trust your Mac</h1>
-<p class="intro">%NAME% made a certificate so that this phone can talk to your Mac encrypted. You do this once.</p>
-<ol id="android">
-<li>
-<h2>Download the certificate.</h2>
-<a class="download">Download certificate</a>
-<p>Chrome says the file can't be downloaded securely. Choose Keep. You check the file in step 3.</p>
-</li>
-<li>
-<h2>Install it.</h2>
-<p>Open Settings and search for these words:</p>
-<p class="words"><code>CA certificate</code> <button type="button" hidden>Copy</button></p>
-<p class="dim">Or press and hold the words to copy them.</p>
-<p>Tap the result, then Install anyway. Enter your screen lock and choose <code class="file"></code>.</p>
-<p class="dim">Android shows this warning for every certificate you add yourself.</p>
-</li>
-<li>
-<h2>Check it.</h2>
-<p>In Settings, search for these words:</p>
-<p class="words"><code>Trusted credentials</code> <button type="button" hidden>Copy</button></p>
-<p>Open User and tap the certificate marked <code class="tag"></code>. Compare all 32 pairs of the SHA-256 fingerprint with the ones in %NAME% on your Mac. If they differ, tap Uninstall.</p>
-</li>
-<li>
-<h2>Connect.</h2>
-<p>When the numbers match, click Numbers match on your Mac. Then scan the code it shows.</p>
-</li>
-</ol>
-<ol id="iphone" hidden>
-<li>
-<h2>Download the certificate.</h2>
-<a class="download">Download certificate</a>
-<p>If Safari asks, choose Allow.</p>
-</li>
-<li>
-<h2>Install it.</h2>
-<p>Open Settings, tap Profile Downloaded, then Install.</p>
-</li>
-<li>
-<h2>Trust it.</h2>
-<p>In Settings, open General, About, Certificate Trust Settings, and turn on the certificate marked <code class="tag"></code>.</p>
-</li>
-<li>
-<h2>Check it.</h2>
-<p>Open the certificate's details in Settings and compare all 32 pairs of the SHA-256 fingerprint with the ones in %NAME% on your Mac.</p>
-</li>
-<li>
-<h2>Connect.</h2>
-<p>When the numbers match, click Numbers match on your Mac. Then scan the code it shows.</p>
-</li>
-</ol>
-<p class="status" role="status">Waiting for the certificate</p>
-</main>
+<body class="dk">
 </body>
 </html>

@@ -110,7 +110,7 @@ func (b *Broker) apply(adapter Adapter, c Call) []byte {
 		if ev.AgentID == "" {
 			b.ClearStop(ev.SessionID)
 			// First, so that the list that goes out lacks its rules.
-			b.forget(ev.SessionID)
+			b.Forget(ev.SessionID)
 			b.resolve(sameSession, nil, false, model.HowEnded)
 		}
 	}

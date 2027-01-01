@@ -81,6 +81,7 @@ func TestStreamOrder(t *testing.T) {
 		Inst: r.store.Inst(), Name: brand.Name, Host: "macbook", OS: "macos", Version: brand.Version,
 		Now: hello.Now, Start: hello.Start,
 		Device: model.HelloDevice{ID: d.id, Name: "Pixel", May: model.FullControl()}, KeepAwake: true,
+		Page: r.phone.page,
 	}
 	if !reflect.DeepEqual(hello, want) || time.Since(time.UnixMilli(hello.Now)).Abs() > time.Minute ||
 		hello.Start == 0 || hello.Start > hello.Now {

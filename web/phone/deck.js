@@ -4,7 +4,9 @@ import { el } from '/s/shared/dom.js';
 import {
   colourOf, fitKey, makeKey, numbers, paintKey,
 } from '/s/shared/key.js';
-import { cardOf, makeCard, news } from '/s/shared/card.js';
+import {
+  cardOf, makeCard, news, rightsOf,
+} from '/s/shared/card.js';
 import { attachPress } from '/s/shared/press.js';
 import { mark } from '/s/shared/symbols.js';
 import { ASKABLE } from './net.js';
@@ -19,6 +21,8 @@ const CURE = /^(A password field is active|The Mac is locked|A key is held on th
 const OPENS = ['url', 'page', 'profile', 'claude.prompt']; // what a tap opens something for
 const TILES = [2, 4, 8, 10, 12, 14, 16]; // the cells of the sessions' tiles, in 6 columns
 const NOT_SENT = { mark: 'lost', word: 'Not sent', unsure: true };
+// The cards that are read out.
+const TOLD = ['request', 'trying', 'lost', 'full', 'network', 'back', 'old', 'step', 'view', 'changed', 'encrypt', 'ends'];
 // What an outcome or a finger takes away from what a key says by itself.
 const PLAIN = {
   mark: undefined, tone: undefined, word: '', opens: false, two: false, failed: false, unsure: false,
@@ -73,9 +77,10 @@ const large = () => /^(wide|tall)$/.test(document.body.dataset.form);
 const artOf = ({ icon: { app, symbol, text } }) => (app && { app }) || (symbol && { symbol }) || { text };
 const empty = () => el('div', { class: 'key empty', 'aria-hidden': 'true' });
 
+// onPressed(keyId) hears of every tap that did something; refresh draws the deck anew with what the phone knows now.
 export function createDeck(root, {
-  press, slide, cancel, openApproval, openSession, openPanel, openPage, setProfile, buzz, can, now, shown,
-  settle, retry, load,
+  press, slide, cancel, openApproval, openSession, openPage, setProfile, buzz, can, now, shown,
+  settle, retry, load, onPressed, refresh,
 }) {
   const $ = (selector) => root.querySelector(selector);
   const rail = $('.rail');
@@ -105,6 +110,7 @@ export function createDeck(root, {
   let downAt = -Infinity; // when a finger last came down on the pages
   let linked; // the link at the last drawing, once it was on
   let shownCard; // what the card was about at the last drawing
+  let heard; // and what of it was read out
   let counting = false; // the card counts seconds down
   let changed = false; // the computer has just changed what is on the screen
   let changedTimer;
@@ -137,15 +143,28 @@ export function createDeck(root, {
   const runOf = (key) => (key.kind === 'macro'
     ? data.state.runs.find((r) => r.macroId === key.ref) : undefined);
   const widgetTools = {
-    press, slide, openApproval, openSession, showPage, buzz, now, clock, clockParts,
+    press: (keyId, held) => {
+      onPressed?.(keyId);
+      return press(keyId, held);
+    },
+    slide, openApproval, openSession, showPage, buzz, now, clock, clockParts,
     sessionsPage: () => pages.find((p) => p.sessions)?.id,
     deaf: deafNow, reason, guard, doubt: doubtedTile,
   };
   const cardTools = {
     deaf: deafNow, on: () => data.link === 'on', buzz, clock, now, openApproval, openSession, retry,
     openNews: () => data.news?.open(),
-    openHelp: () => openPanel('help'),
+    openHelp: () => openPage('check'),
+    seen,
+    acted: () => (refresh ? refresh() : update(data)),
   };
+
+  // What the person put away on a card with "Got it" or "Not now".
+  const recall = (name) => store.get(`deck.seen.${name}`);
+  function seen(name, value) {
+    store.set(`deck.seen.${name}`, value === null ? null : String(value));
+    paintCards();
+  }
 
   // ---- What became of a press ----
 
@@ -162,8 +181,9 @@ export function createDeck(root, {
 
   const note = (key, view, ms, more) => setOver(key.id, { view, ...more }, ms);
 
+  // A key's own page: why it failed, a macro's steps and output, or that nobody knows whether it ran.
   const why = (key, args) => openPage('why', {
-    key, name: key.label, hold: key.hold, back: pages[index]?.name ?? '', clock, ...args,
+    id: key.id, key, name: key.label, hold: key.hold, back: pages[index]?.name ?? '', clock, ...args,
   });
 
   function answered(key, { status: done }) {
@@ -257,19 +277,45 @@ export function createDeck(root, {
     };
   }
 
-  async function request(key, call, done) {
+  // Sends once, and the key says what became of it. The answer, or the error, goes on to whoever waits for it.
+  async function attempt(key, call, done) {
     const slow = setTimeout(() => note(key, { mark: 'ring', word: 'Sent' }, 0, { busy: true }), 150);
     try {
-      done(await call());
+      const answer = await call();
+      done(answer);
+      return answer;
     } catch (error) {
       failed(key, error, { again: () => request(key, call, done), done });
       buzz('fail');
+      throw error;
     } finally {
       clearTimeout(slow);
     }
   }
 
+  // A press of the deck's own: its key says all there is to say.
+  const request = (key, call, done) => attempt(key, call, done).catch(() => {});
+
   const send = (key, hold) => request(key, () => press(key.id, hold), (answer) => answered(key, answer));
+
+  // A page names a key by the key itself or by its ID.
+  const keyOf = (of) => (typeof of === 'string' ? keys.find((r) => r.key.id === of)?.key ?? { id: of } : of);
+
+  // A press that a page sends, as a macro's "Run again": the key shows the same outcome, and the page gets the answer
+  // or the error. An error with no answer can be followed, and put to rest, as the key's own page does.
+  async function pressFor(of, held) {
+    const key = keyOf(of);
+    try {
+      return await attempt(key, () => press(key.id, held), (answer) => answered(key, answer));
+    } catch (error) {
+      const doubt = error.code === 'unsure' && overrides.get(key.id);
+      if (doubt) {
+        error.follow = (tell) => follow(doubt, tell);
+        error.forget = () => { if (overrides.get(key.id) === doubt) setOver(key.id); };
+      }
+      throw error;
+    }
+  }
 
   // A hold stops a running macro and otherwise runs the key.
   function toggle(key, hold) {
@@ -308,8 +354,8 @@ export function createDeck(root, {
     switch (key.kind) {
       case 'page': return { onTap: () => showPage(key.ref) };
       case 'profile': return { onTap: () => setProfile(key.ref) };
-      case 'claude.approvals': return { onTap: () => items()[0] && openApproval(items()[0].id) };
-      case 'claude.prompt': return { onTap: () => openPanel('chooser', { promptId: key.ref }) };
+      case 'claude.approvals': return { onTap: () => items().length && openPage('waiting') };
+      case 'claude.prompt': return { onTap: () => openPage('choose', { promptId: key.ref }) };
     }
     const unless = guard(key, node);
     const running = () => runOf(key)?.status === 'running';
@@ -374,7 +420,9 @@ export function createDeck(root, {
     if (key.ref === 'volume.mute') return { ...view, lit: state.audio.muted, word: state.audio.muted ? 'Muted' : 'Off' };
     if (key.kind === 'claude.approvals') {
       const n = items().length;
-      return n ? { ...view, art: { count: n }, word: `${n} wait` } : { ...view, word: 'Nothing waits' };
+      return n ? {
+        ...view, art: { count: n }, word: `${n} ${n === 1 ? 'waits' : 'wait'}`, opens: true,
+      } : { ...view, word: 'Nothing waits' };
     }
     if (OPENS.includes(key.kind)) return { ...view, opens: true, word: 'Opens' };
     return { ...view, word: key.hold ? 'Hold' : '' };
@@ -452,7 +500,16 @@ export function createDeck(root, {
       node.addEventListener('pointerdown', (e) => {
         if (e.button === 0 && enabled()) buzz('down');
       });
-      attachPress(node, { ...handlers(key, node), enabled });
+      const does = handlers(key, node);
+      const { onTap } = does;
+      // A tap that did something is told, after it has done it.
+      if (onTap) {
+        does.onTap = () => {
+          onTap();
+          onPressed?.(key.id);
+        };
+      }
+      attachPress(node, { ...does, enabled });
     }
     return node;
   }
@@ -462,9 +519,11 @@ export function createDeck(root, {
   // What stands beside the word of a session's status.
   function beside(session) {
     const lapse = session.since ? now() - session.since : null;
+    const theirs = can('approve') ? items().filter((a) => a.sessionId === session.id) : [];
+    const several = theirs.length > 1 && `${theirs.length} requests`;
     switch (session.status) {
-      case 'approval': return (can('approve') && items().find((a) => a.sessionId === session.id)?.title) || 'A request';
-      case 'question': return 'A question';
+      case 'approval': return several || theirs[0]?.title || 'A request';
+      case 'question': return several || 'A question';
       case 'waiting':
       case 'busy': return lapse === null ? '' : lasted(lapse);
       case 'failed':
@@ -473,45 +532,67 @@ export function createDeck(root, {
     }
   }
 
-  // The node of a session's place: its tile, or the empty place that keeps its number.
-  function tileNode(record, session) {
-    if (!session) return empty();
-    const node = el('button', { class: 'key w2 se-tile', type: 'button' },
-      el('span', { class: 'cap code' }, el('bdi', { class: 'nm' }), mark('opens')),
-      el('bdi', { class: 'se-name' }),
-      el('span', { class: 'se-state' }, el('span', { class: 'se-word' }), el('span', { class: 'se-beside' })));
+  // A touch on the page of the sessions, while the computer is there.
+  function touch(node, onTap) {
     const enabled = () => data.link === 'on' && !deafNow();
     node.addEventListener('pointerdown', (e) => {
       if (e.button === 0 && enabled()) buzz('down');
     });
-    attachPress(node, {
-      enabled,
-      onTap: () => {
-        const session_ = sessionAt(record.slot);
-        if (!session_) return;
-        const waiting = items().find((a) => a.sessionId === session_.id);
-        if (waiting) openApproval(waiting.id);
-        else openSession(session_.id);
-      },
+    attachPress(node, { enabled, onTap });
+  }
+
+  // Whether this phone can start a session that was prepared on the computer.
+  const startable = () => can('sessions') && !!data.layout.starts?.length;
+
+  // The key "New session", in the last place of the sessions while no session has it.
+  function newNode() {
+    const node = el('button', { class: 'key w2 se-tile', type: 'button', 'aria-label': 'New session, Opens' },
+      el('span', { class: 'cap code' }, 'Opens', mark('opens')),
+      el('span', { class: 'se-name' }, 'New session'));
+    touch(node, () => openPage('starts'));
+    return node;
+  }
+
+  function tileNode(record) {
+    const node = el('button', { class: 'key w2 se-tile', type: 'button' },
+      el('span', { class: 'cap code' }, el('bdi', { class: 'nm' }), mark('opens')),
+      el('bdi', { class: 'se-name' }),
+      el('span', { class: 'se-state' }, el('span', { class: 'se-word' }), el('span', { class: 'se-beside' })));
+    touch(node, () => {
+      const session = sessionAt(record.slot);
+      if (!session) return;
+      const waiting = items().find((a) => a.sessionId === session.id);
+      if (waiting) openApproval(waiting.id);
+      else openSession(session.id);
     });
     return node;
   }
 
+  // A place holds a session's tile, the key "New session", or nothing but its number.
   function patchTile(record) {
     const session = sessionAt(record.slot);
-    if (!!session !== record.filled || !record.filled) {
-      const node = tileNode(record, session);
+    let holds = session ? 'session' : 'nothing';
+    if (!session && record.last && startable()) holds = 'new';
+    if (holds !== record.holds) {
+      // What takes the place of "New session", or gives it the place, does so under a finger.
+      if (record.holds && (record.holds === 'new' || holds === 'new')) hush();
+      const draws = { session: tileNode, new: newNode, nothing: empty };
+      const node = draws[holds](record);
       for (const name of ['--side', '--up']) node.style.setProperty(name, record.node.style.getPropertyValue(name));
       node.dataset.n = record.n;
       record.node.replaceWith(node);
-      Object.assign(record, { node, filled: !!session, drawn: '' });
+      Object.assign(record, { node, holds, drawn: '' });
+    }
+    const { node } = record;
+    const off = data.link !== 'on';
+    if (holds === 'new') {
+      node.classList.toggle('off', off);
+      node.disabled = off;
     }
     if (!session) return;
-    const { node } = record;
     const [word, cls, sign, tone] = STATUS[session.status] ?? STATUS.idle;
     const by = beside(session);
     const project = session.project || (session.source === 'codex' ? 'Codex' : '');
-    const off = data.link !== 'on';
     const all = JSON.stringify([session.name, project, session.status, by, off]);
     if (record.drawn === all) return;
     record.drawn = all;
@@ -546,10 +627,15 @@ export function createDeck(root, {
     const none = !claude.installed && claude.roster !== 'ok'
       ? ['No agent is connected', 'On the computer, open Agents and turn on Claude Code or Codex.']
       : ['No sessions', 'A session of Claude Code or Codex appears here by itself.'];
+    // Under "No sessions" there is the way to start one, where there is an agent to start.
+    const start = none[0] === 'No sessions' && startable();
     for (const node of pager.querySelectorAll('.se-empty')) {
       none.forEach((text, i) => {
         if (node.children[i].textContent !== text) node.children[i].textContent = text;
       });
+      const way = node.querySelector('button');
+      way.hidden = !start;
+      way.disabled = data.link !== 'on';
     }
   }
 
@@ -584,7 +670,10 @@ export function createDeck(root, {
 
   function sessionsPage(grid, page, first, count) {
     if (!count) {
-      grid.append(place(el('div', { class: 'key show h2 se-empty' }, el('h2'), el('p')), area(1, 3, 4, 2), area(3, 1, 3, 4)),
+      const way = el('button', { class: 'fr-in', type: 'button', hidden: true }, 'New session');
+      touch(way, () => openPage('starts'));
+      const none = el('div', { class: 'key show h2 se-empty' }, el('h2'), el('p'), way);
+      grid.append(place(none, area(1, 3, 4, 2), area(3, 1, 3, 4)),
         ...[1, 3, 5].map((column) => place(el('div', { class: 'key show w2 se-place', 'aria-hidden': 'true' }),
           area(3, column, 2))));
       return;
@@ -593,7 +682,12 @@ export function createDeck(root, {
     counts.push(sum);
     grid.append(place(sum, null, area(1, 3, 1, 2)));
     TILES.forEach((at, i) => {
-      const record = { node: place(empty(), cell(at, 6, { w: 2 }), area(3 + i, 1, 3)), slot: page.n * 7 + i, n: first + 1 + i };
+      const record = {
+        node: place(empty(), cell(at, 6, { w: 2 }), area(3 + i, 1, 3)),
+        slot: page.n * TILES.length + i,
+        n: first + 1 + i,
+        last: page.n === count - 1 && i === TILES.length - 1,
+      };
       tiles.push(record);
       grid.append(record.node);
     });
@@ -761,8 +855,14 @@ export function createDeck(root, {
     index = i;
     width = pager.clientWidth;
     pager.scrollLeft = i * width;
+    turned();
+  }
+
+  // Another page is on the screen. The board of a large window goes with it.
+  function turned() {
     showCurrent();
     measure();
+    board?.update(data, pages[index]);
   }
 
   const remember = () => store.set(`deck.page.${profile.id}`, pages[index].id);
@@ -795,21 +895,26 @@ export function createDeck(root, {
   function paintStatus() {
     const { link, hello } = data;
     const lost = link === 'lost';
-    let word = `since ${clock(data.lostAt)}`;
+    const refused = lost && (data.refused === 'full' || data.refused === 'network');
+    let word = refused ? '' : `since ${clock(data.lostAt)}`;
     if (!lost) {
       // The link is on a moment before the hello that brought it is here.
       if (link !== 'on' || !hello) word = hello ? 'Connecting again' : 'Connecting';
       else if (data.fresh) word = 'Getting the current state';
+      // The card says so itself, except while a request has it.
+      else if (data.old && shownCard?.startsWith('request ')) word = 'This page is out of date';
       else if (changed) word = 'Changed on the computer';
       else if (hello.device.may.every((right) => right === 'read')) word = 'May only look';
       else word = SECURE ? 'Private, encrypted' : 'Wi-Fi, not encrypted';
     }
-    const all = JSON.stringify([lost, data.host, word]);
+    const all = JSON.stringify([lost, refused, data.host, word]);
     if (all !== line) {
       line = all;
       status.classList.toggle('fr-lost', lost);
       status.classList.toggle('fr-try', !lost && link !== 'on');
-      computer.replaceChildren(...(lost ? ["Can't reach "] : []), el('bdi', {}, data.host));
+      const host = el('bdi', {}, data.host);
+      if (refused) computer.replaceChildren(host, ' refused this phone');
+      else computer.replaceChildren(...(lost ? ["Can't reach "] : []), host);
       words.textContent = word;
     }
     const [item] = data.news?.items ?? [];
@@ -833,7 +938,9 @@ export function createDeck(root, {
   }
 
   function paintCards() {
-    const view = cardOf(data, { can, now, lasted });
+    const view = cardOf(data, {
+      can, now, lasted, seen: recall,
+    });
     const about = `${view.kind} ${view.id ?? ''}`;
     const another = shownCard !== undefined && about !== shownCard;
     shownCard = about;
@@ -842,13 +949,16 @@ export function createDeck(root, {
       card.paint(view);
       fitCard(card);
     }
-    counting = view.kind === 'request';
-    // Only what can't wait is read out, and once.
-    if (another && ['request', 'trying', 'lost'].includes(view.kind)) {
-      spoken.textContent = [...cards[0].node.querySelectorAll('h2, p')].map((n) => n.textContent).join('. ');
-    } else if (another) {
-      spoken.textContent = '';
-    }
+    counting = view.kind === 'request' && !view.both;
+    // The key that the first minute asks for has a line around it.
+    for (const { node, key } of keys) node.classList.toggle('marked', view.kind === 'step' && key.id === view.mark);
+    // What the card has to tell is read out, and once: each step of the first minute too.
+    const says = view.kind === 'step' ? `${about} ${cards[0]?.node.querySelector('h2')?.textContent}` : about;
+    if (says === heard) return;
+    const first = heard === undefined;
+    heard = says;
+    const tells = !first && TOLD.includes(view.kind);
+    spoken.textContent = tells ? [...cards[0].node.querySelectorAll('h2, p')].map((n) => n.textContent).join('. ') : '';
   }
 
   // One timer: each second while the card counts down, else at each full minute.
@@ -896,8 +1006,16 @@ export function createDeck(root, {
     shown({ profile: profile.id, pinned }).catch(() => {});
   }
 
+  // The rights that the next change is told against, and "Not now" for a setup that is over.
+  function noted() {
+    const { device } = data.hello ?? {};
+    if (device && !recall('changed')?.startsWith(`${device.id} `)) store.set('deck.seen.changed', rightsOf(device));
+    if (data.state && !data.state.setup) store.set('deck.seen.encrypt', null);
+  }
+
   function update(next) {
     data = next;
+    noted();
     if (data.link !== 'on') asked = false;
     // The first connection is none that came back.
     const back = data.link === 'on' && linked !== undefined && linked !== 'on';
@@ -910,7 +1028,7 @@ export function createDeck(root, {
         board?.destroy();
         board = null;
       }
-      board?.update(data);
+      board?.update(data, pages[index]);
       keys.forEach(patch);
       patchSessions();
     }
@@ -927,9 +1045,9 @@ export function createDeck(root, {
   }
 
   settings.append(mark('sliders'), 'Settings');
-  for (const node of [profileButton, settings]) {
-    attachPress(node, { onTap: () => openPanel('profiles'), enabled: () => !!data.layout && !deafNow() });
-  }
+  const opening = () => !!data.layout && !deafNow();
+  attachPress(profileButton, { onTap: () => openPage('profiles'), enabled: opening });
+  attachPress(settings, { onTap: () => openPage('settings'), enabled: opening });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) update(data);
     else clearTimeout(timer);
@@ -941,11 +1059,12 @@ export function createDeck(root, {
     if (width !== pager.clientWidth || i === index || !pages[i]) return;
     index = i;
     remember();
-    showCurrent();
-    measure();
+    turned();
   }, { passive: true });
   pageList.addEventListener('scroll', fade, { passive: true });
   new ResizeObserver(() => go(index)).observe(pager);
+  // With larger text the names take another room, so they are fitted again.
+  new MutationObserver(fit).observe(document.body, { attributeFilter: ['data-far'] });
   // A finger that holds a key that needs it changes what the key says, and so does its end.
   new MutationObserver((changes) => {
     for (const { target } of changes) {
@@ -970,6 +1089,10 @@ export function createDeck(root, {
   }
 
   return {
-    update, showSessions, hush, fit,
+    update, showSessions, hush, fit, seen, clock,
+    page: () => pages[index]?.name ?? '',
+    // The run of a macro's key, and a press for a page that is open over the deck.
+    run: (of) => runOf(keyOf(of)),
+    press: pressFor,
   };
 }

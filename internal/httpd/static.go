@@ -5,10 +5,13 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +21,9 @@ import (
 
 const (
 	namePlaceholder = "%NAME%"
+	// pagePlaceholder is where an index carries the mark of the files it was
+	// served with.
+	pagePlaceholder = "%PAGE%"
 	indexFile       = "index.html"
 )
 
@@ -49,9 +55,10 @@ func contentType(name string) (string, bool) {
 }
 
 // loadStatic reads and gzips the index of page, "phone", "admin" or "setup",
-// and the files of folders, each served under /s/<folder>/. No other file is
-// served.
-func loadStatic(files fs.FS, page string, log *slog.Logger, folders ...string) static {
+// and the files of from, each served under /s/: every file of a folder, or the
+// one file that is named. No other file is served. The comments of stylesheets
+// and scripts are not sent.
+func loadStatic(files fs.FS, page string, log *slog.Logger, from ...string) static {
 	s := static{}
 	add := func(url, name string, edit func([]byte) []byte) {
 		kind, known := contentType(name)
@@ -63,6 +70,7 @@ func loadStatic(files fs.FS, page string, log *slog.Logger, folders ...string) s
 			log.Error("page file not read", "file", name, "err", err)
 			return
 		}
+		data = withoutComments(name, data)
 		if edit != nil {
 			data = edit(data)
 		}
@@ -70,10 +78,11 @@ func loadStatic(files fs.FS, page string, log *slog.Logger, folders ...string) s
 		s[url] = newAsset(data, kind, path.Ext(name) != ".mp4")
 	}
 
-	add("/", page+"/"+indexFile, func(data []byte) []byte {
-		return bytes.ReplaceAll(data, []byte(namePlaceholder), []byte(brand.Name))
-	})
-	for _, dir := range folders {
+	for _, dir := range from {
+		if path.Ext(dir) != "" {
+			add("/s/"+dir, dir, nil)
+			continue
+		}
 		entries, err := fs.ReadDir(files, dir)
 		if err != nil {
 			log.Error("page folder not read", "folder", dir, "err", err)
@@ -87,7 +96,62 @@ func loadStatic(files fs.FS, page string, log *slog.Logger, folders ...string) s
 			add("/s/"+dir+"/"+name, dir+"/"+name, nil)
 		}
 	}
+	// Last, as it carries the mark of the others.
+	mark := s.mark()
+	add("/", page+"/"+indexFile, func(data []byte) []byte {
+		data = bytes.ReplaceAll(data, []byte(namePlaceholder), []byte(brand.Name))
+		return bytes.ReplaceAll(data, []byte(pagePlaceholder), []byte(mark))
+	})
 	return s
+}
+
+// mark tells one set of page files from another: it changes with any byte that
+// is sent under /s/, and with a file that comes or goes.
+func (s static) mark() string {
+	sum := sha256.New()
+	for _, url := range slices.Sorted(maps.Keys(s)) {
+		if strings.HasPrefix(url, "/s/") {
+			fmt.Fprintf(sum, "%s %s\n", url, s[url].etag)
+		}
+	}
+	return hex.EncodeToString(sum.Sum(nil)[:8])
+}
+
+// withoutComments returns a stylesheet without what stands between /* and */,
+// and a script without the lines that begin with //. The ends of the lines stay,
+// so that a line has the same number as in the source. Nothing else is touched,
+// and any other file is returned as it is.
+//
+// It knows nothing of the languages: web's TestNoFalseComments sees to it that
+// no file has one of these marks where it is not a comment.
+func withoutComments(name string, data []byte) []byte {
+	switch path.Ext(name) {
+	case ".js":
+		var out []byte
+		for line := range bytes.Lines(data) {
+			if bytes.HasPrefix(bytes.TrimLeft(line, " \t"), []byte("//")) {
+				line = line[len(bytes.TrimRight(line, "\r\n")):]
+			}
+			out = append(out, line...)
+		}
+		return out
+	case ".css":
+		var out []byte
+		for {
+			before, rest, found := bytes.Cut(data, []byte("/*"))
+			out = append(out, before...)
+			if !found {
+				return out
+			}
+			comment, after, closed := bytes.Cut(rest, []byte("*/"))
+			out = append(out, bytes.Repeat([]byte("\n"), bytes.Count(comment, []byte("\n")))...)
+			if !closed {
+				return out
+			}
+			data = after
+		}
+	}
+	return data
 }
 
 // newAsset makes a file ready to send. packed is false for one that is sent as

@@ -44,6 +44,14 @@ func TestRule170(t *testing.T) {
 		"let bottom = Math.min(part.bottom, view.offsetTop + view.height);",
 		"let right = Math.min(part.right, view.offsetLeft + view.width);",
 		"if (end.top < top - 2 || end.left < left - 2 || end.bottom > bottom + 2 || end.right > right + 2) return null;")
+	// Its second half: nothing above the end mark was jumped over. The mark of
+	// how far it has been seen stays where it is across a jump.
+	inOrder(t, "the gap", src, "function track() {",
+		"const to = place(far, all);",
+		"const jumped = now.top > to + JUMP;",
+		"if (!jumped && now.bottom > to) far = point(now.bottom, all) ?? far;",
+		"onGap?.(gap);")
+	inOrder(t, "the end behind a gap", src, "function seen() {", "if (place(far) < end.bottom - origin() - 2) return null;", "function read() {")
 	// The rest: asked once more after it, and begun anew by whatever moves.
 	if !strings.Contains(src, "const REST = 400;") {
 		t.Error("the end does not have to rest for 400 ms")

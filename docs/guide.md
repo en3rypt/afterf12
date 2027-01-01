@@ -1,6 +1,6 @@
 # AfterF12 · Setup and field guide
 
-[Overview](../README.md) · [Pair a phone](#pair-a-phone) · [Use the deck](#use-the-deck) · [Build a deck](#make-a-deck) · [Coding agents](#claude-code-and-codex) · [Permissions](#security-and-privacy) · [When something doesn’t work](#when-something-doesnt-work)
+[Overview](../README.md) · [Pair a phone](#pair-a-phone) · [Use the deck](#use-the-deck) · [Answer a request](#answer-a-request) · [Build a deck](#make-a-deck) · [Coding agents](#claude-code-and-codex) · [Permissions](#security-and-privacy) · [When something doesn’t work](#when-something-doesnt-work)
 
 If you want to explore the editor before granting any permissions, [run the local demo](../README.md#try-the-demo). It uses sample data in two browser windows.
 
@@ -28,18 +28,35 @@ Both HTTPS modes also let you opt into notifications, conversation history, pull
 ### Pair a phone
 
 1. On **Phones**, click **Show code** and scan the QR code with the phone's camera. Under **A new phone starts as**, the first phone is set to **Press keys** and each later one to **View only**. Choose another level before you scan, and a new code is made. The code expires after two minutes.
-2. Tap **Quieter** on the phone to try the volume control.
-3. To change what a phone may do, click it under **Paired phones**.
+2. The phone shows **Find the computer**, **Check the code** and **Open your deck**, and ticks each when it is done. **Stop** ends it.
+3. Then the deck shows you four short steps. The first asks you to tap **Quieter**, which turns the computer's sound down a little. **Skip** ends the steps. A phone that may not answer requests has three, and one that may only look is told so instead.
+4. To change what a phone may do, click it under **Paired phones**.
+
+A phone that is not paired says so, and names the steps: click the AfterF12 icon near the clock, choose **Connect a phone**, and point the phone's camera at the code.
 
 While no phone is paired, **Overview** shows a welcome page with the same code. **Skip to the overview** puts it away.
 
 ### Pair a phone without a camera
 
 1. On **Phones**, click **Show code**, then **No camera?** under the picture. In its place stand an address and a code of 26 letters and digits, in groups.
-2. On the phone, open that address in its browser. Choose **Type a code**, enter the code, and tap **Connect**. Dashes and spaces don't matter, and a capital and a small letter are the same.
+2. On the phone, open that address in its browser. Tap **Type the code**, enter the code, and tap **Connect**. Dashes and spaces don't matter, and a capital and a small letter are the same.
 3. The code works for five minutes, for one phone. **Show the picture again** goes back to the QR code.
 
 While a certificate is being set up, only the picture works.
+
+### When pairing doesn't work
+
+The phone says what helps.
+
+| The phone says | Do this |
+|---|---|
+| **Can't reach the computer** | Join the same Wi-Fi, not mobile data or a guest network. Wake the computer. Allow AfterF12 in its firewall. With Tailscale, turn Tailscale on, on both |
+| **The computer refused this phone** | Join the Wi-Fi the computer is on, then try again |
+| **Too many tries** | Wait a minute, then click **Show a new code** on the computer |
+| **This code doesn't work any more** | Click **Show a new code** on the computer, then scan it. A code works for a few minutes and for one phone |
+| **The computer couldn't pair this phone** | Try again with a new code |
+
+A pairing that fails never ends a pairing the phone already has. **Open the deck** takes you back to it.
 
 ### When Tailscale stops
 
@@ -56,20 +73,32 @@ If Tailscale is off, or its rule is missing, phones can't connect and the Wi-Fi 
 
 **Go back to Wi-Fi** removes every paired phone, and nothing is encrypted after it.
 
+### Install the certificate on the phone
+
+With **Own certificate**, the phone has to trust the computer once. Open the steps on the phone: scan the code the computer shows for them, or tap **Show how** on the card **Encrypt this connection**. The page shows one step at a time and keeps your place while you are in the phone's settings.
+
+1. **Download** the certificate. If Chrome says the file can't be downloaded securely, choose **Keep**: you check the file later.
+2. **Install** it in the phone's settings, as the page says.
+3. An iPhone also has to **Trust** it. It asks twice, and both are needed. The names of an iPhone's menus on that page have not been checked on an iPhone: look for the closest one.
+4. **Compare** all 32 pairs with the ones on the computer. Only you can see whether they match. If they differ, tap **They differ** and remove the certificate: someone on this network may have changed it. Nothing was switched.
+5. **Connect:** on the computer click **All four rows are the same**. It then shows a new code. Scan it with this phone's camera.
+
+The page closes after 15 minutes. **Open the page again** on the computer opens it again, and the certificate on the phone stays. From 30 days before the certificate ends, the deck says so.
+
 ### Save the deck to your Home Screen
 
-Tap the profile name on the phone to see the options for your browser.
+On the phone, tap **Settings** at the end of the list of pages, then **Add to the home screen**. The page shows the steps for your browser.
 
-- **Android, Chrome:** **Add to home screen** explains how to create a shortcut. Over HTTPS, choose **Install as an app** instead. If Chrome can’t install it, **Create shortcut** still opens the deck in Chrome. Installing the web app can send the deck’s name, icon, and address to Google.
-- **iPhone or iPad, Safari:** choose **Add to home screen** in the deck first. Follow the steps shown there so the saved icon keeps its pairing. Don't share the URL.
+- **Android, Chrome:** over HTTPS, open the Chrome menu and tap **Install**. If there is no **Install**, tap **Create shortcut**. On plain Wi-Fi, tap **Create shortcut**: it opens the deck in Chrome. An older Chrome says **Add to home screen**. To build an app, Chrome sends Google the deck's name, its icon and its address, and nothing of your work.
+- **iPhone or iPad, Safari:** open the page in the deck first. Then tap **Share** in Safari and **Add to Home Screen**. Keep the page open until then, so that the icon keeps the pairing. While it is open, the page's address opens your deck: send it to nobody.
 
-Installation is optional. You can keep using the deck in a browser tab.
+An icon is optional. You can keep using the deck in a browser tab.
 
 ## Use the deck
 
-Each page of the deck has 18 places. The four at the top left are one large card, and the rest are your keys. A page with many wide keys is longer on a phone held upright, and scrolls. Change pages in the list of pages, at the side or along the lower edge, or swipe over the keys. The profile's name at the start of that list, and **Settings** at its end, open the options. The line above the keys names the computer and says whether the connection is private. On a large screen, such as a tablet, a board above the keys shows the time, your sessions and the usage limits that are known.
+Each page of the deck has 18 places. The four at the top left are one large card, and the rest are your keys. A page with many wide keys is longer on a phone held upright, and scrolls. Change pages in the list of pages, at the side or along the lower edge, or swipe over the keys. The profile's name at the start of that list opens **Profiles**, and **Settings** at its end opens this phone's settings. The line above the keys names the computer and says whether the connection is private. On a large screen, such as a tablet, a board above the keys shows the time, your sessions and the usage limits that are known.
 
-**The card** shows the first of these that applies: a request from an agent; the connection, while it is lost; a request that this phone may not answer; news of a session that failed or finished; a session that waits at the computer; and otherwise **Nothing waits**. A request never opens by itself and no page turns by itself: tap the card.
+**The card** shows the first of these that applies: a request from an agent; what is wrong with the connection; something you should know, such as **This page is out of date** or **Permissions changed**; a request that this phone may not answer; a session that waits at the computer; news of a session that failed or finished; and otherwise **Nothing waits**. A request never opens by itself and no page turns by itself: tap the card.
 
 **Numbers and colours.** Keys are numbered through a profile, from F13, as on a keyboard's top row. The card has the first number of each page. A key has the colour of what it does, or the one you give it: in the editor, choose the key and pick under **Colour**. Orange is only for what needs you, and lime for what is switched on, live or connected.
 
@@ -89,6 +118,66 @@ Each page of the deck has 18 places. The four at the top left are one large card
 | **Off in the editor**, **Not allowed**, **Not finished**, **Private link only**, **No microphone** | The key can't be used now, and says why |
 
 While a key says **Failed**, **Not sure** or **At the computer** with an arrow, no touch presses it: a tap or a hold opens the reason. It presses again once the word has gone. A key that shows what a script printed does the same while it says **Not sure**; one whose script failed says why and runs again at a tap.
+
+A key that runs a macro opens a page with its steps, how long each took and what it printed. **Run again** runs it once more and the page stays. While it runs, hold **Stop** to end it. The page never shows a command.
+
+### Answer a request
+
+A request is something an agent asks of you: to run a command, change a file, approve a plan or answer a question. Tap the card, or the **Approvals** key, to read it. You need a phone that may answer requests.
+
+**Read to the end first.** The button to approve stays shut until the end of the request has been on your screen for a moment, and everything above it too. It says **Read to the end first**. If you jump to the end, it says **Some lines went by unseen**, and **Back to what you missed** leads you there. If a part is too long to show, the phone can't approve it: tap **Answer at the computer**.
+
+**Approve.** Some requests take a tap. Others say **Hold to approve**: keep your finger down until it is done. A line under the button says why, such as **Outside this session's folder**. If you let go early, nothing is sent.
+
+**Say no, or not now.**
+
+- **Deny** refuses it. A plan says **Keep planning**.
+- **Deny, with a reason** shows the reasons you wrote on the computer, under **Shared**. Tap one and the agent reads it and goes on. To end the agent's turn, hold **Deny and stop Claude**.
+- **Always allow in this session** shows the rule whole. **Hold to allow** approves this request too, and the agent stops asking for it until the session ends. To take it back, end the session at the computer.
+- **Answer at the computer** gives the request back without deciding.
+
+**Questions** come one at a time. Choose, then tap **Next**, and at the end **Send answer**. **Back to question 1** returns to it, and your choices are kept. **Skip** answers nothing.
+
+**More than one request.** The bar shows **1 of 2**. Use the arrows to look at each one without answering, or tap **1 of 2** for the list of everything that waits.
+
+**After you answer,** the page says what happened and waits for your touch. It can also say that someone else answered: **Answered at the computer**, **Answered on another phone**, **The time is up**. Then tap **Read the next one** or **Back to the deck**.
+
+**If the connection drops,** what you read and chose stays. If your answer left the phone and no answer came back, the page says **Not sure**. It asks the computer what happened and never sends your answer again. If the computer can't tell, look at the computer.
+
+If the computer asks the phone first (**Agents → Who is asked first → Phone first**), a request goes to the computer after 45 seconds.
+
+### Your sessions
+
+Tap a session to see what it is doing: its branch and files, its pull request and checks, the last test run and your usage limits. Where a fact is missing, the page says why. If it asks you something, a tap on its tile opens the request instead.
+
+- **Conversation** shows the prompts, the answers and which tools ran. It needs HTTPS and permission to read conversations, and **Keep conversations for your phones** on the computer. It shows the last 10 entries, and a button such as **Show 12 earlier** shows the rest.
+- **Send a prompt** sends a text you wrote on the computer. Hold it to send it to a session that waits for one. Otherwise tap it to copy it, and paste it there.
+- **Bring to the front** shows the session's own window on the computer.
+- **Pull request** opens it on the computer.
+- **Stop the session** takes a hold. A Codex session can be stopped only at the computer.
+
+To start a new one, make a **New session** key in the editor. The phone lists them under **New session**: hold one to start it. It starts in the project's own folder, in a window or in the background. A phone has no field to type a prompt.
+
+### When nobody touches the deck
+
+After 2 minutes without a touch, every page goes back to the deck and the deck goes quiet: the keys dim. They stay where they are and work at the first touch. A request that waits stays on the screen.
+
+If you switch on **Rest screen after 20 minutes** (**Settings → Alerts and rest screen**), the keys give way to a large clock, the date and counts of your sessions. No names are shown. The first touch brings the keys back and presses nothing. It needs the screen to stay on, and the phone turns the screen off after 30 minutes without the computer or 2 hours without a touch.
+
+### On this phone
+
+Tap **Settings** at the end of the list of pages.
+
+| Setting | What it does |
+|---|---|
+| **Alerts and rest screen** | Vibration (where the phone can), sound, an alert when a session is done, and the rest screen |
+| **Notify when locked** | Tells you when an agent needs you, while the phone is locked. See [Optional integrations](#optional-integrations) |
+| **Add to the home screen** | See [Save the deck to your Home Screen](#save-the-deck-to-your-home-screen) |
+| **Full screen** | Hides the browser around the deck |
+| **Larger text** | Enlarges names on keys and everything you read |
+| **Disconnect this phone** | Hold it. To come back you scan a new code |
+
+The page also says what this phone may do, such as **Full control** or **Keys and sessions, no macros**. You change that on the computer, under **Phones**.
 
 ## Make a deck
 
@@ -158,7 +247,7 @@ Both integrations are optional. To connect one, open **Agents**, choose one, pre
 
 AfterF12 adds a **Sessions** page if it detects an agent on first launch. You can also add **Sessions** and **Approvals** keys in **Deck**. Grant **Answer requests** only to phones you trust with commands and proposed changes.
 
-Open a pending request to review the command or change, answer a question, or deny a request with a reason. Some approvals require a hold. To take back pending requests, choose **Answer at the computer** from the menu bar.
+Open a pending request to review the command or change, answer a question, or deny a request with a reason: see [Answer a request](#answer-a-request). Some approvals require a hold. To take back pending requests, choose **Answer at the computer** from the menu bar.
 
 ![The demo deck in Graphite, a request to run npm test, and the same deck in Paper.](images/screens.png)
 
@@ -167,7 +256,7 @@ Open a pending request to review the command or change, answer a question, or de
 - **Project status:** check Git changes and the last detected test run. For pull requests and checks, sign into the [GitHub CLI](https://cli.github.com/) and enable **Settings → Ask GitHub about pull requests**.
 - **Usage limits:** opt into a widget for either agent. Readings come from Claude Code’s status line or Codex’s local session files.
 - **Follow-ups:** a prompt key can send a saved prompt to an eligible waiting Claude Code session with its existing permissions (Claude Code 2.1.333+). Otherwise the key copies the prompt for you to paste.
-- **Locked-phone alerts:** use HTTPS, a browser with Web Push, and an awake Mac. Enable **Phones → Notifications** on the Mac, then **Notify when locked** in the phone’s profile menu. The browser’s push service delivers the notification. Review the request in the deck.
+- **Locked-phone alerts:** use HTTPS, a browser with Web Push, and an awake Mac. Enable **Phones → Notifications** on the Mac. On the phone, tap **Settings → Notify when locked → Turn on**, and allow it when the browser asks. On an iPhone, first add the deck to the home screen and open it from there. The browser’s push service delivers the notification: it sees that something was sent, and when, but not what. **Send a test**, then lock the phone. Review the request in the deck.
 
 ## Security and privacy
 
@@ -194,7 +283,15 @@ Open **Help** in the editor, or choose a question under **If something does not 
 | **No notification arrives** | The encrypted connection, the switch, and each phone’s sign-up |
 | **The phone shows an old deck** | What is saved here against the profile each phone shows |
 
-Each answer gives one cause and one step. It is called **The cause** only where the program knows it, and **Most likely** otherwise. The checks run on this computer and send nothing. To answer them, AfterF12 keeps the last presses, requests and tries to pair in memory for an hour, without names, commands or texts. All of it is gone when you quit. A tap on a key that needs a hold never leaves the phone, so it isn’t listed.
+On the phone, a card says what is wrong with the connection, and the deck keeps trying by itself. Tap **Try now**, or **Help** for what to check:
+
+1. Is the computer awake? A sleeping computer doesn't answer.
+2. Is AfterF12 running? Its icon is near the clock.
+3. Are both on the same Wi-Fi? Not mobile data, not a guest network.
+
+With your own certificate, also look under **Phones** whether it has ended. With Tailscale, check that it is on, on the phone and on the computer. **Pair again** keeps your pairing until the new one works. If the phone says **This page is out of date**, tap **Load it again**.
+
+Each answer in Help gives one cause and one step. It is called **The cause** only where the program knows it, and **Most likely** otherwise. The checks run on this computer and send nothing. To answer them, AfterF12 keeps the last presses, requests and tries to pair in memory for an hour, without names, commands or texts. All of it is gone when you quit. A tap on a key that needs a hold never leaves the phone, so it isn’t listed.
 
 If a question stays open, **Open the log** shows the folder with what the program noted, without your data.
 

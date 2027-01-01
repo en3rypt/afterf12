@@ -1,4 +1,4 @@
-// The stored device and the full-page messages.
+// The stored device, and the ways into a pairing.
 
 import { el } from '/s/shared/dom.js';
 import { b64uDecode } from '/s/shared/sign.js';
@@ -32,7 +32,7 @@ export const NETWORK = `Can't reach the computer. Check that ${
 
 let gate;
 
-// One sentence on a black page; no text takes it away.
+// One sentence on the ground, for when nothing could be loaded; no text takes it away.
 export function paint(text) {
   if (!text) {
     gate?.remove();
@@ -43,25 +43,40 @@ export function paint(text) {
   gate.textContent = text;
 }
 
-// The unpaired page offers to type the code. taken gets the device that a typed
-// code brings; after "Disconnect" nothing waits for one, and the page starts again.
-export const unpaired = (taken = () => history.go(0)) => {
-  paint(`Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
-  import('/s/extra/start.js').then((m) => m.offerCode(taken)).catch(() => {});
-};
+// Loads the page anew, and with it the deck of the pairing that is stored.
+export const again = () => history.go(0);
+
+// The way in, for a phone that is not paired. how: 'new', 'removed' (the computer removed it), 'left' (after
+// "Disconnect") or 'again' ("Pair again": the pairing that is there stays until a new one succeeds). taken gets the
+// device that a typed code brings; where nobody waits for one, the page starts again.
+export function openStart(how, taken = again) {
+  import('/s/extra/start.js').then((m) => m.start(how, taken)).catch(() => {
+    if (how !== 'again') {
+      paint(`Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
+      return;
+    }
+    // The deck is still there and stays, so the sentence goes again by itself.
+    paint(NETWORK);
+    setTimeout(paint, 4000);
+  });
+}
 
 export const strip = () => history.replaceState(history.state, '', location.pathname + location.search);
 
+const keep = (device) => store.set('deck.device', JSON.stringify(device));
+
+// Stores what a pairing brought, and notes for this visit that it is new: the deck shows the first minute.
 export function save(device) {
-  store.set('deck.device', JSON.stringify(device));
+  keep(device);
+  try { sessionStorage.setItem('deck.new', '1'); } catch { /* storage is blocked: no first minute */ }
 }
 
-// Returns the paired device, {id, key, inst, name}, or null when a message stays
-// up. On the unpaired page it waits for a code to be typed.
+// Returns the paired device, {id, key, inst, name}, or null when a page of the way in stays up. On the unpaired page
+// it waits for a code to be typed.
 export async function loadDevice() {
   const [, mode, id, secret] = /^#([dp])=([^.]+)\.(.+)$/.exec(location.hash) ?? [];
   if (mode === 'd') {
-    save({ id, key: secret });
+    keep({ id, key: secret });
     strip();
   } else if (mode === 'p') {
     paint('Connecting to your computer');
@@ -70,14 +85,15 @@ export async function loadDevice() {
       return null;
     });
   }
-  const device = read();
+  const device = stored();
   try {
     if (device) return { ...device, key: b64uDecode(device.key) };
   } catch { /* a damaged key counts as unpaired */ }
-  return new Promise((resolve) => unpaired(resolve));
+  return new Promise((resolve) => openStart('new', resolve));
 }
 
-function read() {
+// The pairing as it is stored, or null.
+export function stored() {
   try {
     const device = JSON.parse(store.get('deck.device'));
     return device?.id && device.key ? device : null;

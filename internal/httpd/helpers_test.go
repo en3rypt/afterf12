@@ -119,7 +119,7 @@ func page(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(tex
 func pages() fstest.MapFS {
 	return fstest.MapFS{
 		"phone/index.html":  page("<!doctype html><title>%NAME%</title><p>phone %NAME%</p>"),
-		"phone/app.js":      page("// phone %NAME%\n" + strings.Repeat("export const a = 1;\n", 50)),
+		"phone/app.js":      page("export const name = \"%NAME%\";\n" + strings.Repeat("export const a = 1;\n", 50)),
 		"phone/awake.mp4":   page("0123456789abcdef"),
 		"phone/notes.txt":   page("not a page file"),
 		"phone/.hidden.js":  page("hidden"),

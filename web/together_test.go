@@ -151,38 +151,29 @@ func TestFilledJoin(t *testing.T) {
 	}
 }
 
-// A stale tile and a pane of the board wear the class "old" too. The sheets of
-// before start at their layer, so that none of their rules reaches a tile.
-func TestOldSheetsStayInTheirLayer(t *testing.T) {
-	rules := sheetRules(t, oldSheet)
-	if len(rules) == 0 {
-		t.Fatal("sheets.css has no rules")
-	}
-	for _, rule := range rules {
-		for _, selector := range selectors(rule.selector) {
-			if !strings.HasPrefix(selector, ":where(.layer) > .old") {
-				t.Errorf("sheets.css: %q also reaches a stale tile of the deck", selector)
-			}
-		}
-	}
-}
-
 // Every class that a stylesheet of the deck names is one that a script or a page
 // gives: a rule for none of them is loaded for nothing.
 func TestNoDeadClasses(t *testing.T) {
+	for _, sheet := range []string{deckSheet, appSheet, "extra/tiles.css"} {
+		deadClasses(t, sheet)
+	}
+}
+
+// deadClasses reports each class of a stylesheet that no script or page of the
+// phone gives.
+func deadClasses(t *testing.T, sheet string) {
+	t.Helper()
 	var source strings.Builder
-	for _, name := range files(t, "phone", "shared", "extra") {
+	for _, name := range files(t, "phone", "shared", "extra", "setup") {
 		if ext := path.Ext(name); ext == ".js" || ext == ".html" {
 			source.WriteString(readFile(t, name))
 		}
 	}
 	class := regexp.MustCompile(`\.([A-Za-z][\w-]*)`)
-	for _, sheet := range []string{deckSheet, appSheet, "extra/tiles.css", oldSheet} {
-		for _, rule := range sheetRules(t, sheet) {
-			for _, m := range class.FindAllStringSubmatch(rule.selector, -1) {
-				if !regexp.MustCompile(`(^|[^\w-])` + regexp.QuoteMeta(m[1]) + `($|[^\w-])`).MatchString(source.String()) {
-					t.Errorf("%s: %s: nothing gives the class %s", sheet, rule.selector, m[1])
-				}
+	for _, rule := range sheetRules(t, sheet) {
+		for _, m := range class.FindAllStringSubmatch(rule.selector, -1) {
+			if !regexp.MustCompile(`(^|[^\w-])` + regexp.QuoteMeta(m[1]) + `($|[^\w-])`).MatchString(source.String()) {
+				t.Errorf("%s: %s: nothing gives the class %s", sheet, rule.selector, m[1])
 			}
 		}
 	}

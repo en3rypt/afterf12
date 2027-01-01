@@ -327,6 +327,9 @@ func (a *app) assemble(cacheDir string) {
 		OnAsked:  a.asked,
 		Log:      a.log,
 	})
+	// A session that goes from the list takes the rules it was given with it,
+	// also one whose agent was killed and never said that it ended.
+	a.table.OnLeft(a.broker.Forget)
 	a.macros = macro.New(macro.Env{
 		Platform: a.platform,
 		Path:     a.path,

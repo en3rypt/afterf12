@@ -233,23 +233,28 @@ h1:focus-visible { outline: none; }
 /* The profile stays low where a window above gives the other buttons of the rail their height. */
 .dk .rail .profile { min-height: 44px; }
 
-/* ---------- One sentence on the wall, and what a layer shows while its file loads ---------- */
-.gate { position: fixed; z-index: 2; inset: 0; display: grid; place-content: center; padding: var(--s5); overflow-y: auto; font: 400 16px/22px var(--font); text-align: center; }
-.fallback { padding: var(--s3) 0 var(--ib); background: var(--solid); font: 400 16px/22px var(--font); }
-:is(.gate, .fallback) .note { padding: var(--s3) var(--s4) 0; color: var(--ink-2); }
-/* The room under the label also keeps the field where the tap on "Type a code" ends, so that it keeps the focus. */
-.gate .note:has(+ .row) { padding-bottom: var(--s3); }
-:is(.gate, .fallback) .actions { display: flex; gap: var(--s3); padding: var(--s4) var(--s4) var(--s2); }
-:is(.gate, .fallback) .btn { flex: 1; min-height: 48px; padding: 0 var(--s4); border: 1px solid var(--track); border-radius: var(--r-in); font: 600 18px/22px var(--font); }
-:is(.gate, .fallback) .btn[data-press] { background: var(--down-bg); }
-.gate .row { display: block; width: 100%; min-height: 48px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--track); text-align: left; }
+/* ---------- Larger text, on the phone that wants it: names on keys and their states ---------- */
+.dk:where([data-far]) :is(.deck, .page) { --chip: clamp(18px, calc(var(--u) - 2 * var(--pad) - 40px), 44px); --t-m: var(--w-name) 17px/20px var(--font); --t-s: 500 13px/16px var(--font); }
+.dk:where([data-far][data-form="side"], [data-far][data-form="up"]) .key.long .name { font-size: 14px; line-height: 16px; }
+.dk:where([data-far][data-form="side"], [data-far][data-form="up"]) .key.long .chip { --chip: clamp(18px, calc(var(--u) - 2 * var(--pad) - 52px), 32px); }
+.dk:where([data-far][data-form="wide"], [data-far][data-form="tall"]) :is(.deck, .page) { --chip: 46px; --t-m: var(--w-name) 22px/26px var(--font); --t-s: 500 18px/22px var(--font); }
 
-/* ---------- Layers ---------- */
-.layer { --slide: 12px; --d-sheet: 160ms; --d-close: 120ms; position: fixed; z-index: 2; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+/* ---------- One sentence on the ground, when nothing could be loaded ---------- */
+.gate { position: fixed; z-index: 2; inset: 0; display: grid; place-content: center; padding: var(--s5); overflow-y: auto; font: 400 16px/22px var(--font); text-align: center; }
+
+/* ---------- Layers: a page covers the deck ---------- */
+.layer { --slide: 12px; --d-sheet: 160ms; --d-close: 120ms; position: fixed; z-index: 2; inset: 0; }
 .layer > * { animation: rise var(--d-sheet) ease-out; }
 .layer.out > * { animation: leave var(--d-close) ease-in forwards; }
-.layer:not(:last-child) > .sheet { visibility: hidden; }
 .layer > .full { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--it) var(--ir) var(--ib) var(--il); }
+
+/* A page whose file is on its way, or didn't come. Its rules are here, as no other file may be there. */
+.fallback { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--s3); min-height: 0; padding: var(--s5); overflow-y: auto; font: 400 16px/22px var(--font); text-align: center; }
+.fallback h1 { font: var(--t-l); }
+.fallback p { color: var(--ink-2); }
+.fallback div { display: flex; gap: var(--s3); width: min(360px, 100%); margin-top: var(--s2); }
+.fallback button { flex: 1; min-height: 48px; padding: 0 var(--s4); border: 1px solid var(--track); border-radius: var(--r-in); font: 600 16px/22px var(--font); }
+.fallback button[data-press] { background: var(--down-bg); }
 
 @keyframes rise {
   from { opacity: 0; transform: translateY(var(--slide)); }

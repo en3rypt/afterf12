@@ -1,0 +1,68 @@
+/* A request: what is read of it, and its answers. Linked after frame.css. A request wears no look, so no rule here names
+   one, and every colour is a token. */
+
+/* ---------- 1. The two panels. In a large window frame.css widens the answers ---------- */
+.fr :where(.req) { grid-template-columns: minmax(0, 1fr) 216px; }
+
+/* ---------- 2. What is read: nothing runs out of sight. Lines keep their spaces, and a wrapped line hangs under its text ---------- */
+.fr .req .fr-read { overflow-wrap: anywhere; }
+.fr .codebox .ln > span + span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr .rd-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr .rd-why { white-space: pre-wrap; }
+
+/* ---------- 3. A plan is text. The marks of a heading or a step stand in the gutter ---------- */
+.fr .codebox.rd-plan { font: var(--t-m); font-weight: 500; line-height: 20px; }
+.fr .rd-step { display: grid; grid-template-columns: 32px minmax(0, 1fr); min-height: 20px; }
+.fr .rd-step i { font: var(--t-code); line-height: 20px; font-style: normal; color: var(--ink-3); }
+.fr .rd-step b { font: var(--t-m); line-height: 20px; }
+.fr .rd-step span { font-weight: 500; }
+.fr .rd-step > :is(b, span) { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr .rd-step + .rd-title { margin-top: var(--s1); }
+
+/* ---------- 4. A change: the path of each file over its lines, in full, then each line with its sign. The sign says it, the colour confirms it ---------- */
+.fr .rd-part + .rd-part { margin-top: var(--s3); }
+.fr .rd-path { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s3); margin: 0 calc(-1 * var(--s3)) var(--s1); padding: var(--s2) var(--s3); background: var(--solid); border-bottom: 1px solid var(--rule); }
+.fr .rd-part:first-child .rd-path { margin-top: calc(-1 * var(--s3)); border-radius: var(--r-in) var(--r-in) 0 0; }
+.fr .rd-path code { min-width: 0; font: var(--t-code); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr .rd-path > span { font: var(--t-s); color: var(--ink-2); }
+.fr .rd-diff .ln { margin: 0 calc(-1 * var(--s1)); padding: 0 var(--s1); color: var(--ink-2); }
+.fr .codebox.rd-diff .ln > span { color: inherit; }
+.fr .rd-diff .ln.rd-del { color: var(--bad-ink); background: var(--del-bg); }
+.fr .rd-diff .ln.rd-add { color: var(--ok); background: var(--add-bg); }
+.fr .rd-diff .ln.rd-unended { font: var(--t-s); color: var(--ink-3); }   /* said by the program, not a line of the file */
+
+/* ---------- 5. What can't be shown as it is ---------- */
+.fr .rd-mark, .fr .rd-cut-in { margin: 0 2px; padding: 2px var(--s1); border-radius: var(--r-s); outline: 1px solid var(--ink-2); white-space: nowrap; }   /* the line stands outside the letters */
+.fr .codebox .ln > span .rd-mark { color: var(--ink); }
+.fr .codebox.rd-diff .ln > span .rd-mark { color: inherit; }
+.fr .sheet p:has(.rd-cut-in) { line-height: 1.6; }   /* the mark stands in running text: room, so that its line does not reach into the line above */
+.fr .rd-cut-in { padding: 3px var(--s2); }
+.fr .rd-cut { margin: var(--s3) calc(-1 * var(--s3)) 0; padding: var(--s2) var(--s3) 0; border-top: 1px dashed rgb(var(--w) / .16); font: var(--t-m); text-align: center; }
+
+/* ---------- 6. The answers ---------- */
+.fr .waits > svg { flex: none; width: 16px; height: 16px; }
+.fr .fr-note > svg + span { min-width: 0; }
+.fr .btn.go svg.an-check { width: 24px; height: 24px; }
+.fr .rd-track { stroke: var(--on-need); stroke-opacity: .24; }
+.fr .rd-dot { fill: var(--on-need); }
+/* The arc of a hold: it goes round while the finger stays down. */
+.fr .an-arc { stroke: var(--on-need); stroke-dasharray: 81.7 81.7; stroke-dashoffset: 81.7; opacity: 0; }
+.fr .btn.go[data-press="hold"] .an-arc { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset var(--hold) linear; }
+.fr .btn.sm.an-always { flex: none; height: 44px; }
+/* It can't be approved here: the way to the computer is as large as the approve button. */
+.fr .btn.rd-big { flex-direction: column; gap: var(--s2); padding: 0 var(--s3); font: var(--t-l); letter-spacing: -.03em; }
+.fr .btn.rd-big svg { width: 32px; height: 32px; }
+
+/* ---------- 7. The smallest phone sideways, and a phone held upright ---------- */
+.fr:where([data-low][data-form="side"] *) .btn.go svg { margin-bottom: 2px; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .btn.rd-big { flex: none; height: 104px; }
+.fr:where([data-low][data-form="up"] *) .btn.rd-big { height: 76px; }
+
+/* ---------- 8. A large window: the gutter of the plan grows with the text ---------- */
+.fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.codebox.rd-plan, .rd-step i, .rd-step b) { line-height: 28px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .rd-step { grid-template-columns: 44px minmax(0, 1fr); }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.go svg.an-check { width: 32px; height: 32px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.sm.an-always { height: 64px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.rd-big { flex: none; height: 200px; }
+/* A tablet upright: the answers stand in two columns, and the large button fills its rows as Approve does. */
+.fr:where([data-form="tall"] *) .answers > .btn.rd-big.fr-big { height: auto; }

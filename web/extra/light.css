@@ -15,5 +15,6 @@
   --lit: rgb(76 101 0); --lit-sh: inset 0 0 0 1.5px var(--lit);
   --need: var(--need-ink); --need-ink: rgb(154 61 0); --need-fill: rgb(202 100 0);
   --ok: rgb(18 107 60); --busy: rgb(11 87 163); --busy-ink: rgb(11 87 163); --bad: rgb(201 49 38); --bad-ink: rgb(178 38 29);
+  --add-bg: rgb(18 107 60 / .05); --del-bg: rgb(201 49 38 / .05);
   --corner: 14px; --space: 8px; --w-name: 600;
 }

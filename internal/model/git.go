@@ -32,6 +32,25 @@ type PRView struct {
 	At        int64  `json:"at"`
 }
 
+// MissingView says why a session shows no Git status, or none of a pull
+// request: a Missing* word for the one that is missing.
+type MissingView struct {
+	Git  string `json:"git,omitempty"`
+	Pull string `json:"pull,omitempty"` // only where there is a Git status
+}
+
+// Why a fact about a session's folder is missing.
+const (
+	MissingOff       = "off"       // git, pull: switched off on the computer
+	MissingNone      = "none"      // git: no repository; pull: asked, there is none
+	MissingWait      = "wait"      // git, pull: not read yet
+	MissingMany      = "many"      // git: more repositories are open than are read
+	MissingTool      = "tool"      // pull: the GitHub tool isn't there
+	MissingSignedOut = "signedout" // pull
+	MissingFailed    = "failed"    // pull: the last question failed
+	MissingElsewhere = "elsewhere" // pull: the repository is not on GitHub
+)
+
 // TestView is the last test command of a session. It never carries the command
 // or its output.
 type TestView struct {

@@ -1,6 +1,6 @@
 # AfterF12 roadmap
 
-Last updated: 1 January 2027.
+Last updated: 2 January 2027.
 
 This is the one place that says what AfterF12 has, what comes next, and what it leaves out. It replaces the earlier feature lists.
 
@@ -31,16 +31,16 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 
 | What | Figure to watch | Measured | |
 |---|---|---|---|
-| The phone's first load, download | 32,768 bytes | 53,017 | above |
-| The phone's first load, source | 83,968 bytes | 154,646 | above |
-| Files loaded on demand, all together, download | 61,440 bytes | 63,736 | above |
-| One file loaded on demand, download | 8,192 bytes | 13,761 (the live tiles) | above |
-| What a phone loads by itself after the first load, download | 28,672 bytes | 30,049 | above |
-| The setup page, download | 6,144 bytes | 2,952 | below |
-| The editor, packed | none | 296,221 | |
-| The program | 10,485,760 bytes | 10,810,786 | above |
+| The phone's first load, download | FIGURE | FIGURE | FIGURE |
+| The phone's first load, source | FIGURE | FIGURE | FIGURE |
+| Files loaded on demand, all together, download | FIGURE | FIGURE | FIGURE |
+| One file loaded on demand, download | FIGURE | FIGURE | FIGURE |
+| What a phone loads by itself after the first load, download | FIGURE | FIGURE | FIGURE |
+| The setup page, download | FIGURE | FIGURE | FIGURE |
+| The editor, packed | none | FIGURE | |
+| The program | FIGURE | FIGURE | FIGURE |
 
-The numbers are from 1 January 2027, with the phone's new deck and the editor that shows it. A figure that is passed is not a fault and stops no build. What is loaded on demand still stays out of the first load, so that the deck appears as fast as it can.
+The date of the numbers is FIGURE. A figure that is passed is not a fault and stops no build. What is loaded on demand still stays out of the first load, so that the deck appears as fast as it can.
 
 ## Now: the next three months
 
@@ -63,6 +63,10 @@ The deck should be dependable whether you switch back to it on your everyday pho
 | Simpler HTTPS setup | Planned | Fewer steps than today, measured on a new phone. |
 | Setup diagnostics and guided troubleshooting | Built, not checked | "The phone can't connect" leads to a named cause without reading a log |
 | Restore one older page without touching the others | Built, not checked | Restoring a page keeps other pages, newer edits and removed phones as they are |
+| Read a request to the end before approving it, and know what became of the answer | Built, not checked | The rows of section 114.6 of the [specification](spec.md) |
+| A page for each session, its conversation, prompts and new sessions | Built, not checked | The rows of section 115.5 |
+| This phone's settings, notifications and home screen | Built, not checked | The rows of section 116.4 |
+| Pairing, a lost connection and the certificate, step by step | Built, not checked | The rows of section 117.7 |
 
 #### Real-device checks
 
@@ -78,6 +82,11 @@ Add a row or a date whenever something is tried on a real device.
 | Any phone | Tailscale | | |
 | Mac | | Claude Code, Codex, pull requests through `gh`, keyboard and media keys | |
 | Android and iPhone | | An eight-hour desk test with sleep, charging, rotation and reconnects | |
+| Android phone or tablet | | Reading and answering requests: how 0.4 s under a finger feels, a hard fling, zoom, sunlight (section 114.6) | |
+| Android | Private | A request's notification on a phone locked for an hour | |
+| iPhone, Safari | | Every menu name on the home screen page and in the certificate steps | |
+| Android and iPhone | | TalkBack, then VoiceOver: from the deck to an answer | |
+| Any phone | | The quiet deck and the rest screen, overnight on a charger | |
 
 **Release test.** Sleep the phone, restart the program on the computer, interrupt the Wi-Fi, and lose the answer to an action that already ran. There must be no repeated effect, no key that looks usable but isn't, no stale approval, and no old queued action that runs by itself.
 
@@ -110,7 +119,7 @@ See how your computer is doing on a phone or tablet without giving that device p
 - A missing reading is shown as missing, never as zero.
 - The readings come through the platform layer. Its interface is defined for Mac, Windows and Linux before the Mac side is written, so the same tiles work on all three later.
 
-**Second step, after measuring the cost:** short trends, network rates, uptime, warnings for a reading that stays high, and a desk mode with an idle dashboard, a large clock, dimming at night and protection against burn-in.
+**Second step, after measuring the cost:** short trends, network rates, uptime, warnings for a reading that stays high, and a desk mode. Of the desk mode, the quiet deck and the rest screen are built: after 2 minutes without a touch the keys dim, and a switch on the phone adds a large clock with counts of sessions, which moves a little each minute against burn-in. A dashboard of readings and dimming at night are not built.
 
 **Not in it:** temperatures and graphics load, because macOS has no public way to read them (to be confirmed), and lists of the busiest apps, which a health-only phone may not see.
 
@@ -143,7 +152,7 @@ See how your computer is doing on a phone or tablet without giving that device p
 
 ### Next 6. Developer controls
 
-**Built:** Claude Code and Codex sessions, approving and denying with reasons, answering questions, conversation history, usage limits, follow-up prompts, notifications on a locked phone, Git status, pull requests and checks, the last detected test run, script keys, macros with live output, and a "Start project" starter. The agent, GitHub and notification parts are not checked against the real services.
+**Built:** Claude Code and Codex sessions, a page for each, approving and denying with reasons after reading to the end, answering questions, conversation history, usage limits, follow-up prompts, notifications on a locked phone, Git status, pull requests and checks, the last detected test run, script keys, macros with live output, and a "Start project" starter. The agent, GitHub and notification parts are not checked against the real services.
 
 **Planned**
 
@@ -232,7 +241,8 @@ None of these is scheduled. Each one names what would move it up.
 | Processor activity, memory pressure, sample age | Planned | Now 3 |
 | A health-only permission, single tiles, a full-screen dashboard, one shared sampler | Planned | Now 3 |
 | Trends, network rates, uptime, warnings for a reading that stays high | Planned | Now 3, second step |
-| Desk mode: idle dashboard, large clock, night dimming, burn-in protection, touch to return, saving the phone's battery | Planned | Now 3, second step |
+| Desk mode: the quiet deck, a rest screen with a large clock, burn-in protection, touch to return, letting the screen go dark | Built, not checked | Now 3, second step |
+| Desk mode: a dashboard of readings, night dimming | Planned | Now 3, second step |
 | Keeping the phone's screen on | Built | |
 | Opening Activity Monitor with one tap | Built: any app key does it | |
 | The health of local services | Planned | Next 6 |
@@ -258,6 +268,7 @@ None of these is scheduled. Each one names what would move it up.
 | Feature | Status | When |
 |---|---|---|
 | Claude Code and Codex: sessions, approve and deny, questions, conversation history, usage limits | Built | |
+| Reading a request to its end before approving, what became of it, all that waits | Built, not checked | Now 1 |
 | Follow-up prompts, notifications on a locked phone | Built, not checked | Now 1 |
 | Git status, pull requests, checks, the last test run | Built | |
 | Script keys, macros with live output | Built | |

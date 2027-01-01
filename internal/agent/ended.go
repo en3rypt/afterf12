@@ -88,8 +88,8 @@ func (b *Broker) Last(device string) *model.LastRequest {
 	return out
 }
 
-// Allowed are the rules that phones have allowed in sessions that have not
-// ended, newest last.
+// Allowed are the rules that phones have allowed in sessions that are still
+// listed, newest last.
 func (b *Broker) Allowed() model.List[model.AllowedRule] {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -175,8 +175,9 @@ func (b *Broker) allow(sessionID, label string) {
 	b.allowed = slices.Delete(b.allowed, 0, max(0, len(b.allowed)-maxAllowed))
 }
 
-// forget drops the rules of a session that has ended.
-func (b *Broker) forget(sessionID string) {
+// Forget drops the rules of a session: of one that has ended, or that has left
+// the list of sessions for any other cause.
+func (b *Broker) Forget(sessionID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.allowed = slices.DeleteFunc(b.allowed, func(r model.AllowedRule) bool { return r.Session == sessionID })

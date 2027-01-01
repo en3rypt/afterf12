@@ -17,12 +17,12 @@ import (
 // The three files that a page loads only when it needs them.
 var extraFiles = map[string]string{
 	"/s/extra/mono.css":   "text/css; charset=utf-8",
-	"/s/extra/sheets.js":  "text/javascript; charset=utf-8",
+	"/s/extra/frame.js":   "text/javascript; charset=utf-8",
 	"/s/extra/session.js": "text/javascript; charset=utf-8",
 }
 
 // Each page serves its own folders under /s/ and no other: the phone and the
-// editor have the extra files, the setup page does not.
+// editor have the extra files, the setup page only the two of the frame.
 func TestPageFolders(t *testing.T) {
 	own := newOwn(t, lanIP)
 	own.open = true
@@ -41,7 +41,8 @@ func TestPageFolders(t *testing.T) {
 			func(m, p string) *http.Request { return phoneRequest(m, p, "") }, []string{"shared", "phone", "extra"}},
 		{"editor", r.admin, r.admin.files,
 			func(m, p string) *http.Request { return adminRequest(m, p, "") }, []string{"shared", "admin", "extra"}},
-		{"setup", setup, setup.files, setupRequest, []string{"shared", "setup"}},
+		{"setup", setup, setup.files, setupRequest,
+			[]string{"shared", "setup", "extra/frame.js", "extra/frame.css"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ask := func(method, path string) *httptest.ResponseRecorder {
@@ -58,7 +59,7 @@ func TestPageFolders(t *testing.T) {
 						continue
 					}
 					path := "/s/" + dir + "/" + e.Name()
-					if slices.Contains(tc.folders, dir) {
+					if slices.Contains(tc.folders, dir) || slices.Contains(tc.folders, dir+"/"+e.Name()) {
 						want = append(want, path)
 						wantOK(t, ask("GET", path))
 					} else {
@@ -78,7 +79,7 @@ func TestPageFolders(t *testing.T) {
 
 			for path, kind := range extraFiles {
 				w := ask("GET", path)
-				if !slices.Contains(tc.folders, "extra") {
+				if !slices.Contains(tc.folders, "extra") && !slices.Contains(tc.folders, strings.TrimPrefix(path, "/s/")) {
 					wantError(t, w, http.StatusNotFound, "notfound", "Not found")
 					continue
 				}
@@ -86,6 +87,7 @@ func TestPageFolders(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				data = withoutComments(path, data)
 				h := w.Header()
 				if w.Code != http.StatusOK || h.Get("Content-Type") != kind || w.Body.String() != string(data) {
 					t.Errorf("%s: %d %q, %d bytes", path, w.Code, h.Get("Content-Type"), w.Body.Len())

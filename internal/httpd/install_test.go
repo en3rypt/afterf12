@@ -117,6 +117,8 @@ func TestRule107(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := bytes.ReplaceAll(source, []byte(namePlaceholder), []byte(brand.Name))
+	// The mark of the page's files, which both pages carry.
+	before = bytes.ReplaceAll(before, []byte(pagePlaceholder), []byte(r.phone.page))
 	const line = `<link rel="manifest" href="/manifest.webmanifest">` + "\n"
 	linked := bytes.Replace(before, []byte("</head>"), []byte(line+"</head>"), 1)
 	if bytes.Equal(linked, before) || bytes.Contains(before, []byte(`rel="manifest"`)) {

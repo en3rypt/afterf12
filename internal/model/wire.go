@@ -73,6 +73,7 @@ const (
 	WhySearch   = "search"
 	WhyService  = "service" // a tool of a connected service
 	WhyPlan     = "plan"
+	WhyGrants   = "grants"  // a plan that asks to be allowed something afterwards
 	WhyUnknown  = "unknown" // shown as it arrived, or a tool without a view
 	WhyCodex    = "codex"
 	WhyDotfile  = "dotfile" // inside the folder, and the file or a folder on the way is hidden
@@ -152,6 +153,12 @@ type Hello struct {
 	// Pushed says that the Mac holds a registration of this phone. It is there
 	// only together with Push.
 	Pushed bool `json:"pushed,omitempty"`
+	// Page is the mark of the phone page's files as this program sends them. A
+	// page that carries another one is out of date.
+	Page string `json:"page,omitempty"`
+	// Ends is when the program's own certificate ends, in ms. It is there only
+	// over that certificate, and only in its last 30 days.
+	Ends int64 `json:"ends,omitempty"`
 }
 
 // HelloDevice names the phone that opened the stream.
@@ -169,6 +176,18 @@ type Layout struct {
 	Clock     string            `json:"clock,omitempty"` // Clock*, or "" as the phone has it
 	Profiles  List[ProfileView] `json:"profiles"`
 	Prompts   List[PromptView]  `json:"prompts"`
+	// Starts are the new sessions that keys are prepared to start.
+	Starts List[StartView] `json:"starts,omitempty"`
+}
+
+// StartView is a key that starts a new session. It never carries the prompt or
+// the folder.
+type StartView struct {
+	Key     string `json:"key"`     // ID
+	Name    string `json:"name"`    // the key's label
+	Project string `json:"project"` // its name
+	Mode    string `json:"mode"`    // terminal | background
+	Prompt  bool   `json:"prompt"`  // it starts with one
 }
 
 // ThemeMade is the theme of a deck whose colours are in the file /style.css.
@@ -288,6 +307,8 @@ type Session struct {
 	Repo *RepoView `json:"repo,omitempty"`
 	Test *TestView `json:"test,omitempty"`
 	Note string    `json:"note,omitempty"` // a problem for the tile
+	// Missing says why Repo or its pull request is not there.
+	Missing *MissingView `json:"missing,omitempty"`
 }
 
 // Run is one execution of a macro.
@@ -310,6 +331,18 @@ type RunDetail struct {
 	ExitCode *int         `json:"exitCode"` // null if no shell step ended
 	Tail     List[string] `json:"tail"`
 	Failed   List[int]    `json:"failed"` // steps, from 1, that failed while the macro went on
+	Ms       int64        `json:"ms"`     // how long it has taken so far, or took
+	// Steps are there only for a macro with more than one.
+	Steps List[StepShown] `json:"steps,omitempty"`
+}
+
+// StepShown is one step of a run as a phone gets it: never its command, its
+// address or what explains a failure.
+type StepShown struct {
+	Label  string `json:"label"`  // as Run.Label has it while the step runs
+	Status string `json:"status"` // "", running, ok, failed, skipped
+	Ms     int64  `json:"ms"`     // how long it took or has taken
+	Error  string `json:"error,omitempty"`
 }
 
 // Approvals is the list of prompts waiting for an answer.

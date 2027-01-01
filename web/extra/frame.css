@@ -95,6 +95,10 @@
 .fr .fr-turn .btn { gap: 6px; min-width: 44px; height: 44px; padding: 0 var(--s3); }
 .fr .fr-turn .btn svg { width: 16px; height: 16px; }
 .fr .fr-turn .btn:nth-child(2) svg { width: 12px; height: 12px; }   /* the sign of a list, as on the profile */
+.fr .fr-turn[hidden] { display: none; }
+
+/* Read out, not seen: what an action did. */
+.fr .fr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- 4. What is read, and rows ---------- */
 /* What is longer than its panel scrolls in .fr-read, and the bar under it says how much is left. A tap on the bar goes on
@@ -113,7 +117,7 @@
 .fr .fr-more .strip { position: absolute; left: 0; right: 0; bottom: 0; height: var(--edge); background: var(--track); }
 .fr .fr-more .strip i { display: block; width: var(--v); height: 100%; background: var(--ink); }
 
-.fr .own { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--gap); height: 300px; }
+/* A list of rows. .own is often .fr-main itself, whose size and columns it leaves alone. */
 .fr .own .cap { margin-bottom: var(--s1); }
 .fr .own .row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 48px; padding: 6px 0; text-align: left; border-top: 1px solid var(--rule); }
 .fr .own .cap + .row, .fr .own .fr-read > .row:first-child { border-top: 0; }
@@ -129,6 +133,10 @@
 .fr .own [aria-checked="true"] .sw::after { left: 21px; background: var(--ground); }
 .fr .own .fine { margin-top: auto; padding-top: var(--s2); font: var(--t-s); color: var(--ink-3); }
 .fr .own .row.fr-dim, .fr .own .row.fr-dim em, .fr .own .row.fr-dim small { color: var(--ink-3); }
+
+/* What an action could not do, in the control's small line. It stands out over the line's own tone. */
+.fr small[class].fr-failed { display: flex; align-items: flex-start; gap: var(--s1); font: var(--t-s); color: var(--bad-ink); }
+.fr small[class].fr-failed svg { flex: none; width: 12px; height: 12px; margin-top: 2px; }
 
 /* What a request asks for: the kind, and where. The folder is part of the decision, so it wraps and is never cut. */
 .fr .fr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); }

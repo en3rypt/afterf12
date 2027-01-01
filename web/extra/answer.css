@@ -1,0 +1,40 @@
+/* The second page of an answer, and what happened to a request. The request's page links it after frame.css. */
+
+/* ---------- 2. The second page of an answer. Its rows are those of .own in frame.css ---------- */
+.fr .own .row.an-reason { min-height: 56px; }
+.fr .own .row.an-rule { min-height: 64px; }
+.fr .own .row.an-reason[data-press], .fr .own .row.an-rule[data-press] { background: var(--down-bg); }
+.fr .own .row.an-reason > .what, .fr .own .row.an-rule > .what { overflow-wrap: anywhere; }
+.fr .own .row.an-dim, .fr .own .row.an-dim em, .fr .own .row.an-dim small, .fr .own .row.an-dim > svg { color: var(--ink-3); }
+.fr .own .row.an-dim.fr-hold::after { display: none; }
+.fr .an-rule code { display: block; font: var(--t-code); }
+.fr .an-say { padding: 0 var(--s4); }
+.fr .an-what { flex: 1 1 0; min-height: 0; }                         /* a long command scrolls in its pane, and the buttons stay */
+.fr .an-cmd { font: var(--t-code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr .sheet p.an-under { margin-top: var(--s2); }
+
+/* ---------- 3. What happened: one sentence, then what comes next ---------- */
+.fr .an-say p { overflow-wrap: anywhere; }
+.fr .an-quiet { color: var(--ink-2); }
+.fr .an-kind { font: var(--t-m); }
+.fr .an-who { font: var(--t-s); color: var(--ink-2); overflow-wrap: anywhere; }
+.fr .an-left { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: var(--s2); color: var(--ink-2); }
+.fr .an-left svg { width: 16px; height: 16px; }
+.fr .an-left time { font: var(--t-code); color: var(--ink); }
+.fr .an-next { flex: none; }
+.fr .btn.an-read { min-height: 52px; }
+.fr:where([data-look="mono"] *) .btn.an-read { font-weight: 600; }   /* as heavy as .btn.go: it stands where that stood */
+
+/* The smallest phone, sideways */
+.fr:where([data-low][data-form="side"] *) .an-say { padding: 0 var(--s2); }
+
+/* Upright: the way to the next request is as tall as the answer button was. What is denied keeps its own height, up to a fifth of the window. */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .an-what { flex: 0 1 auto; max-height: 20dvh; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .btn.an-read { flex: none; min-height: 104px; }
+
+/* A window so low that the whole page scrolls: the pane is as high as its command */
+.fr:where([data-flat] *) .an-what { flex: none; max-height: none; }
+
+/* A large window */
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .own .row.an-reason, .fr:where([data-form="wide"] *, [data-form="tall"] *) .own .row.an-rule { min-height: 72px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.an-read { flex: none; height: 200px; }

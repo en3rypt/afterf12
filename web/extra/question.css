@@ -1,0 +1,31 @@
+/* A question: its options, and the buttons under the large one. question.js loads it; frame.css and request.css have the rest. */
+
+.fr .an-head { display: flex; justify-content: space-between; gap: var(--s2); }
+.fr .an-opts { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
+/* An option is a button of the frame, which gives it its surface, its press and its flat form. */
+.fr .btn.an-opt { flex: none; justify-content: flex-start; gap: var(--s3); min-height: 60px; padding: var(--s2) var(--s3); border-radius: var(--r-in); text-align: left; }
+.fr .an-opt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fr .an-opt b { display: block; font: var(--t-m); }
+.fr .an-opt small { display: block; font: var(--t-s); color: var(--ink-2); }
+.fr .an-opt.fr-dim small { color: var(--ink-3); }
+/* One: a round mark. Several: a square one. Chosen: the mark is filled and ticked, the option is outlined. */
+.fr .an-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--ink-2); border-radius: 50%; }
+.fr .an-many .an-mark { border-radius: var(--r-s); }
+.fr .an-mark svg { width: 14px; height: 14px; color: var(--ground); }
+.fr .btn.an-on { outline: 1.5px solid var(--ink); outline-offset: -1.5px; }
+.fr .an-on .an-mark { border-color: var(--ink); background: var(--ink); }
+.fr .an-short .btn.an-opt { min-height: 44px; padding-top: 0; padding-bottom: 0; }
+.fr .btn.an-opt:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }   /* the part that scrolls would cut a line outside */
+
+/* Four or more options: two columns sideways, one upright */
+.fr:where([data-form="side"] *, [data-form="wide"] *) .an-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+
+.fr .an-stop:not(.fr-dim), .fr .an-stop:not(.fr-dim) em { color: var(--bad-ink); }
+.fr .answers .pair > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* A large window */
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .an-opts { gap: var(--gap); }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.an-opt { min-height: 76px; padding: var(--s3) var(--s4); }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .an-mark { width: 24px; height: 24px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .an-mark svg { width: 16px; height: 16px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .an-short .btn.an-opt { min-height: 60px; }

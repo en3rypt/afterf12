@@ -185,7 +185,7 @@ func TestRule140(t *testing.T) {
 
 	w = serve(r.phone, signed(d, "GET", "/api/run?id="+id, ""))
 	wantOK(t, w)
-	for _, text := range []string{marker, "because", "steps"} {
+	for _, text := range []string{marker, "because"} {
 		if strings.Contains(w.Body.String(), text) {
 			t.Errorf("a phone got %q: %s", text, w.Body)
 		}

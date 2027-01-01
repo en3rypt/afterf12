@@ -277,6 +277,9 @@ func TestWhy(t *testing.T) {
 		{"mcp__a__b", m{}, "service", "hold", false},
 		{"mcp__odd", m{}, "service", "hold", false},
 		{"ExitPlanMode", m{"plan": "p"}, "plan", "tap", false},
+		{"ExitPlanMode", m{"plan": "p", "allowedPrompts": []any{}}, "plan", "tap", false},
+		{"ExitPlanMode", m{"plan": "p", "allowedPrompts": nil}, "plan", "tap", false},
+		{"ExitPlanMode", m{"plan": "p", "allowedPrompts": []any{m{"tool": "Bash", "prompt": "run tests"}}}, "grants", "hold", false},
 		{"AskUserQuestion", m{"questions": []any{m{"question": "Q"}}}, "", "tap", false},
 		{"Task", m{"prompt": "p"}, "unknown", "hold", false},
 		{"Bash", m{"command": 1}, "unknown", "hold", true},
@@ -537,4 +540,30 @@ func TestWhyPlace(t *testing.T) {
 	if a := build(t, cwd, "Glob", m{"path": outside, "pattern": ".env"}); a.Why != "outside" {
 		t.Errorf("a hidden file outside: %q", a.Why)
 	}
+}
+
+// Approving a plan that asks to be allowed something afterwards passes that on,
+// so it needs a hold. To send it back takes none.
+func TestPlanGrants(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		plan := m{"plan": "p", "allowedPrompts": []any{m{"tool": "Bash", "prompt": "run tests"}}}
+		c, a := h.holdRequest(request(t, "ExitPlanMode", plan))
+		if a.Kind != model.KindPlan || a.Tier != model.TierHold || a.Why != "grants" {
+			t.Fatalf("%+v", a)
+		}
+		if err := h.b.Decide(a.ID, model.Decision{Choice: "allow"}); err != agents.ErrHold {
+			t.Errorf("without a hold: %v", err)
+		}
+		if err := h.b.Decide(a.ID, model.Decision{Choice: "allow", Held: true}); err != nil {
+			t.Errorf("held: %v", err)
+		}
+		c.reply(t)
+
+		c, a = h.holdRequest(request(t, "ExitPlanMode", plan))
+		if err := h.b.Decide(a.ID, model.Decision{Choice: "deny"}); err != nil {
+			t.Errorf("sent back: %v", err)
+		}
+		c.reply(t)
+	})
 }

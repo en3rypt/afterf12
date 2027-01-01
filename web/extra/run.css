@@ -1,0 +1,4 @@
+/* What the phone starts, beside what frame.css has for it. No prompts: one panel says it, so the second one goes and
+   the first takes the width. */
+.fr .ru-prompts.ru-none { grid-template-columns: minmax(0, 1fr); }
+.fr .ru-prompts.ru-none > .sheet:last-child { display: none; }

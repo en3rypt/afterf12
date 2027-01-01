@@ -25,6 +25,10 @@ const (
 	toolBash     = "Bash"
 	toolPlan     = "ExitPlanMode"
 	toolQuestion = "AskUserQuestion"
+
+	// noBreak is the line of a diff after a text that ends without a line break.
+	// It has no sign, so no line of a file reads the same.
+	noBreak = "No line break at the end"
 )
 
 // knownFields lists, for each tool with its own view, the fields that view
@@ -357,6 +361,9 @@ func newRequest(in model.HookInput) (agent.Request, bool) {
 		a.Kind, title, bodyKind, tap = model.KindQuestion, "Question", model.BodyText, true
 	case in.ToolName == toolPlan:
 		a.Kind, title, tap, why = model.KindPlan, "Approve this plan", true, model.WhyPlan
+		if grants(fields) {
+			tap, why = false, model.WhyGrants
+		}
 		field("plan", model.BodyText)
 	case isCommand:
 		title, body, bodyKind = "Run a command", command, model.BodyCommand
@@ -853,24 +860,31 @@ func addedLines(path, content string) string {
 	for _, l := range lines(content) {
 		out = append(out, "+"+l)
 	}
+	if unended(content) {
+		out = append(out, noBreak)
+	}
 	return strings.Join(out, "\n")
 }
 
+// unended reports whether s has a last line that no line break ends.
+func unended(s string) bool { return s != "" && !strings.HasSuffix(s, "\n") }
+
 // editDiff shows the replacement of before by after: every line of both, as what
-// stays says which place of the file is meant.
+// stays says which place of the file is meant. A side that ends without a line
+// break says so where that tells something: where the other side ends with one,
+// or is empty. Two sides that end alike change no line break.
 func editDiff(path, before, after string) string {
 	a, b := lines(before), lines(after)
-	// If only one side ends with a newline, keep that difference visible.
-	endsA, endsB := strings.HasSuffix(before, "\n"), strings.HasSuffix(after, "\n")
-	if before != "" && after != "" && endsA != endsB {
-		a, b = strings.Split(before, "\n"), strings.Split(after, "\n")
-	}
+	openA, openB := unended(before), unended(after)
+	// Then the last lines differ, whatever their words: neither may stand as one
+	// that stays.
+	differ := before != "" && after != "" && openA != openB
 	head := 0
-	for head < len(a) && head < len(b) && a[head] == b[head] {
+	for head < len(a) && head < len(b) && a[head] == b[head] && !(differ && (head == len(a)-1 || head == len(b)-1)) {
 		head++
 	}
 	tail := 0
-	for tail < len(a)-head && tail < len(b)-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
+	for !differ && tail < len(a)-head && tail < len(b)-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
 		tail++
 	}
 	out := []string{"@ " + agent.OneLine(path)}
@@ -881,7 +895,13 @@ func editDiff(path, before, after string) string {
 	}
 	add(" ", a[:head])
 	add("-", a[head:len(a)-tail])
+	if openA && (differ || after == "") {
+		out = append(out, noBreak)
+	}
 	add("+", b[head:len(b)-tail])
+	if openB && (differ || before == "") {
+		out = append(out, noBreak)
+	}
 	add(" ", a[len(a)-tail:])
 	return strings.Join(out, "\n")
 }

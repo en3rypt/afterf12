@@ -45,8 +45,8 @@ func TestToolTable(t *testing.T) {
 		{"Bash", m{"command": 1}, "Use Bash", "{\n  \"command\": 1\n}", "json", "hold"},
 		{"Write", m{"file_path": in("old.txt"), "content": "a\nb\n"}, "Replace a file", "@ old.txt\n+a\n+b", "diff", "tap"},
 		{"Write", m{"file_path": in("sub/new.txt"), "content": ""}, "Create a file", "@ sub/new.txt", "diff", "tap"},
-		{"Write", m{"file_path": "/etc/hosts-new", "content": "x"}, "Create a file", "@ /etc/hosts-new\n+x", "diff", "hold"},
-		{"NotebookEdit", m{"notebook_path": in("n.ipynb"), "new_source": "a\nb"}, "Edit a notebook", "@ n.ipynb\n+a\n+b", "diff", "hold"},
+		{"Write", m{"file_path": "/etc/hosts-new", "content": "x"}, "Create a file", "@ /etc/hosts-new\n+x\nNo line break at the end", "diff", "hold"},
+		{"NotebookEdit", m{"notebook_path": in("n.ipynb"), "new_source": "a\nb"}, "Edit a notebook", "@ n.ipynb\n+a\n+b\nNo line break at the end", "diff", "hold"},
 		{"Read", m{"file_path": in("old.txt")}, "Read a file", in("old.txt"), "text", "tap"},
 		{"Read", m{"file_path": in(".env")}, "Read a file", in(".env"), "text", "hold"},
 		{"Glob", m{"pattern": "*.go"}, "Search files", "{\n  \"pattern\": \"*.go\"\n}", "json", "tap"},
@@ -93,7 +93,14 @@ func TestDiff(t *testing.T) {
 		{"a\na", "a", " a\n-a"},
 		{"", "x\ny\n", "+x\n+y"},
 		{"x\n", "", "-x"},
-		{"x", "x\n", " x\n+"},
+		// A side that ends without a line break says so, where the other side ends
+		// with one or is empty.
+		{"x", "x\n", "-x\nNo line break at the end\n+x"},
+		{"x\n", "x", "-x\n+x\nNo line break at the end"},
+		{"a\nb\n", "a\nb", " a\n-b\n+b\nNo line break at the end"},
+		{"x", "x\ny\n", "-x\nNo line break at the end\n+x\n+y"},
+		{"", "x", "+x\nNo line break at the end"},
+		{"x", "", "-x\nNo line break at the end"},
 		{"same", "same", " same"},
 	}
 	for _, tc := range cases {
@@ -404,7 +411,7 @@ func TestReplaceAll(t *testing.T) {
 func TestNotebookModes(t *testing.T) {
 	cwd := t.TempDir()
 	path := filepath.Join(cwd, "n.ipynb")
-	base := m{"notebook_path": path, "new_source": "a\nb"}
+	base := m{"notebook_path": path, "new_source": "a\nb\n"}
 	with := func(fields m) m {
 		out := maps.Clone(base)
 		maps.Copy(out, fields)
@@ -463,4 +470,37 @@ func TestSearchPatterns(t *testing.T) {
 	check("Grep", m{"pattern": "../.env [a-z]+ /etc"}, model.TierTap)
 	// The path still has to be safe.
 	check("Glob", m{"pattern": "*.go", "path": "/etc"}, model.TierHold)
+}
+
+// Two inputs that differ only in a last line break never give the same text,
+// wherever the break is part of what is written: a file, a notebook cell, and
+// an edit that only adds or only removes.
+func TestFinalBreak(t *testing.T) {
+	const mark = "\nNo line break at the end"
+	cwd := t.TempDir()
+	path := filepath.Join(cwd, "a.txt")
+	for name, input := range map[string]func(text string) (string, m){
+		"a file": func(text string) (string, m) { return "Write", m{"file_path": path, "content": text} },
+		"a cell": func(text string) (string, m) { return "NotebookEdit", m{"notebook_path": path, "new_source": text} },
+		"an addition": func(text string) (string, m) {
+			return "Edit", m{"file_path": path, "old_string": "", "new_string": text}
+		},
+		"a removal": func(text string) (string, m) {
+			return "Edit", m{"file_path": path, "old_string": text, "new_string": ""}
+		},
+	} {
+		for _, text := range []string{"x", "x\ny", "x\n\ny", "\n\nx"} {
+			tool, without := input(text)
+			_, with := input(text + "\n")
+			open, ended := build(t, cwd, tool, without), build(t, cwd, tool, with)
+			if !strings.HasSuffix(open.Body, mark) || strings.Contains(ended.Body, mark) || open.Body != ended.Body+mark {
+				t.Errorf("%s of %q: %q, with a break %q", name, text, open.Body, ended.Body)
+			}
+		}
+		// A text of nothing has no line that could end.
+		tool, nothing := input("")
+		if body := build(t, cwd, tool, nothing).Body; strings.Contains(body, mark) {
+			t.Errorf("%s of nothing: %q", name, body)
+		}
+	}
 }

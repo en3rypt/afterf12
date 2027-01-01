@@ -1,29 +1,38 @@
-/* The conversation view. */
+/* The conversation of a session: who and when at the left, the words at the right, the newest at the lower end. */
+.fr .se-talk .fr-read { overflow-anchor: none; }   /* the page itself keeps the line at the top in its place */
+.fr .se-earlier { flex: none; width: 100%; min-height: 44px; }
+.fr .se-log { margin-top: auto; }
+.fr .se-entry { display: grid; grid-template-columns: 96px minmax(0, 560px); margin-top: var(--s3); }
+.fr .se-who { font: var(--t-s); color: var(--ink-3); }
+.fr .se-who b { display: block; font-weight: 600; color: var(--ink-2); }
+.fr .se-body { min-width: 0; }
+.fr .se-cut { display: block; margin-top: var(--s1); font: var(--t-s); color: var(--ink-2); }
+.fr .sheet .se-text { margin: 0; font: var(--t-m); font-weight: 500; line-height: 20px; color: var(--ink); text-wrap: pretty; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr .sheet .se-block { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-in); font: var(--t-code); color: var(--ink); background: var(--sunk-bg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr .sheet .se-body > p + p { margin-top: var(--s2); }
+.fr .se-tools { min-width: 0; font: var(--t-s); color: var(--ink-2); overflow-wrap: anywhere; }
+.fr .se-tools div { min-height: 18px; line-height: 18px; }
+.fr .se-tools code { font: var(--t-code); font-size: 12px; white-space: pre-wrap; }
+.fr .se-tools svg { display: inline-block; width: 11px; height: 11px; margin-right: var(--s1); vertical-align: -1px; }
+.fr .sheet .se-entry.fr-bad :is(b, .se-text, .se-block) { color: var(--bad-ink); }
+.fr .sheet .fr-none { margin: var(--s2) 0 0; font: var(--t-s); }
+.fr .se-talk .fr-note { margin-left: 96px; }
 
-.sheet:has(.talk) { height: 80%; }
-.talk { padding: 0 var(--s4) var(--s4); }
-.talk section { margin-top: var(--s4); }
-.talk h3 { display: flex; justify-content: space-between; color: var(--dim); font: var(--t-strip); }
-.talk h3 time { font: var(--t-small); }
-.talk :is(p, pre) { overflow-wrap: anywhere; white-space: pre-wrap; }
-.talk section > p { margin-top: var(--s1); }
-.talk section > .dim { color: var(--dim); font: var(--t-small); }
-.talk pre {
-  margin: var(--s2) 0;
-  padding: 0 var(--s3);
-  border-left: 2px solid var(--line);
-  font: var(--t-code);
-}
-.talk [data-kind="error"] p { color: var(--bad); }
-.talk-tool { margin-top: var(--s2); color: var(--dim); font: var(--t-small); }
-.talk-tool code { font-family: var(--mono); }
-.talk-tool[data-bad] { color: var(--bad); }
-.talk-wait {
-  position: sticky;
-  bottom: 0;
-  width: 100%;
-  min-height: 48px;
-  background: var(--accent);
-  color: var(--bg);
-  font: var(--t-button);
-}
+.fr:where([data-far]:not([data-form="wide"], [data-form="tall"]) *) .se-tools code { font-size: 14px; }
+
+/* Upright: the words have the whole width, under who and when */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-entry { grid-template-columns: minmax(0, 1fr); row-gap: var(--s1); margin-top: var(--s4); }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-who b { display: inline; margin-right: var(--s2); }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-who:empty { display: none; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-talk .fr-note { margin-left: 0; }
+.fr:where([data-form="up"] *) .ctx.se-wrap span { white-space: normal; }
+
+/* A large window */
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-entry { grid-template-columns: 128px minmax(0, 560px); margin-top: var(--s4); }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-who b { display: block; margin-right: 0; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-who:empty { display: block; }   /* upright too: the empty column keeps the tool lines under the words */
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .sheet .se-text { line-height: 28px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-tools div { line-height: 24px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-tools code { font-size: 14px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-tools svg { width: 14px; height: 14px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-talk .fr-note { margin-left: 128px; }

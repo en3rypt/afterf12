@@ -45,9 +45,10 @@ type phone struct {
 	offers  *auth.Verifier // signed with a pairing secret
 	rate    rate
 	seen    dedupe
-	saves   saves // tells the streams that the configuration was saved
-	sheet   sheet // the file of the worn style
-	start   int64 // when the program started, in ms
+	saves   saves  // tells the streams that the configuration was saved
+	sheet   sheet  // the file of the worn style
+	page    string // the mark of the page's files
+	start   int64  // when the program started, in ms
 
 	pairing sync.Mutex // one new name at a time
 }
@@ -69,6 +70,7 @@ func NewPhone(d Deps) http.Handler {
 		devices: auth.NewVerifier(d.Store.DeviceKey, nil),
 		offers:  auth.NewVerifier(d.Pairing.Secret, nil),
 	}
+	p.page = p.files.mark()
 	p.install = installFiles(p.files["/"])
 	// The stored reasons come with the requests, so a stream looks at them
 	// after each save.
@@ -99,18 +101,18 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Tailscale marks what it passes on from the public internet.
 	if len(r.Header.Values(funnelHeader)) > 0 {
-		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		writeRefused(w, model.ErrForbidden, "This address isn't allowed", model.CauseAddress)
 		return
 	}
 	// While private, only what comes through this computer is answered. This is
 	// checked for each request, because a connection from the network may be
 	// older than the switch.
 	if !nearby(r) || private != "" && !loopbackEnds(r) {
-		writeError(w, model.ErrForbidden, "Only this network can connect")
+		writeRefused(w, model.ErrForbidden, "Only this network can connect", model.CauseNetwork)
 		return
 	}
 	if !p.addressed(r, private, own) {
-		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		writeRefused(w, model.ErrForbidden, "This address isn't allowed", model.CauseAddress)
 		return
 	}
 	if r.URL.Path != "/ping" && !ownOrigin(r, private) {
@@ -130,7 +132,7 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.limiter.Blocked(ip) {
 		p.d.Recent.Arrived(recent.Arrival{What: recent.Blocked})
-		writeError(w, model.ErrLimited, "Too many attempts")
+		writeRefused(w, model.ErrLimited, "Too many attempts", model.CauseAttempts)
 		return
 	}
 	// GET /ping is not noted: the help guide asks that itself.

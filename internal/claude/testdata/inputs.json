@@ -68,10 +68,22 @@
     "seen": {"file_path": ["@ notes.txt"], "content": ["+one", "+two"]}
   },
   {
+    "name": "a file without a last line break",
+    "tool": "Write",
+    "input": {"file_path": "/Users/me/Work/web/notes.txt", "content": "one\ntwo"},
+    "seen": {"file_path": ["@ notes.txt"], "content": ["+one", "+two", "No line break at the end"]}
+  },
+  {
+    "name": "an edit that only removes",
+    "tool": "Edit",
+    "input": {"file_path": "/Users/me/Work/web/notes.txt", "old_string": "gone", "new_string": ""},
+    "seen": {"file_path": ["@ notes.txt"], "old_string": ["-gone", "No line break at the end"], "new_string": []}
+  },
+  {
     "name": "a path that cleaning would change",
     "tool": "Write",
     "input": {"file_path": "/Users/me/Work/web/src/../notes.txt", "content": "x"},
-    "seen": {"file_path": ["@ /Users/me/Work/web/src/../notes.txt"], "content": ["+x"]}
+    "seen": {"file_path": ["@ /Users/me/Work/web/src/../notes.txt"], "content": ["+x", "No line break at the end"]}
   },
   {
     "name": "a notebook cell",
@@ -85,7 +97,7 @@
     },
     "seen": {
       "notebook_path": ["@ n.ipynb"],
-      "new_source": ["+import os", "+print(os.name)"],
+      "new_source": ["+import os", "+print(os.name)", "No line break at the end"],
       "cell_id": [" cell c7"],
       "cell_type": [" Cell: code"],
       "edit_mode": ["title:Add a notebook cell"]

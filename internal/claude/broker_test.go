@@ -755,8 +755,11 @@ func TestBodyLineLimit(t *testing.T) {
 		{"command of 2000 lines", command(numbered(agents.MaxLines)), false, "hold"},
 		{"command of 2001 lines", command(numbered(agents.MaxLines + 1)), true, "hold"},
 		{"command of 2000 lines and a final newline", command(numbered(agents.MaxLines) + "\n"), true, "hold"},
-		{"diff of 2000 lines", write(numbered(agents.MaxLines - 1)), false, "tap"},
-		{"diff of 2001 lines", write(numbered(agents.MaxLines)), true, "hold"},
+		{"diff of 2000 lines", write(numbered(agents.MaxLines-1) + "\n"), false, "tap"},
+		{"diff of 2001 lines", write(numbered(agents.MaxLines) + "\n"), true, "hold"},
+		// Without a last line break one line more says so, and it counts.
+		{"diff of 1999 lines that says one more", write(numbered(agents.MaxLines - 2)), false, "tap"},
+		{"diff of 2000 lines that says one more", write(numbered(agents.MaxLines - 1)), true, "hold"},
 	}
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"deck/internal/brand"
+	"deck/internal/hub"
 	"deck/internal/model"
 )
 
@@ -28,8 +29,11 @@ func frame(event string, data []byte) []byte {
 func (p *phone) events(w http.ResponseWriter, r *http.Request, device string, secret bool) {
 	sub, err := p.d.Hub.Subscribe(device)
 	if err != nil {
-		status, body := encodeReply(p.log, nil, err)
-		writeBody(w, status, body)
+		if code, message := explain(p.log, err); errors.Is(err, hub.ErrFull) {
+			writeRefused(w, code, message, model.CauseFull)
+		} else {
+			writeError(w, code, message)
+		}
 		return
 	}
 	defer sub.Close()
@@ -65,6 +69,7 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string, se
 	var key string // the Push of the latest hello
 	greet := func(d model.Device) bool {
 		hello := p.hello(d, secret)
+		hello.Ends = p.d.endsSoon(r)
 		key = hello.Push
 		data, err := json.Marshal(hello)
 		return err == nil && send(frame(model.EvHello, data))
@@ -264,5 +269,6 @@ func (p *phone) hello(device model.Device, secret bool) model.Hello {
 		KeepAwake: config.Settings.KeepAwake,
 		Push:      key,
 		Pushed:    key != "" && p.d.signedUp(device.ID),
+		Page:      p.page,
 	}
 }

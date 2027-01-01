@@ -141,7 +141,16 @@ type ErrorResponse struct {
 	// Checks is what was found right in a refused template, in the order it is
 	// looked at, up to the first thing that was not.
 	Checks []bool `json:"checks,omitempty"`
-	// Cause says why there is no code for a phone, so that the editor can say what
-	// helps: network or port.
+	// Cause is a word beside the message, for a page that says what helps. The
+	// editor is told why there is no code for a phone: network or port. A phone
+	// is told why it was refused: a Cause* value.
 	Cause string `json:"cause,omitempty"`
 }
+
+// Why a request of a phone is refused before anything of it is looked at.
+const (
+	CauseNetwork  = "network"  // only this network can connect
+	CauseAddress  = "address"  // not under this address
+	CauseAttempts = "attempts" // too many failures from this address
+	CauseFull     = "full"     // as many phones are connected as can be
+)

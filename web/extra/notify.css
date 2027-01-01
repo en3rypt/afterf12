@@ -1,0 +1,15 @@
+/* Notify when locked, and the home screen. Linked after frame.css. */
+
+/* ---------- 1. Notify when locked: what the locked phone shows, and the buttons under the thumb ---------- */
+.fr .ph-shows { flex: none; margin-top: auto; }
+.fr .ph-shows div:last-child { font: var(--t-m); }
+.fr .ph-col { justify-content: flex-end; }
+.fr .ph-wait { flex: none; min-height: 104px; text-wrap: balance; }
+.fr .ph-nothing { flex: none; font: var(--t-m); color: var(--ink-2); }
+
+/* ---------- 2. The home screen ---------- */
+.fr .ph-icons li > svg { color: var(--ink-2); }
+.fr .sheet.ph-know p { margin-top: var(--s3); }
+.fr .sheet.ph-know .fr-read > p:first-child { margin-top: var(--s2); }
+/* In a part that scrolls, the large message still stands in the middle of its panel. */
+.fr .fr-read > .fr-say { flex: 1 0 auto; }

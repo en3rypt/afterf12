@@ -90,7 +90,12 @@ type ownWindow struct {
 // over reports whether the time of the window is up, by the wall clock. The time
 // that has passed counts too, in case the clock was set back.
 func (w *ownWindow) over(now time.Time) bool {
-	return !now.Before(w.ends) || now.Sub(w.opened) >= w.length
+	return w.left(now) <= 0
+}
+
+// left is how long the window stays open, by whichever of the two ends it first.
+func (w *ownWindow) left(now time.Time) time.Duration {
+	return min(w.ends.Sub(now), w.length-now.Sub(w.opened))
 }
 
 // ownConn is the own certificate mode. It is httpd's Own. Whether the mode is on
@@ -210,14 +215,26 @@ func (c *ownConn) Known() bool {
 
 // Setup is what the setup page serves. ok is false unless it is open, by the
 // wall clock.
-func (c *ownConn) Setup() (tag string, authority []byte, id string, tlsPort int, ok bool) {
+func (c *ownConn) Setup() (tag string, authority []byte, id string, tlsPort int, left time.Duration, ok bool) {
 	c.held.Lock()
 	defer c.held.Unlock()
 	w := c.window
-	if w == nil || w.over(c.now()) {
-		return "", nil, "", 0, false
+	now := c.now()
+	if w == nil || w.over(now) {
+		return "", nil, "", 0, 0, false
 	}
-	return c.made.Tag, c.made.Authority, w.id, w.tlsPort, true
+	return c.made.Tag, c.made.Authority, w.id, w.tlsPort, w.left(now), true
+}
+
+// Ends is when the certificate in use ends, or the zero time while the mode is
+// not on or its certificate can't be used.
+func (c *ownConn) Ends() time.Time {
+	c.held.Lock()
+	defer c.held.Unlock()
+	if _, on := c.phone.holder(); !on {
+		return time.Time{}
+	}
+	return c.made.Ends
 }
 
 // Seen records that a device that trusts the certificate has asked, naming the

@@ -12,7 +12,10 @@ const unsure = (at) => ({ code: 'unsure', message: 'Not sure whether it arrived'
 // ms after a press in which what became of it can still be asked.
 export const ASKABLE = 100000;
 
-export function createNet({ device, onEvent, onLink, onAuthLost }) {
+// onRefused is told why the computer refuses the stream, by its word, and '' once it no longer does.
+export function createNet({
+  device, onEvent, onLink, onAuthLost, onRefused,
+}) {
   let link = 'off';
   let offset = null; // server time minus ours
   let stream = null; // AbortController of the open connection
@@ -21,6 +24,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
   let loss = []; // timers from a loss to "trying" and "lost"
   let stopped = true;
   let started = 0; // when the program started; it forgets its answers with that
+  let refused = ''; // the cause of the last refusal of the stream
 
   const now = () => Date.now() + (offset ?? 0);
 
@@ -41,6 +45,12 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
   const settled = () => {
     loss.forEach(clearTimeout);
     loss = [];
+  };
+
+  const tellRefused = (cause) => {
+    if (cause === refused) return;
+    refused = cause;
+    onRefused(cause);
   };
 
   const drop = () => {
@@ -72,6 +82,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
       started = value.start;
       fails = 0;
       settled();
+      tellRefused('');
       setLink('on');
     }
     onEvent(name, value);
@@ -84,6 +95,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
     stream = control;
     const { signal } = control;
     let watchdog;
+    let cause = ''; // why the computer refused, if it did
     const fed = () => {
       clearTimeout(watchdog);
       watchdog = setTimeout(() => control.abort(), 35000);
@@ -104,6 +116,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
           return connect(true);
         }
         if (error.error === 'auth') return authLost();
+        cause = error.cause ?? '';
         throw error;
       }
       const reader = res.body.getReader();
@@ -123,7 +136,14 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
     // A connection that was replaced or stopped schedules nothing.
     if (stream !== control) return;
     control.abort();
-    losing();
+    // A refusal is no loss that may pass in a second: it is said at once. The tries go on.
+    if (cause) {
+      settled();
+      loss = [0]; // lost already
+    }
+    tellRefused(cause);
+    if (cause) setLink('lost');
+    else losing();
     again = setTimeout(connect, Math.min(500 * 2 ** fails++, 8000));
   }
 

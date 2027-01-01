@@ -26,6 +26,8 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 		projects[p.ID] = p.Name
 	}
 	layout := model.Layout{Rev: rev, FollowApp: c.Settings.FollowApp, Look: lookView(c), Clock: c.Settings.Clock}
+	// Keys that would start the same session are listed once.
+	prepared := map[model.Action]bool{}
 	for _, profile := range c.Profiles {
 		view := model.ProfileView{ID: profile.ID, Name: profile.Name, Apps: slices.Clone(profile.Apps)}
 		for _, page := range profile.Pages {
@@ -62,6 +64,15 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 					shown.Up = up[i]
 				}
 				pageView.Keys = append(pageView.Keys, shown)
+				act := key.Action
+				same := model.Action{Project: act.Project, Mode: act.Mode, Prompt: act.Prompt}
+				if act.Type == model.ActClaudeNew && !shown.Off && !prepared[same] {
+					prepared[same] = true
+					layout.Starts = append(layout.Starts, model.StartView{
+						Key: key.ID, Name: key.Label, Project: projects[act.Project],
+						Mode: act.Mode, Prompt: act.Prompt != "",
+					})
+				}
 			}
 			view.Pages = append(view.Pages, pageView)
 		}

@@ -101,6 +101,7 @@ type waiting struct{ tool, ask bool }
 // Table is the list of sessions. It is safe for concurrent use.
 type Table struct {
 	onChange func()
+	onLeft   func(id string)
 
 	mu      sync.Mutex
 	records map[string]*record
@@ -110,6 +111,7 @@ type Table struct {
 	freed   map[int]int          // pid to the slot its session left
 	ended   map[string]time.Time // sessions that ended or were replaced
 	last    []model.Session      // the view at the last change
+	left    []string             // sessions that left the list and are not yet told to onLeft
 }
 
 // New returns an empty table. onChange may be nil.
@@ -121,6 +123,23 @@ func New(onChange func()) *Table {
 		roster:   rosterOff,
 		freed:    map[int]int{},
 		ended:    map[string]time.Time{},
+	}
+}
+
+// OnLeft sets the function told the ID of each session that leaves the list,
+// whatever the cause. Call it once, before the table is used. f is called
+// outside the table's lock and must not call the table.
+func (t *Table) OnLeft(f func(id string)) { t.onLeft = f }
+
+// unlock releases t.mu and then tells which sessions have left.
+func (t *Table) unlock() {
+	left := t.left
+	t.left = nil
+	t.mu.Unlock()
+	if t.onLeft != nil {
+		for _, id := range left {
+			t.onLeft(id)
+		}
 	}
 }
 
@@ -355,7 +374,7 @@ func (t *Table) Ack(id string) {
 // Get returns a listed session.
 func (t *Table) Get(id string) (Info, bool) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	defer t.unlock()
 	t.settle(time.Now())
 	r, ok := t.records[id]
 	if !ok || r.slot == noSlot {
@@ -390,7 +409,7 @@ func (t *Table) Describe(id, cwd string) (name, project string) {
 // View returns the listed sessions by slot.
 func (t *Table) View() []model.Session {
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	defer t.unlock()
 	now := time.Now()
 	t.settle(now)
 	return t.view(now)
@@ -415,7 +434,7 @@ func (t *Table) change(f func(now time.Time)) {
 	view := t.view(now)
 	changed := !slices.Equal(view, t.last)
 	t.last = view
-	t.mu.Unlock()
+	t.unlock()
 	if changed && t.onChange != nil {
 		t.onChange()
 	}
@@ -509,6 +528,7 @@ func (t *Table) takeOver(r *record, keep map[string]claudecli.Entry, now time.Ti
 		}
 		if old.slot != noSlot {
 			r.slot = old.slot
+			t.left = append(t.left, id)
 		}
 		delete(t.records, id)
 		t.ended[id] = now
@@ -536,6 +556,7 @@ func (t *Table) release(r *record) {
 		t.freed[r.pid] = r.slot
 	}
 	r.slot = noSlot
+	t.left = append(t.left, r.id)
 }
 
 // assign gives a slot to every listed session that has none.

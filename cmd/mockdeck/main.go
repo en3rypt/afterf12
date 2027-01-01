@@ -35,18 +35,21 @@ func main() {
 	may := flag.String("may", "full",
 		"what the mock's paired phone may do: full, view or some of keys,macros,approve,sessions,read,type")
 	codex := flag.String("codex", "off", "Codex as the mock has it: missing, blocked, managed, off, waiting or on")
-	git := flag.String("git", "busy", "Git status of the mock's sessions: none, clean, busy or failed")
+	git := flag.String("git", "busy",
+		"Git status of the mock's sessions: none, clean, busy or failed, or not read: off, many or wait")
 	github := flag.String("github", "ok",
-		"GitHub as the editor shows it while asked: ok, waiting, missing, signedout, failed or nogit (no git)")
+		"GitHub as the editor shows it while asked: ok, waiting, missing, signedout, failed or nogit (no git); "+
+			"a phone is told why it has no pull request, also with off, elsewhere or none")
 	audio := flag.String("audio", "ok", "sound of the mock's Mac: ok, muted or none (no volume control)")
 	lag := flag.Int("lag", 0, "milliseconds until /api/slide is answered")
 	story := flag.Bool("story", false, "change the sessions at set seconds, once a stream has opened, to try alerts")
 	usage := flag.String("usage", "normal", "usage limits of the mock's agents: none, normal, high or old")
-	talk := flag.String("talk", "long", "conversations of the mock's sessions: off, empty, long or hostile")
+	talk := flag.String("talk", "long", "conversations of the mock's sessions: off, empty, long, hostile or fifty")
 	wrap := flag.String("wrap", "off",
 		"status line as the editor shows it: off, noline (off, and there is none), on, edited or unusable")
 	follow := flag.String("follow", "on",
-		"waits for a stored prompt: on (every finished Claude session waits) or off")
+		"waits for a stored prompt: on (every finished Claude session waits), off, "+
+			"or gone (a session no longer waits when its prompt arrives)")
 	reasons := flag.Int("reasons", 0, "stored reasons for a denial: 0, 3 or 12")
 	scripts := flag.String("script", "ok", "what the mock's script keys show: ok, bad, old, failed, long, empty or slow")
 	notify := flag.String("push", "off", "notifications on a locked phone: off, on or refused (by the push service)")
@@ -65,7 +68,8 @@ func main() {
 	reset := flag.String("reset", "ok",
 		"how starting again ends: ok, or with the message that the phones or the history couldn't be removed")
 	runs := flag.String("run", "ok",
-		"how a macro's test goes: ok, running (stays at step 2), failed (at its first wait) or skipped")
+		"how a macro's run goes: ok, running (stays at step 2), failed (at its first wait) or skipped; "+
+			"or as on the phone's page of output: long, steps, silent or passed")
 	choose := flag.String("choose", "ok",
 		"the window for choosing a folder: ok, gaveup, slow (3 s), busy or unsupported")
 	pair := flag.String("pair", "ok",
@@ -88,6 +92,31 @@ func main() {
 	clock := flag.String("clock", "", `the clock of the deck at the start: "" (as the phone), 12 or 24`)
 	lose := flag.Int("lose", 0, "the press of this number is carried out and its connection cut without an answer")
 	swallow := flag.Int("swallow", 0, "the press of this number is cut off without being carried out")
+	ask := flag.String("ask", "",
+		"requests that wait at the start, with commas: names of design/asks.json, such as tap,nine,plan")
+	wait := flag.Int("wait", 0, "seconds a request waits (45 if not given)")
+	both := flag.Bool("both", false, "the computer asks too, for every request")
+	end := flag.String("end", "",
+		"the first request ends by itself, HOW[:SECONDS] after a phone connected (6): "+
+			"computer, other, time, ended, gone or left")
+	loseAnswer := flag.Int("lose-answer", 0, "as -lose, for the answers to requests")
+	swallowAnswer := flag.Int("swallow-answer", 0, "as -swallow, for the answers to requests")
+	refuseAnswer := flag.Bool("refuse-answer", false, "the next answer to a request is answered 500")
+	last := flag.String("last", "",
+		"what the last request was: phone, other, computer or handed (-calm of -deck design has phone)")
+	pageOf := flag.String("page-of", "", "the first session as a state of the design's page of a session: "+
+		"working, request, done, failed, stopping, wifi, refused, bare, allowed or two")
+	starts := flag.Int("starts", -1, "prepared new sessions: 0 or 3 (-1: as the configuration has them)")
+	start := flag.String("start", "ok", "how starting a new session ends: ok, slow, untrusted or failed")
+	open := flag.String("open", "yes", "whether a session opens after its prompt was copied: yes or no")
+	step := flag.Int("step", 0, "milliseconds a step of a run takes (0: as the mock has it)")
+	stream := flag.String("stream", "",
+		"refuse the event stream until trigger stream: full, network, address or attempts")
+	page := flag.String("page", "current", "the mark of the phone page the program names: current or old")
+	ends := flag.Int("ends", -1, "days until the certificate ends, as a hello says up to 30 (-1: not said)")
+	setup := flag.String("setup", "", "address to serve the setup page on, such as 127.0.0.1:47902")
+	pairing := flag.String("pairing", "",
+		"how a pairing fails: expired, refused, address, many, slow (7 s) or silent (no answer)")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -100,7 +129,11 @@ func main() {
 		withSafe(*historyState, *backup, *save, *refuse, *signin, *newer), withKept(*kept), withReset(*reset),
 		withMacros(*runs, *choose), withPhones(*pair, *cause, *arrivals), withHelp(*help),
 		withDeck(*deck, *dataDir), withNow(*now), withStart(calm, *waits, *look),
-		withStyles(*styles, *clock, *dataDir), withCut(*lose, *swallow))
+		withStyles(*styles, *clock, *dataDir), withCut(*lose, *swallow),
+		withAsks(*ask, *wait, *both, *dataDir), withEnd(*end, *last),
+		withAnswerCut(*loseAnswer, *swallowAnswer, *refuseAnswer),
+		withPageOf(*pageOf, *dataDir), withStarts(*starts, *start, *open, *step),
+		withWay(*stream, *page, *ends, *setup, *pairing))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)
@@ -111,10 +144,10 @@ func main() {
 func withGit(git, github string) func(*mock) error {
 	return func(m *mock) error {
 		if !slices.Contains(gitStates, git) {
-			return fmt.Errorf("-git must be none, clean, busy or failed, not %q", git)
+			return fmt.Errorf("-git must be one of %s, not %q", strings.Join(gitStates, ", "), git)
 		}
 		if !slices.Contains(githubStates, github) {
-			return fmt.Errorf("-github must be ok, waiting, missing, signedout, failed or nogit, not %q", github)
+			return fmt.Errorf("-github must be one of %s, not %q", strings.Join(githubStates, ", "), github)
 		}
 		m.gitStart, m.githubStart = git, github
 		return nil
@@ -182,12 +215,25 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 		return err
 	}
 	defer admin.Close()
+	var setup net.Listener
+	if m.way.setup != "" {
+		if setup, err = net.Listen("tcp", m.way.setup); err != nil {
+			return err
+		}
+		defer setup.Close()
+		if at, isTCP := setup.Addr().(*net.TCPAddr); isTCP {
+			m.way.port = at.Port // nothing is served yet
+		}
+	}
 
 	fmt.Printf("Phone:  http://%s/#p=p_mock.%s\n", phone.Addr(), model.NewToken(16))
 	fmt.Printf("Admin:  http://%s/#c=mock\n", admin.Addr())
 	fmt.Printf("Signing: http://%s/signing.html\n", admin.Addr())
+	if setup != nil {
+		fmt.Printf("Setup:  http://%s/\n", setup.Addr())
+	}
 
-	failed := make(chan error, 2)
+	failed := make(chan error, 3)
 	serve := func(l net.Listener, h http.Handler) *http.Server {
 		s := &http.Server{
 			Handler:           h,
@@ -199,6 +245,9 @@ func run(ctx context.Context, phoneAddr, adminAddr, webDir, dataDir, policy, pri
 		return s
 	}
 	servers := []*http.Server{serve(phone, m.phoneHandler()), serve(admin, m.adminHandler())}
+	if setup != nil {
+		servers = append(servers, serve(setup, m.setupHandler()))
+	}
 	go m.readTriggers(os.Stdin)
 	if m.story {
 		go m.tellStory(ctx)

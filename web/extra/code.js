@@ -2,10 +2,13 @@
 // the picture, written out. They stay in the field: they are never put into the
 // address and never stored.
 
-import { attachPress } from '/s/shared/press.js';
+import { button } from '/s/extra/frame.js';
+import { NETWORK } from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
+import { attachPress } from '/s/shared/press.js';
 import { hex, sha256, utf8 } from '/s/shared/sha256.js';
 import { b64uEncode } from '/s/shared/sign.js';
+import { mark, symbol } from '/s/shared/symbols.js';
 
 // As the program writes a code and names its offer.
 const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -39,17 +42,19 @@ export function read(text) {
 
 const offerId = (secret) => `p_${hex(sha256(Uint8Array.of(...utf8(LABEL), ...secret))).slice(0, 20)}`;
 
-function button(type, label, handlers) {
-  const node = el('button', { class: 'btn', type }, label);
-  attachPress(node, handlers);
-  return node;
+// Puts "Type the code" under words, for a phone without a camera. onTap shows the page of the field.
+export function offer(words, onTap) {
+  const node = button('fr-b st-type', 'Type the code', { onTap });
+  node.prepend(symbol('keyboard', 20));
+  words.after(node);
 }
 
-// Puts "Type a code" below the sentence in place. pair(id, secret) gives the
-// device, or null after it has painted over place.
-export function offer(place, pair) {
+// The field, what it refuses, and "Connect". connect(id, secret) pairs. node is put on the page, and refused(why) is
+// called once it is there: why is 'away' for a computer that did not answer, another word for a code that it refused,
+// and nothing if no code has been sent.
+export function codeForm(connect) {
   const field = el('input', {
-    class: 'row',
+    class: 'st-field',
     id: 'code',
     type: 'text',
     autocapitalize: 'characters',
@@ -59,45 +64,48 @@ export function offer(place, pair) {
     enterkeyhint: 'go',
     'aria-describedby': 'code-why',
   });
-  const why = el('p', { class: 'note', id: 'code-why', role: 'alert' });
+  const why = el('p', { class: 'fr-note', id: 'code-why', role: 'alert' });
 
+  const clear = () => {
+    why.replaceChildren();
+    field.removeAttribute('aria-invalid');
+  };
   const refuse = (text) => {
-    why.textContent = text;
+    const sign = mark('cross');
+    sign.classList.add('fr-bad');
+    why.replaceChildren(sign, el('span', {}, text));
     field.setAttribute('aria-invalid', 'true');
     field.focus();
   };
 
-  async function connect(event) {
+  async function submit(event) {
     event.preventDefault();
-    why.textContent = '';
-    field.removeAttribute('aria-invalid');
+    clear();
     const secret = read(field.value);
     if (!secret) {
       refuse(SHORT);
       return;
     }
-    const shown = [...place.childNodes];
-    if (await pair(offerId(secret), b64uEncode(secret))) return;
-    const said = place.textContent;
-    // The page is on its way to the computer's name.
-    if (said.startsWith('Connecting')) return;
-    place.replaceChildren(...shown);
-    refuse(said.startsWith("Can't reach") ? said : REFUSED);
+    await connect(offerId(secret), b64uEncode(secret));
   }
 
-  const form = el('form', { onSubmit: connect },
-    el('p', { class: 'note' }, el('label', { for: 'code' }, 'The code on the computer')),
+  const send = el('button', { class: 'btn fr-b fr-prime', type: 'submit' }, 'Connect');
+  attachPress(send, {});
+  const node = el('form', { class: 'st-form', onSubmit: submit },
+    el('label', { class: 'cap', for: 'code' }, 'The code on the computer'),
     field,
     why,
-    el('div', { class: 'actions' }, button('submit', 'Connect', {})));
+    send);
 
-  // The classes of the sheets, so that the gate needs no look of its own.
-  const panel = el('div', { class: 'panel' });
-  panel.append(el('div', { class: 'actions' }, button('button', 'Type a code', {
-    onTap: () => {
-      panel.replaceChildren(form);
+  return {
+    node,
+    refused(reason) {
+      if (reason) {
+        refuse(reason === 'away' ? NETWORK : REFUSED);
+        return;
+      }
+      clear();
       field.focus();
     },
-  })));
-  place.append(panel);
+  };
 }

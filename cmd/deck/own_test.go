@@ -321,7 +321,7 @@ func (r *ownRig) refused(do string) {
 // see is a phone that trusts the certificate, asking in the present window.
 func (r *ownRig) see() {
 	r.t.Helper()
-	_, _, id, _, ok := r.own.Setup()
+	_, _, id, _, _, ok := r.own.Setup()
 	if !ok {
 		r.t.Fatal("the setup page is not open")
 	}
@@ -1537,7 +1537,7 @@ func TestWindowEnds(t *testing.T) {
 		eventually(t, "the setup port closes", closed(r.setupPort))
 		eventually(t, "the certificate port closes", closed(r.tlsPort))
 		r.wantPorts("over", true, false, false)
-		if _, _, _, _, ok := r.own.Setup(); ok {
+		if _, _, _, _, _, ok := r.own.Setup(); ok {
 			t.Error("the page is still served")
 		}
 		// The certificate stays, for "Open it again".
@@ -1575,12 +1575,12 @@ func TestWindowEnds(t *testing.T) {
 		if left := ends.Sub(r.now()); left > 15*time.Minute || left < 14*time.Minute {
 			t.Errorf("the window ends in %v", left)
 		}
-		_, _, id, _, ok := r.own.Setup()
+		_, _, id, _, _, ok := r.own.Setup()
 		if !ok {
 			t.Fatal("not open")
 		}
 		r.wait(15 * time.Minute)
-		if _, _, _, _, ok := r.own.Setup(); ok {
+		if _, _, _, _, _, ok := r.own.Setup(); ok {
 			t.Error("still open after 15 minutes")
 		}
 		r.own.Seen(id) // too late
@@ -1948,7 +1948,7 @@ func TestOwnView(t *testing.T) {
 	}
 
 	view := r.do("prepare")
-	_, authority, _, tlsPort, ok := r.own.Setup()
+	_, authority, _, tlsPort, _, ok := r.own.Setup()
 	if !ok || tlsPort != r.tlsPort {
 		t.Fatalf("setup: %v, port %d", ok, tlsPort)
 	}
@@ -2581,7 +2581,7 @@ func TestRule34(t *testing.T) {
 		shorten(t, &windowCheck, time.Hour)
 		r := newOwnRig(t, 0)
 		view := r.do("prepare")
-		_, _, id, _, ok := r.own.Setup()
+		_, _, id, _, _, ok := r.own.Setup()
 		if !ok {
 			t.Fatal("not open")
 		}
@@ -2600,7 +2600,7 @@ func TestRule34(t *testing.T) {
 		wantPhone(t, "the earlier window", r.own.View(), "")
 
 		// Nothing is left of it once the window is closed.
-		_, _, id, _, _ = r.own.Setup()
+		_, _, id, _, _, _ = r.own.Setup()
 		r.own.Opened(id, "iphone")
 		if view := r.do("cancel"); view.Setup != nil {
 			t.Fatalf("cancel: %+v", view)

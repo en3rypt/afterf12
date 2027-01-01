@@ -44,7 +44,8 @@ func NewSetup(d Deps) http.Handler {
 	return &setupPage{
 		d:     d,
 		hosts: hosts{d: d, addrs: newAddrCache()},
-		files: loadStatic(d.Static, "setup", logger(d), "shared", "setup"),
+		// Of what the deck loads later, the page takes the frame's two files.
+		files: loadStatic(d.Static, "setup", logger(d), "shared", "setup", "extra/frame.js", "extra/frame.css"),
 	}
 }
 
@@ -56,10 +57,11 @@ func (s *setupPage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tag, id   string
 		authority []byte
 		tlsPort   int
+		left      time.Duration
 		open      bool
 	)
 	if s.d.Own != nil {
-		tag, authority, id, tlsPort, open = s.d.Own.Setup()
+		tag, authority, id, tlsPort, left, open = s.d.Own.Setup()
 	}
 	// The Host is used below only once it is known to be one of this computer's.
 	ours := s.hosts.allowed(r, "")
@@ -72,11 +74,11 @@ func (s *setupPage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case len(r.Header.Values(funnelHeader)) > 0:
-		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		writeRefused(w, model.ErrForbidden, "This address isn't allowed", model.CauseAddress)
 	case !nearby(r):
-		writeError(w, model.ErrForbidden, "Only this network can connect")
+		writeRefused(w, model.ErrForbidden, "Only this network can connect", model.CauseNetwork)
 	case !ours:
-		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		writeRefused(w, model.ErrForbidden, "This address isn't allowed", model.CauseAddress)
 	case !ownOrigin(r, ""):
 		writeError(w, model.ErrForbidden, "This page isn't allowed")
 	case !open || r.Method != http.MethodGet && r.Method != http.MethodHead:
@@ -92,6 +94,7 @@ func (s *setupPage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Tag:   tag,
 				File:  file,
 				Check: origin + "/ping?setup=" + url.QueryEscape(id),
+				Left:  max(0, int(left/time.Second)),
 			})
 		case "/" + file:
 			h := w.Header()

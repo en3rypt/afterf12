@@ -109,12 +109,12 @@ func files(t *testing.T, folders ...string) []string {
 }
 
 // The first load is web/phone and web/shared. It may name a file of web/extra
-// only in a dynamic import, in the links to the quieter look, to the light
-// version of a request and to the old sheets, and as the source of the video
-// that keeps the screen on.
+// only in a dynamic import, in the links to the quieter look and to the light
+// version of a request, and as the source of the video that keeps the screen
+// on.
 func TestRule51(t *testing.T) {
 	allowed := regexp.MustCompile("\\bimport\\(\\s*[`'\"]/s/extra/[^`'\"]*[`'\"]\\s*\\)" +
-		`|\bhref: '/s/extra/(light|mono|sheets)\.css'` +
+		`|\bhref: '/s/extra/(light|mono)\.css'` +
 		`|\bvideo\.src = '/s/extra/awake\.mp4'`)
 	extra := files(t, "extra")
 	for _, name := range files(t, "phone", "shared") {
@@ -123,11 +123,11 @@ func TestRule51(t *testing.T) {
 		}
 		rest := allowed.ReplaceAllString(readFile(t, name), "")
 		if strings.Contains(rest, "extra/") {
-			t.Errorf("%s names the extra folder outside import(), the three links and the video", name)
+			t.Errorf("%s names the extra folder outside import(), the two links and the video", name)
 		}
 		for _, other := range extra {
 			if strings.Contains(rest, path.Base(other)) {
-				t.Errorf("%s names %s outside import(), the three links and the video", name, other)
+				t.Errorf("%s names %s outside import(), the two links and the video", name, other)
 			}
 		}
 	}
@@ -282,7 +282,7 @@ func TestRule52(t *testing.T) {
 // Gradients, shadows and blur are in no stylesheet but those named here, colour
 // values only in tokens.css and those. The editor has its own rule, 114. Rule
 // 161 holds deck.css, mono.css, frame.css, whose shadows are the design's and
-// whose colours are all tokens, light.css, and the tokens of sheets.css.
+// whose colours are all tokens, and light.css.
 func TestRule53(t *testing.T) {
 	const tokens = "shared/tokens.css"
 	effects := regexp.MustCompile(`(?i)gradient\(|shadow|blur\(|backdrop-filter`)
@@ -300,7 +300,7 @@ func TestRule53(t *testing.T) {
 		if found := banned.FindString(src); found != "" {
 			t.Errorf("%s has %q", name, found)
 		}
-		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme && name != oldSheet && name != lightSheet {
+		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme && name != lightSheet {
 			t.Errorf("%s has the colour %q", name, found)
 		}
 	}
@@ -359,11 +359,16 @@ func TestRule68(t *testing.T) {
 }
 
 // No request opens and no page turns without a touch. Nothing goes to a page by
-// itself, and a request is opened only by these lines, each of which runs in a
-// tap.
+// itself; every line that opens a request or a page stands in what a tap or a
+// hold does, on that line or in the handler around it, or is one of the few
+// lines that the pages are opened through.
 func TestRule166(t *testing.T) {
-	opened := regexp.MustCompile(`\bopenApproval\(`)
-	var calls []string
+	opened := regexp.MustCompile(`\bopenApproval\(|\bopen\('`)
+	handler := regexp.MustCompile(`\b(onTap|onHold|onEarly|tap)\b|\btouch\(`)
+	// The card's own helper makes these run in a tap.
+	own := []string{"shared/card.js: if (view.kind === 'request') press(next, () => tools.openApproval(view.id));"}
+	indent := func(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
+	found := 0
 	for _, name := range files(t, ".") {
 		if path.Ext(name) == ".mp4" {
 			continue
@@ -375,26 +380,33 @@ func TestRule166(t *testing.T) {
 		if !strings.HasPrefix(name, "phone/") && !strings.HasPrefix(name, "extra/") && !strings.HasPrefix(name, "shared/") {
 			continue
 		}
-		for _, line := range strings.Split(src, "\n") {
-			if line = strings.TrimSpace(line); opened.MatchString(line) && !strings.HasPrefix(line, "function openApproval(") {
-				calls = append(calls, name+": "+line)
+		lines := strings.Split(src, "\n")
+		for i, line := range lines {
+			text := strings.TrimSpace(line)
+			if !opened.MatchString(text) || strings.HasPrefix(text, "//") || strings.HasPrefix(text, "function openApproval(") {
+				continue
+			}
+			found++
+			ok := handler.MatchString(text)
+			// The lines around it, each less indented than the one before.
+			for at, depth := i-1, indent(line); !ok && at >= 0 && depth > 0; at-- {
+				if strings.TrimSpace(lines[at]) != "" && indent(lines[at]) < depth {
+					depth = indent(lines[at])
+					ok = handler.MatchString(lines[at])
+				}
+			}
+			if !ok && !slices.Contains(own, name+": "+text) {
+				t.Errorf("%s opens without a touch: %s", name, text)
 			}
 		}
 	}
-	want := []string{
-		// In the tap of the sessions tile, which its onTap calls.
-		"extra/tiles.js: if (approval) openApproval(approval.id);",
-		// The onTap of a row of the board.
-		"extra/tiles.js: if (waiting) openApproval(waiting.id);",
-		// answer, which is the onTap of the line over a conversation.
-		"phone/app.js: answer: () => openApproval(data.approvals.items[0].id),",
-		// The onTap of an Approvals key, of a session's tile and of the card.
-		"phone/deck.js: case 'claude.approvals': return { onTap: () => items()[0] && openApproval(items()[0].id) };",
-		"phone/deck.js: if (waiting) openApproval(waiting.id);",
-		"shared/card.js: if (view.kind === 'request') press(next, () => tools.openApproval(view.id));",
+	if found == 0 {
+		t.Error("nothing opens a request: the rule looks for the wrong words")
 	}
-	if !slices.Equal(calls, want) {
-		t.Errorf("a request is opened by\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	// The seam opens a request itself only when a page or the card asks for it.
+	app := readFile(t, "phone/app.js")
+	if n := len(regexp.MustCompile(`\bopenApproval\(`).FindAllString(app, -1)); n != 1 {
+		t.Errorf("app.js calls openApproval %d times, want only its declaration", n)
 	}
 	// What makes those lines run in a tap.
 	deck, card := readFile(t, "phone/deck.js"), readFile(t, "shared/card.js")
@@ -407,18 +419,22 @@ func TestRule166(t *testing.T) {
 		t.Errorf("tiles.js calls tap in %d places, want the onTap and the key", n)
 	}
 	inOrder(t, "a row's press", tiles, "attachPress(button, {", "onTap: () => {", "if (waiting) openApproval(waiting.id);")
-	inOrder(t, "the conversation", readFile(t, "extra/talk.js"), "button('talk-wait', '', { onTap: answer });")
-	inOrder(t, "a session's tile", deck, "onTap: () => {", "if (waiting) openApproval(waiting.id);")
+	// touch is the deck's own way to a tap.
+	inOrder(t, "a touch", deck, "function touch(node, onTap) {", "attachPress(node, { enabled, onTap });")
+	inOrder(t, "a session's tile", deck, "touch(node, () => {", "if (waiting) openApproval(waiting.id);")
 	inOrder(t, "the card's press", card, "const press = (target, onTap, needsLink = true) => {", "attachPress(target, { onTap, enabled });",
 		"press(next, () => tools.openApproval(view.id));")
 }
 
-// Sound is off until switched on, on that phone.
+// Sound, the rest screen and larger text are off until switched on, on that
+// phone.
 func TestRule70(t *testing.T) {
 	const want = `export const choices = {
   buzz: choice('deck.buzz', true),
   sound: choice('deck.sound', false),
   done: choice('deck.done', true),
+  rest: choice('deck.rest', false), // the rest screen
+  far: choice('deck.far', false), // larger text
 };
 `
 	if !strings.Contains(readFile(t, "phone/feel.js"), want) {

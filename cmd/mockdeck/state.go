@@ -46,7 +46,7 @@ type fixtures struct {
 
 // The values of -run and -choose.
 var (
-	runStates    = []string{"ok", "running", "failed", "skipped"}
+	runStates    = append([]string{"ok", "running", "failed", "skipped"}, runShapes...)
 	chooseStates = []string{"ok", "gaveup", "slow", "busy", "unsupported"}
 )
 
@@ -213,6 +213,7 @@ type mock struct {
 	wrapStart    string             // the -wrap flag; a reset returns to it
 	talkStart    string             // the -talk flag; a reset returns to it
 	followStart  bool               // the -follow flag
+	followGone   bool               // -follow gone
 	safeStart    safeFlags          // the flags of safe.go; a reset returns to them
 	safe         safeMock           // guarded by mu
 	scriptStart  string             // the -script flag
@@ -266,6 +267,10 @@ type mock struct {
 	script      scriptMock
 	repos       map[string]gitSession   // by session ID
 	runSteps    map[string][]model.Step // of each run, by ID, as it started
+	runBegan    map[string]time.Time    // when each run started, by ID
+	work        workFlags               // the flags of work.go
+	way         wayFlags                // the flags of way.go
+	wayNow      wayState                // of way.go; guarded by mu
 	failNext    bool
 	downUntil   time.Time
 	subscribers map[*subscriber]struct{}
@@ -279,6 +284,9 @@ type mock struct {
 	stylesStart  int                // the -styles flag
 	clockStart   string             // the -clock flag
 	styles       []model.DeckStyle  // the samples, for -styles and -look made
+	ask          askFlags           // -ask, -wait and -both
+	end          endFlags           // -end, -last and the flags for answers
+	ended        endedMock          // what became of requests; guarded by mu
 	loseStart    int                // the -lose flag
 	swallowStart int                // the -swallow flag
 	presses      int                // requests of /api/press since the reset; guarded by mu
@@ -411,6 +419,8 @@ func newMock(fx *fixtures, web string) *mock {
 		scriptStart: "ok", inputStart: "off", runStart: "ok", chooseStart: "ok", resetStart: "ok", tapRun: scriptTap, slowRun: scriptSlow, safeStart: defaultSafeFlags(),
 		pairStart: "ok", causeStart: "missing", arrivalsStart: "none", helpStart: "none",
 		storySecond: time.Second, storyAfter: time.After, opened: make(chan struct{}),
+		work:        workFlags{starts: -1, start: "ok", slow: slowStartTime},
+		way:         wayFlags{ends: -1, slow: slowPairTime},
 		subscribers: map[*subscriber]struct{}{}, started: model.Ms(time.Now())}
 	m.talk = talk.New(m.keep.Load)
 	m.reset()
@@ -457,8 +467,15 @@ func (m *mock) reset() {
 	}
 	m.config = model.ConfigEnvelope{Rev: 1, Config: clone(m.fx.config)}
 	// Pull requests are shown only with GitHub asked, so -git turns that on.
+	// -github off and -git off turn their setting off.
 	if m.gitStart != "none" {
 		m.config.Config.Settings.Git.GitHub = true
+	}
+	if m.githubStart == "off" {
+		m.config.Config.Settings.Git.GitHub = false
+	}
+	if m.gitStart == "off" {
+		m.config.Config.Settings.Git.Show = false
 	}
 	m.resetLook()
 	m.resetStyles()
@@ -470,7 +487,8 @@ func (m *mock) reset() {
 		{ID: "d_fedcba9876543210", Name: "Old Android", CreatedAt: model.Ms(now.Add(-30 * 24 * time.Hour)), LastSeen: model.Ms(now.Add(-3 * 24 * time.Hour)), May: model.FullControl()},
 	}
 	m.offers = map[string]*offer{}
-	m.runSteps = map[string][]model.Step{}
+	m.runSteps, m.runBegan = map[string][]model.Step{}, map[string]time.Time{}
+	m.resetWay(now)
 	m.plans = map[string]string{}
 	m.installed, m.login, m.failNext = false, false, false
 	m.private, m.switching = m.privateStart, false
@@ -487,7 +505,15 @@ func (m *mock) reset() {
 	m.downUntil = time.Time{}
 	m.resetSafe(now)
 	m.resetHelp(now)
+	m.resetEnded(now)
+	m.resetPageOf(now) // after what is over is forgotten, before the requests get their time
 	m.resetOpening(now)
+	// A reset after the first stream starts the time of -end again.
+	select {
+	case <-m.opened:
+		m.armEnd()
+	default:
+	}
 }
 
 // startOver returns to the start state, as trigger 0 does. The caller holds the
@@ -505,6 +531,7 @@ func (m *mock) startOver() {
 // sends it if it is another one. The caller holds the lock.
 func (m *mock) relayout() {
 	next := actions.BuildLayout(m.config.Config, m.shown.Rev, iconURL)
+	m.preparedStarts(&next)
 	if reflect.DeepEqual(next, m.shown) {
 		return
 	}
@@ -518,6 +545,7 @@ func (m *mock) relayout() {
 			}
 		}
 	}
+	m.startKeys()
 	m.publishWidgets() // there may be other script keys now
 }
 
@@ -580,6 +608,9 @@ func (m *mock) closeStreams(device string) {
 func (m *mock) snapshot() (model.State, model.Approvals) {
 	state := m.state
 	state.Setup = m.setupPort()
+	if state.Setup != 0 && m.way.port != 0 {
+		state.Setup = m.way.port // where -setup serves the page
+	}
 	state.Running = slices.Clone(m.state.Running)
 	state.Sessions = slices.Clone(m.state.Sessions)
 	state.Runs = slices.Clone(m.state.Runs)
@@ -648,13 +679,14 @@ func (m *mock) inject(cycle []model.Approval, next *int, sessionID string) {
 	now := m.now()
 	a.ID = model.NewID("a")
 	a.CreatedAt = model.Ms(now)
-	a.ExpiresAt = model.Ms(now.Add(approvalLife))
+	a.ExpiresAt = model.Ms(now.Add(m.life()))
+	a.Both = a.Both || m.ask.both
 	if s := m.session(sessionID); s != nil {
 		a.SessionID, a.Session, a.Project = s.ID, s.Name, s.Project
 	}
 	m.approvals.Items = append(m.approvals.Items, a)
 	m.publish(true, true)
-	m.expireLater(a.ID, approvalLife)
+	m.expireLater(a.ID, m.life())
 }
 
 // expireLater hands a request back to the computer after left, when its time is
@@ -665,7 +697,7 @@ func (m *mock) expireLater(id string, left time.Duration) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if i := m.findApproval(id); i >= 0 && gen == m.gen {
-			m.removeApproval(i, model.StWaiting)
+			m.endAs(i, "time")
 		}
 	})
 }
@@ -702,50 +734,70 @@ func (m *mock) startRun(macroID string) reply {
 		}
 	}
 	m.state.Runs = slices.DeleteFunc(m.state.Runs, func(r model.Run) bool { return r.MacroID == macroID })
-	run := model.Run{ID: model.NewID("r"), MacroID: macroID, Status: model.RunRunning, Steps: len(macro.Steps)}
+	// With a shape of -run every macro has the steps of the design's page.
+	steps, shaped := clone(macro.Steps), slices.Contains(runShapes, m.runStart)
+	if shaped {
+		steps = sampleSteps(m.runStart)
+	}
+	run := model.Run{ID: model.NewID("r"), MacroID: macroID, Status: model.RunRunning, Steps: len(steps)}
+	began := m.now()
+	at := 1
+	if m.runStart == "long" {
+		at, began = longStep, began.Add(-longRan)
+	}
 	if run.Steps > 0 {
-		run.Step, run.Label = 1, "Step 1"
+		run.Step, run.Label = at, stepLabel(steps[at-1])
 	}
 	m.state.Runs = append(m.state.Runs, run)
-	m.runSteps[run.ID] = clone(macro.Steps)
+	m.runSteps[run.ID], m.runBegan[run.ID] = steps, began
 	m.publish(true, false)
 	failAt, failure := 0, ""
 	switch {
+	case m.runStart == "long":
+		return ok(model.ActionResponse{Status: "started", RunID: run.ID}) // it stays where it is
+	case m.runStart == "steps":
+		failAt, failure = 3, "Timed out"
+	case m.runStart == "silent":
+		failAt, failure = 1, "Exit code 1"
+	case shaped:
 	case m.runStart == "failed" && run.Steps > 0:
-		failAt = failingStep(macro.Steps)
-		failure = stepError(macro.Steps[failAt-1])
+		failAt = failingStep(steps)
+		failure = stepError(steps[failAt-1])
 	case macroID == "m_fail":
 		failAt, failure = run.Steps, "Exit code 1"
 	}
-	go m.simulate(run.ID, macroID, run.Steps, failAt, failure, m.runStart == "running")
+	each := stepTime
+	switch {
+	case m.work.step > 0:
+		each = m.work.step
+	case shaped:
+	case macroID == "m_test":
+		each = 3 * time.Second / time.Duration(max(run.Steps, 1))
+	case macroID == "m_fail":
+		each = 1500 * time.Millisecond / time.Duration(max(run.Steps, 1))
+	}
+	go m.simulate(run.ID, steps, each, failAt, failure, m.runStart == "running")
 	return ok(model.ActionResponse{Status: "started", RunID: run.ID})
 }
 
-// simulate walks a run through its steps. failure is what it fails with at the
-// step failAt, "" if it passes. With stays, it stays at its second step.
-func (m *mock) simulate(runID, macroID string, steps, failAt int, failure string, stays bool) {
-	total := time.Duration(steps) * stepTime
-	switch macroID {
-	case "m_test":
-		total = 3 * time.Second
-	case "m_fail":
-		total = 1500 * time.Millisecond
-	}
-	each := total / time.Duration(max(steps, 1))
-	last := steps
+// simulate walks a run through its steps, each taking so long. failure is what it
+// fails with at the step failAt, "" if it passes. With stays, it stays at its
+// second step.
+func (m *mock) simulate(runID string, steps []model.Step, each time.Duration, failAt int, failure string, stays bool) {
+	last := len(steps)
 	if failure != "" {
 		last = failAt
 	}
 	if stays {
-		last = min(steps, 2)
+		last = min(len(steps), 2)
 	}
 	for step := 2; step <= last; step++ {
 		time.Sleep(each)
-		if !m.updateRun(runID, func(r *model.Run) { r.Step, r.Label = step, fmt.Sprintf("Step %d", step) }) {
+		if !m.updateRun(runID, func(r *model.Run) { r.Step, r.Label = step, stepLabel(steps[step-1]) }) {
 			return
 		}
 	}
-	if stays && steps > 0 {
+	if stays && len(steps) > 0 {
 		return
 	}
 	time.Sleep(each)
@@ -795,13 +847,7 @@ func (m *mock) runView(id string) (model.MacroRunView, bool) {
 	}
 	r := m.state.Runs[i]
 	detail := model.RunDetail{ID: r.ID, Status: r.Status, Error: r.Error}
-	if r.Status == model.RunFailed && r.Error == "Exit code 1" {
-		code := 1
-		detail.ExitCode = &code
-		for line := 1; line <= 20; line++ {
-			detail.Tail = append(detail.Tail, fmt.Sprintf("line %d", line))
-		}
-	}
+	m.outputOf(r, &detail)
 	return model.MacroRunView{Run: r, Detail: detail, Steps: m.stepsOf(r), Because: m.becauseOf(r)}, true
 }
 
@@ -828,7 +874,7 @@ func (m *mock) trigger(digit string) bool {
 		m.failNext = true
 	case "6":
 		if len(m.approvals.Items) > 0 {
-			m.removeApproval(0, model.StBusy)
+			m.endAs(0, "computer")
 		}
 	case "7":
 		m.moreTalk()
@@ -836,6 +882,12 @@ func (m *mock) trigger(digit string) bool {
 		m.push.phones = nil
 	case "9": // and has a new key, as after its switch was off while no deck saw it
 		m.push.key = newPushKey()
+	case "stream": // the stream of -stream is answered from now on
+		m.wayNow.refusing = ""
+	case "trust": // the check of -setup answers from now on
+		m.wayNow.trusted = true
+	case "closed": // the setup page of -setup closes
+		m.wayNow.closed = true
 	default:
 		return m.safeTrigger(digit)
 	}

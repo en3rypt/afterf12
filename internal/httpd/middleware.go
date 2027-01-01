@@ -170,7 +170,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // writeError answers with a code and its status.
 func writeError(w http.ResponseWriter, code, message string) {
-	writeJSON(w, statusOf(code), model.ErrorResponse{Error: code, Message: message})
+	writeRefused(w, code, message, "")
+}
+
+// writeRefused is writeError with a cause, a model.Cause* word, for a phone that
+// is turned away before anything of its request is looked at.
+func writeRefused(w http.ResponseWriter, code, message, cause string) {
+	writeJSON(w, statusOf(code), model.ErrorResponse{Error: code, Message: message, Cause: cause})
 }
 
 var done = model.ActionResponse{Status: "ok"}

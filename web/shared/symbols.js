@@ -51,8 +51,26 @@ export const MARKS = {
   sliders: 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   chevron: 'M6 9l6 6 6-6',
   letters: 'M3 18.5L8.5 5.5l5.5 13M5 14h7M15 18.5l3-7.5 3 7.5M16 16h4',
+  next: 'M9.5 5.5L16 12l-6.5 6.5',
+  menu: 'M6 9l6 6 6-6',
+  stop: '|M9.5 7h5A2.5 2.5 0 0 1 17 9.5v5a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 14.5v-5A2.5 2.5 0 0 1 9.5 7z',
+  skip: 'M6 5.5l8 6.5-8 6.5zM17.5 5.5v13',
+  phone: 'M9.5 3h5A2.5 2.5 0 0 1 17 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18.5v-13A2.5 2.5 0 0 1 9.5 3zM11 18h2',
+  hand: 'M8 13V6a1.5 1.5 0 0 1 3 0v5V4.5a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v8a6.5 6.5 0 0 1-6.5 6.5c-2.5 0-4-1.2-5.2-3.2l-1.8-3.2a1.5 1.5 0 0 1 2.5-1.6l2 2',
+  talk: 'M5 5.5h14A1.5 1.5 0 0 1 20.5 7v8a1.5 1.5 0 0 1-1.5 1.5h-7.5L7 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z',
+  front: 'M6 8h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM8.5 8V6.5A1.5 1.5 0 0 1 10 5h8.5A1.5 1.5 0 0 1 20 6.5v7a1.5 1.5 0 0 1-1.5 1.5H16',
+  send: 'M12 19V6M6.5 11.5L12 6l5.5 5.5',
+  bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10.5 21h3',
+  home: 'M8 4h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4zM12 8.5v7M8.5 12h7',
+  full: 'M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15',
+  deck: 'M5 4.5h5v5H5zM14 4.5h5v5h-5zM5 14.5h5v5H5zM14 14.5h5v5h-5z',
+  person: 'M16 8a4 4 0 1 1-8 0a4 4 0 0 1 8 0M4.5 20a7.5 7.5 0 0 1 15 0',
+  key: 'M12 15a4 4 0 1 1-8 0a4 4 0 0 1 8 0M11 12l8.5-8.5M16 7l3 3M13.5 9.5l2 2',
+  share: 'M12 14.5V4M8.5 7.5L12 4l3.5 3.5M7 10.5H5.5v9h13v-9H17',
+  dots: 'M12 5.5v.1M12 12v.1M12 18.5v.1',
+  ask: 'M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M9.8 9.6a2.3 2.3 0 1 1 3.3 2.1c-.8.4-1.1.9-1.1 1.7M12 16.4v.2',
 };
-const HEAVY = ['go', 'tick', 'cross', 'back'];
+const HEAVY = ['go', 'tick', 'cross', 'back', 'next', 'menu', 'dots'];
 
 const ns = 'http://www.w3.org/2000/svg';
 
@@ -73,20 +91,22 @@ const line = (width) => ({
   fill: 'none', stroke: 'currentColor', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
 });
 
-export function symbol(name, size = 28) {
-  const svg = drawing();
-  svg.setAttribute('width', size);
-  svg.setAttribute('height', size);
-  const [lines, filled] = SYMBOLS[Object.hasOwn(SYMBOLS, name) ? name : 'warn'].split('|');
-  if (lines) svg.append(path(lines, line('2')));
+function paint(svg, drawn, width) {
+  const [lines, filled] = drawn.split('|');
+  if (lines) svg.append(path(lines, line(width)));
   // Round corners also where a look draws the filled part as a line.
   if (filled) svg.append(path(filled, { fill: 'currentColor', stroke: 'none', 'stroke-linejoin': 'round' }));
   return svg;
 }
 
+export function symbol(name, size = 28) {
+  const svg = drawing();
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  return paint(svg, SYMBOLS[Object.hasOwn(SYMBOLS, name) ? name : 'warn'], '2');
+}
+
 // mark has no size of its own: the stylesheet gives it one.
 export function mark(name) {
-  const svg = drawing();
-  svg.append(path(MARKS[Object.hasOwn(MARKS, name) ? name : 'warn'], line(HEAVY.includes(name) ? '2.6' : '2')));
-  return svg;
+  return paint(drawing(), MARKS[Object.hasOwn(MARKS, name) ? name : 'warn'], HEAVY.includes(name) ? '2.6' : '2');
 }

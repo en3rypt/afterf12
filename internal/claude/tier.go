@@ -14,6 +14,13 @@ import (
 
 // The rules for tier tap. Whatever they do not allow needs a hold.
 
+// grants reports whether a plan asks to be allowed something afterwards.
+// Approving it passes that on, so it needs a hold.
+func grants(fields toolInput) bool {
+	list, ok := fields.permissions()
+	return ok && len(list) > 0
+}
+
 var (
 	plainToken  = regexp.MustCompile(`^[A-Za-z0-9_./:@=,+%-]+$`)
 	numberFlag  = regexp.MustCompile(`^-[0-9]+$`)

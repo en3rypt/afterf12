@@ -1,17 +1,38 @@
-// Keeps the screen on. Call from a tap. Resolves to false when refused.
+// Keeps the screen on.
 
-export async function startAwake(video) {
-  let request;
-  if (navigator.wakeLock) {
-    request = () => navigator.wakeLock.request('screen');
-  } else {
-    video.muted = true;
-    video.src = '/s/extra/awake.mp4';
-    request = () => video.play();
-  }
-  const run = () => request().then(() => true, () => false);
+export function createAwake(video) {
+  let lock = null; // of navigator.wakeLock, which a hidden page loses
+  let wanted = false;
+  let ok = true;
+  const request = navigator.wakeLock
+    ? async () => {
+      if (lock && !lock.released) return;
+      lock = await navigator.wakeLock.request('screen');
+      if (!wanted) lock.release(); // stopped while it was on its way
+    }
+    : () => {
+      video.muted = true;
+      video.src = '/s/extra/awake.mp4';
+      return video.play();
+    };
+  const run = () => request().then(() => { ok = true; return true; }, () => { ok = false; return false; });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) run();
+    if (wanted && !document.hidden) run();
   });
-  return run();
+  return {
+    // false: the browser refused.
+    get ok() { return ok; },
+    // Call from a tap. Resolves to false when refused.
+    start() {
+      wanted = true;
+      return run();
+    },
+    // Lets the screen sleep again.
+    stop() {
+      wanted = false;
+      lock?.release().catch(() => {});
+      lock = null;
+      video.pause();
+    },
+  };
 }

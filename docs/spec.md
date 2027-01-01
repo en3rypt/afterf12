@@ -17894,3 +17894,347 @@ The owner's decision of 2 January 2027: AfterF12 is a fresh app. A feature impro
 | Rule | Statement | Test |
 |---|---|---|
 | **175** | Settings that this version can't use are never converted, overwritten or deleted. A file that is older, can't be read or breaks a rule is kept in its folder under another name, and so is a copy that can't be used. Where nothing usable is left, the program starts with its defaults, and the editor says so once | `TestRule175`, `internal/store`, `cmd/deck` and `web` |
+
+## 114. The request on the phone
+
+**Goal:** a person reads the whole of a request before they can allow it, and always knows what became of it.
+
+### 114.1 What it does
+
+1. A request is one text: who asks, what for, the folder, the agent's reason, the content, the end mark. Nothing that is part of the decision stands anywhere else or is cut with dots. A home folder at the start of the folder is written `~`.
+2. Approve can be used once its end has come to rest on the screen for 0.4 s and everything above it has been on the screen. Passing by is enough for a line. A jump over unseen lines keeps Approve shut: it says "Some lines went by unseen", and the bar says "Back to what you missed" and leads there. Until the end is read it says "Read to the end first". What was read, chosen and scrolled to is kept while the request is in the list.
+3. If a part had to be cut, there is no button to approve, and the page names the part: "The command is too long to show in full, so it can't be approved here." Hidden characters are written out and outlined, and a file whose name holds one needs a hold.
+4. Requests can be looked through without answering, with "Previous request" and "Next request", or from the list. After an answer the page says what happened and waits for a touch. No request opens by itself.
+5. An answer is sent once. One that got no answer is "Not sure": every control is flat, the phone asks what became of it, and nothing is sent again.
+6. The computer remembers in memory how each request ended, for ten minutes, and what the last one was. Only phones that may answer are told.
+7. The card shows a command only if it is harmless and one line. Else it says how much there is to read. So does the list of all that waits.
+
+### 114.2 What the computer sends
+
+Each field is left out when it says nothing.
+
+| Field of a request | What it says |
+|---|---|
+| `cut` | The parts that were cut: `title body reason folder session question agent rule`. There is one whenever `truncated` is set |
+| `both` | The computer shows its own prompt at the same time. The request has no time on the phone |
+| `why` | Why it needs a tap or a hold. A question and a cut request have none |
+| `raw` | The request is shown as it arrived, because a part of it is not known or no view can say it. The page says "AfterF12 doesn't know a part of this request. You see it as it arrived." |
+| `files` | One word for each line of a change that names a file: `""`, `new`, `deleted`, `moved`, `replaced`. The words a line ends with can be part of a name |
+| `hidden` | For `body`, `reason` and `folder`: where each written-out character starts, in UTF-16 units of the text as sent, at most 200 for each part. In a path, line breaks and tabs are marked too |
+
+| Event of the list, for phones that may answer | Holds |
+|---|---|
+| `last` | `at`, `title` (one of the program's own, without what was asked), `by`: `here`, `phone`, `computer`; `choice`: `approved`, `denied`, `answered`, `handed` |
+| `allowed` | `session` (the session's ID) and `label`, newest last: the rules that phones have allowed in sessions that have not ended |
+
+`GET /api/request?id=<approval ID>`, signed, gives `{state, choice?}`. `state` is `waits`, `phone`, `other`, `computer`, `handed`, `time`, `left`, `ended` or `gone`. `choice` is there only with `phone`: `allow`, `always`, `deny`, `stop`, `reason` or `answer`. A phone without the right gets 403. A request that is not known gets 404, "No such request".
+
+**Nothing that an approval passes on is unseen.** Approving sends the tool's input back unchanged, so every field of it is in the text that the phone shows, or the whole input is shown as it came (`raw`). `TestNothingUnseen` holds this.
+
+| Request | What the text holds besides |
+|---|---|
+| A plan | "Allowed with this plan:" and a line `<tool>: <prompt>` for each entry, and "Plan file: <path>" |
+| A fetch of a web page | "Asks: <prompt>" |
+| A web search | "Only from: a, b" and "Not from: a, b" |
+| Reading a file | "Lines 3 to 12" or "From line 40"; "Pages 2-4" |
+| A notebook cell | "Cell: code" or "Cell: markdown" |
+| A question with a field the program does not know, or any tool with one | `raw`: the whole input |
+
+A change shows all its unchanged lines. A file or a side that ends without a line break is followed by the line "No line break at the end", which is no line of the file; it is left out when both sides of an edit end alike. A title names what changes the meaning of a command, such as "Run a command outside the sandbox, in the background". A patch of Codex is "Change a file" or "Change N files".
+
+| `why` | Tap or hold | The line under the button |
+|---|---|---|
+| `harmless` | tap | A harmless command |
+| `listed` | hold | Not on the list of harmless commands |
+| `inside` | tap | Inside this session's folder |
+| `outside` | hold | Outside this session's folder |
+| `dotfile` | hold | A hidden file or folder |
+| `link` | hold | A link that leads out of this session's folder |
+| `unchecked` | hold | A path that could not be checked |
+| `secret` | hold | A search that can read hidden files |
+| `simple` | hold | Outside the list of simple changes |
+| `hidden` | hold | Look at the name first |
+| `sandbox` | hold | Runs without the sandbox's limits |
+| `network`, `codex` | hold | Codex always needs a hold |
+| `web` | hold | Sends a request to <host> |
+| `search` | hold | Sends these words to a search service |
+| `service` | hold | A connected service can do more than it says |
+| `plan` | tap | Claude then starts to work |
+| `grants` | hold | This plan also allows commands |
+| `unknown` | hold | Not a request AfterF12 knows |
+
+`outside` is said only when the path, followed through its links, lies outside the session's folder.
+
+### 114.3 Answering
+
+| Button | When |
+|---|---|
+| "Approve", "Approve plan" | The end was read, and a tap may answer |
+| "Hold to approve" | The end was read, and a hold is needed. Let go early: "You let go too early. Nothing was sent." |
+| "Sending" | The answer is on its way |
+| "Not connected" | The link is down. "Nothing can be sent now" |
+| "Not sure" | The answer left and none came back. "Look at the computer" |
+| "Answer at the computer" | A part was cut. No button that approves is made |
+
+Under it: "Always allow in this session" where there are rules, "Deny" ("Keep planning" for a plan), "Deny, with a reason" and "Answer at the computer". "Deny and stop Claude" is a hold, on the page of reasons.
+
+| Page | What it does |
+|---|---|
+| Reasons | The stored reasons, read like any content. A tap denies with that reason. With none: "No reasons yet" |
+| Always allow | The rule, whole, and "Hold to allow". With several, one hold each, usable only while the rule is whole on the screen |
+| A question | One question at a time. The end of each is read before "Next" or "Send answer". The answers go once, at the end, by that button. "Skip", and "Stop Claude" by a hold |
+| After an answer | "Approved", "Denied", "Denied, with your reason", "Denied and stopped", "Sent back", "Answer sent", "Skipped", "Sent to the computer", "Answered at the computer", "Answered on another phone", "The time is up", "The session ended", "This phone may not answer any more" or "No longer waiting". It offers "Read the next one" and "Back to the deck", and stays until a touch |
+| All that waits | "Answer on this phone", "At the computer", "Went wrong". Opened by "1 of 2" on a request, and by an Approvals key. A row never moves while the page is open |
+
+A request of Codex says "Codex" where these say "Claude". With two or more waiting, the bar of a request turns from one to the next.
+
+**Not sure.** Once the link is on again the phone asks `POST /api/outcome`, and `GET /api/request` if the request is gone. The buttons come back only if the answer never arrived ("Your answer did not arrive. Nothing was decided.") or the request still waits. When the computer can't tell, the page stays "Not sure".
+
+**The card** says "Nothing waits". Under it, on a phone that may answer: "Last request at 16:20", "Last request yesterday, 16:20" or "Last request on 28 December", and one line of the kind and what became of it, such as "Run a command, approved on this phone", "…, approved on another phone", "…, denied at the computer" or "…, went to the computer". A phone that may not answer is told "This phone may not read or answer requests."
+
+**A command line that is long** stays a line: the reader moves sideways.
+
+### 114.4 Rules
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **169** | A request of which any part was cut can't be allowed from a phone, and the page names the part | `TestRule169`, `internal/agent`, `internal/claude`, `internal/codex`, `web` |
+| **170** | No button that allows can be used before the end mark was whole on the visible screen and rested there for 0.4 s, and nothing above it was jumped over | `TestRule170`, `web`; `read.mjs`, 11 windows and zoomed |
+| **172** | How a request ended is told without its content, only to phones that may answer, for ten minutes, and is never written down. Which other phone answered is not told | `TestRule172`, `internal/agent`, `internal/httpd` |
+| **173** | An answer, a prompt and a new session are sent only from a touch or a finished hold, while connected, for a request or a session that is still there, once. One whose outcome is not known is not offered again before it is known | `TestRule173`, `web`; scenes `answers`, `prompts`, `starts` |
+| **174** | What an agent, a repository or a person wrote gets into a page as text and nothing else | `TestRule174`, `web`; rule 77 for the conversation |
+
+`FIGURE` (the time from a tap on the card to a request with 2,000 lines, on a processor slowed 4 times).
+
+### 114.5 What changes in earlier sections
+
+| Where | Now |
+|---|---|
+| 4.5 and 11.13, the approval screen and sheets | This section |
+| 11.9, "Building the approval" | A change shows all its unchanged lines, and 114.2 holds for what the text says |
+| 43, `apply_patch` "Change files", and 97.4 | "Change a file" or "Change N files" |
+| Rule 151 | The page of a request takes no value of a style. It follows dark or light, and the person's larger text |
+| Rule 165 | It holds for the list of all that waits as well as for the card |
+| Rule 166 | No request, session or page opens without a touch; `TestRule166` holds the list of the calls that may open one |
+
+### 114.6 Hand check
+
+A build under another name with a data folder of its own; your running copy isn't touched. An Android phone, and a tablet and an iPhone if there is one. The rows ask what only a device can show.
+
+| # | Do this | The question |
+|---|---|---|
+| 1 | A command of one line, one of 40, a change of three files, a plan, a question with four answers | Is it clear why Approve is shut and when it opens? Do 0.4 s under your finger feel like "it opens when I arrive", or like a wait? |
+| 2 | In the 40 lines: fling to the end with one hard stroke, ten times | Does "Some lines went by unseen" ever show though you saw them pass? How often? |
+| 3 | Zoom with two fingers and read a long line by moving sideways | Does it move as you expect? Does Approve open once you have seen the end? |
+| 4 | Hold Approve and turn the phone; put a second finger down; let the screen lock; let a call come | Is nothing sent? |
+| 5 | Hold Approve and switch Wi-Fi off at the moment the hold ends | Does it say "Not sure", and what when Wi-Fi is back? Was it done once? |
+| 6 | Two requests: look at both, answer the second | Does anything move by itself? |
+| 7 | Let one run out, answer one at the computer, end a session | Does the page say what happened? |
+| 8 | The whole of it in sunlight, with a light style on the deck | Can the green and red lines be told apart and read? |
+| 9 | A change of 30 files, with "Phone first" | Is 45 seconds enough to read it before it goes to the computer? |
+
+## 115. Sessions and work
+
+**Goal:** everything about a session and a macro on a page of its own, and a deck that goes quiet when nobody touches it.
+
+### 115.1 What it does
+
+1. **One session** shows its state and its facts: Git branch and files, pull request, checks, the last test run, usage. A fact that is missing says why. Its buttons: "Read the request", "Conversation", "Send a prompt", "Bring to the front", "Pull request", "Stop the session" by a hold. A failure stands in the button. A Codex session can be stopped only at the computer. A session that is gone says "This session is no longer listed".
+2. The rules that a phone has allowed in a session are listed there, until it ends: "To take it back, end the session at the computer."
+3. **The conversation** opens at its end and shows the last 10 entries; "Show N earlier" puts the rest above them, and the line that was at the top stays there. With 50 entries and all shown it says "Older entries are gone. 50 are kept." Text between lines of three backticks is set in the code face; nothing else is interpreted. A failed tool says so.
+4. **Send a prompt** by a hold to a session that waits for one; else a tap copies it, to paste there. While one is on its way the others are flat. A session is chosen from those that wait and those that can take a copy.
+5. **New session** by a hold on a row of the keys that were prepared on the computer. A row says the project, the agent, and whether it starts in a window or in the background. A phone has no field to type a prompt.
+6. **A macro's page** shows its steps with their times and what it printed. With more than six steps the done ones fold into one line. It stays after "Run again" and "Stop", and never shows a command.
+7. **The sessions page** has a key "New session" in the last free place, where sessions are prepared. On a tablet its board shows "Needs you" in the middle: requests, what waits at the computer and what failed.
+8. **After 2 minutes without a touch** every page goes back to the deck, and the deck goes quiet: the keys dim and stay where they are, and work at the first touch. On a light look they become outlines on the light ground. A request that waits, an answer that is not known and a question of the browser stay, and the deck does not go quiet while a request waits for this phone.
+
+### 115.2 What the computer sends
+
+| What | Holds | Left out |
+|---|---|---|
+| `session.missing` | `git`: `off` (Git status is off), `none` (no repository), `many` (too many folders are open), `wait` (not read yet); `pull`, only with a Git status: `off`, `tool`, `signedout`, `failed`, `elsewhere`, `wait`, `none` | When nothing is missing |
+| `layout.starts` | For each "New session" key that is neither off nor a draft: `key`, `name`, `project`, `mode` (`terminal` or `background`), `prompt` (whether it has one). Two with the same project, mode and prompt are one. Never a prompt's text or a folder | When there are none |
+| `GET /api/run` | `ms`, and `steps` for a macro with more than one: `label`, `status` (`""`, `running`, `ok`, `failed`, `skipped`), `ms`, `error`. Never a step's command or address | `steps` of a macro with one step |
+
+The rules that a phone has allowed in a session are forgotten when the session ends, and when it leaves the table of sessions for any other cause.
+
+### 115.3 Rules
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **176** | What a phone is told about prepared sessions, the steps of a macro and missing facts holds no command, path, address or text of a prompt | `TestRule176`, `internal/httpd` |
+| **177** | After two minutes without a touch every page goes back to the deck. A request that waits, an answer that is not known and a question of the browser stay. Nothing else closes or opens a page by itself | `TestRule177`, `web`; scene `idle` |
+
+### 115.4 What changes in earlier sections
+
+| Where | Now |
+|---|---|
+| 11.13, the sheets of a session, prompts and new sessions | This section |
+| 111, the places of a page | On the last page of sessions, a free last place holds the key "New session" |
+
+### 115.5 Hand check
+
+| # | Do this | The question |
+|---|---|---|
+| 10 | Put the phone down for 2 minutes with a conversation open | Is the deck back, quiet, and does the first touch press the right key? |
+| 11 | The quiet deck in a dark room, in daylight, and with Paper | Too dark, too bright? |
+| 12 | A session from the phone: bring to the front, a prompt, stop | Does each do what it says? |
+| 13 | A macro of four steps that fails at the third | Does the page say enough to mend it? |
+
+## 116. This phone
+
+**Goal:** what belongs to one phone is set on that phone, on pages of their own.
+
+### 116.1 What it does
+
+The name of the profile, at the start of the list of pages, opens **Profiles**. **Settings**, at its end, opens **Settings**. Each page has its way back.
+
+| Page | What it holds |
+|---|---|
+| Settings | "Alerts and rest screen", "Notify when locked", "Add to the home screen", "Full screen", "Larger text"; the computer and its connection; this phone and what it may do; the program's version; "Disconnect this phone" by a hold |
+| Profiles | Each profile, "Now" on the one on the screen. A tap shows it and stays on it. "Follow the app in front" |
+| Alerts and rest screen | "Vibration" (where the phone can), "Sound", "Alert when done", "Rest screen after 20 minutes" |
+| Notify when locked | Its state, what the locked phone shows, and the button for that state |
+| Add to the home screen | The steps of this browser |
+
+**What a phone may do,** in words: "Full control"; else what it has and what it lacks of keys, macros, sessions and requests, such as "Keys and sessions, no macros"; "May only look" for nothing.
+
+**Rest screen,** off at first. After 20 minutes without a touch, with the screen kept on, the keys give way to a large clock, the date and three counts of sessions, and "Mic live". No name of a session, project, branch or command is shown. Without the computer it says so, with the two times. Each minute the group moves by a pixel or two. A touch brings the keys back and presses nothing. With it on, the phone lets go of its screen after 30 minutes without the computer or 2 hours without a touch.
+
+**Larger text,** on this phone only and off at first, enlarges names on keys and everything that is read, requests too. "Full screen" shows what is true now.
+
+**Notify when locked** needs a private connection. The phone's browser asks for the permission in the tap on "Turn on". The page says: off, on, on without finished ones, asking, blocked by the browser, stopped, not possible without a private connection, and on an iPhone "First add the deck to the home screen". A failure says which company's server did not answer, and that nothing was changed.
+
+**The home screen.** On Android over a private connection the browser installs an app; on Wi-Fi it makes a shortcut. On an iPhone the address carries the pairing while the page is open, and no longer: "This page's address opens your deck. Send it to nobody."
+
+### 116.2 Rules
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **178** | The rest screen and larger text are off until the person switches them on, on that phone. At rest no name is shown, and the touch that wakes the deck presses nothing | `TestRule178`, `web`; scene `idle` |
+
+### 116.3 What changes in earlier sections
+
+| Where | Now |
+|---|---|
+| 11.13, the profiles sheet | Profiles and Settings, this section |
+| 74.5, "Profile sheet" | "Notify when locked" is a page of Settings. "On each phone: tap Settings, then Notify when locked" |
+| 96.5 and 96.6, the row and the help sheet of the home screen | The page "Add to the home screen" |
+
+### 116.4 Hand check
+
+These rows are for what only a device shows: notifications, the home screen, an iPhone's menus, a screen that goes dark.
+
+| # | Do this | The question |
+|---|---|---|
+| 14 | Notifications over HTTPS: on, a test, the phone locked for an hour, then a real request | Does it come, and how late? Does a tap open the deck with the card on it? |
+| 15 | iPhone: "Add to the home screen". Read every word of the page against the phone's menus | Which words differ? Is the icon paired? Does the address show the pairing only while the page is open? |
+| 16 | Rest screen on, from 22:00 to the morning, on the charger | Does the screen go dark after 2 hours? Does the first touch in the morning press nothing? Anything burnt in or banded? |
+| 17 | Rest, seen from your chair | Can the counts be read at 60 cm? |
+| 18 | Larger text, phone on a stand | Does everything still fit? |
+| 19 | The phone's own largest text size in its settings | Is anything cut? |
+
+## 117. The way in, and the connection
+
+**Goal:** an unpaired phone says what to do, a failed step says why as far as the computer may tell, and a lost connection says what is wrong.
+
+### 117.1 Pairing
+
+An unpaired phone says "This phone is not paired yet", or "This phone was removed on the computer", or "This phone is disconnected". It names the steps: click the AfterF12 icon near the clock, choose Connect a phone, point the camera at the code. Beside it, "Type the code": 26 letters and digits (rule 142). While it pairs it shows "Find the computer", "Check the code" and "Open your deck", ticked as each is done, and "Stop". After 5 s it says that this takes longer than usual.
+
+| The computer | The page |
+|---|---|
+| Nothing answered | "Can't reach the computer", with the address the page was opened at; with Tailscale it says to turn Tailscale on |
+| 403 | "The computer refused this phone"; for an address that is not allowed "It doesn't answer at this address." |
+| 429 | "Too many tries" |
+| 401, 410, another answer under 500 | "This code doesn't work any more": "A code works for a few minutes and for one phone." |
+| 5xx | "The computer couldn't pair this phone" |
+| Any of these, on a phone that is paired | "Open the deck": the old pairing stays |
+
+The page never says whether a code ran out or was used (rule 143). "Pair again" keeps the old pairing until a new one succeeds.
+
+**The first minute,** once after a pairing: "Tap Quieter", "Some keys need a hold", "Requests show here" and "Make it yours" ("Turn on Sound" on an iPhone). A phone that may not answer has no third step, and a phone that may only look is told so instead. The key to tap has an outline, and the tap is a real press. "Skip" and "Got it" end it.
+
+### 117.2 The card says what is wrong
+
+The first that applies: a request; the connection (trying, lost, "Too many decks are open", "On another network", connecting); "Connected again"; "This page is out of date"; the first minute; "This phone may only look", once; "Permissions changed", once; "Encrypt this connection"; "Encryption ends on 5 March"; "A request waits", for a phone that may not answer; what waits at the computer; news of a session; "Nothing waits".
+
+- **A refused stream** says why. The deck keeps trying by itself, and "Try now" tries at once.
+- **"Help"** on the card opens what to check: "Is the computer awake?", "Is AfterF12 running?", "Are both on the same Wi-Fi?", with an own certificate "Has the certificate ended?", with Tailscale two questions of its own. It names when the phone was last connected. It offers "Try now" and "Pair again". When the link is back the title says "Connected again"; nothing closes by itself.
+- **An out-of-date page** is loaded again by a touch on "Load it again", never by itself. While a request has the card the line of status says "This page is out of date".
+- **A certificate that ends** is said from 30 days before, and once more 7 days before.
+
+### 117.3 The certificate, step by step
+
+The page of the setup port wears the deck's colours and shows one step at a time: download, install, trust (an iPhone only), compare, connect. It says how long it stays open, and keeps the step while the person is in the phone's settings. It moves on by itself once the certificate is trusted. Only the person compares the numbers. "They differ" leads to removing the certificate. Its last step: "Click All four rows are the same on the computer. It then shows a new code." It has no field to type a code: the page is not encrypted. The names of an iPhone's menus on it were never checked by anybody; they stand in one table at the top of `setup.js`.
+
+### 117.4 What the program gives
+
+| What | Holds |
+|---|---|
+| `cause` in a refusal | `network`, `address`, `attempts` or `full` beside the sentence. Only where a reason was said before: a code or a signature that does not fit gets the same answer as ever |
+| `data-page` in the page, `hello.page` | A mark made from the page's files as this program sends them. They are compared with each connection |
+| `hello.ends` | When the own certificate ends, in ms, only over that certificate and in its last 30 days |
+| The setup port | The shared files, its own, and `frame.js` and `frame.css`. Nothing else of `extra` |
+| `/about` | `tag`, `file`, `check` and `left`, the whole seconds until the page closes |
+
+### 117.5 Rules
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **179** | A refusal says its reason only where it said so before. Every code and every signature that does not fit gets the same answer as before | `TestRule179`, `internal/httpd` |
+| **180** | The setup port serves the shared files, its own, and two of the frame | `TestRule180`, `internal/httpd` |
+| **182** | A refused or failed pairing never ends the pairing a phone has | scene `way`; `TestPairAgainKeeps`, `web` |
+
+### 117.6 What changes in earlier sections
+
+| Where | Now |
+|---|---|
+| 4.4 and 4.6, the strip, the connection and pairing on the phone | This section |
+| Rule 36 | The fields of `/about` are `tag`, `file`, `check` and `left` |
+| Rule 143 | Unchanged. The phone says what helps, never which of the causes it was |
+| 110.1, point 3 | The order of the card is that of 117.2 |
+| 96.6 and 38, the sheets and pages of the certificate | The pages of this section |
+
+### 117.7 Hand check
+
+| # | Do this | The question |
+|---|---|---|
+| 20 | A phone that was never paired: scan, then the first minute | Without help, in one go? Did it lock your computer? |
+| 21 | No camera: type the code | Is it clear and quick enough? |
+| 22 | Each wrong way: an old code, a used one, another Wi-Fi, mobile data, the computer asleep | Does the page say the one thing that helps? |
+| 23 | The certificate on Android and on an iPhone, with a pencil | Which menu names differ from the page? Nobody has checked an iPhone's |
+| 24 | On the certificate page, "‹ Back" in each browser you have | Does it lead back to the deck? |
+| 25 | Update the program while a deck is open | "This page is out of date", and after the tap the new one? |
+
+## 118. What the phone loads
+
+**Goal:** the deck appears fast, and a request does not wait for a file.
+
+The first load, what comes after it by itself and what comes when it is opened are measured apart. Comments are not sent: of a `.js` file the lines whose first sign is `//`, of a stylesheet what stands between `/*` and `*/`. The ends of lines stay, so that a line has the same number in the browser as in the source. The files in the repository and in the program are as they were written.
+
+| What | Measured | Figure to watch |
+|---|---|---|
+| First load, download | FIGURE | FIGURE |
+| First load, as stored | FIGURE | FIGURE |
+| Loaded ahead, download (with everything a request needs) | FIGURE | FIGURE |
+| `web/extra` together, download | FIGURE | FIGURE |
+| The largest file of `web/extra`, download | FIGURE | FIGURE |
+| Setup page, download | FIGURE | FIGURE |
+| `web/admin`, packed | FIGURE | none |
+| Program | FIGURE | FIGURE |
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **181** | A page's file is sent without its comments and otherwise as it is | `TestSentFiles`, `internal/httpd`; `TestNoFalseComments`, `web` |
+
+**What changes in earlier sections:** every size of an earlier section is superseded by this table. Rule 52 no longer measures the setup page's text against `shared/tokens.css`: the page's colours are held by rule 168.
+
+**Hand check by the user,** at the end:
+
+| # | Do this | The question |
+|---|---|---|
+| 26 | TalkBack, then VoiceOver: from the deck to an answer, with your eyes shut | Can you say what you approved? |
+| 27 | One working day with it | What did you reach for that wasn't there? |
+
+**Not built:** the keys of last time before the first answer (the page itself comes from the computer), a code of six digits with a keypad (rule 142), readings of processor, memory, battery and disk, a name for the phone at pairing, and holds on a question's rows.

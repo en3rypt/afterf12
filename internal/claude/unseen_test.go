@@ -125,6 +125,17 @@ func TestNothingUnseen(t *testing.T) {
 				}
 			}
 		}
+		// What is written to a file or a cell says where it ends without a line
+		// break, and only there.
+		for _, field := range []string{"content", "new_source"} {
+			var text string
+			if raw, ok := rec.Input[field]; !ok || json.Unmarshal(raw, &text) != nil || text == "" || a.Raw {
+				continue
+			}
+			if said := slices.Contains(shownLines(a), "No line break at the end"); said == strings.HasSuffix(text, "\n") {
+				t.Errorf("%s, %s: a break at the end %v, said %v, body %q", rec.Name, field, strings.HasSuffix(text, "\n"), said, a.Body)
+			}
+		}
 		// A field the program does not know, with any value at all.
 		_, viewed := knownFields[rec.Tool]
 		viewed = viewed || rec.Tool == "AskUserQuestion"

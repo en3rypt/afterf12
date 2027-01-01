@@ -35,7 +35,7 @@ You’re halfway through a change when the **Sessions** widget shows **1 waiting
 
 ![Demo sequence: one session is waiting. Claude asks to run npm test. The phone offers Deny, Approve, or Answer at computer.](docs/images/review.png)
 
-Approve it, deny it with a reason, or take it back to the Mac. [Claude Code and Codex](docs/guide.md#claude-code-and-codex) are optional. The rest of the deck works without either.
+Approve opens once the whole request has been on your screen. Approve it, deny it with a reason, or take it back to the Mac. [Claude Code and Codex](docs/guide.md#claude-code-and-codex) are optional. The rest of the deck works without either.
 
 ### Then the meeting starts
 
@@ -114,7 +114,7 @@ Open AfterF12 on your Mac and choose **Connect a phone…** from its menu bar ic
 2. Scan the code with your phone. The deck opens in its browser. A phone without a camera can [type a code](docs/guide.md#pair-a-phone-without-a-camera) instead.
 3. Tap **Quieter** on the phone to lower the volume.
 
-[Customize your first page](docs/guide.md#make-a-deck) · [Add a Home Screen icon](docs/guide.md#save-the-deck-to-your-home-screen) · [When something doesn’t work](docs/guide.md#when-something-doesnt-work)
+[Customize your first page](docs/guide.md#make-a-deck) · [Answer a request](docs/guide.md#answer-a-request) · [Add a Home Screen icon](docs/guide.md#save-the-deck-to-your-home-screen) · [When something doesn’t work](docs/guide.md#when-something-doesnt-work)
 
 ## Platform support
 
@@ -132,7 +132,7 @@ The [device test log](docs/roadmap.md#real-device-checks) tracks hands-on result
 
 ## Security and privacy
 
-**Your Mac serves the deck.** A [roughly 10 MB menu bar app](docs/roadmap.md#sizes) sends your phone a first page of about 50 KB compressed. Local control needs no cloud relay. The editor stays on the Mac. GitHub, Tailscale, and Web Push are optional and off by default.
+**Your Mac serves the deck.** A [menu bar app of FIGURE](docs/roadmap.md#sizes) sends your phone a first page of FIGURE compressed. Local control needs no cloud relay. The editor stays on the Mac. GitHub, Tailscale, and Web Push are optional and off by default.
 
 Each phone gets its own signing key and six configurable permissions. **View only** still reveals running apps and session names. Macros can run commands as your Mac user. Reading conversations and typing require HTTPS and separate permission, even with **Full control**.
 

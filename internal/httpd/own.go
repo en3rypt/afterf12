@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"time"
 
 	"deck/internal/model"
 )
@@ -21,8 +22,11 @@ type Own interface {
 	View() model.OwnView                 // Setup.QR is empty
 	Do(do string) (model.OwnView, error) // an error means that the action does not fit the state
 	// Setup is what the setup page serves. ok is false unless the page is open,
-	// by the wall clock. id names this opening of it.
-	Setup() (tag string, authority []byte, id string, tlsPort int, ok bool)
+	// by the wall clock. id names this opening of it, and left is how long it
+	// stays open.
+	Setup() (tag string, authority []byte, id string, tlsPort int, left time.Duration, ok bool)
+	// Ends is when the certificate in use ends, or the zero time while none is.
+	Ends() time.Time
 	Seen(id string)           // a device that trusts the certificate has asked, naming this opening
 	Opened(id, system string) // the setup page was opened, in this window, by "android" or "iphone"
 }
@@ -46,6 +50,22 @@ func (d Deps) ownCurrent() string {
 		return ""
 	}
 	return d.Own.Current()
+}
+
+// certEndsSoon is how long before its certificate ends a phone is told.
+const certEndsSoon = 30 * 24 * time.Hour
+
+// endsSoon is when the certificate of r's connection ends, in ms, or 0: only
+// over that certificate, with the private connection off, and in its last days.
+func (d Deps) endsSoon(r *http.Request) int64 {
+	if r.TLS == nil || d.privateHost() != "" || d.ownCurrent() == "" {
+		return 0
+	}
+	ends := d.Own.Ends()
+	if left := time.Until(ends); left <= 0 || left > certEndsSoon {
+		return 0
+	}
+	return model.Ms(ends)
 }
 
 // certified reports whether the Host of r, with the port the request came in on,

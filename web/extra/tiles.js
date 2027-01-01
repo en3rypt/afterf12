@@ -1,5 +1,6 @@
 // The volume slider, the live tiles and the board of a tablet. All draw only what the phone already has.
 
+import { headed } from '/s/shared/card.js';
 import { clamp, el } from '/s/shared/dom.js';
 import { colourOf, fitKey } from '/s/shared/key.js';
 import { attachPress } from '/s/shared/press.js';
@@ -854,13 +855,15 @@ export function mountBoard(main, tools) {
   const limitsPane = pane('', limitsHead, gauges);
   const node = boardNode(nowPane, sessionsPane, limitsPane);
   main.insertBefore(node, main.querySelector('.pager'));
-  const rows = new Map(); // session ID → {node, detach}
+  const rows = new Map(); // what a row is of → {node, detach}
   let data = null;
-  let order = '';
+  let needs = false; // the page of the sessions is on the screen
+  let order = null; // the rows as they stood last, once there were data
   let still = 0; // until when the rows take no touch
   let second = 0;
 
-  function row(id) {
+  // A row of a session, or, with request, of one request.
+  function row(id, request) {
     const button = el('button', { class: 'r', type: 'button' });
     const enabled = () => data.link === 'on' && !deaf() && performance.now() >= still;
     button.addEventListener('pointerdown', (e) => {
@@ -869,12 +872,40 @@ export function mountBoard(main, tools) {
     const detach = attachPress(button, {
       enabled,
       onTap: () => {
-        const waiting = data.approvals.items.find((a) => a.sessionId === id);
+        const waiting = data.approvals.items.find((a) => (request ? a.id : a.sessionId) === id);
         if (waiting) openApproval(waiting.id);
-        else openSession(id);
+        else if (!request) openSession(id);
       },
     });
     return { node: button, detach };
+  }
+
+  // A request's line: whose it is, what it asks, and the time it has left. One that also waits at the computer counts none
+  // down.
+  function asking(item, time, lost) {
+    const left = !lost && !item.both && item.expiresAt;
+    const what = headed(item.title);
+    return {
+      wait: !lost,
+      kids: [dot(lost ? 'weak' : 'need'), el('b', {}, el('bdi', {}, item.session)),
+        el('span', {}, left ? `${what} · ${countdown(item.expiresAt - time)}` : what)],
+    };
+  }
+
+  // What the middle part lists: the sessions, what needs you first. Beside their own page it lists what needs you and
+  // nothing else: the requests, what waits at the computer and what failed.
+  function listed(time, lost) {
+    const all = first(data.state.sessions);
+    const ofSession = (s, shown = s) => ({ key: `s ${s.id}`, id: s.id, parts: rowParts(shown, data, time) });
+    if (!needs) return all.map((s) => ofSession(s));
+    // To a phone that may not answer, a request waits at the computer.
+    const approve = !!data.hello?.device.may.includes('approve');
+    const requests = approve ? data.approvals.items : [];
+    const asks = requests.map((item) => ({ key: `r ${item.id}`, id: item.id, request: true, parts: asking(item, time, lost) }));
+    const there = approve ? ['waiting', 'failed'] : [...WAITING, 'failed'];
+    const rest = all.filter((s) => there.includes(s.status))
+      .map((s) => ofSession(s, WAITING.includes(s.status) ? { ...s, status: 'waiting' } : s));
+    return [...asks, ...rest];
   }
 
   // Rows that the pane can't hold whole are left out, from the least urgent on.
@@ -910,39 +941,41 @@ export function mountBoard(main, tools) {
     }
     nowPane.classList.toggle('old', lost || (!!short && time - short.at > OLD));
 
-    // The sessions, what needs you first.
-    const all = first(data.state.sessions);
-    const seen = new Set(all.map((s) => s.id));
-    for (const [id, record] of rows) {
-      if (seen.has(id)) continue;
+    // The middle part.
+    const lines = listed(time, lost);
+    const seen = new Set(lines.map((line) => line.key));
+    for (const [key, record] of rows) {
+      if (seen.has(key)) continue;
       record.detach();
-      rows.delete(id);
+      rows.delete(key);
     }
     let counting = false;
-    const nodes = all.map((session) => {
-      let record = rows.get(session.id);
+    const nodes = lines.map(({
+      key, id, request, parts,
+    }) => {
+      let record = rows.get(key);
       if (!record) {
-        record = row(session.id);
-        rows.set(session.id, record);
+        record = row(id, request);
+        rows.set(key, record);
       }
-      const parts = rowParts(session, data, time);
       counting ||= parts.wait && !lost;
       record.node.classList.toggle('wait', parts.wait);
       put(record.node, parts.kids);
       return record.node;
     });
-    const next = all.map((s) => s.id).join();
+    const next = lines.map((line) => line.key).join();
     // A row that has moved is not what the finger went for.
-    if (order && next !== order) still = performance.now() + DEAF;
+    if (order !== null && next !== order) still = performance.now() + DEAF;
     order = next;
     if (!nodes.length) {
       const claude = data.state.claude;
-      nodes.push(div('r', el('b', {}, !claude.installed && claude.roster !== 'ok' ? 'No agent is connected' : 'No sessions')));
+      const none = !claude.installed && claude.roster !== 'ok' ? 'No agent is connected' : 'No sessions';
+      nodes.push(div('r', el('b', {}, needs ? 'Nothing waits' : none)));
     }
     if (nodes.length !== list.childNodes.length || nodes.some((n, i) => n !== list.childNodes[i])) {
       list.replaceChildren(...nodes);
     }
-    put(sessionsHead, [el('span', {}, 'Sessions'), lost && span('cn-age', away(data))]);
+    put(sessionsHead, [el('span', {}, needs ? 'Needs you' : 'Sessions'), lost && span('cn-age', away(data))]);
     sessionsPane.classList.toggle('old', lost);
 
     // Every other window of a limit. Without one the sessions take the room.
@@ -970,8 +1003,10 @@ export function mountBoard(main, tools) {
   const stop = every(draw);
 
   return {
-    update(next) {
+    // page: the deck's page on the screen. The deck calls this when it turns, never under a finger on the board.
+    update(next, page) {
       data = next;
+      needs = !!page?.sessions;
       draw();
     },
     destroy() {

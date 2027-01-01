@@ -176,9 +176,9 @@ func designRepos(sessions []model.Session) map[string]gitSession {
 	return repos
 }
 
-// resetOpening applies -calm and -waits, starts the time of the requests and
-// notes since when each session has its status. It is the last part of a reset.
-// The caller holds the lock.
+// resetOpening applies -calm, -waits and -ask, which goes before both, starts
+// the time of the requests and notes since when each session has its status. It
+// is the last part of a reset. The caller holds the lock.
 func (m *mock) resetOpening(now time.Time) {
 	if m.calmStart != "" || m.waitsStart != "" {
 		m.approvals.Items = nil
@@ -197,6 +197,7 @@ func (m *mock) resetOpening(now time.Time) {
 			StartedAt: model.Ms(now.Add(-15 * time.Minute)), Since: model.Ms(now.Add(-3 * time.Minute)),
 		})
 	}
+	m.resetAsks(now)
 	for _, a := range m.approvals.Items {
 		m.expireLater(a.ID, time.UnixMilli(a.ExpiresAt).Sub(now))
 	}

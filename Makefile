@@ -6,7 +6,7 @@ export GOFLAGS += -buildvcs=false
 BIN       := bin/afterf12
 # A figure to watch, not a limit: the build says when the program is above it.
 MAX_BIN   := 10485760
-# Figures to watch, not limits.
+# Figures to watch, not limits. Those without _SRC are of what is downloaded.
 MAX_PHONE     := 32768
 MAX_PHONE_SRC := 83968
 MAX_SETUP     := 6144
@@ -18,7 +18,13 @@ MAX_AHEAD     := 28672
 # Drawn by the editor and the setup page only. No phone file names them (rule 160).
 NOT_PHONE := web/shared/tokens.css
 # What a phone loads by itself in the first minute after the first load.
-AHEAD     := tiles.js tiles.css alerts.js frame.js frame.css request.js request.css
+AHEAD     := tiles.js tiles.css alerts.js frame.js frame.css why.js request.js request.css more.js after.js \
+	question.js waiting.js waiting.css rest.js rest.css
+# A page file as the program sends it, without its comments (internal/httpd,
+# withoutComments), and its size packed.
+SENT      := perl -0777 -pe 'if ($$ARGV =~ /\.js$$/) { s{^[ \t]*//[^\r\n]*}{}mg } \
+	elsif ($$ARGV =~ /\.css$$/) { s{/\*.*?(\*/|\z)}{$$& =~ tr/\n//cdr}ges }'
+sent       = $$($(SENT) $$f | gzip -9 -c | wc -c)
 SRC      := cmd internal web test
 WEB_DIRS  := shared phone extra admin setup
 
@@ -58,39 +64,41 @@ lint-web:
 	@! grep -rnE '(inner|outer)HTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser|srcdoc|(^|[^A-Za-z0-9_])eval\(|new Function' web --include='*.js' --include='*.html'
 	@! grep -rnE '<[^>]*[[:space:]](on[a-z]+|style)[[:space:]]*=|<style|<script>|<script type="module">' web --include='*.html'
 	@! grep -rnE 'https?://|@import|backdrop-filter' web --include='*.html' --include='*.css'
-	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -vE '^web/(extra/mono|extra/frame|shared/deck)\.css:'
-	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' | grep -vE '^web/(extra/mono|admin/theme)\.css:'
+	@! grep -rnE 'gradient\(|box-shadow' web/shared web/phone web/extra web/setup --include='*.html' --include='*.css' | grep -vE '^web/(extra/mono|extra/frame|extra/rest|shared/deck)\.css:'
+	@! grep -rnE '#[0-9A-Fa-f]{3,8}([^A-Za-z0-9_-]|$$)' web/phone web/extra web/admin web/setup --include='*.css' | grep -vE '^web/(extra/mono|extra/rest|admin/theme)\.css:'
 
 size-web:
-	@n=0; for f in $(filter-out $(NOT_PHONE),$(wildcard web/phone/* web/shared/*)); do \
-	  case $$f in *.mp4) s=$$(wc -c < $$f);; *) s=$$(gzip -9 -c $$f | wc -c);; esac; \
-	  n=$$((n+s)); done; \
+	@n=0; m=0; for f in $(filter-out $(NOT_PHONE),$(wildcard web/phone/* web/shared/*)); do \
+	  case $$f in *.mp4) s=$$(wc -c < $$f); t=$$s;; *) s=$(sent); t=$$(gzip -9 -c $$f | wc -c);; esac; \
+	  n=$$((n+s)); m=$$((m+t)); done; \
 	r=$$(cat $(filter-out $(NOT_PHONE),$(wildcard web/phone/* web/shared/*)) | wc -c); \
-	echo "phone page: $$n bytes to download, $$r bytes of source"; \
+	echo "phone page: $$n bytes to download ($$m as stored), $$r bytes of source"; \
 	test $$n -le $(MAX_PHONE) || echo "phone page: above the figure to watch, $(MAX_PHONE) bytes"; \
 	test $$r -le $(MAX_PHONE_SRC) || echo "phone page: source above the figure to watch, $(MAX_PHONE_SRC) bytes"
-	@n=0; for f in web/setup/*; do \
-	  s=$$(gzip -9 -c $$f | wc -c); \
-	  n=$$((n+s)); done; \
+	@n=0; m=0; for f in web/setup/*; do \
+	  s=$(sent); t=$$(gzip -9 -c $$f | wc -c); \
+	  n=$$((n+s)); m=$$((m+t)); done; \
 	r=$$(cat web/setup/* | wc -c); \
-	echo "setup page: $$n bytes to download, $$r bytes of source"; \
+	echo "setup page: $$n bytes to download ($$m as stored), $$r bytes of source"; \
 	test $$n -le $(MAX_SETUP) || echo "setup page: above the figure to watch, $(MAX_SETUP) bytes"; \
 	test $$r -le $(MAX_SETUP_SRC) || echo "setup page: source above the figure to watch, $(MAX_SETUP_SRC) bytes"
-	@n=0; for f in web/extra/*; do \
-	  case $$f in *.mp4) s=$$(($$(wc -c < $$f)));; *) s=$$(($$(gzip -9 -c $$f | wc -c)));; esac; r=$$(($$(wc -c < $$f))); \
-	  echo "$$f: $$s bytes to download, $$r bytes of source"; \
+	@n=0; m=0; for f in web/extra/*; do \
+	  case $$f in *.mp4) s=$$(($$(wc -c < $$f))); t=$$s;; \
+	    *) s=$$(($(sent))); t=$$(($$(gzip -9 -c $$f | wc -c)));; esac; r=$$(($$(wc -c < $$f))); \
+	  echo "$$f: $$s bytes to download ($$t as stored), $$r bytes of source"; \
 	  test $$s -le $(MAX_EXTRA_ONE) || echo "$$f: above the figure to watch, $(MAX_EXTRA_ONE) bytes"; \
 	  test $$r -le $(MAX_EXTRA_SRC) || echo "$$f: source above the figure to watch, $(MAX_EXTRA_SRC) bytes"; \
-	  case " $(NOT_PHONE) " in *" $$f "*) ;; *) n=$$((n+s));; esac; done; \
-	echo "web/extra: $$n bytes to download"; \
+	  case " $(NOT_PHONE) " in *" $$f "*) ;; *) n=$$((n+s)); m=$$((m+t));; esac; done; \
+	echo "web/extra: $$n bytes to download ($$m as stored)"; \
 	test $$n -le $(MAX_EXTRA) || echo "web/extra: above the figure to watch, $(MAX_EXTRA) bytes"
-	@n=0; for f in $(wildcard $(addprefix web/extra/,$(AHEAD))); do s=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); done; \
-	echo "loaded ahead: $$n bytes to download"; \
+	@n=0; m=0; for f in $(wildcard $(addprefix web/extra/,$(AHEAD))); do \
+	  s=$(sent); t=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); m=$$((m+t)); done; \
+	echo "loaded ahead: $$n bytes to download ($$m as stored)"; \
 	test $$n -le $(MAX_AHEAD) || echo "loaded ahead: above the figure to watch, $(MAX_AHEAD) bytes"
-	@n=0; for f in $(NOT_PHONE); do s=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); done; \
-	echo "for the editor and the setup page only: $$n bytes"
-	@n=0; for f in web/admin/*; do s=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); done; \
-	echo "web/admin: $$n bytes packed"
+	@n=0; m=0; for f in $(NOT_PHONE); do s=$(sent); t=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); m=$$((m+t)); done; \
+	echo "for the editor and the setup page only: $$n bytes ($$m as stored)"
+	@n=0; m=0; for f in web/admin/*; do s=$(sent); t=$$(gzip -9 -c $$f | wc -c); n=$$((n+s)); m=$$((m+t)); done; \
+	echo "web/admin: $$n bytes packed ($$m as stored)"
 
 check: fmt vet test windows lint-web size-web test-packed
 

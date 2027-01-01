@@ -1,0 +1,6 @@
+/* What to check while the computer can't be reached. Linked after frame.css. */
+.fr .cn-last { flex: none; }
+.fr .cn-last p { margin: var(--s2) 0 0; font: var(--t-s); color: var(--ink-2); }
+.fr .cn-end { margin-top: auto; }
+/* Upright, the try is as large as an answer, under the thumb. */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .cn-try { flex: none; height: 104px; }

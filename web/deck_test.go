@@ -19,8 +19,6 @@ import (
 const (
 	deckSheet = "shared/deck.css"
 	appSheet  = "phone/app.css"
-	// Until the sheets have the new look, their file has colours of its own.
-	oldSheet = "extra/sheets.css"
 	// The light version of a request: one block of values.
 	lightSheet = "extra/light.css"
 	fixedLight = `.dk[data-fixed="light"]`
@@ -101,15 +99,18 @@ func onlyTokens(rule cssRule) bool {
 	return !slices.ContainsFunc(rule.decls, func(decl [2]string) bool { return !strings.HasPrefix(decl[0], "--") })
 }
 
-// On a phone, colours, gradients and coloured shadows are written only in the
-// token blocks of deck.css and of the old sheets, in light.css, and in
-// mono.css. There is no blur and no address.
-func TestRule161(t *testing.T) {
-	readFile(t, deckSheet)
-	colours := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(` +
+var (
+	writtenColour = regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(` +
 		`|gradient\(|(^|[\s,(])(white|black|red|orange|yellow|green|blue|gr[ae]y)([\s,)!]|$)`)
 	// A thin white with the strength of its place is no colour of its own.
-	thin := regexp.MustCompile(`rgb\(var\(--w\) / [\d.]+\)`)
+	thinWhite = regexp.MustCompile(`rgb\(var\(--w\) / [\d.]+\)`)
+)
+
+// On a phone, colours, gradients and coloured shadows are written only in the
+// token blocks of deck.css, in light.css, and in mono.css. There is no blur and
+// no address.
+func TestRule161(t *testing.T) {
+	readFile(t, deckSheet)
 	banned := regexp.MustCompile(`(?i)blur\(|backdrop-filter|url\(|@import`)
 	for _, name := range phoneSheets(t) {
 		if found := banned.FindString(cssComments.ReplaceAllString(readFile(t, name), "")); found != "" {
@@ -119,12 +120,12 @@ func TestRule161(t *testing.T) {
 			continue
 		}
 		for _, rule := range sheetRules(t, name) {
-			if name == deckSheet && tokenBlock(rule) || name == oldSheet && rule.selector == ":where(.layer) > .old" && onlyTokens(rule) ||
+			if name == deckSheet && tokenBlock(rule) ||
 				name == lightSheet && rule.selector == fixedLight { // Rule151 holds that it is that block alone
 				continue
 			}
 			for _, decl := range rule.decls {
-				if found := colours.FindString(thin.ReplaceAllString(decl[1], "")); found != "" {
+				if found := writtenColour.FindString(thinWhite.ReplaceAllString(decl[1], "")); found != "" {
 					t.Errorf("%s: %s writes %s: %s", name, rule.selector, decl[0], decl[1])
 				}
 			}
@@ -483,8 +484,8 @@ func TestRule168(t *testing.T) {
 		check(text, "--on-need on --need-bg", one("--on-need"), ends)
 		check(text, "--on-need-2 on --need-bg", one("--on-need-2"), ends)
 		// An orange button, --need-fill: its ink is the ground's colour, and on a
-		// light look the dark one of sheets.css, under a light request also over
-		// what fills it while it is held.
+		// light look the dark one, under a light request also over what fills it
+		// while it is held.
 		ink := "--ground"
 		if asked || worked {
 			ink = "--on-need"
@@ -530,9 +531,6 @@ func TestRule168(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(readFile(t, oldSheet), ":where(.layer) > .old :is(.ap-yes, .talk-wait) { --accent: var(--need-fill); }") {
-		t.Error("a sheet's orange button is filled with the orange of the marks")
-	}
 	plates(t, mark, text)
 }
 
@@ -574,46 +572,31 @@ func TestRule151(t *testing.T) {
 	}
 
 	app := readFile(t, "phone/app.js")
-	inOrder(t, "openLayer", app, "function openLayer(", "if (kind !== 'screen') wearOn(node);",
-		"else if (document.body.hasAttribute('data-light')) {", "once(LIGHT)", "node.setAttribute('data-fixed', 'light')",
-		"layer.handle = mountFn(box, layer.close, ready);")
-	// The attributes of a look reach a layer in two places, and neither is the
-	// request's.
-	if !strings.Contains(app, "if (!node.querySelector('.screen')) wearOn(node);") || strings.Count(app, "wearOn(") != 2 {
-		t.Error("app.js has another way to give a layer a look")
+	inOrder(t, "openPage", app, "function openPage(", "const { plain } = PAGES[name];", "'data-plain': !!plain",
+		"if (!plain) wearOn(node);", "else if (document.body.hasAttribute('data-light')) {", "once(LIGHT)",
+		"node.setAttribute('data-fixed', 'light')", "fill(layer, box, ready);")
+	// A request is the page that wears no look.
+	if !strings.Contains(app, "request: { word: 'Request', plain: true },") {
+		t.Error("app.js: the page of a request is not plain")
+	}
+	// The attributes of a look reach a page in two places, and neither is a plain
+	// one's.
+	if !strings.Contains(app, "if (!node.hasAttribute('data-plain')) wearOn(node);") || strings.Count(app, "wearOn(") != 2 {
+		t.Error("app.js has another way to give a page a look")
 	}
 	written := regexp.MustCompile(`\w+\.setAttribute\([^,]+,`).FindAllString(app, -1)
 	want := []string{"node.setAttribute(name,", "body.setAttribute(name,", "node.setAttribute('data-fixed',"}
 	if !slices.Equal(written, want) {
 		t.Errorf("app.js writes the attributes %q, want %q", written, want)
 	}
-	if found := regexp.MustCompile(`dataset\.(look|mark|hold|light|solid)|toggleAttribute`).FindString(app); found != "" {
+	if found := regexp.MustCompile(`dataset\.(look|mark|hold|light|solid)`).FindString(app); found != "" {
 		t.Errorf("app.js has %q", found)
 	}
-
-	// The two values of the light request that no name carries: the ink of the
-	// orange button and what fills it.
-	var got []string
-	for _, rule := range sheetRules(t, oldSheet) {
-		if strings.Contains(rule.selector, "[data-fixed]") {
-			for _, decl := range rule.decls {
-				got = append(got, rule.selector+" "+decl[0]+": "+decl[1])
-			}
+	// The one attribute that is switched says that text is larger.
+	for _, call := range regexp.MustCompile(`toggleAttribute\([^,)]+`).FindAllString(app, -1) {
+		if call != "toggleAttribute('data-far'" {
+			t.Errorf("app.js switches an attribute: %s", call)
 		}
-	}
-	const old = ":where(.layer) > .old"
-	want = []string{
-		old + ":where([data-fixed] > *) --down: var(--down-bg)",
-		old + " .ap-yes:where([data-fixed] *) --bg: var(--on-need)",
-		old + " .ap-yes > .fill:where([data-fixed] *) --text: var(--solid)",
-	}
-	// The other orange button is a conversation's, which wears the look: under a
-	// light one its ink is dark too.
-	if !strings.Contains(readFile(t, oldSheet), old+" .talk-wait:where([data-light] *) { --bg: var(--on-need); }") {
-		t.Error("the orange button of a conversation has light ink on a light look")
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("sheets.css has for the light request\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -778,12 +761,15 @@ func TestRule163(t *testing.T) {
 		"const DEAF = 400;",
 		"const deafNow = () => performance.now() < deaf;",
 		"const hush = () => { deaf = performance.now() + DEAF; };",
-		// What asks: a key, a session's tile, the card and the rail.
+		// What asks: a key, what is touched on the sessions' page, the card and the rail.
 		"return !deafNow() && !outcome?.busy && ",
 		"const enabled = () => data.link === 'on' && !deafNow();",
+		"attachPress(node, { enabled, onTap });",
 		"deaf: deafNow, on: () => data.link === 'on',",
 		"enabled: () => !deafNow(),",
-		"{ onTap: () => openPanel('profiles'), enabled: () => !!data.layout && !deafNow() }",
+		"const opening = () => !!data.layout && !deafNow();",
+		"attachPress(profileButton, { onTap: () => openPage('profiles'), enabled: opening });",
+		"attachPress(settings, { onTap: () => openPage('settings'), enabled: opening });",
 	} {
 		if !strings.Contains(deck, want) {
 			t.Errorf("deck.js does not have %q", want)
@@ -791,8 +777,8 @@ func TestRule163(t *testing.T) {
 	}
 	inOrder(t, "the card's press", card, "const enabled = () => !tools.deaf() && ", "attachPress(target, { onTap, enabled });")
 	// A press that is added must be named above.
-	if n := strings.Count(deck, "attachPress(") + strings.Count(card, "attachPress("); n != 5 {
-		t.Errorf("the deck attaches %d presses, want 5", n)
+	if n := strings.Count(deck, "attachPress(") + strings.Count(card, "attachPress("); n != 6 {
+		t.Errorf("the deck attaches %d presses, want 6", n)
 	}
 
 	var calls []string
@@ -809,6 +795,8 @@ func TestRule163(t *testing.T) {
 	}
 	want := []string{
 		"phone/app.js: deck.hush();",
+		"phone/app.js: hushDeck: () => deck.hush(),",
+		"phone/deck.js: if (record.holds && (record.holds === 'new' || holds === 'new')) hush();",
 		"phone/deck.js: if (!first) hush();",
 		"phone/deck.js: if (another) hush();",
 		"phone/deck.js: hush();",
@@ -816,7 +804,8 @@ func TestRule163(t *testing.T) {
 	if !slices.Equal(calls, want) {
 		t.Errorf("the keys are made deaf by\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
-	// A layer that closes, pages drawn anew, another card and the link that is back.
+	// A layer that closes, a page that asks for it, the key "New session" that
+	// comes or goes, pages drawn anew, another card and the link that is back.
 	inOrder(t, "a layer closing", readFile(t, "phone/app.js"), "addEventListener('popstate', () => {", "deck.hush();")
 	inOrder(t, "rebuild", deck, "function rebuild() {", "draw(count);", "if (!first) hush();")
 	inOrder(t, "the card", deck, "function paintCards() {", "if (another) hush();")

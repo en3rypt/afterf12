@@ -1,7 +1,8 @@
 package main
 
 // Request IDs as the program has them: each runs once, and what became of one
-// can be asked. -lose and -swallow cut a press off, to try that.
+// can be asked. -lose and -swallow cut a press off, to try that, and
+// -lose-answer and -swallow-answer an answer to a request.
 
 import (
 	"bytes"
@@ -58,11 +59,16 @@ func (m *mock) once(next http.Handler) http.Handler {
 
 		m.mu.Lock()
 		seen := m.seen
-		if r.URL.Path == "/api/press" {
+		// Presses and answers to requests are counted apart.
+		var lose, swallow bool
+		switch r.URL.Path {
+		case "/api/press":
 			m.presses++
+			lose, swallow = m.presses == m.loseStart, m.presses == m.swallowStart
+		case "/api/approval":
+			m.ended.answers++
+			lose, swallow = m.ended.answers == m.end.loseAnswer, m.ended.answers == m.end.swallow
 		}
-		lose := r.URL.Path == "/api/press" && m.presses == m.loseStart
-		swallow := r.URL.Path == "/api/press" && m.presses == m.swallowStart
 		m.mu.Unlock()
 		if swallow {
 			cut(w, "not carried out")
@@ -95,7 +101,7 @@ func (m *mock) once(next http.Handler) http.Handler {
 // cut ends a request without an answer. The head of one is sent first: a browser
 // sends a request again by itself while nothing at all has come back.
 func cut(w http.ResponseWriter, what string) {
-	slog.Info("Press cut without an answer", "press", what)
+	slog.Info("Request cut without an answer", "request", what)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Length", "1")
 	w.WriteHeader(http.StatusOK)

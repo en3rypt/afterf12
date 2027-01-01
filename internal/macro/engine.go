@@ -74,6 +74,10 @@ type run struct {
 	because *model.Because // of the last wait that failed
 	left    int            // the last step that was left running, 0: none; only execute uses it
 
+	// When the run started, and how long it took once it is over.
+	start time.Time
+	total time.Duration
+
 	// Fixed when the run starts.
 	steps    []model.Step
 	projects []model.Project
@@ -124,6 +128,7 @@ func (e *Engine) Start(m model.Macro, projects []model.Project) (string, error) 
 		old.prune.Stop()
 	}
 	r.view = model.Run{ID: model.NewID("r"), MacroID: m.ID, Status: model.RunRunning, Steps: len(r.steps)}
+	r.start = time.Now()
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	e.runs[m.ID] = r
 	// Running without the project would act on the wrong folder.
@@ -193,19 +198,24 @@ func (r *run) detailLocked() model.RunDetail {
 		code := *r.exitCode
 		d.ExitCode = &code
 	}
+	total := r.total
+	if r.view.Status == model.RunRunning {
+		total = time.Since(r.start)
+	}
+	d.Ms = total.Milliseconds()
+	// A run of one step says everything itself.
+	if len(r.steps) > 1 {
+		for i, state := range r.timedLocked() {
+			d.Steps = append(d.Steps, model.StepShown{
+				Label: label(r.steps[i]), Status: state.Status, Ms: state.Ms, Error: state.Error,
+			})
+		}
+	}
 	return d
 }
 
-// Detail returns a run as the editor sees it: what Tail says, each step with
-// its time, and what may explain a wait that failed. None of the latter two is
-// for a phone.
-func (e *Engine) Detail(runID string) (model.MacroRunView, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	r := e.findLocked(runID)
-	if r == nil {
-		return model.MacroRunView{}, false
-	}
+// timedLocked are the states of the steps, each with its time.
+func (r *run) timedLocked() []model.StepView {
 	steps := slices.Clone(r.states)
 	for i := range steps {
 		took := r.took[i]
@@ -214,7 +224,20 @@ func (e *Engine) Detail(runID string) (model.MacroRunView, bool) {
 		}
 		steps[i].Ms = took.Milliseconds()
 	}
-	return model.MacroRunView{Run: r.view, Detail: r.detailLocked(), Steps: steps, Because: r.because}, true
+	return steps
+}
+
+// Detail returns a run as the editor sees it: what Tail says, the state of each
+// step, and what may explain a wait that failed. The last is not for a phone:
+// what a phone is told of the steps is part of Tail.
+func (e *Engine) Detail(runID string) (model.MacroRunView, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.findLocked(runID)
+	if r == nil {
+		return model.MacroRunView{}, false
+	}
+	return model.MacroRunView{Run: r.view, Detail: r.detailLocked(), Steps: r.timedLocked(), Because: r.because}, true
 }
 
 // Stop cancels every run and waits at most 4 s for them to end. Start fails
@@ -333,6 +356,7 @@ func (e *Engine) finishLocked(r *run, status, short string) {
 		status, short = model.RunCancelled, msgCancelled
 	}
 	r.cancel()
+	r.total = time.Since(r.start)
 	r.view.Status, r.view.Error, r.view.EndedAt = status, short, model.Ms(time.Now())
 	if !e.stopped {
 		r.prune = time.AfterFunc(keepFor, func() { e.drop(r) })
