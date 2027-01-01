@@ -1,0 +1,124 @@
+/* The live tiles and the board of a tablet. Colours and surfaces come from deck.css. */
+
+/* ---------- 1. Tiles ---------- */
+/* A tile that runs at a tap is a button, which would centre what it holds. */
+.key.ti-tile:is(button) { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
+.key > .cap.ti-head { display: flex; align-items: center; gap: var(--s1); }
+.key:not(.w2) > .cap.ti-head { gap: 2px; }
+/* A low tablet has small keys and larger words: there the caption keeps the phone's size, so that "Sessions" stays whole. */
+.dk:where([data-short]) .key:not(.w2) > .cap.ti-head { font-size: 12px; }
+/* On the smallest phone a caption stands closer, so that "Volume" stays whole beside the key's number. */
+.dk:where([data-low]) .key:not(.w2) > .cap, .dk:where([data-low]) .key.slide:not(.w2) .head .cap { max-width: calc(100% - 17px); letter-spacing: -.03em; }
+/* A narrow tile that is off there has one line for its name: two of them and the reason would reach its number. */
+.dk:where([data-low]) .key.ti-off:not(.w2) .name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 16px; }
+.key .cap > .nm { flex: 0 1 auto; }
+.key > .sub.ti-waits { margin: var(--s1) 0 0; color: var(--need-ink); }
+.key.old > .sub.ti-waits, .key.old .ti-waits { color: var(--ink-3); }
+.key.old .stats .val { color: var(--ink-3); }
+
+/* Two counts side by side on a wide tile, under one another on a tall one. */
+.key .stats.ti-column { flex-direction: column; gap: var(--s2); }
+.key:not(.w2) .stats.ti-column { gap: var(--s1); }
+.key:not(.w2) .stats.ti-column > div { display: flex; align-items: baseline; gap: var(--s2); }
+
+/* A large sessions tile: up to three rows, the counts at its foot. */
+.key .rows { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.key .rows .r { display: flex; align-items: center; gap: var(--s3); min-width: 0; font: var(--t-s); }
+.key .rows .r i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--d); }
+.key .rows .r i.ring { background: none; border: 1.5px solid var(--d); }
+.key .rows .r b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--t-m); }
+.key .rows .r span { flex: none; margin-left: auto; color: var(--ink-2); white-space: nowrap; }
+.key .rows .r.wait b, .key .rows .r.wait span { color: var(--need-ink); }
+.key.old .rows .r b, .key.old .rows .r span { color: var(--ink-3); }
+.key .rows.ti-few { justify-content: flex-start; gap: var(--s1); margin: var(--s3) 0 var(--s2); }
+.key .rows.ti-few .r { gap: var(--s2); }
+
+/* Facts of Git, one under another on a tall tile. Those that find no room under the branch are left out whole: in a
+   column that wraps they move beside it, out of the tile. The first matter most. */
+.key.git .foot.ti-list { top: calc(var(--pad) + 40px); flex-flow: column wrap; justify-content: flex-end; align-content: flex-start; overflow: hidden; }
+.key.git .foot.ti-list .sub { width: 100%; white-space: normal; }
+.dk:where([data-low]) .key.git:not(.w2) .foot.ti-list { letter-spacing: -.03em; }
+.key.git .foot.ti-list svg { flex: none; }
+.key.git .ti-words { margin-top: var(--s1); }
+
+/* What a script printed. The last line keeps its place; of the others, what has no room goes under it. */
+.key.script .foot { display: flex; flex-direction: column; justify-content: flex-end; top: calc(var(--pad) + 18px); overflow: hidden; }
+.key .ti-mid { min-height: 0; overflow: hidden; }
+.key .ti-last { flex: none; }
+.key.script .val { overflow: hidden; }
+/* A printed line stands whole or ends in dots: never half a line. The first has two where there is room. */
+.key.script .ti-mid .sub { display: block; overflow: hidden; text-overflow: ellipsis; }
+.key.script .ti-words bdi { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.key.script .ti-words:only-child bdi { -webkit-line-clamp: 2; }
+.key.script.h2 .ti-words bdi { -webkit-line-clamp: 3; }
+.key .sub.ti-fail { white-space: normal; }
+.key.ti-high .ti-mid .ti-words { color: var(--bad-ink); }
+
+/* The clock of a large tile is twice the size of any other value. */
+.key.w2.h2 .val > time { font-size: 2em; line-height: 1.2; }
+
+/* A script that needs a hold has no mark to draw a ring around: the line at the lower edge fills instead. */
+.dk:not([data-hold="line"]) .key.script.hold > .sig { z-index: 1; }
+.dk:not([data-hold="line"]) .key.script.hold > .sig::before { content: ""; display: block; width: var(--h); height: 100%; background: var(--ink); }
+
+/* Limits, on a wide tile and on the board. */
+:where(.key .use) .line { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--s2); font: var(--t-s); color: var(--ink-2); }
+:where(.key .use) .line span { white-space: nowrap; }
+:where(.key .use) .line > b { margin-left: auto; font-weight: 600; color: var(--ink); }
+:where(.key .use) .line span b { font-weight: 600; color: var(--ink); }
+:where(.key) .bar-line { height: 6px; margin-top: 8px; border-radius: 3px; overflow: hidden; background: var(--track); }
+:where(.key) .bar-line i { display: block; width: var(--v); height: 100%; background: var(--ink); }
+.key .use.ti-near .line, .key .use.ti-near .line b { color: var(--bad-ink); }
+.key .use .line svg { display: inline-block; width: 11px; height: 11px; margin-right: var(--s1); vertical-align: -1px; }
+.key .use.ti-near .bar-line i, .key .use.ti-over .bar-line i { background: var(--bad); }
+.key.old .use .line, .key.old .use .line b { color: var(--ink-3); }
+/* On the smallest phone two windows of a 2 × 1 tile stand closer, and clear of the caption. */
+.dk:where([data-low]) .key:not(.h2) .ti-windows { gap: 2px; }
+.dk:where([data-low]) .key:not(.h2) .ti-windows .bar-line { margin-top: 2px; }
+.dk:where([data-low]) .key:not(.w2).ti-high .sub { letter-spacing: -.04em; }
+.dk:where([data-low]) .key:not(.h2) .ti-at { display: none; }   /* the weekday says enough there */
+.key.old .bar-line i { background: var(--ink-3); }
+.key.old .ti-words { color: var(--ink-3); }
+
+/* ---------- 2. The board: what a phone has no room for ---------- */
+.dk .board { display: none; }
+.dk:is([data-form="wide"], [data-form="tall"]) .board {
+  position: relative; z-index: 1; display: grid; flex: 1; gap: var(--gap); min-height: 0; margin-bottom: var(--gap);
+  width: calc(6 * var(--u) + 5 * var(--gap));
+}
+/* The keys keep the board's distance: the pages' margins for their shadows reach up under it. */
+.dk .board ~ .pager { margin-top: -20px; }
+.dk[data-form="wide"] .board { grid-template-columns: .85fr 1.75fr 1.2fr; grid-template-rows: minmax(0, 1fr); }
+.dk[data-form="wide"] .board.ti-two { grid-template-columns: .85fr 2.95fr; }
+/* Three bands on an upright tablet: the time, the sessions, the limits. */
+.dk[data-form="tall"] .board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.dk[data-form="tall"] .board.ti-two { grid-template-rows: auto minmax(0, 1fr); }
+
+.key.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.key.pane > .cap { flex: none; max-width: 100%; margin-bottom: var(--s2); }
+.key .clock { font: 600 64px/64px var(--font); letter-spacing: -.04em; white-space: nowrap; }
+.key .day { margin-top: 6px; font: var(--t-s); color: var(--ink-2); }
+.key.now > .use { margin-top: auto; }
+.dk[data-short] .key .clock { font-size: 44px; line-height: 44px; }
+.dk[data-form="tall"] .key.now { flex-direction: row; align-items: flex-end; gap: var(--s5); }
+.dk[data-form="tall"] .key.now > .use { width: 240px; margin: 0 0 6px auto; }
+
+.key.pane .rows { justify-content: space-between; }
+.key.pane .rows .r { flex: none; width: 100%; min-height: 34px; margin: 0; padding: 0; border: 0; border-radius: var(--r-s); background: none; color: inherit; text-align: left; }
+.key.pane .rows button.r { min-height: 44px; }
+.key.pane .rows .r[data-press] { background: var(--down-bg); }
+.key.pane .rows .r:focus-visible { outline-offset: -2px; }
+.dk[data-form="tall"] .key.pane .rows .r { flex: 1; }
+.dk[data-form="tall"] .key.pane .rows .r + .r { border-top: 1px solid var(--rule); border-radius: 0; }
+
+.key .gauges { display: grid; flex: 1; grid-template-columns: 1fr 1fr; align-content: space-between; gap: var(--s4) var(--s5); min-height: 0; }
+.key .gauges .g { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
+.key .gauges .val { margin-top: 2px; }
+.key .gauges .val svg { display: inline-block; width: .6em; height: .6em; margin-right: var(--s1); }
+.key .gauges .bar-line { margin-top: 6px; }
+.key .gauges .sub { margin-top: var(--s1); }
+.key .gauges .ti-near .val { color: var(--bad-ink); }
+.key .gauges .ti-near .bar-line i { background: var(--bad); }
+.dk[data-short] .key .gauges { gap: var(--s2) var(--s4); }
+.dk[data-short] .key .gauges .sub { margin-top: 0; }
+.dk[data-form="tall"] .key .gauges { grid-template-columns: repeat(4, 1fr); }

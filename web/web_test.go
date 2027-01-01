@@ -409,28 +409,38 @@ func TestRule54(t *testing.T) {
 }
 
 // The slider takes up and down only, so a sideways swipe that starts on it still
-// turns the page. What a tap and a swipe do is checked in a browser.
+// turns the page. What a tap and a swipe do is checked in a browser. The editor
+// draws it with widgets.css, the phone with deck.css and tiles.css.
 func TestRule67(t *testing.T) {
-	found := 0
-	for _, rule := range cssFile(t, "extra/widgets.css") {
-		for _, decl := range rule.decls {
-			if decl[0] != "touch-action" {
-				continue
-			}
-			if decl[1] == "none" {
-				t.Errorf("%s sets touch-action: none", rule.selector)
-			}
-			if !strings.Contains(rule.selector, "slider") {
-				continue
-			}
-			found++
-			if decl[1] != "pan-x" {
-				t.Errorf("%s sets touch-action: %s, want pan-x", rule.selector, decl[1])
+	for _, sheet := range []struct {
+		name, slider string
+		sets         bool // whether it is the file that gives the slider its touch-action
+	}{
+		{"extra/widgets.css", "slider", true},
+		{deckSheet, ".slide", true},
+		{"extra/tiles.css", ".slide", false},
+	} {
+		found := 0
+		for _, rule := range sheetRules(t, sheet.name) {
+			for _, decl := range rule.decls {
+				if decl[0] != "touch-action" {
+					continue
+				}
+				if decl[1] == "none" {
+					t.Errorf("%s: %s sets touch-action: none", sheet.name, rule.selector)
+				}
+				if !strings.Contains(rule.selector, sheet.slider) {
+					continue
+				}
+				found++
+				if decl[1] != "pan-x" {
+					t.Errorf("%s: %s sets touch-action: %s, want pan-x", sheet.name, rule.selector, decl[1])
+				}
 			}
 		}
-	}
-	if found == 0 {
-		t.Error("the slider sets no touch-action")
+		if sheet.sets && found == 0 {
+			t.Errorf("%s: the slider sets no touch-action", sheet.name)
+		}
 	}
 }
 
@@ -476,6 +486,10 @@ func TestRule166(t *testing.T) {
 		}
 	}
 	want := []string{
+		// In the tap of the sessions tile, which its onTap calls.
+		"extra/tiles.js: if (approval) openApproval(approval.id);",
+		// The onTap of a row of the board.
+		"extra/tiles.js: if (waiting) openApproval(waiting.id);",
 		// In tap(), which a widget's onTap calls.
 		"extra/widgets.js: if (approval) openApproval(approval.id);",
 		// answer, which is the onTap of the line over a conversation.
@@ -495,6 +509,15 @@ func TestRule166(t *testing.T) {
 	if n := strings.Count(widgets, "tap?.(") + strings.Count(widgets, ".tap("); n != 1 {
 		t.Errorf("widgets.js calls tap in %d places, want one, the onTap", n)
 	}
+	tiles := readFile(t, "extra/tiles.js")
+	inOrder(t, "the sessions tile", tiles, "tap: open ? () => {", "if (approval) openApproval(approval.id);")
+	inOrder(t, "a tile's press", tiles, "tap = view.tap ?? null;", "{ onTap: () => (runs ? run(false) : tap?.()) };")
+	// The other call is the keyboard's, on a tile that is no button.
+	inOrder(t, "a tile's keys", tiles, "if (node.localName !== 'button') {", "node.addEventListener('keydown',", "tap();")
+	if n := strings.Count(tiles, "tap?.(") + strings.Count(tiles, "tap();") + strings.Count(tiles, ".tap("); n != 2 {
+		t.Errorf("tiles.js calls tap in %d places, want the onTap and the key", n)
+	}
+	inOrder(t, "a row's press", tiles, "attachPress(button, {", "onTap: () => {", "if (waiting) openApproval(waiting.id);")
 	inOrder(t, "the conversation", readFile(t, "extra/talk.js"), "button('talk-wait', '', { onTap: answer });")
 	inOrder(t, "a session's tile", deck, "onTap: () => {", "if (waiting) openApproval(waiting.id);")
 	inOrder(t, "the card's press", card, "const press = (target, onTap, needsLink = true) => {", "attachPress(target, { onTap, enabled });",
@@ -568,7 +591,7 @@ func TestRule78(t *testing.T) {
 			show = append(show, name)
 		}
 	}
-	if want := []string{"extra/session.js", "extra/widgets.js"}; !slices.Equal(show, want) {
+	if want := []string{"extra/session.js", "extra/tiles.js", "extra/widgets.js"}; !slices.Equal(show, want) {
 		t.Fatalf("limits are shown in %v, want %v", show, want)
 	}
 	for _, name := range show {
@@ -579,14 +602,22 @@ func TestRule78(t *testing.T) {
 			}
 		}
 	}
-	// On a low key the widget's last line, which holds the age, is not cut off.
-	for _, rule := range cssFile(t, "extra/widgets.css") {
-		if rule.selector == `.key:is([data-live="usage"], [data-live="script"]) .facts > small` &&
-			slices.Contains(rule.decls, [2]string{"position", "absolute"}) {
-			return
+	// On a low key the widget's last line, which holds the age, is not cut off. In
+	// the phone's tile the lines above it give way.
+	has := func(sheet, selector string, decls ...[2]string) {
+		t.Helper()
+		for _, rule := range cssFile(t, sheet) {
+			if rule.selector == selector && !slices.ContainsFunc(decls, func(decl [2]string) bool {
+				return !slices.Contains(rule.decls, decl)
+			}) {
+				return
+			}
 		}
+		t.Errorf("%s does not keep the last line of a usage or script tile in place: %s wants %v", sheet, selector, decls)
 	}
-	t.Error("widgets.css does not keep the last line of a usage widget in place")
+	has("extra/widgets.css", `.key:is([data-live="usage"], [data-live="script"]) .facts > small`, [2]string{"position", "absolute"})
+	has("extra/tiles.css", ".key .ti-last", [2]string{"flex", "none"})
+	has("extra/tiles.css", ".key .ti-mid", [2]string{"min-height", "0"}, [2]string{"overflow", "hidden"})
 }
 
 // The worker of the notifications has only its two listeners, keeps nothing and
