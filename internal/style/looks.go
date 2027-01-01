@@ -41,15 +41,32 @@ func Looks() []Ready {
 	}
 }
 
-// Swatch is the small picture of a look of the program. The ground and the keys
-// of a worked-out look are nearly alike, so its second colour is that of what is
-// lit.
+// Swatch is the small picture of a look of the program. The keys of a worked-out
+// look are nearly black or nearly white, so its first colour is its hue, made
+// visible, and its second that of what is lit.
 func (r Ready) Swatch() [2]string {
 	if r.Drawn {
 		return drawnSwatches[r.ID]
 	}
 	p := work(r.Style)
-	return [2]string{p.ground.hex(), p.lit.hex()}
+	return [2]string{hueDot(r.Style, p).hex(), p.lit.hex()}
+}
+
+// hueDot is the hue of a style, strong enough to be seen in a dot: its first
+// pool, and on a plain ground the colour of its keys, lifted until the hue
+// shows.
+func hueDot(s model.DeckStyle, p *palette) colour {
+	if s.Pools {
+		return p.pa
+	}
+	lightness, chroma := 0.55, 0.1
+	if s.Light {
+		lightness = 0.85
+	}
+	if warm(s.Hue) {
+		chroma = warmMost
+	}
+	return oklch(lightness, chroma, float64(s.Hue))
 }
 
 // Catalogue is what the editor offers: the looks and how many styles there can

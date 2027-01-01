@@ -1,7 +1,6 @@
 // The panel of a key on the Deck view, and the art of a key.
 
 import { el } from '/s/shared/dom.js';
-import { colourOf } from '/s/shared/key.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
 import { faceOf } from './face.js';
 import { icon } from './icons.js';
@@ -11,6 +10,7 @@ import { scriptTest } from './script.js';
 import { offOne } from './templates.js';
 import { STEP_TYPES, CONTROLS } from './macros.js';
 import { needs } from './needs.js';
+import { autoColour, nameSwatch, swatches, COLOURS } from './colours.js';
 import {
   MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutPicture, shortcutSpoken, pressedMods, pressedKey,
 } from './typing.js';
@@ -28,24 +28,6 @@ const AGENTS = [['claude', 'Claude'], ['codex', 'Codex']];
 const PRINTS = "What it prints is shown on the key. A line '@value 42' draws a bar, "
   + "'@state ok' or '@state bad' gives it a colour. It may take up to 30 seconds.";
 const WHEN = 'Runs only while a phone is connected that may run macros. Such phones see what it prints.';
-
-// The colours a key can have, and "" for the colour of what it does.
-const COLOURS = [
-  ['', 'Automatic'], ['blue', 'Blue'], ['sky', 'Sky'], ['violet', 'Violet'], ['teal', 'Teal'], ['pink', 'Pink'],
-  ['slate', 'Grey'],
-];
-
-const STEP = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
-
-const autoColour = ({ action }) => colourOf({ kind: action.type, ref: action.op });
-
-// A colour is only seen, so each says its name, and "Automatic" which colour it is.
-function nameSwatch(node, [word, name], key) {
-  const said = word ? name : `${name} (${new Map(COLOURS).get(autoColour(key)).toLowerCase()})`;
-  node.setAttribute('aria-label', said);
-  node.title = said;
-  node.dataset.c = word || autoColour(key);
-}
 
 // The sizes of a key, as width x height.
 const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
@@ -185,6 +167,12 @@ export function artOf(ed, key) {
   });
 }
 
+// Whether the mark is an app's own picture, which no colour changes. Until the apps are known, an app's mark is empty.
+export function ownPicture(ed, key) {
+  const art = artOf(ed, key);
+  return 'img' in art ? !!art.img : !Object.keys(art).length;
+}
+
 export function drawArt(art) {
   if (art.img) return el('img', { src: art.img, alt: '', draggable: 'false' });
   if (art.symbol) return symbol(art.symbol);
@@ -259,12 +247,6 @@ export function createKeyPanel(ed) {
 
   // --- Mark and colour ---
 
-  // Whether the mark is an app's own picture, which no colour changes. Until the apps are known, an app's mark is empty.
-  function ownPicture(key) {
-    const art = artOf(ed, key);
-    return 'img' in art ? !!art.img : !Object.keys(art).length;
-  }
-
   // One change, and one step of undo, for each choice; "Automatic" is saved as no field.
   function chooseColour(key, word) {
     if ((key.colour ?? '') === word) return;
@@ -275,39 +257,6 @@ export function createKeyPanel(ed) {
     clearInvalid('colour');
     render();
     view.mark.colours.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
-  }
-
-  // The seven colours as one choice. The arrow keys move and choose.
-  function swatches(key) {
-    const buttons = COLOURS.map((colour) => {
-      const [word] = colour;
-      const own = word === (key.colour ?? '');
-      const node = el('button', {
-        type: 'button',
-        class: word ? 'k-swatch' : 'k-swatch auto',
-        role: 'radio',
-        'aria-checked': String(own),
-        tabindex: own ? '0' : '-1',
-        // The focus goes with the chosen one, also after an undo.
-        'data-focus': own && 'colour',
-        onClick: () => chooseColour(key, word),
-      });
-      nameSwatch(node, colour, key);
-      return node;
-    });
-    return el('div', {
-      class: 'k-swatches',
-      role: 'radiogroup',
-      'aria-label': 'Colour',
-      onKeydown: (e) => {
-        const by = STEP[e.key];
-        if (!by || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        e.preventDefault();
-        const next = buttons[(buttons.indexOf(e.target) + by + buttons.length) % buttons.length];
-        next.focus();
-        next.click();
-      },
-    }, buttons);
   }
 
   // The key's mark, which opens the fields of the icon under it, and beside it the colours the key can have.
@@ -326,7 +275,10 @@ export function createKeyPanel(ed) {
         render();
       },
     });
-    view.mark = { button: button_, colours: swatches(key), keeps: el('p', {}, "An app's own picture keeps its colours.") };
+    const colours = swatches({
+      chosen: key.colour ?? '', auto: autoColour(key), choose: (word) => chooseColour(key, word),
+    });
+    view.mark = { button: button_, colours, keeps: el('p', {}, "An app's own picture keeps its colours.") };
     return el('div', { class: 'field', role: 'group', 'aria-labelledby': 'l-mark-title' },
       el('label', { id: 'l-mark-title' }, 'Mark and colour'),
       el('div', { class: 'k-mark-row' }, button_, view.mark.colours, view.mark.keeps),
@@ -339,13 +291,13 @@ export function createKeyPanel(ed) {
   // The mark as it is now, in its colour, as the phone draws it.
   function paintMark(key) {
     const { button: node, colours, keeps } = view.mark;
-    const picture = ownPicture(key);
+    const picture = ownPicture(ed, key);
     colours.hidden = picture;
     keeps.hidden = !picture;
     const { art, colour } = faceOf(ed, key);
     node.dataset.c = colour;
     node.replaceChildren(drawArt(art.app ? { img: art.app } : art));
-    nameSwatch(colours.querySelector('.auto'), COLOURS[0], key);
+    nameSwatch(colours.querySelector('.auto'), COLOURS[0], autoColour(key));
   }
 
   // A shortcut is chosen with four buttons and a field or a list, or recorded

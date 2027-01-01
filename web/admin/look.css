@@ -6,15 +6,11 @@
 /* tokens.css has a colour by the name that deck.css gives a key's rows: without this a wide key is one place wide. */
 .sy .grid { --down: initial; }
 
-/* The looks, then the styles of one's own. A row that does not fit scrolls sideways in its own place; the room around
-   it is for the line of the keyboard. */
-.sy .bar > .sy-row { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: var(--s2); min-width: 0; margin: -4px; padding: 4px; overflow: auto hidden; scrollbar-width: none; }
-.sy-row > .btn { flex: none; }
-/* More lies beyond an edge: it fades, as the tabs of a page do. */
-.sy-row[data-more="after"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent); mask-image: linear-gradient(to right, black calc(100% - 32px), transparent); }
-.sy-row[data-more="before"] { -webkit-mask-image: linear-gradient(to right, transparent, black 32px); mask-image: linear-gradient(to right, transparent, black 32px); }
-.sy-row[data-more="before after"] { -webkit-mask-image: linear-gradient(to right, transparent, black 32px calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, black 32px calc(100% - 32px), transparent); }
-.sy-row > .btn.sy-only { width: var(--e-row); gap: 0; padding: 0; }
+/* The looks, then the styles of one's own. What does not fit goes to further lines: each is read by its name. */
+.sy > .stage > .bar { height: auto; min-height: 52px; padding-block: 8px; }
+.sy .bar > .sy-row { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+.sy-row > .btn { flex: none; max-width: 100%; }
+.sy-row > .btn > bdi { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 :is(.sy-row, .sy-looks) > .btn.on { box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
 .sy-swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(135deg, var(--a, var(--e-raise-2)) 50%, var(--b, var(--e-press)) 50%); box-shadow: 0 0 0 1px var(--e-line-2); }
 .sy-pick > bdi { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }

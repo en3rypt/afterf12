@@ -282,13 +282,13 @@ export function mount(root, { api, config: given, save, describe }) {
 
   // --- The bar ---
 
-  // The looks and the styles. alone: the six looks show their two dots only.
-  function choices(alone) {
+  // The looks and the styles. Each has its name beside its dots: a look is never told by its dots alone.
+  function choices() {
     const { look } = config.settings;
     const own = look.wear ? find(look.wear) : null;
     return [
       ...looks.map((ready) => ({
-        id: ready.id, name: ready.name, colours: ready.swatch, bare: alone,
+        id: ready.id, name: ready.name, colours: ready.swatch,
         pressed: !own && lookOf(look.theme) === ready,
       })),
       ...(config.styles.length ? [{ id: 'sep' }] : []),
@@ -314,7 +314,7 @@ export function mount(root, { api, config: given, save, describe }) {
 
   // One button for each look and style, kept from one drawing to the next.
   function refill(box, kept, items) {
-    const nodes = items.map(({ id, name, colours, bare, pressed, isNew }) => {
+    const nodes = items.map(({ id, name, colours, pressed, isNew }) => {
       let node = kept.get(id);
       if (!node) {
         node = id === 'sep' ? el('div', { class: 'sep' })
@@ -322,14 +322,12 @@ export function mount(root, { api, config: given, save, describe }) {
         kept.set(id, node);
       }
       if (id === 'sep') return node;
-      node.className = ['btn', bare && 'sy-only', pressed && 'on'].filter(Boolean).join(' ');
+      node.className = pressed ? 'btn on' : 'btn';
       node.setAttribute('aria-pressed', String(pressed));
       node.toggleAttribute('data-after-undo', pressed);
       node.title = name;
-      if (bare) node.setAttribute('aria-label', name);
-      else node.removeAttribute('aria-label');
-      inside(node, JSON.stringify([name, colours, bare, isNew]),
-        [swatch(colours), !bare && el('bdi', {}, name), isNew && el('span', { class: 'tag' }, 'new')]);
+      inside(node, JSON.stringify([name, colours, isNew]),
+        [swatch(colours), el('bdi', {}, name), isNew && el('span', { class: 'tag' }, 'new')]);
       return node;
     });
     for (const [id, node] of kept) {
@@ -340,23 +338,10 @@ export function mount(root, { api, config: given, save, describe }) {
     nodes.forEach((node, i) => { if (box.childNodes[i] !== node) box.insertBefore(node, box.childNodes[i] ?? null); });
   }
 
-  // Which edge of the row has more beyond it.
-  function fade() {
-    const rest = row.scrollWidth - row.clientWidth - row.scrollLeft;
-    row.dataset.more = [row.scrollLeft > 1 && 'before', rest > 1 && 'after'].filter(Boolean).join(' ');
-  }
-
   function paintBar() {
     if (!looks) return;
-    refill(row, inRow, choices(config.styles.length > 0));
-    refill(list, inList, choices(false));
-    const pressed = row.querySelector('[aria-pressed="true"]');
-    if (pressed && row.clientWidth) {
-      const start = pressed.offsetLeft - 4;
-      const end = pressed.offsetLeft + pressed.offsetWidth + 4 - row.clientWidth;
-      row.scrollLeft = Math.min(start, Math.max(end, row.scrollLeft));
-    }
-    fade();
+    refill(row, inRow, choices());
+    refill(list, inList, choices());
     const at = worn();
     const colours = at.own ? dots(at.own) : at.ready.swatch;
     inside(pick, JSON.stringify([at.name, colours]), [swatch(colours), el('bdi', {}, at.name), icon('chev')]);
@@ -634,9 +619,6 @@ export function mount(root, { api, config: given, save, describe }) {
   const percent = el('span');
   const noteBox = el('div', { class: 'sy-notes' });
   const done = said();
-  row.addEventListener('scroll', fade);
-  const watch = new ResizeObserver(fade);
-  watch.observe(row);
 
   const limitLine = limit('12 styles is the most. Remove one to make another.');
   const nameError = el('p', { class: 'error sy-name-error', role: 'alert' });
@@ -742,7 +724,6 @@ export function mount(root, { api, config: given, save, describe }) {
       alive = false;
       document.removeEventListener('keydown', onKeydown);
       sideDrawer.destroy();
-      watch.disconnect();
       sample.destroy();
       phone.destroy();
       page.remove();

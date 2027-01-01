@@ -413,7 +413,8 @@ func TestStyleRoutes(t *testing.T) {
 	if offered.Looks[0].Swatch != [2]string{"#0e5e66", "#cafa47"} {
 		t.Errorf("Tide: %v", offered.Looks[0].Swatch)
 	}
-	// The ground and the lit colour of a worked-out look.
+	// The first dot of a worked-out look is its hue made visible, not its ground,
+	// and the second its lit colour.
 	for _, l := range offered.Looks[3:] {
 		look, err := style.Resolve(l.Style)
 		if err != nil {
@@ -423,7 +424,7 @@ func TestStyleRoutes(t *testing.T) {
 		for _, v := range look.Values {
 			values[v.Name] = v.Value
 		}
-		if l.Swatch != [2]string{values["--ground"], values["--lit"]} {
+		if l.Swatch[0] == values["--ground"] || l.Swatch[0] == values["--solid"] || l.Swatch[1] != values["--lit"] {
 			t.Errorf("%s: swatches %v", l.ID, l.Swatch)
 		}
 	}

@@ -48,7 +48,7 @@ Drag a key into place on the Mac. Watch it appear on your phone. Give the contro
 [![The AfterF12 layout editor next to a phone showing the matching deck and another showing a command review.](docs/images/hero.png)](docs/guide.md#make-a-deck)
 
 <p align="center">
-  <strong>19</strong> key and widget types &nbsp;·&nbsp; <strong>24</strong> slots per page &nbsp;·&nbsp; <strong>16</strong> style and theme combinations<br>
+  <strong>19</strong> key and widget types &nbsp;·&nbsp; <strong>14</strong> keys per page &nbsp;·&nbsp; <strong>6</strong> looks, and styles of your own<br>
   <sub>Images use sample data from the local demo.</sub>
 </p>
 
@@ -56,7 +56,7 @@ Drag a key into place on the Mac. Watch it appear on your phone. Give the contro
 
 - **A build monitor.** Put your Git branch, last detected test run, and GitHub checks beside a button that runs your build. [Connect GitHub →](docs/guide.md#optional-integrations)
 - **A tiny dashboard.** Show a teammate’s local time, free disk space, or today’s commit count. A script can turn its output into a label, a color, or a progress bar. [Make a live key →](docs/guide.md#put-command-output-on-a-key)
-- **A layout worth sharing.** Pick a look, export just the pages you want, and reconnect them to projects on another Mac. Imported commands start disabled. [Share a template →](docs/guide.md#share-a-layout)
+- **A layout worth sharing.** Export just the pages you want, and reconnect them to projects on another Mac. Imported commands start disabled. [Share a template →](docs/guide.md#share-a-layout)
 
 ## Try the demo
 
@@ -70,7 +70,7 @@ cd afterf12
 make mock
 ```
 
-Open the full **Admin** and **Phone** links from the terminal on the same computer, including everything after `#`. Narrow the Phone window. In Admin, drag a clock onto an empty slot in **Layout** and watch the other window. Press `Ctrl+C` to stop.
+Open the full **Admin** and **Phone** links from the terminal on the same computer, including everything after `#`. Narrow the Phone window. In Admin, drag a clock onto an empty slot in **Deck** and watch the other window. Press `Ctrl+C` to stop.
 
 ## Install
 

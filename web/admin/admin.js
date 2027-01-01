@@ -33,6 +33,8 @@ const PAGES = [
 // How long after the program stopped answering it is asked again, and then.
 const FIRST_LOOK = 3000; // ms
 const NEXT_LOOK = 10000; // ms
+// A screen reader says what changes in a live region that it already knows, not what comes into the page with one.
+const HEARD_AFTER = 300; // ms
 // The program's message for a settings file that it can't write. It says no more
 // than the sentence it would follow.
 const UNWRITABLE = 'The settings file can\'t be written';
@@ -59,6 +61,7 @@ let tools; // the place in the top line for the controls of a page
 let saved;
 let main;
 let view;
+let heard; // the live region that says what the bar of a kept file says
 let page = null; // {id, handle, screen, whileAway} of the page on screen
 
 // --- The top line, and what stands under it ---
@@ -139,11 +142,15 @@ function askOverwrite() {
 function keptBar() {
   const seen = () => {
     kept = '';
+    heard.textContent = '';
     place(null);
   };
-  return el('div', { class: 'er-bar', role: 'status' }, icon('warn'),
-    el('p', {}, `The settings could not be read, so ${NAME} started with new ones and kept the file in its data folder as `,
-      el('code', {}, kept), '.'),
+  const words = el('p', {}, `The settings could not be read, so ${NAME} started with new ones and kept the file in its data folder as `,
+    el('code', {}, kept), '.');
+  setTimeout(() => {
+    if (kept && heard.textContent !== words.textContent) heard.textContent = words.textContent;
+  }, HEARD_AFTER);
+  return el('div', { class: 'er-bar' }, icon('warn'), words,
     el('div', { class: 'er-choices' }, el('button', { type: 'button', class: 'btn', onClick: seen }, 'Got it')));
 }
 
@@ -433,6 +440,7 @@ function build() {
   tools = el('div', { class: 'tools' });
   saved = el('div', { class: 'saved', role: 'status' });
   view = el('section', { class: 'view' });
+  heard = el('p', { class: 'er-heard', role: 'status' });
   main = el('div', { class: 'main' },
     el('header', { class: 'top' }, title, about, tools, el('div', { class: 'right' }, saved)),
     view);
@@ -449,6 +457,7 @@ function build() {
         links.slice(7)),
       main),
     el('p', { class: 'narrow' }, 'Make this window wider to edit.'),
+    heard,
   );
   show();
 }

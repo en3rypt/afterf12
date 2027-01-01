@@ -54,9 +54,9 @@ func TestEditorPlaces(t *testing.T) {
 		t.Errorf("pages.js names %d places of a page, a profile can hold %d pages", n, model.MaxPages)
 	}
 
-	list := regexp.MustCompile(`(?s)const COLOURS = \[(.*?)\n\];`).FindStringSubmatch(readFile(t, "admin/keypanel.js"))
+	list := regexp.MustCompile(`(?s)const COLOURS = \[(.*?)\n\];`).FindStringSubmatch(readFile(t, "admin/colours.js"))
 	if list == nil {
-		t.Fatal("keypanel.js has no COLOURS")
+		t.Fatal("colours.js has no COLOURS")
 	}
 	var words []string
 	for _, m := range regexp.MustCompile(`\['([a-z]*)', '[A-Z][a-z]+'\]`).FindAllStringSubmatch(list[1], -1) {
@@ -64,6 +64,6 @@ func TestEditorPlaces(t *testing.T) {
 	}
 	// The first is "Automatic", which saves no word.
 	if want := append([]string{""}, model.Colours...); !slices.Equal(words, want) {
-		t.Errorf("keypanel.js offers the colours %q, want %q", words, want)
+		t.Errorf("colours.js offers the colours %q, want %q", words, want)
 	}
 }

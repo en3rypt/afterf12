@@ -109,12 +109,12 @@ func TestLayoutParts(t *testing.T) {
 	}
 }
 
-// The Deck view is in eight files. Its state is in layout.js, which the other
-// seven never read or write.
+// The Deck view is in nine files. Its state is in layout.js, which the other
+// eight never read or write.
 func TestLayoutSplit(t *testing.T) {
 	for name, limit := range map[string]int{
 		"layout.js": 1300, "library.js": 900, "keypanel.js": 900, "pages.js": 900, "kinds.js": 900,
-		"history.js": 900, "stage.js": 900, "drag.js": 900,
+		"history.js": 900, "stage.js": 900, "drag.js": 900, "colours.js": 900,
 	} {
 		src := readFile(t, "admin/"+name)
 		if n := strings.Count(src, "\n"); n >= limit {

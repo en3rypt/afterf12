@@ -40,6 +40,8 @@
 .k-mark-row { display: flex; align-items: center; gap: var(--s3); }
 .k-mark { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 10px; color: var(--e-ink-2); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2); }
 .k-mark[aria-expanded="true"] { background: var(--e-raise-2); }
+/* The press is the button's: a picture that is drawn anew under the pointer, as when a name is left, would lose it. */
+.k-mark > * { pointer-events: none; }
 .k-mark > svg { width: 22px; height: 22px; }
 .k-mark > img { width: 28px; height: 28px; }
 .k-mark > b { max-width: 40px; overflow: hidden; font: var(--e-t-l); white-space: nowrap; }
@@ -59,7 +61,8 @@
 .k-swatch[data-c="teal"] { --c: var(--e-c-teal); }
 .k-swatch[data-c="pink"] { --c: var(--e-c-pink); }
 .k-swatch[data-c="slate"] { --c: var(--e-c-slate); }
-/* "Automatic" is a ring in its colour. */
+/* "Automatic" is a ring in its colour; in grey ink where several keys would get different ones. */
+.k-swatch.auto:not([data-c]) { --c: var(--e-ink-3); }
 .k-swatch.auto { background: transparent; box-shadow: inset 0 0 0 3px var(--c); }
 .k-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--e-panel), 0 0 0 3.5px var(--e-ink); }
 .k-swatch.auto[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--c), 0 0 0 2px var(--e-panel), 0 0 0 3.5px var(--e-ink); }

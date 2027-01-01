@@ -10,7 +10,8 @@ import { iconButton, sect, note, toggle, menu, count, limit } from './parts.js';
 import { STARTERS } from './starters.js';
 import { folderChooser } from './choose.js';
 import { TOO_MANY, isWidget, short } from './kinds.js';
-import { part, artOf, drawArt } from './keypanel.js';
+import { part, artOf, drawArt, ownPicture } from './keypanel.js';
+import { severalColours } from './colours.js';
 import { faceOf } from './face.js';
 
 const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
@@ -550,6 +551,7 @@ export function createPages(ed) {
             el('span', { class: 'glyph', 'aria-hidden': 'true', 'data-c': faceOf(ed, key).colour }, drawArt(artOf(ed, key))),
             el('span', { title: name }, name));
         }))),
+        severalColours(ed, keys, { marked: (k) => !isWidget(k.action.type), picture: (k) => ownPicture(ed, k) }),
         keys.every(canHold) && pressing(keys),
         part('Size', el('p', {}, 'Size is set for one key at a time.')),
       ],

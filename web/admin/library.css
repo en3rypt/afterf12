@@ -13,8 +13,12 @@
 .l-two > * { display: block; overflow: hidden; text-overflow: ellipsis; }
 .l-two > small { font: var(--e-t-s); color: var(--e-ink-3); }
 .l-key > * { pointer-events: none; }
-/* Where a key is, and the command that was hit, may take a second line. */
+/* Where a key is may take a second line. */
 .l-key .l-two > small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+/* The command that was hit takes up to three, and is not cut with dots: "and more" then says that there is more. */
+.l-key .l-two > .l-cmd { display: block; max-height: 3lh; text-overflow: clip; -webkit-line-clamp: none; }
+.l-key .l-two > .l-more { display: block; }
+.l-key .l-two > [hidden] { display: none; }
 /* In line with the names above it */
 .l-all { padding-left: calc(var(--s2) + 30px); color: var(--e-ink-3); }
 

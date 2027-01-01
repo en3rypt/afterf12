@@ -100,11 +100,15 @@ func TestRule175(t *testing.T) {
 	for _, want := range []string{
 		"`The settings could not be read, so ${NAME} started with new ones and kept the file in its data folder as `,",
 		// The name stands in an element of its own.
-		"el('code', {}, kept), '.'),",
+		"el('code', {}, kept), '.');",
 		"}, 'Got it')",
 		"kept = '';",
 		"place(null);",
-		"{ class: 'er-bar', role: 'status' }",
+		"el('div', { class: 'er-bar' }",
+		// The words go, a moment later, into a live region that is there
+		// already: a region that comes with its words may not be read out.
+		"setTimeout(",
+		"heard.textContent = words.textContent;",
 	} {
 		if !strings.Contains(bar, want) {
 			t.Errorf("admin.js: keptBar has no %q", want)
@@ -116,6 +120,12 @@ func TestRule175(t *testing.T) {
 		"else if (kept) {",
 		"if (under?.text !== kept) place(keptBar(), kept);",
 		"} else place(null);")
+
+	inOrder(t, "the shell", bodyOf(t, "admin/admin.js", "function build("),
+		"heard = el('p', { class: 'er-heard', role: 'status' });", "heard,", "show();")
+	if strings.Contains(bar, "role:") {
+		t.Error("admin.js: the bar of a kept file is a live region itself, and would be read twice")
+	}
 
 	shell := readFile(t, "admin/admin.js")
 	sets := regexp.MustCompile(`\bkept = [^;]+;`).FindAllString(shell, -1)

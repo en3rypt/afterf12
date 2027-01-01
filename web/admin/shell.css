@@ -13,6 +13,8 @@
 .er-under > .e-failed > .acts { align-self: center; }
 .er-under > .e-ask { width: 100%; max-width: 480px; margin-bottom: var(--s3); }
 .er-under:has(> .er-bar) { padding: 0; }
+/* Read out, not seen */
+.er-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .er-bar { display: flex; flex-wrap: wrap; align-items: center; justify-self: stretch; gap: var(--s2); min-height: 44px; padding: 6px var(--s4); background: var(--e-raise); border-bottom: 1px solid var(--e-line); }
 .er-bar > .ic { color: var(--e-warn-ink); }
 :where(.er-bar) p { margin: 0; color: var(--e-ink-2); }

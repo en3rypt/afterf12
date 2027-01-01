@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -286,6 +287,33 @@ func TestReadyLooks(t *testing.T) {
 		s.Corners = 2
 		if l, _ = Resolve(s); l.Swatch == want {
 			t.Errorf("%s changed: swatches still %v", looks[i].ID, l.Swatch)
+		}
+	}
+}
+
+// The dots of the looks tell them apart: of any two looks one dot differs by
+// enough to be seen, also where both are lit in the same lime.
+func TestLookSwatches(t *testing.T) {
+	const seen = 48 // of the differences of the three channels, added up
+	apart := func(a, b string) int {
+		t.Helper()
+		var sum int
+		for i := 1; i < 7; i += 2 {
+			x, errX := strconv.ParseUint(a[i:i+2], 16, 8)
+			y, errY := strconv.ParseUint(b[i:i+2], 16, 8)
+			if errX != nil || errY != nil {
+				t.Fatalf("not colours: %q %q", a, b)
+			}
+			sum += max(int(x)-int(y), int(y)-int(x))
+		}
+		return sum
+	}
+	looks := Catalogue().Looks
+	for i, a := range looks {
+		for _, b := range looks[i+1:] {
+			if apart(a.Swatch[0], b.Swatch[0]) < seen && apart(a.Swatch[1], b.Swatch[1]) < seen {
+				t.Errorf("%s %v and %s %v can't be told apart", a.Name, a.Swatch, b.Name, b.Swatch)
+			}
 		}
 	}
 }

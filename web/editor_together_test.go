@@ -54,6 +54,21 @@ func TestHelpQuotesThePhone(t *testing.T) {
 	if strings.Contains(help, "short code") {
 		t.Error("help.js calls the typed code short")
 	}
+	// The picture of a key after a press says what the phone's key says.
+	deck := readFile(t, "phone/deck.js")
+	cure := regexp.MustCompile(`(?m)^const CURE = (.*);$`).FindStringSubmatch(deck)
+	if cure == nil || !strings.Contains(help, "const CURE = "+cure[1]+";") {
+		t.Error("help.js does not tell At the computer from Failed as the phone does")
+	}
+	picture := jsBody(t, help, "function pressedKey({ result, message }, name) {")
+	for _, word := range []string{"'Let go too early'", "'At the computer'", "'Failed'"} {
+		if !strings.Contains(picture, word) || !strings.Contains(deck, word) {
+			t.Errorf("the picture of a key does not say %s as the phone does", word)
+		}
+	}
+	if strings.Contains(help, "Hold to run") || strings.Contains(help, "in place of its name") {
+		t.Error("help.js pictures a key that the phone no longer shows")
+	}
 	for _, quoted := range []string{"Let go too early", "Notify when locked", "Follow the front app", "Reload this page"} {
 		var held bool
 		for _, name := range files(t, "phone", "extra") {
@@ -147,5 +162,49 @@ func TestPhonesCardsHoldTheirReadOutLines(t *testing.T) {
 	})
 	if !held {
 		t.Error("phones.css: .phones .card does not have position: relative")
+	}
+}
+
+// The line of status of the Deck view has the computer's name from the start:
+// where no page has asked the program about itself yet, the view asks.
+func TestDeckNamesTheComputer(t *testing.T) {
+	mustHave(t, "admin/stage.js",
+		"if (!nameIn(ed.facts.now.system)) {",
+		"ed.api.get('/admin/system').then(",
+		"ed.renderGrid();",
+	)
+}
+
+// A look is never told by its dots alone: every button that chooses a look or a
+// style holds the name beside the two dots.
+func TestLooksAreNamed(t *testing.T) {
+	look := readFile(t, "admin/look.js")
+	if !strings.Contains(jsBody(t, look, "  function refill(box, kept, items) {"), "[swatch(colours), el('bdi', {}, name), ") {
+		t.Error("look.js does not put a name beside the dots")
+	}
+	if strings.Contains(look, "bare") || strings.Contains(readFile(t, "admin/look.css"), "sy-only") {
+		t.Error("the Style page can still show dots alone")
+	}
+}
+
+// A command in a search result is never cut with dots: it wraps, and past three
+// lines the words "and more" follow it.
+func TestSearchCommandNeverCut(t *testing.T) {
+	mustHave(t, "admin/library.js",
+		"el('small', { class: 'l-cmd' }, 'runs ', ",
+		"el('small', { class: 'l-more', hidden: true }, 'and more')",
+		"target.scrollHeight <= target.clientHeight + 1",
+		"long.observe(command)",
+	)
+	var decls [][2]string
+	for _, rule := range cssFile(t, "admin/library.css") {
+		if rule.selector == ".l-key .l-two > .l-cmd" {
+			decls = rule.decls
+		}
+	}
+	for _, want := range [][2]string{{"max-height", "3lh"}, {"text-overflow", "clip"}, {"-webkit-line-clamp", "none"}} {
+		if !slices.Contains(decls, want) {
+			t.Errorf("library.css: a command does not have %s: %s", want[0], want[1])
+		}
 	}
 }

@@ -158,8 +158,18 @@ export function createStage(ed, { cell, corner }) {
     dress();
   }, () => {});
 
-  // The computer's name as the phone has it, if the program has said it.
-  const host = () => ed.facts.now.system?.addresses.find((a) => a.endsWith('.local'))?.slice(0, -6) || 'This computer';
+  // The computer's name as the phone has it. Where no page has asked the program about itself yet, the view asks when it
+  // opens; the name does not change.
+  const nameIn = (system) => system?.addresses.find((a) => a.endsWith('.local'))?.slice(0, -6);
+  let computer = '';
+  const host = () => nameIn(ed.facts.now.system) || computer || 'This computer';
+  if (!nameIn(ed.facts.now.system)) {
+    ed.api.get('/admin/system').then((system) => {
+      if (!ed.alive) return;
+      computer = nameIn(system);
+      ed.renderGrid();
+    }, () => {});
+  }
 
   // --- The places ---
 

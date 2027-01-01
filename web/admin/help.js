@@ -320,6 +320,9 @@ function connect(data) {
 
 // --- A key does nothing ---
 
+// The failures that the phone calls "At the computer", as phone/deck.js knows them.
+const CURE = /^(A password field is active|The Mac is locked|A key is held on the Mac|Not allowed on this Mac|Only in )/;
+
 const worked = (press) => press.result === 'ok' || press.result === 'running';
 
 // What one press came to.
@@ -420,15 +423,18 @@ function key(data) {
   if (!known(press) && found.go.page === 'deck') {
     found = { ...found, step: 'Open the deck and look at what is there now.', go: open('Open the deck', 'deck') };
   }
-  const label = press.result === 'hold' ? 'Hold to run' : press.message;
+  return { ...base, cause: found, phone: pressedKey(press, names.get(press.key)) };
+}
+
+// What the key on the phone said of a press that was not run.
+function pressedKey({ result, message }, name) {
+  const early = result === 'hold';
   return {
-    ...base,
-    cause: found,
-    phone: label ? {
-      type: 'key',
-      label,
-      caption: `The key says this for ${press.result === 'hold' ? '1.2 seconds' : '3 seconds'}, in place of its name.`,
-    } : deckPhone(true),
+    type: 'key',
+    name: name ?? '',
+    word: early ? 'Let go too early' : CURE.test(message) ? 'At the computer' : 'Failed',
+    caption: early ? 'The key says this for 1 second, under its name.'
+      : 'The key says this for a minute, under its name. A tap on it shows why.',
   };
 }
 
@@ -843,8 +849,10 @@ function sketch(phone) {
       el('small', {}, 'Deck not open')), caption];
   }
   if (phone.type === 'key') {
-    return [el('div', { class: 'hp-phone', ...label(`One key of the phone, saying ${phone.label} where its name was`) },
-      el('span', { class: 'hp-key' }, icon('play', 'lg'), el('b', {}, phone.label))), caption];
+    const said = phone.name ? `${phone.name}: ${phone.word}` : phone.word;
+    return [el('div', { class: 'hp-phone', ...label(`One key of the phone, ${said}`) },
+      el('span', { class: 'hp-key' }, icon('play', 'lg'),
+        el('span', { class: 'hp-name' }, el('bdi', {}, phone.name)), el('b', {}, phone.word))), caption];
   }
   return [el('div', { class: 'hp-phone' },
     el('ul', { class: 'hp-sheet', 'aria-label': 'The phone\'s own sheet, in outline' },

@@ -4,6 +4,8 @@ This is the frozen contract for the project: decisions, issue resolutions, archi
 
 Section numbers are stable and are referenced from task prompts.
 
+Where two sections disagree, the later one wins, and section 113 wins over every earlier section about an earlier version of the settings.
+
 ## 1. Decisions
 
 | # | Choice | Decision | Reason |
@@ -341,7 +343,7 @@ Page at `/`. Auth is `Authorization: Bearer <token>`. The menu opens `http://127
 ### 3.7 Config (`config.json`, 0600)
 
 ```json
-{"version":1,
+{"version":15,
  "settings":{"port":47800,"adminPort":47801,"followApp":true,"keepAwake":true,"extraHosts":[],
              "claude":{"hold":"handoff","claudePath":""}},
  "projects":[{"id":"web","name":"Web","path":"/Users/me/Work/web"}],
@@ -12300,7 +12302,7 @@ Name: `<name>.deck.json`. JSON with two blanks of indentation. IDs are given ane
 ```json
 {
   "kind": "deck-template",
-  "format": 1,
+  "format": 2,
   "name": "Web work",
   "note": "Start, test and look after a web project.",
   "apps": {
@@ -17324,7 +17326,7 @@ The editor was designed anew in 125 pictures (`docs/design-handoff/looks/editor/
 |---|---|---|
 | **114** | The editor's colours are only in `theme.css`, with the same names in both versions, and never orange. No other stylesheet of the editor names a colour, or a colour of the deck but for a key that it draws. No blur. Every colour and every picture is used | `TestRule114`, `TestRule53`; `make lint-web` |
 | **115** | In both versions all text reaches 4.5:1 on every surface it stands on. Red that doesn't is used for marks only, at 3:1 | `TestRule115`: calculated from `theme.css` |
-| **116** | The editor has exactly its seven pages, Layout first, under the addresses that the menu uses. It loads only files of its own and of `web/shared` | `TestRule116` |
+| **116** | The editor has exactly its nine pages, Overview first. Its page has one script and links each stylesheet of the editor once, with `tokens.css` and `deck.css` of `web/shared`; every script of the editor is imported | `TestRule116` |
 | **117** | A button with only a picture has a name | `TestRule117` |
 | **118** | Where the keyboard is, one line shows it. Nothing takes the line away and nothing else looks like it | `TestRule118` |
 | **119** | The editor asks the program for nothing that it didn't ask for before | `TestRule119`: the list of addresses, and that only `api.js` sends |
@@ -17372,7 +17374,6 @@ Phase 2 of the new editor. No Go code changes. The owner took the decisions on 3
 |---|---|---|
 | 1 | **Eight pages:** Overview; Deck, Style, Macros, Shared; Phones, Agents; Settings | Ordered by what a person is doing. Layout is now Deck, Look is Style, Claude and Codex are Agents. Projects, prompts and reasons have a page |
 | 2 | **Overview is the first page.** A first run still opens Phones | It answers "does everything work" |
-| 3 | **Old addresses keep working** | The menu, the guide and bookmarks |
 | 4 | **From 720 px.** Under 1,370 px a list is a drawer and a panel is a sheet. Deck keeps its panel at the right from 960 px until the new deck is there | Half a laptop screen |
 | 5 | **A phone's rights act at once,** one request for each change | A list with "Save" could be left half done. What the program refuses goes back |
 | 6 | **A switch that changes an agent's file only opens the change.** It turns when the program says so | Rules 49, 73 and 82 |
@@ -17382,7 +17383,6 @@ Phase 2 of the new editor. No Go code changes. The owner took the decisions on 3
 
 | Section | Now reads |
 |---|---|
-| Rule 116 | "… exactly its eight pages, Overview first" |
 | 41, the box of rights with "Save" | "Each switch sends the whole list. See 99" |
 | 43, 55, 65: the pages "Claude" and "Codex" | "The page Agents, see 99" |
 | 55, "Keep conversations" and 4.10, "Answer at the computer" | "Under Agents" |
@@ -17397,7 +17397,7 @@ Phase 2 of the new editor. No Go code changes. The owner took the decisions on 3
 
 | Rule | Statement | Test |
 |---|---|---|
-| **120** | Every address the editor has had leads to a page | `TestRule120`, `web` |
+| **120** | The address that the menu opens is one of the editor's pages | `TestRule120`, `web` |
 | **121** | A drawer or sheet over the page keeps the focus inside, makes the rest unreachable, and gives the focus back. Escape closes it | `TestRule121`, `web`; the behaviour in Chrome |
 | **122** | Overview and a key's needs only read. What couldn't be read is "Not known" | `TestRule122`, `web`: `facts.js` and `overview.js` write nothing, and `facts.js` holds no timer. What a key needs comes with 100 |
 | **123** | A right is shown as given only after the program has said so | `TestRule123`, `web`; a refused request in Chrome |
@@ -17532,7 +17532,7 @@ Phase 4 of the new editor. **Goal:** nothing a person made is lost by a mistake,
 | **132** | The history is on this computer only. No phone gets any of it, and its sentences hold no command, address, text or folder | `TestRule132`, `internal/store` and `internal/httpd` |
 | **133** | A backup holds no phone, key, token, certificate or registration | `TestRule133`, `internal/store` |
 | **134** | Of a backup without this computer's own mark, everything that can start something arrives switched off, and no setting that names a program, a port or a permission is taken | `TestRule134`, `internal/store` |
-| **135** | "Start again" leaves no phone paired and no copy of the old deck | `TestRule135`, `cmd/deck` |
+| **135** | "Start again" leaves no phone paired, and the deck it replaces is in no history and no copy of the settings. A file that the program kept beside them, as `config.json.broken-…` (113), stays where it is | `TestRule135`, `cmd/deck` |
 | **136** | With settings of a newer version nothing is written and no port for phones is opened | `TestRule136`, `cmd/deck` |
 | **137** | A key that isn't finished does nothing, however it is pressed | `TestRule137`, `internal/actions` and `internal/store` |
 | **138** | A value that was refused is never saved, and the person is told which it was | `TestRule138`, `web`; each kind of refused field in Chrome |
@@ -17801,6 +17801,78 @@ Figures to watch, not limits. Measured on 1 January 2027, in bytes:
 |---|---|---|
 | **64** (new wording) | Upright, every key of every valid page has a place, inside three columns, without overlap, in at most nine rows | `TestRule64`, `internal/actions` |
 | **162** | No key ever stands on the place of the card, and the card is on every page | `TestKeptPlace`, `internal/store`; `TestRule162`, `web` |
+
+## 112. The editor: the deck as the phone shows it, and styles
+
+**Goal:** what a person sees in the editor is what the phone draws, and a look can be made without writing CSS.
+
+1. **The Deck view** draws the page with the phone's own files, in a phone held sideways, a phone held upright or a tablet. It shows keys at rest and no reading it doesn't have. Places are set sideways; upright the program works them out (111).
+2. **Keys have numbers and colours** in the editor as on the phone (110, 111). A colour can be given to several chosen keys in one step.
+3. **A style** is a name and twelve settings. The program works out every colour, makes it lighter or darker until all text has 4.6 to 1, and says when it did. One style is worn by all phones. There are at most 12.
+4. **Six looks** come with the program. Tide, Graphite and Mono are drawn; Midnight, Moss and Paper are worked out from twelve settings like a person's own. A look is always named beside its two dots.
+5. **Phones get a style** as one file, `/style.css`, with colours and measures only. They change when a control is let go.
+6. **A request looks the same in every style,** in one dark and one light version.
+7. **A style can be saved as a file** and added from one. An added style is not worn until the person chooses it.
+8. **The clock** of the deck follows the phone, or has 12 or 24 hours.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **149** | No way of the editor puts a key on the place that is kept for requests | `TestRule149`, `web` |
+| **150** | The editor draws a key with the phone's own drawing, and no reading that it doesn't have | `TestRule150`, `web` |
+| **151** | The page of a request takes no value of a style | `TestRule151`, `web` |
+| **152** | In every style that can be made all text has at least 4.5 to 1 against everything behind it, every mark 3 to 1, and no surface comes near orange. A held key has sunk: there text and marks have at least 3 to 1 | `TestRule152`, `internal/style` |
+| **153** | The file of a style holds two rules with listed names, nothing that a person typed, and at most 1,024 bytes packed | `TestRule153`, `internal/httpd` |
+| **154** | A style that can't be drawn is not worn, and nothing is lost by it | `TestRule154`, `internal/httpd` |
+| **155** | A style from a file is added and not worn. A wrong file changes nothing | `TestRule155`, `internal/httpd` and `web` |
+| **156** | A key has the same number in the editor and on the phone | `TestRule156`, `web` |
+
+Number 157 stays free.
+
+**What changes in earlier sections:** 46 and rule 53: colour values also stand in the file of a style. Rule 55: as a look the fixed words or the mark of a stored style are accepted. "No custom CSS, no pictures" stays, with "or a style made from fixed settings (112)". 99, decision 4: from 720 to 1,369 px the library is a drawer and the panel stands under the phone. 101, point 4, and rule 134: of a backup from elsewhere the styles come with the deck, and the clock is taken with the other three settings. Rule 119: the editor also asks for the looks, a preview of a style, and a style as a file. `shared/keys.css`, `extra/widgets.js`, `extra/widgets.css` and `extra/look.css` are gone, and every sentence about them is void: rule 52 holds for `shared/tokens.css` alone, rule 53 for the files that are left, and what rule 54 held is held by rules 151, 153 and 171.
+
+**Not built:** switches for the board of a tablet, a look for each phone or profile, a style in a template, free CSS, pictures and fonts.
+
+### 112.1 Sizes and hand check
+
+Figures to watch, not limits. Measured on 1 January 2027, in bytes:
+
+| | Before the phase | Measured | Figure |
+|---|---|---|---|
+| `web/admin`, packed | 261,753 | 296,221 | none |
+| Program | 10,678,562 | 10,810,786 | 10,485,760 |
+| First load, download | 51,640 | 53,017 | 32,768 |
+| First load, source | 150,870 | 154,646 | 83,968 |
+| `web/extra`, download | 62,393 | 63,736 | 61,440 |
+| `tiles.js`, download | 13,633 | 13,761 | 8,192 for one file |
+| Loaded ahead, download | 29,808 | 30,049 | 28,672 |
+| Setup page, download | 2,952 | 2,952 | 6,144 |
+| `/style.css`, the largest of 18,432 styles, packed | – | 609 | 1,024 |
+
+**Hand check by the user,** with a phone. Use a build under another name with a data folder of its own. Your running copy isn't touched.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open Deck and hold the phone beside it, page by page | The same keys, colours and numbers. The editor shows no readings |
+| 2 | Drag a key, make one larger, drag something onto the place at the top left | It says that the place is kept for requests |
+| 3 | Choose "Phone, upright" and "Tablet" | Each looks like the real one |
+| 4 | Choose three keys and give them a colour, one of them an app with its own picture | It says how many changed and that one can't have a colour |
+| 5 | Style: choose each of the six looks with the phone in your hand. Paper in a bright room, Mono at night | The phone changes at once |
+| 6 | Change the colour of a style slowly | The preview follows, the phone changes when you let go |
+| 7 | Make a style as hard to read as you can: pools of two loud colours, light, gentle | Everything can still be read |
+| 8 | Let an agent ask while a light style is worn | The request is light and plain, its button orange |
+| 9 | Save a style, remove it, add it from the file. Change a letter of the file and add it again | It is added and not worn. A wrong file changes nothing |
+| 10 | Hold a key with each hold signal: Ring, Bottom line, Whole key | Which tells you best that it is still filling |
+| 11 | Settings: the clock of the deck, 12-hour | The phone's clock has 12 hours |
+| 12 | Corners 18 on your smallest phone | No name is cut |
+| 13 | Deck and Style with the keyboard alone, then with VoiceOver | Everything can be reached and is named |
+
+### 112.2 Known, open
+
+| Where | What happens |
+|---|---|
+| An installed iPhone app over a light look | The text of the status bar is white |
+| The editor's picture of a tile or the slider | It shows what the tile is for, never a reading |
+| The looks that are worked out | The arithmetic proves only that they can be read. Nobody has judged them on a phone |
 
 ## 113. One format of everything
 

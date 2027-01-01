@@ -3,7 +3,8 @@
 // they are open. library.js holds what can be added, keypanel.js the panel of a key,
 // pages.js the rest of the panels and what is done to pages, profiles and
 // several keys, stage.js the phone in the middle, drag.js what is dragged,
-// history.js what was changed lately, and kinds.js the kinds of keys.
+// history.js what was changed lately, kinds.js the kinds of keys, and colours.js
+// their colours.
 
 import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';

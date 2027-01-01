@@ -31,16 +31,16 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 
 | What | Figure to watch | Measured | |
 |---|---|---|---|
-| The phone's first load, download | 32,768 bytes | 51,640 | above |
-| The phone's first load, source | 83,968 bytes | 150,870 | above |
-| Files loaded on demand, all together, download | 61,440 bytes | 62,393 | above |
-| One file loaded on demand, download | 8,192 bytes | 13,633 (the live tiles) | above |
-| What a phone loads by itself after the first load, download | 28,672 bytes | 29,808 | above |
+| The phone's first load, download | 32,768 bytes | 53,017 | above |
+| The phone's first load, source | 83,968 bytes | 154,646 | above |
+| Files loaded on demand, all together, download | 61,440 bytes | 63,736 | above |
+| One file loaded on demand, download | 8,192 bytes | 13,761 (the live tiles) | above |
+| What a phone loads by itself after the first load, download | 28,672 bytes | 30,049 | above |
 | The setup page, download | 6,144 bytes | 2,952 | below |
-| The editor, packed | none | 261,753 | |
-| The program | 10,485,760 bytes | 10,678,562 | above |
+| The editor, packed | none | 296,221 | |
+| The program | 10,485,760 bytes | 10,810,786 | above |
 
-The numbers are from 1 January 2027, with the phone's new deck. A figure that is passed is not a fault and stops no build. What is loaded on demand still stays out of the first load, so that the deck appears as fast as it can.
+The numbers are from 1 January 2027, with the phone's new deck and the editor that shows it. A figure that is passed is not a fault and stops no build. What is loaded on demand still stays out of the first load, so that the deck appears as fast as it can.
 
 ## Now: the next three months
 
@@ -166,9 +166,9 @@ See how your computer is doing on a phone or tablet without giving that device p
 
 ### Next 8. The editor
 
-**Built:** drag and drop with undo, pages and profiles, keys up to 2 × 2, four key styles and four themes, a profile that follows the front app, a pinned profile, templates, search across keys, selecting several keys.
+**Built:** drag and drop with undo, pages and profiles, keys up to 2 × 2, a colour for each key, a preview drawn as the phone draws it, six looks and styles of your own made from twelve settings, style files, a profile that follows the front app, a pinned profile, templates, search across keys, selecting several keys.
 
-**Planned:** keys that stay on every page, linked keys that share one setting, separate layouts for phone and tablet and for portrait and landscape, other grid sizes, folders, copy and paste between profiles, your own images and icons, reusable key styles, dials and progress rings, your own themes, accessibility work.
+**Planned:** keys that stay on every page, linked keys that share one setting, separate layouts for phone and tablet and for portrait and landscape, other grid sizes, folders, copy and paste between profiles, your own images and icons, reusable key styles, dials and progress rings, accessibility work. A tablet has a deck of its own shape already, with a board above the keys; there are no switches for the board yet.
 
 ## Later: ideas that wait for evidence
 
@@ -282,9 +282,9 @@ None of these is scheduled. Each one names what would move it up.
 
 | Feature | Status | When |
 |---|---|---|
-| Drag and drop, pages, profiles, key sizes, styles and themes, following the front app, pinning, templates, search, multi-select | Built | |
+| Drag and drop, pages, profiles, key sizes and colours, looks, styles of your own, following the front app, pinning, templates, search, multi-select | Built | |
 | Keys on every page, linked keys, layouts by device and orientation, grid sizes, folders | Planned | Next 8 |
-| Copy and paste, own images, key styles, dials, progress rings, own themes, accessibility | Planned | Next 8 |
+| Copy and paste, own images, key styles, dials, progress rings, accessibility | Planned | Next 8 |
 | Other languages | Planned | Later |
 
 ### Systems and devices

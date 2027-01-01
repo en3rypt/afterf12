@@ -94,7 +94,7 @@ While a key says **Failed**, **Not sure** or **At the computer** with an arrow, 
 
 Choose **Open editor** on the Mac, then **Deck**. Drag an app, action, or widget onto a page. A page has 18 places, six by three when the phone is held sideways and three by six upright. The four at the top left are kept for requests from your agents, so 14 are yours. Resize a key up to 2 × 2, undo an edit, or use **+** to add a page. Changes save automatically. The editor is dark or light, as your Mac is set.
 
-Press **/** to search the keys on your deck and everything you can add; **Enter** takes the first result. Click keys with **⌘** or **⇧** held to move, copy, or remove several at once. A new key that runs a command asks for a hold; you can change that on the key. For a shortcut key, click **Record** and press the keys. The browser keeps some of them for itself, such as ⌘W, so choose those with the buttons.
+Press **/** to search the keys on your deck and everything you can add; **Enter** takes the first result. Click keys with **⌘** or **⇧** held to move, copy, or remove several at once, or to give them one colour. A new key that runs a command asks for a hold; you can change that on the key. For a shortcut key, click **Record** and press the keys. The browser keeps some of them for itself, such as ⌘W, so choose those with the buttons.
 
 In **Macros**, choose a step to change or delete it in the panel at the right.
 
@@ -109,7 +109,7 @@ The top line says whether your work is saved. **Not saved** comes with the reaso
 - **One page:** on **Deck**, choose **History**. Pick a change to see the page as it was, then **Restore this page**. A page you deleted is in the profile’s panel, under **Deleted pages**. **Overview → Recent changes** leads to the same places.
 - **The last change:** **Settings → Go back to it** takes back the whole of it.
 - **A backup:** **Settings → Save a backup** writes your deck, macros, styles, and settings to one file. It holds your commands and stored texts as you wrote them, so keep it where only you can read it. Paired phones, keys, and certificates are not in it.
-- **Restore:** **Restore from a file** says what differs and asks first. A file that was changed, or that was made on another Mac, arrives with everything that can start something switched off, and keeps your own settings apart from the style, **Follow the front app**, and **Keep the phone awake**.
+- **Restore:** **Restore from a file** says what differs and asks first. A file that was changed, or that was made on another Mac, arrives with everything that can start something switched off, and keeps your own settings apart from the look and its styles, the clock, **Follow the front app**, and **Keep the phone awake**.
 - **Start again:** **Settings → Reset** gives you the deck of the first start and removes every paired phone and the history. It can’t be taken back, so save a backup first. Your connection and the agents’ own files stay.
 
 The history stays on this Mac, for 30 days at most. It includes what you have deleted since; **Delete the history** removes it.
@@ -126,11 +126,17 @@ Start with app launchers, links, media controls, or a key that locks the Mac. Ad
 - **In a project:** place **Start project**, **Run tests**, and **Build** below your Git status. The starters use `npm run dev` on port `3000`, `npm test`, and `npm run build`. Edit the commands to fit your project.
 - **Between tasks:** combine a clock with the **Battery**, **Free disk space**, and **Commits today** script widgets. They run on the Mac, so use a trusted phone.
 
-### Change the look
+### Make it look like yours
 
-In **Style**, mix four key styles with four color themes. Preview the combination before you apply it. The phone's new deck has one look of its own, Tide, and until the **Style** page is made anew it shows every theme but Graphite that way; of the key styles only **Contrast** changes it, to solid keys.
+In **Style**, choose one of six looks: **Tide** (the standard), **Graphite**, **Mono**, **Midnight**, **Moss**, or **Paper**, which is light. A look is worn at once by all your phones, and **Undo** takes it back.
 
-![Previewing Matte, Soft, Glass, and Contrast styles with Graphite, Midnight, Moss, and Paper themes.](images/look.png)
+Change one of the twelve settings and you have a style of your own: base, colour, tint, contrast, ground, second colour, surface, corners, gap, weight, mark, and hold signal. The preview follows while you move a control, and your phones change when you let go. If text could no longer be read, AfterF12 makes it lighter or darker and says so. You can keep up to 12 styles.
+
+**Save as a file** writes a style to a file that you can pass on, and **Add from a file** brings one in. An added style isn't worn until you choose **Wear it**. A request from an agent never follows a style: apart from light or dark, it looks the same in every one.
+
+**Default look** brings back Tide. If you can't read the deck on a phone, add `?plain` to the end of its address to see the default look on that phone.
+
+![The Style page with its six looks, a sample deck in Midnight, and the twelve settings.](images/look.png)
 
 ### Put command output on a key
 

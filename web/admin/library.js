@@ -93,6 +93,11 @@ export function createLibrary(ed) {
   box.append(el('span', { class: 'kbd l-slash', 'aria-hidden': 'true' }, '/'));
 
   const groups = el('div', { class: 'scroll' });
+  // A command that needs more than three lines ends with "and more", in words: it is never cut with dots. Measured
+  // whenever its box gets a size, as when the drawer opens.
+  const long = new ResizeObserver((entries) => {
+    for (const { target } of entries) target.nextElementSibling.hidden = target.scrollHeight <= target.clientHeight + 1;
+  });
   const heard = el('p', { class: 'l-heard', role: 'status' });
   const foot = el('div', { class: 'foot' });
   const shelf = el('aside', { class: 'panel l-shelf p-list', 'aria-label': 'Add a key' },
@@ -282,9 +287,12 @@ export function createLibrary(ed) {
   function keyRow(key) {
     const typed = (name) => el('span', {}, name);
     const number = `F${key.number}`;
-    const below = [...(key.numbered ? marked(number, query) : [number]), ' on the page ', typed(key.page),
-      key.profile && [', ', typed(key.profile)],
-      key.command && [', runs ', ...marked(key.command, query)]];
+    const where = [...(key.numbered ? marked(number, query) : [number]), ' on the page ', typed(key.page),
+      key.profile && [', ', typed(key.profile)]];
+    const command = key.command && [el('small', { class: 'l-cmd' }, 'runs ', ...marked(key.command, query)),
+      el('small', { class: 'l-more', hidden: true }, 'and more')];
+    const what = two(marked(key.name, query), where);
+    what.append(...command || []);
     return el('li', {}, el('button', {
       type: 'button',
       class: 'item tall l-key',
@@ -295,8 +303,7 @@ export function createLibrary(ed) {
         ed.closeLibrary();
         ed.openKey(key.id);
       },
-    }, glyph(key),
-    two(marked(key.name, query), below)));
+    }, glyph(key), what));
   }
 
   const group = (title, count, rows, ...rest) => el('div', { class: 'group', 'data-group': title },
@@ -361,7 +368,9 @@ export function createLibrary(ed) {
       const active = groups.contains(document.activeElement) ? document.activeElement : null;
       const top = groups.scrollTop;
       const at = active?.getBoundingClientRect().top;
+      long.disconnect();
       groups.replaceChildren(...(found ? results(found) : browse(all)));
+      for (const command of groups.querySelectorAll('.l-cmd')) long.observe(command);
       if (found) groups.querySelector('li button')?.setAttribute('data-first', '');
       groups.scrollTop = top;
       const again = active && groups.querySelector(`[data-focus="${CSS.escape(active.dataset.focus ?? '')}"]`);
@@ -458,6 +467,9 @@ export function createLibrary(ed) {
     render,
     place,
     focusSearch: () => field.focus(),
-    destroy: () => document.removeEventListener('keydown', onSlash),
+    destroy: () => {
+      long.disconnect();
+      document.removeEventListener('keydown', onSlash);
+    },
   };
 }
