@@ -55,6 +55,7 @@ const (
 	msgNeedsModifier      = "A character needs cmd, alt or ctrl"
 	msgHidden             = "Holds hidden characters"
 	msgLineBreak          = "A line break presses Return. Turn on 'Press Return at the end' to allow it."
+	msgKept               = "This place is kept for requests"
 )
 
 const (
@@ -72,9 +73,9 @@ const (
 	maxTimeoutMs = 3600000
 	minPort      = 1024
 	maxPortNum   = 65535
-	// The upright grid of a page, which the slots count row by row.
-	columns = 4
-	rows    = model.SlotsPerPage / columns
+	// The grid of a page, which the slots count row by row.
+	columns = model.Columns
+	rows    = model.Rows
 )
 
 var (
@@ -167,7 +168,7 @@ func (v *validator) settings(c model.Config) *ValidationError {
 		return err
 	}
 	return at("settings.look.theme", oneOf(s.Look.Theme,
-		model.ThemeGraphite, model.ThemeMidnight, model.ThemeMoss, model.ThemePaper))
+		model.ThemeTide, model.ThemeMono, model.ThemeGraphite, model.ThemeMidnight, model.ThemeMoss, model.ThemePaper))
 }
 
 // validHost reports whether h is a host name or an IP address without a port.
@@ -476,6 +477,9 @@ func (v *validator) pageList(profile string, pages []model.Page) *ValidationErro
 		if err := at(path+".kind", oneOf(p.Kind, model.PageKeys, model.PageSessions)); err != nil {
 			return err
 		}
+		if p.Moved != "" && !model.ValidID(p.Moved) {
+			return invalid(path+".moved", msgBadID)
+		}
 		taken := map[int]bool{} // the cells that earlier keys cover
 		for j, k := range p.Keys {
 			key := fmt.Sprintf("%s.keys[%d]", path, j)
@@ -493,6 +497,11 @@ func (v *validator) pageList(profile string, pages []model.Page) *ValidationErro
 			}
 			if err := checkIcon(key+".icon", k.Icon); err != nil {
 				return err
+			}
+			if k.Colour != "" {
+				if err := at(key+".colour", oneOf(k.Colour, model.Colours...)); err != nil {
+					return err
+				}
 			}
 			lacks, err := v.action(key+".action", k.Action, targets, k.Draft)
 			if err != nil {
@@ -519,6 +528,13 @@ func place(path string, k model.Key, taken map[int]bool) *ValidationError {
 		return invalid(path+".h", msgBadSize)
 	case k.Slot%columns+k.W > columns || k.Slot/columns+k.H > rows:
 		return invalid(path+".slot", msgNoFit)
+	}
+	for y := range k.H {
+		for x := range k.W {
+			if model.CardCovers(columns, k.Slot+y*columns+x) {
+				return invalid(path+".slot", msgKept)
+			}
+		}
 	}
 	for y := range k.H {
 		for x := range k.W {

@@ -132,7 +132,7 @@ func TestMockRunSteps(t *testing.T) {
 // A refused template says what was found right.
 func TestMockTemplateChecks(t *testing.T) {
 	r := newMacroRig(t, "ok", "ok")
-	status, data := r.call("POST", "/admin/template/read", templateText{`{"kind":"deck-template","format":2}`})
+	status, data := r.call("POST", "/admin/template/read", templateText{`{"kind":"deck-template","format":3}`})
 	var refused model.ErrorResponse
 	if status != http.StatusBadRequest || json.Unmarshal(data, &refused) != nil ||
 		!slices.Equal(refused.Checks, []bool{true, true, false}) {

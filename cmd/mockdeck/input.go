@@ -95,7 +95,8 @@ func badKeys(c model.Config) (reply, bool) {
 				one := store.DefaultConfig(nil, false)
 				one.Profiles = model.List[model.Profile]{{ID: "one", Name: "One", Apps: model.List[string]{},
 					Pages: model.List[model.Page]{{ID: "page", Name: "Page", Kind: model.PageKeys,
-						Keys: model.List[model.Key]{{ID: "key", W: 1, H: 1, Icon: model.Icon{Type: model.IconAuto},
+						// Slot 2, because the first two are the card's.
+						Keys: model.List[model.Key]{{ID: "key", Slot: 2, W: 1, H: 1, Icon: model.Icon{Type: model.IconAuto},
 							Action: model.Action{Type: model.ActInputKeys, Keys: key.Action.Keys}}}}}}}
 				if no := store.Validate(one); no != nil && strings.HasSuffix(no.Path, ".action.keys") {
 					path := fmt.Sprintf("profiles[%d].pages[%d].keys[%d].action.keys", p, g, k)

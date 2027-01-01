@@ -94,7 +94,7 @@ func TestLook(t *testing.T) {
 	p := d.pair(t)
 	s := p.open(t)
 
-	plain := lookWords{Style: "matte", Theme: "graphite"}
+	plain := lookWords{Style: "glass", Theme: "tide"}
 	glass := lookWords{Style: "glass", Theme: "moss"}
 	if first := decode[lookLayout](t, s.last["layout"]); first.Look != plain {
 		t.Fatalf("the look of a new data folder: %+v, want %+v", first.Look, plain)

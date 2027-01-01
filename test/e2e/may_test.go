@@ -36,7 +36,7 @@ func mayDeck(t *testing.T) (d *deck, proof string) {
 	d.installHooks(t)
 	proof = filepath.Join(t.TempDir(), "proof.txt")
 	d.addPage(t,
-		[]map[string]any{key(proofKey, 0, false, map[string]any{"type": "macro", "macro": "m_may"})},
+		[]map[string]any{key(proofKey, 2, false, map[string]any{"type": "macro", "macro": "m_may"})},
 		[]map[string]any{macro("m_may", map[string]any{"type": "shell", "script": "echo ran >> '" + proof + "'"})})
 	roster, err := json.Marshal([]map[string]any{{
 		"id": shortID, "cwd": "/Users/me/Work/api", "kind": "background",

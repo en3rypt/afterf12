@@ -2,15 +2,24 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 12
+	ConfigVersion = 13
 	MaxProfiles   = 8
-	MaxPages      = 10
+	MaxPages      = 30 // a page of 24 places can become three; the editor offers at most 10
 	MaxMacros     = 64
 	MaxReasons    = 12
 	MaxSteps      = 30
 	MaxScriptKeys = 16 // across the configuration
-	SlotsPerPage  = 24
-	MaxSpan       = 2 // the widest and the highest a key can be, in cells
+	MaxSpan       = 2  // the widest and the highest a key can be, in cells
+)
+
+// The grid of a page.
+const (
+	SlotsPerPage    = Columns * Rows
+	Columns         = 6 // of a page held sideways, which the slots count row by row
+	Rows            = 3
+	UprightColumns  = 3
+	UprightRows     = 6 // a page with many wide keys has up to 9
+	SessionsPerPage = 7
 )
 
 // How long a permission prompt is held for the phone.
@@ -19,7 +28,7 @@ const (
 	HoldHandoff = "handoff"
 )
 
-// Styles of the deck: how its surfaces look. StyleMatte is the default.
+// Styles of the deck: how its surfaces look. StyleGlass is the default.
 const (
 	StyleMatte    = "matte"
 	StyleSoft     = "soft"
@@ -27,8 +36,11 @@ const (
 	StyleContrast = "contrast"
 )
 
-// Themes of the deck: its colours. ThemeGraphite is the default.
+// Themes of the deck: its colours. ThemeTide is the default. The phone draws
+// tide, graphite and mono; the others show as tide until they are drawn.
 const (
+	ThemeTide     = "tide"
+	ThemeMono     = "mono"
 	ThemeGraphite = "graphite"
 	ThemeMidnight = "midnight"
 	ThemeMoss     = "moss"
@@ -151,7 +163,8 @@ type Settings struct {
 	Input      InputSettings  `json:"input"`
 }
 
-// LookSettings says how the deck looks on every phone.
+// LookSettings says how the deck looks on every phone. Theme decides; of the
+// styles only StyleContrast still has an effect.
 type LookSettings struct {
 	Style string `json:"style"` // Style* above
 	Theme string `json:"theme"` // Theme* above
@@ -230,16 +243,21 @@ type Page struct {
 	Name string    `json:"name"`
 	Kind string    `json:"kind"` // PageKeys | PageSessions
 	Keys List[Key] `json:"keys"`
+	// Moved is the ID of the page whose keys stand here because it had no place
+	// for them (version 13). The editor removes it once the person has seen it.
+	Moved string `json:"moved,omitempty"`
 }
 
 // Key is one configured key.
 type Key struct {
-	ID     string `json:"id"`
-	Slot   int    `json:"slot"` // the top left cell
-	W      int    `json:"w"`    // cells wide, 1 or 2
-	H      int    `json:"h"`    // cells high, 1 or 2
-	Label  string `json:"label"`
-	Icon   Icon   `json:"icon"`
+	ID    string `json:"id"`
+	Slot  int    `json:"slot"` // the top left cell
+	W     int    `json:"w"`    // cells wide, 1 or 2
+	H     int    `json:"h"`    // cells high, 1 or 2
+	Label string `json:"label"`
+	Icon  Icon   `json:"icon"`
+	// Colour is a word of Colours, or "" for the colour of what it does.
+	Colour string `json:"colour,omitempty"`
 	Hold   bool   `json:"hold"`
 	Action Action `json:"action"`
 	Off    bool   `json:"off,omitempty"` // switched off: a press does nothing
@@ -247,6 +265,10 @@ type Key struct {
 	// press does nothing.
 	Draft bool `json:"draft,omitempty"`
 }
+
+// Colours are the colours a key can have. There is no red, green or orange:
+// those say something about a key.
+var Colours = []string{"blue", "sky", "violet", "teal", "pink", "slate"}
 
 // Icon says what a key or macro shows.
 type Icon struct {

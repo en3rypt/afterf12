@@ -63,16 +63,16 @@ func everyKind(url, folder string) string {
 			slot, action)
 	}
 	keys := []string{
-		key(0, `{"type":"app","app":"com.example.app"}`),
-		key(1, `{"type":"url","url":"`+url+`/key"}`),
-		key(2, `{"type":"clipboard","text":"touch `+mark+`"}`),
-		key(3, `{"type":"shortcut","name":"Focus"}`),
-		key(4, `{"type":"macro","macro":"macro1"}`),
-		key(5, `{"type":"claude.new","project":"project1","prompt":"Look.","mode":"background"}`),
-		key(6, `{"type":"widget.script","project":"project1","script":"touch `+mark+`","every":30}`),
-		key(7, `{"type":"claude.prompt","prompt":"prompt1"}`),
+		key(2, `{"type":"app","app":"com.example.app"}`),
+		key(3, `{"type":"url","url":"`+url+`/key"}`),
+		key(4, `{"type":"clipboard","text":"touch `+mark+`"}`),
+		key(5, `{"type":"shortcut","name":"Focus"}`),
+		key(8, `{"type":"macro","macro":"macro1"}`),
+		key(9, `{"type":"claude.new","project":"project1","prompt":"Look.","mode":"background"}`),
+		key(10, `{"type":"widget.script","project":"project1","script":"touch `+mark+`","every":30}`),
+		key(11, `{"type":"claude.prompt","prompt":"prompt1"}`),
 	}
-	return `{"kind":"deck-template","format":1,"name":"Every kind","note":"` + url + `",
+	return `{"kind":"deck-template","format":2,"name":"Every kind","note":"` + url + `",
 "apps":{"com.example.app":"Example"},
 "projects":[{"id":"project1","name":"Project 1"}],
 "prompts":[{"id":"prompt1","name":"Fix","text":"Fix it."}],
@@ -179,10 +179,10 @@ func TestRule93(t *testing.T) {
 	for _, text := range []string{
 		"", "a template",
 		good[:len(good)/2],
-		strings.Replace(good, `"format":1`, `"format":2`, 1),
-		strings.Replace(good, `"format":1`, `"format":1,"settings":{}`, 1),
+		strings.Replace(good, `"format":2`, `"format":3`, 1),
+		strings.Replace(good, `"format":2`, `"format":2,"settings":{}`, 1),
 		strings.Replace(good, "Fix it.", "Fix\u200bit.", 1),
-		strings.Replace(good, `"slot":1`, `"slot":99`, 1),
+		strings.Replace(good, `"slot":3`, `"slot":99`, 1),
 		good + strings.Repeat(" ", 256<<10),
 	} {
 		answers(readPath, readBodyOf(t, text), http.StatusBadRequest)
@@ -238,8 +238,8 @@ func TestTemplateRoutes(t *testing.T) {
 	}{
 		"This isn't a template.":                                     {"{}", 1},
 		"This file is too large for a template.":                     {text + strings.Repeat(" ", 256<<10), 0},
-		"This template needs a newer version of " + brand.Name + ".": {strings.Replace(text, `"format":1`, `"format":2`, 1), 2},
-		"This template is damaged.":                                  {strings.Replace(text, `"format":1`, `"format":1,"x":1`, 1), 3},
+		"This template needs a newer version of " + brand.Name + ".": {strings.Replace(text, `"format":2`, `"format":3`, 1), 2},
+		"This template is damaged.":                                  {strings.Replace(text, `"format":2`, `"format":2,"x":1`, 1), 3},
 		"This template holds hidden characters, so it isn't opened.": {strings.Replace(text, "Fix it.", "a\u202eb", 1), 4},
 	} {
 		want := invalid(message)
@@ -253,7 +253,7 @@ func TestTemplateRoutes(t *testing.T) {
 		t.Errorf("the answer: %s", got)
 	}
 	// The place of what breaks a rule follows.
-	w := r.editor("POST", readPath, readBodyOf(t, strings.Replace(text, `"slot":1`, `"slot":99`, 1)))
+	w := r.editor("POST", readPath, readBodyOf(t, strings.Replace(text, `"slot":3`, `"slot":99`, 1)))
 	if got := decode[model.ErrorResponse](t, w); w.Code != http.StatusBadRequest ||
 		!strings.HasPrefix(got.Message, "This template is damaged: ") {
 		t.Errorf("a broken rule: %d %+v", w.Code, got)
@@ -277,9 +277,12 @@ func TestTemplateRoutes(t *testing.T) {
 
 	// A file that would be too large to be read again is not made.
 	r.change(func(c *model.Config) {
-		for i := range 3 {
+		for i := range 4 {
 			page := model.Page{ID: fmt.Sprintf("long%d", i), Name: "Long", Kind: model.PageKeys}
 			for slot := range model.SlotsPerPage {
+				if model.CardCovers(model.Columns, slot) {
+					continue
+				}
 				page.Keys = append(page.Keys, model.Key{ID: fmt.Sprintf("k_long%d_%d", i, slot), Slot: slot, W: 1, H: 1,
 					Icon:   model.Icon{Type: model.IconAuto},
 					Action: model.Action{Type: model.ActClipboard, Text: strings.Repeat("a", 5000)}})
@@ -287,7 +290,7 @@ func TestTemplateRoutes(t *testing.T) {
 			c.Profiles[1].Pages = append(c.Profiles[1].Pages, page)
 		}
 	})
-	refused(exportPath, `{"profile":"meeting","pages":["long0","long1","long2"],"name":"A","note":""}`,
+	refused(exportPath, `{"profile":"meeting","pages":["long0","long1","long2","long3"],"name":"A","note":""}`,
 		http.StatusBadRequest, invalid("This file is too large for a template."))
 
 	// Only the signed-in editor may ask, and no phone.

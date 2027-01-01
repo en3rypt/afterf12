@@ -341,7 +341,7 @@ func TestLook(t *testing.T) {
 		return model.Layout{}
 	}
 	first := layout()
-	if want := (model.LookSettings{Style: model.StyleMatte, Theme: model.ThemeGraphite}); first.Look != want {
+	if want := (model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeTide}); first.Look != want {
 		t.Errorf("first look = %+v, want %+v", first.Look, want)
 	}
 

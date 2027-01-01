@@ -36,8 +36,8 @@ func TestLayoutAsTheProgram(t *testing.T) {
 	if got := m.keys["k_app0"].Icon.App; got != "/icon/calendar.png" {
 		t.Errorf("icon = %q", got)
 	}
-	// A large key and one of each new kind, with the place sideways.
-	if got := m.keys["k_slider_big"]; got.W != 2 || got.H != 2 || got.Side != 2 || got.Need != model.MayKeys {
+	// A large key and one of each new kind, with the place upright.
+	if got := m.keys["k_slider_big"]; got.W != 2 || got.H != 2 || got.Up != 12 || got.Need != model.MayKeys {
 		t.Errorf("slider = %+v", got)
 	}
 	if got := m.keys["k_git_web"].Ref; got != "Web" {

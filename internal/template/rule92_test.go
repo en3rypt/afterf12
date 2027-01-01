@@ -53,19 +53,19 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"another kind", change(`"deck-template"`, `"deck-layout"`), notOne},
 		{"a kind that is no text", change(`"deck-template"`, `1`), notOne},
 		{"Kind with a capital", change(`"kind": "deck-template"`, `"Kind": "deck-template"`), notOne},
-		{"format 2", change(`"format": 1`, `"format": 2`), newer},
-		{"a newer format with more in it", change(`"format": 1`, `"format": 7, "layers": []`), newer},
-		{"a huge format", change(`"format": 1`, `"format": 1e999`), newer},
-		{"no format", change(`"format": 1,`, ""), damaged},
-		{"format as text", change(`"format": 1`, `"format": "1"`), damaged},
-		{"format 0", change(`"format": 1`, `"format": 0`), damaged},
-		{"an unknown field at the top", change(`"format": 1,`, `"format": 1, "settings": {},`), damaged},
-		{"off at the top", change(`"format": 1,`, `"format": 1, "off": false,`), damaged},
+		{"format 3", change(`"format": 2`, `"format": 3`), newer},
+		{"a newer format with more in it", change(`"format": 2`, `"format": 7, "layers": []`), newer},
+		{"a huge format", change(`"format": 2`, `"format": 1e999`), newer},
+		{"no format", change(`"format": 2,`, ""), damaged},
+		{"format as text", change(`"format": 2`, `"format": "2"`), damaged},
+		{"format 0", change(`"format": 2`, `"format": 0`), damaged},
+		{"an unknown field at the top", change(`"format": 2,`, `"format": 2, "settings": {},`), damaged},
+		{"off at the top", change(`"format": 2,`, `"format": 2, "off": false,`), damaged},
 		{"a capital at the top", change(`"name": "Web work"`, `"Name": "Web work"`), damaged},
 		{"the folder of a project", change(`"name": "Project 1" }`, `"name": "Project 1", "path": "/tmp" }`), damaged},
 		{"off on a prompt", change(`"id": "prompt1",`, `"id": "prompt1", "off": false,`), damaged},
 		{"an unknown field of a page", change(`"kind": "keys",`, `"kind": "keys", "off": false,`), damaged},
-		{"a name twice at the top", change(`"format": 1,`, `"format": 1, "name": "Other",`), damaged},
+		{"a name twice at the top", change(`"format": 2,`, `"format": 2, "name": "Other",`), damaged},
 		{"a name twice in an action", change(`"script": "git log`, `"script": "true", "script": "git log`), damaged},
 		{"a name twice, once escaped", change(`"script": "npm test"`, `"script": "true", "scr\u0069pt": "npm test"`), damaged},
 
@@ -95,8 +95,8 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"projects that are no list", change("[\n    { \"id\": \"project1\", \"name\": \"Project 1\" }\n  ]", "1"), at + "projects"},
 		{"a prompt that is no object", file1("", `1`, ""), at + "prompts[0]"},
 		{"no pages", `{"kind":"deck-template","format":1,"name":"T"}`, at + "pages"},
-		{"eleven pages", `{"kind":"deck-template","format":1,"name":"T","pages":[` +
-			repeated(11, func(i int) string { return fmt.Sprintf(`{"id":"p%d","name":"P","kind":"keys"}`, i) }) + `]}`, at + "pages"},
+		{"thirty-one pages", `{"kind":"deck-template","format":1,"name":"T","pages":[` +
+			repeated(31, func(i int) string { return fmt.Sprintf(`{"id":"p%d","name":"P","kind":"keys"}`, i) }) + `]}`, at + "pages"},
 		{"a page that is null", `{"kind":"deck-template","format":1,"name":"T","pages":[null]}`, at + "pages[0]"},
 		{"keys that are no list", `{"kind":"deck-template","format":1,"name":"T","pages":[{"id":"p","name":"P","kind":"keys","keys":{}}]}`, at + "pages[0].keys"},
 		{"a key that is no object", file1(`"key"`, "", ""), at + "pages[0].keys[0]"},
@@ -104,9 +104,12 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"a page's name that is no text", change(`"name": "Web",`, `"name": 1,`), at + "pages[0].name"},
 		{"an unknown kind of page", change(`"kind": "keys"`, `"kind": "notes"`), at + "pages[0].kind"},
 		{"a key on a page of sessions", change(`"kind": "keys"`, `"kind": "sessions"`), at + "pages[0].keys[0].slot"},
-		{"a slot that is none", change(`"slot": 4`, `"slot": 24`), at + "pages[0].keys[3].slot"},
-		{"a slot that is text", change(`"slot": 4`, `"slot": "4"`), at + "pages[0].keys[3].slot"},
-		{"a key on another", change(`"slot": 1,`, `"slot": 0,`), at + "pages[0].keys[1].slot"},
+		{"a slot that is none", change(`"slot": 8`, `"slot": 18`), at + "pages[0].keys[3].slot"},
+		{"a slot that is text", change(`"slot": 8`, `"slot": "8"`), at + "pages[0].keys[3].slot"},
+		{"a key on another", change(`"slot": 3,`, `"slot": 2,`), at + "pages[0].keys[1].slot"},
+		{"a key on the card's place", change(`"slot": 2,`, `"slot": 0,`), at + "pages[0].keys[0].slot"},
+		{"a colour that is none", change(`"label": "Chrome",`, `"label": "Chrome", "colour": "red",`), at + "pages[0].keys[0].colour"},
+		{"a colour that is no text", change(`"label": "Chrome",`, `"label": "Chrome", "colour": 1,`), at + "pages[0].keys[0].colour"},
 		{"a key three wide", change(`"w": 2`, `"w": 3`), at + "pages[0].keys[2].w"},
 		{"a slider one high", oneKey(`{"type":"slider.volume"}`), at + "pages[0].keys[0].h"},
 		{"a long label", change(`"Chrome", "icon"`, `"`+long+`", "icon"`), at + "pages[0].keys[0].label"},
@@ -133,9 +136,9 @@ func wrongFiles(t testing.TB) []struct{ name, text, want string } {
 		{"a field of another kind", oneKey(`{"type":"url","url":"https://a.b","script":"rm x"}`), at + "pages[0].keys[0].action.script"},
 		{"an interval that is none", oneKey(`{"type":"widget.script","script":"date","every":1}`), at + "pages[0].keys[0].action.every"},
 		{"an interval that is text", oneKey(`{"type":"widget.script","script":"date","every":"30"}`), at + "pages[0].keys[0].action.every"},
-		{"seventeen script keys", file1(repeated(17, func(i int) string {
-			return key1(i, `{"type":"widget.script","script":"date"}`)
-		}), "", ""), at + "pages[0].keys[16].action.type"},
+		{"seventeen script keys", strings.Replace(file1(repeated(17, func(i int) string {
+			return strings.Replace(key1(0, `{"type":"widget.script","script":"date"}`), `"slot":2,`, `"slot":`+strconv.Itoa(i)+`,`, 1)
+		}), "", ""), `"format":2`, `"format":1`, 1), at + "pages[0].keys[16].action.type"},
 		{"the place in the file, after keys left out", file1(
 			key1(0, `{"type":"teleport"}`)+","+key1(1, `{"type":"url","url":"data:x"}`), "", ""), at + "pages[0].keys[1].action.url"},
 		{"an ID twice", file1("", "", macro1("")+","+macro1("")), at + "macros[1].id"},
@@ -192,7 +195,7 @@ func TestRule92LeftOut(t *testing.T) {
 		{"a new kind of key", file1(key1(0, `{"type":"teleport","to":"mars"}`), "", "")},
 		{"a new kind with a field of another form", file1(key1(0, `{"type":"teleport","script":["a"]}`), "", "")},
 		{"a key for the mouse", file1(key1(0, `{"type":"input.mouse"}`), "", "")},
-		{"a new field of a key", file1(keyWith(`"hold":false`, `"hold":false,"colour":"red"`), "", "")},
+		{"a new field of a key", file1(keyWith(`"hold":false`, `"hold":false,"shape":"round"`), "", "")},
 		{"off on a key", file1(keyWith(`"hold":false`, `"hold":false,"off":true`), "", "")},
 		{"an ID on a key", file1(keyWith(`"hold":false`, `"hold":false,"id":"k1"`), "", "")},
 		{"a new field of an action", file1(keyWith(`"url":"https://a.b"`, `"url":"https://a.b","in":"private"`), "", "")},
@@ -232,7 +235,7 @@ func TestRule92LeftOut(t *testing.T) {
 	// Two keys of one macro with a new kind of step go with it; the rest stays.
 	parts := mustRead(t, file1(
 		key1(0, macroKey)+","+key1(1, lock)+","+key1(2, macroKey), prompt1, macro1(`{"type":"teleport"}`)))
-	if keys := parts.Pages[0].Keys; len(keys) != 1 || keys[0].Slot != 1 || len(parts.Macros) != 0 || len(parts.Prompts) != 1 {
+	if keys := parts.Pages[0].Keys; len(keys) != 1 || keys[0].Slot != free(1) || len(parts.Macros) != 0 || len(parts.Prompts) != 1 {
 		t.Errorf("%+v", parts)
 	}
 	if want := []string{"2 keys need a newer version and are left out."}; !slices.Equal(parts.LeftOut, want) {
@@ -275,6 +278,12 @@ func runs(parts model.TemplateParts) []string {
 
 func FuzzRead(f *testing.F) {
 	f.Add([]byte(example))
+	// A full page of 24 places, which becomes two.
+	var full []string
+	for slot := range 24 {
+		full = append(full, keyAt1("k", slot, 1, 1, `{"type":"system","op":"lock"}`))
+	}
+	f.Add([]byte(file1Pages(page1("p", "P", full...), page1("q", "Q", keyAt1("a", 0, 2, 2, `{"type":"page","page":"p"}`)))))
 	for _, k := range keyKinds {
 		f.Add([]byte(file1(key1(0, k.action), prompt1, macro1(`{"type":"shell","script":"make"}`))))
 	}

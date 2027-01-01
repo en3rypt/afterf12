@@ -102,6 +102,7 @@ type PageView struct {
 	ID   string        `json:"id"`
 	Name string        `json:"name"`
 	Kind string        `json:"kind"`
+	Rows int           `json:"rows"` // upright: 6 to 9; 0 for a page of sessions
 	Keys List[KeyView] `json:"keys"`
 }
 
@@ -116,16 +117,18 @@ type PromptView struct {
 // of a key that types or presses a shortcut is empty.
 type KeyView struct {
 	ID    string   `json:"id"`
-	Slot  int      `json:"slot"`
-	Side  int      `json:"side"` // the top left cell in the sideways grid of 6 by 4
+	Slot  int      `json:"slot"` // the top left cell, in 6 columns
+	Up    int      `json:"up"`   // the same on a phone held upright, in 3 columns
 	W     int      `json:"w"`    // cells wide
 	H     int      `json:"h"`    // cells high
 	Label string   `json:"label"`
 	Icon  IconView `json:"icon"`
-	Kind  string   `json:"kind"` // an Act* value
-	Ref   string   `json:"ref"`
-	Hold  bool     `json:"hold"`
-	Need  string   `json:"need"` // the right this key needs, or ""
+	// Colour is a word of Colours, or "" for the colour of what the key does.
+	Colour string `json:"colour,omitempty"`
+	Kind   string `json:"kind"` // an Act* value
+	Ref    string `json:"ref"`
+	Hold   bool   `json:"hold"`
+	Need   string `json:"need"` // the right this key needs, or ""
 	// Off says that the key, its macro or its prompt is switched off.
 	Off bool `json:"off,omitempty"`
 	// Draft says that the key is not finished. Off is then set as well.
@@ -174,7 +177,7 @@ type ClaudeState struct {
 type Session struct {
 	ID        string `json:"id"`
 	Source    string `json:"source"` // Source* above
-	Slot      int    `json:"slot"`   // global, from 0; page index = slot / 24
+	Slot      int    `json:"slot"`   // global, from 0; page index = slot / SessionsPerPage
 	Name      string `json:"name"`
 	Project   string `json:"project"`
 	In        string `json:"in,omitempty"` // name of the user's project the session works in

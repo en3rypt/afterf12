@@ -975,8 +975,8 @@ func TestRule16(t *testing.T) {
 	)
 	config, rev := r.store.Config()
 	config.Prompts[0].Text = promptText
-	for i := range config.Profiles[0].Pages[2].Keys {
-		key := &config.Profiles[0].Pages[2].Keys[i]
+	for i := range config.Profiles[0].Pages[3].Keys {
+		key := &config.Profiles[0].Pages[3].Keys[i]
 		switch key.ID {
 		case "k_clip":
 			key.Action.Text = clipText

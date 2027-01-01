@@ -48,7 +48,7 @@ func TestLayoutOff(t *testing.T) {
 		t.Errorf("the layout: %v, %s", err, data)
 	}
 
-	macros := &c.Profiles[0].Pages[2]
+	macros := &c.Profiles[0].Pages[slices.IndexFunc(c.Profiles[0].Pages, func(p model.Page) bool { return p.ID == "macros" })]
 	at := func(id string) *model.Key {
 		return &macros.Keys[slices.IndexFunc(macros.Keys, func(k model.Key) bool { return k.ID == id })]
 	}

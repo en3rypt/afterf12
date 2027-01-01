@@ -168,7 +168,7 @@ func rule91Keys(t *testing.T) {
 			r.change(func(config *model.Config) {
 				macroOf(config, "m_test").Steps = model.List[model.Step]{{Type: model.StepClipboard, Text: "ran"}}
 				page := &config.Profiles[0].Pages[0]
-				page.Keys = model.List[model.Key]{{ID: "k_rule91", Slot: 0, W: 1, H: high, Label: "Key",
+				page.Keys = model.List[model.Key]{{ID: "k_rule91", Slot: 2, W: 1, H: high, Label: "Key",
 					Icon: model.Icon{Type: model.IconAuto}, Action: c.action, Off: true}}
 			})
 			press := func(rid string, held bool) (string, string) {
@@ -308,11 +308,11 @@ func rule91Prompts(t *testing.T) {
 	// The key switched off refuses too, though its prompt is on.
 	p.change(func(c *model.Config) {
 		promptOf(c, "pr_test").Off = false
-		c.Profiles[0].Pages[2].Keys[6].Off = true
+		c.Profiles[0].Pages[3].Keys[6].Off = true
 	})
 	refused("the key that is off", "/api/press", `"keyId":"k_prompt","held":false`)
 
-	p.change(func(c *model.Config) { c.Profiles[0].Pages[2].Keys[6].Off = false })
+	p.change(func(c *model.Config) { c.Profiles[0].Pages[3].Keys[6].Off = false })
 	if status, answer := p.send(d, "/api/session", copyOf); status != http.StatusOK {
 		t.Errorf("a copy: %d %+v", status, answer)
 	}

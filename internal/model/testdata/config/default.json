@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -14,8 +14,8 @@
       "ask": true
     },
     "look": {
-      "style": "matte",
-      "theme": "graphite"
+      "style": "glass",
+      "theme": "tide"
     },
     "git": {
       "show": true,
@@ -50,7 +50,7 @@
           "keys": [
             {
               "id": "k_app0",
-              "slot": 0,
+              "slot": 2,
               "w": 1,
               "h": 1,
               "label": "Calendar",
@@ -65,7 +65,7 @@
             },
             {
               "id": "k_app1",
-              "slot": 1,
+              "slot": 3,
               "w": 1,
               "h": 1,
               "label": "Notes",
@@ -80,7 +80,7 @@
             },
             {
               "id": "k_app2",
-              "slot": 2,
+              "slot": 4,
               "w": 1,
               "h": 1,
               "label": "System Settings",
@@ -95,7 +95,7 @@
             },
             {
               "id": "k_app3",
-              "slot": 3,
+              "slot": 5,
               "w": 1,
               "h": 1,
               "label": "Terminal",
@@ -110,7 +110,7 @@
             },
             {
               "id": "k_app4",
-              "slot": 4,
+              "slot": 8,
               "w": 1,
               "h": 1,
               "label": "Activity Monitor",
@@ -125,7 +125,7 @@
             },
             {
               "id": "k_app5",
-              "slot": 5,
+              "slot": 9,
               "w": 1,
               "h": 1,
               "label": "iTerm",
@@ -140,7 +140,7 @@
             },
             {
               "id": "k_app6",
-              "slot": 6,
+              "slot": 10,
               "w": 1,
               "h": 1,
               "label": "Zoom",
@@ -155,7 +155,7 @@
             },
             {
               "id": "k_app7",
-              "slot": 7,
+              "slot": 11,
               "w": 1,
               "h": 1,
               "label": "Spotify",
@@ -170,7 +170,7 @@
             },
             {
               "id": "k_app8",
-              "slot": 8,
+              "slot": 12,
               "w": 1,
               "h": 1,
               "label": "Slack",
@@ -185,7 +185,7 @@
             },
             {
               "id": "k_app9",
-              "slot": 9,
+              "slot": 13,
               "w": 1,
               "h": 1,
               "label": "Cursor",
@@ -199,158 +199,8 @@
               }
             },
             {
-              "id": "k_app10",
-              "slot": 10,
-              "w": 1,
-              "h": 1,
-              "label": "Dia",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "company.thebrowser.dia"
-              }
-            },
-            {
-              "id": "k_app11",
-              "slot": 11,
-              "w": 1,
-              "h": 1,
-              "label": "Claude",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.anthropic.claudefordesktop"
-              }
-            },
-            {
-              "id": "k_app12",
-              "slot": 12,
-              "w": 1,
-              "h": 1,
-              "label": "Obsidian",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "md.obsidian"
-              }
-            },
-            {
-              "id": "k_app13",
-              "slot": 13,
-              "w": 1,
-              "h": 1,
-              "label": "Ghostty",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.mitchellh.ghostty"
-              }
-            },
-            {
-              "id": "k_app14",
-              "slot": 14,
-              "w": 1,
-              "h": 1,
-              "label": "Safari",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.apple.Safari"
-              }
-            },
-            {
-              "id": "k_app15",
-              "slot": 15,
-              "w": 1,
-              "h": 1,
-              "label": "Mail",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.apple.mail"
-              }
-            },
-            {
-              "id": "k_app16",
-              "slot": 16,
-              "w": 1,
-              "h": 1,
-              "label": "Messages",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.apple.MobileSMS"
-              }
-            },
-            {
-              "id": "k_app17",
-              "slot": 17,
-              "w": 1,
-              "h": 1,
-              "label": "Music",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.apple.Music"
-              }
-            },
-            {
-              "id": "k_app18",
-              "slot": 18,
-              "w": 1,
-              "h": 1,
-              "label": "Preview",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.apple.Preview"
-              }
-            },
-            {
-              "id": "k_app19",
-              "slot": 19,
-              "w": 1,
-              "h": 1,
-              "label": "Reminders",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.apple.reminders"
-              }
-            },
-            {
               "id": "k_mic",
-              "slot": 20,
+              "slot": 14,
               "w": 1,
               "h": 1,
               "label": "Mic",
@@ -366,7 +216,7 @@
             },
             {
               "id": "k_voldn",
-              "slot": 21,
+              "slot": 15,
               "w": 1,
               "h": 1,
               "label": "Quieter",
@@ -382,7 +232,7 @@
             },
             {
               "id": "k_volup",
-              "slot": 22,
+              "slot": 16,
               "w": 1,
               "h": 1,
               "label": "Louder",
@@ -398,7 +248,7 @@
             },
             {
               "id": "k_lock",
-              "slot": 23,
+              "slot": 17,
               "w": 1,
               "h": 1,
               "label": "Lock",
@@ -410,6 +260,163 @@
               "action": {
                 "type": "system",
                 "op": "lock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "apps_2",
+          "name": "Apps 2",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_app10",
+              "slot": 2,
+              "w": 1,
+              "h": 1,
+              "label": "Dia",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "company.thebrowser.dia"
+              }
+            },
+            {
+              "id": "k_app11",
+              "slot": 3,
+              "w": 1,
+              "h": 1,
+              "label": "Claude",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.anthropic.claudefordesktop"
+              }
+            },
+            {
+              "id": "k_app12",
+              "slot": 4,
+              "w": 1,
+              "h": 1,
+              "label": "Obsidian",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "md.obsidian"
+              }
+            },
+            {
+              "id": "k_app13",
+              "slot": 5,
+              "w": 1,
+              "h": 1,
+              "label": "Ghostty",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.mitchellh.ghostty"
+              }
+            },
+            {
+              "id": "k_app14",
+              "slot": 8,
+              "w": 1,
+              "h": 1,
+              "label": "Safari",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Safari"
+              }
+            },
+            {
+              "id": "k_app15",
+              "slot": 9,
+              "w": 1,
+              "h": 1,
+              "label": "Mail",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.mail"
+              }
+            },
+            {
+              "id": "k_app16",
+              "slot": 10,
+              "w": 1,
+              "h": 1,
+              "label": "Messages",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.MobileSMS"
+              }
+            },
+            {
+              "id": "k_app17",
+              "slot": 11,
+              "w": 1,
+              "h": 1,
+              "label": "Music",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Music"
+              }
+            },
+            {
+              "id": "k_app18",
+              "slot": 12,
+              "w": 1,
+              "h": 1,
+              "label": "Preview",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.Preview"
+              }
+            },
+            {
+              "id": "k_app19",
+              "slot": 13,
+              "w": 1,
+              "h": 1,
+              "label": "Reminders",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.reminders"
               }
             }
           ]

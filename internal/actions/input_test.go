@@ -32,10 +32,10 @@ func inputRig(t *testing.T) *rig {
 	config.Macros = append(config.Macros, model.Macro{ID: "m_media", Name: "Media", Icon: model.Icon{Type: model.IconAuto},
 		Steps: model.List[model.Step]{{Type: model.StepSystem, Op: model.OpMediaBack}}})
 	config.Profiles[0].Pages[0].Keys = model.List[model.Key]{
-		inputKey("k_in_keys", 0, model.Action{Type: model.ActInputKeys, Keys: "cmd+p"}),
-		inputKey("k_in_text", 1, model.Action{Type: model.ActInputText, Text: "stored", Enter: true, App: model.AnyApp}),
-		inputKey("k_in_play", 2, model.Action{Type: model.ActSystem, Op: model.OpMediaNext}),
-		inputKey("k_in_macro", 3, model.Action{Type: model.ActMacro, Macro: "m_media"}),
+		inputKey("k_in_keys", 2, model.Action{Type: model.ActInputKeys, Keys: "cmd+p"}),
+		inputKey("k_in_text", 3, model.Action{Type: model.ActInputText, Text: "stored", Enter: true, App: model.AnyApp}),
+		inputKey("k_in_play", 4, model.Action{Type: model.ActSystem, Op: model.OpMediaNext}),
+		inputKey("k_in_macro", 5, model.Action{Type: model.ActMacro, Macro: "m_media"}),
 	}
 	if _, err := r.actions.d.Store.SaveConfig(config, rev); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,8 @@ func TestLayoutInput(t *testing.T) {
 		if tt.action.Type == model.ActSystem {
 			ref = tt.action.Op
 		}
-		want := model.KeyView{ID: "k", Icon: tt.want, Kind: tt.action.Type, Ref: ref, Need: need, W: 1, H: 1}
+		// Upright, the first free place is the one beside the card.
+		want := model.KeyView{ID: "k", Up: 2, Icon: tt.want, Kind: tt.action.Type, Ref: ref, Need: need, W: 1, H: 1}
 		if got := layout.Profiles[0].Pages[0].Keys[0]; got != want {
 			t.Errorf("%+v: got %+v, want %+v", tt.action, got, want)
 		}

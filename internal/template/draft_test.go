@@ -47,7 +47,7 @@ func TestExportDraft(t *testing.T) {
 // left out, as one with any field it does not know.
 func TestReadDraft(t *testing.T) {
 	text := file1(key1(0, `{"type":"claude.approvals"}`), "", "")
-	marked := strings.Replace(text, `"slot":0`, `"draft":true,"slot":0`, 1)
+	marked := strings.Replace(text, `"slot":2`, `"draft":true,"slot":2`, 1)
 	if got := mustRead(t, text); len(got.Pages[0].Keys) != 1 {
 		t.Fatalf("without draft: %d keys", len(got.Pages[0].Keys))
 	}

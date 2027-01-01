@@ -29,7 +29,7 @@ func scriptKeysSaved(t *testing.T, g *agent, token, folder string, actions ...mo
 	page := model.Page{ID: "scripts", Name: "Scripts", Kind: model.PageKeys}
 	for i, a := range actions {
 		a.Type, a.Project = model.ActWidgetScript, "scripts"
-		page.Keys = append(page.Keys, model.Key{ID: "k_script" + strconv.Itoa(i), Slot: i, W: 1, H: 1,
+		page.Keys = append(page.Keys, model.Key{ID: "k_script" + strconv.Itoa(i), Slot: freeSlot(i), W: 1, H: 1,
 			Label: "Script", Icon: model.Icon{Type: model.IconAuto}, Action: a})
 	}
 	config.Config.Profiles[0].Pages = append(config.Config.Profiles[0].Pages, page)

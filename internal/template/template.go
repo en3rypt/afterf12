@@ -14,7 +14,8 @@ import (
 
 const (
 	fileKind   = "deck-template"
-	fileFormat = 1
+	fileFormat = 2 // a page of 18 places; keys may have a colour
+	oldFormat  = 1 // a page of 24 places, still read
 	maxBytes   = 256 << 10
 	maxName    = 40
 	maxNote    = 300
@@ -94,6 +95,7 @@ type (
 		H      int        `json:"h"`
 		Label  string     `json:"label"`
 		Icon   fileIcon   `json:"icon"`
+		Colour string     `json:"colour,omitempty"`
 		Hold   bool       `json:"hold"`
 		Action fileAction `json:"action"`
 	}

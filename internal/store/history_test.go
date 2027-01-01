@@ -293,7 +293,7 @@ func TestPageBefore(t *testing.T) {
 		t.Fatalf("History(): %d entries, previous %v", len(log.Entries), log.Previous != nil)
 	}
 	entry := log.Entries[0]
-	page := first.Profiles[0].Pages[2]
+	page := first.Profiles[0].Pages[macrosPage]
 	got, ok := s.PageBefore(entry.ID, page.ID)
 	if !ok || !reflect.DeepEqual(got, page) {
 		t.Errorf("PageBefore = %v, %+v", ok, got)
@@ -359,7 +359,7 @@ func TestHistoryAtOpen(t *testing.T) {
 		{"an unknown field", func(s string) string { return strings.Replace(s, `{`, `{"new":1,`, 1) }, true},
 		{"a newer version", func(s string) string { return strings.Replace(s, `"version":1,`, `"version":2,"new":1,`, 1) }, false},
 		{"another version of the settings", func(s string) string {
-			return strings.Replace(s, `"config":12,`, `"config":11,`, 1)
+			return strings.Replace(s, `"config":13,`, `"config":12,`, 1)
 		}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

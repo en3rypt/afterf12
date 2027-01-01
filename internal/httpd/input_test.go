@@ -54,10 +54,10 @@ func newInputRig(t *testing.T, encrypted bool, options ...setup) *inputRig {
 			return model.Key{ID: id, Slot: slot, W: 1, H: 1, Icon: model.Icon{Type: model.IconAuto}, Action: action}
 		}
 		c.Profiles[0].Pages[0].Keys = model.List[model.Key]{
-			key("k_in_keys", 0, model.Action{Type: model.ActInputKeys, Keys: "cmd+p"}),
-			key("k_in_text", 1, model.Action{Type: model.ActInputText, Text: "x", App: model.AnyApp}),
-			key("k_in_play", 2, model.Action{Type: model.ActSystem, Op: model.OpMediaPlay}),
-			key("k_in_macro", 3, model.Action{Type: model.ActMacro, Macro: "m_media"}),
+			key("k_in_keys", 2, model.Action{Type: model.ActInputKeys, Keys: "cmd+p"}),
+			key("k_in_text", 3, model.Action{Type: model.ActInputText, Text: "x", App: model.AnyApp}),
+			key("k_in_play", 4, model.Action{Type: model.ActSystem, Op: model.OpMediaPlay}),
+			key("k_in_macro", 5, model.Action{Type: model.ActMacro, Macro: "m_media"}),
 		}
 	})
 	return r

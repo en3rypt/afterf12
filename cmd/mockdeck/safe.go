@@ -135,7 +135,7 @@ func pastChanges(c model.Config, now time.Time) history.Log {
 	music := clone(without)
 	removed := model.Page{ID: "pg_music", Name: "Music", Kind: model.PageKeys}
 	for i, k := range clone(c.Profiles[0].Pages[0].Keys[:2]) {
-		k.ID, k.Slot = "k_music"+strconv.Itoa(i), i
+		k.ID, k.Slot = "k_music"+strconv.Itoa(i), 2+i // 0 and 1 are the card's
 		removed.Keys = append(removed.Keys, k)
 	}
 	music.Profiles[0].Pages = append(music.Profiles[0].Pages, removed)

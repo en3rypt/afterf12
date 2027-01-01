@@ -42,7 +42,8 @@ func TestAssembled(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages := config.Config.Profiles[0].Pages
-	if len(pages) != 2 || pages[1].Kind != model.PageSessions || len(pages[0].Keys) != 24 {
+	// Ten of the twenty Dock apps and the system keys, the other ten, sessions.
+	if len(pages) != 3 || pages[2].Kind != model.PageSessions || len(pages[0].Keys) != 14 || len(pages[1].Keys) != 10 {
 		t.Fatalf("default config: %d pages", len(pages))
 	}
 	apps := get[[]model.AppView](t, g.editor, token, "/admin/apps")

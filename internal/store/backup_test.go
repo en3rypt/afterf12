@@ -190,10 +190,10 @@ func everything(t *testing.T) model.Config {
 	}
 	page := model.Page{ID: "pg_more", Name: "More", Kind: model.PageKeys}
 	for i, a := range added {
-		k := model.Key{ID: "k_more" + strconv.Itoa(i), Slot: 8 + i, W: 1, H: 1,
+		k := model.Key{ID: "k_more" + strconv.Itoa(i), Slot: 8 + i, W: 1, H: 1, // 9 and on: the slider takes 2 and 8
 			Icon: model.Icon{Type: model.IconAuto}, Action: a}
 		if a.Type == model.ActSliderVolume {
-			k.Slot, k.H = 0, 2
+			k.Slot, k.H = 2, 2
 		}
 		page.Keys = append(page.Keys, k)
 	}
@@ -427,7 +427,7 @@ func TestBackupRefused(t *testing.T) {
 		{"a template", `{"kind":"deck-template","format":1}`, notOne},
 		{"the settings file itself", good, notOne},
 		{"a newer format", file("2", good, `"1.2"`), newer("1.2")},
-		{"newer settings", file("1", with(`"version":12`, `"version":13`), `"1.2"`), newer("1.2")},
+		{"newer settings", file("1", with(`"version":13`, `"version":14`), `"1.2"`), newer("1.2")},
 		{"a newer one with no name for itself", file("2", good, `"<b>\n"`),
 			"It was saved by a newer version. This one is " + brand.Version + "."},
 		{"no format", file("0", good, `"1"`), damaged},
@@ -437,7 +437,7 @@ func TestBackupRefused(t *testing.T) {
 		{"an unknown field beside", strings.Replace(data, `{`, `{"new":1,`, 1), damaged},
 		{"text after it", data + "x", notOne},
 		{"refused settings", file("1", with(`"port":47800`, `"port":1`), `"1"`), damaged},
-		{"a version without a step", file("1", with(`"version":12`, `"version":-1`), `"1"`), damaged},
+		{"a version without a step", file("1", with(`"version":13`, `"version":-1`), `"1"`), damaged},
 		{"too large", data + strings.Repeat(" ", 4<<20), large},
 	} {
 		if _, err := s.ReadBackup([]byte(c.text)); err == nil || err.Error() != c.want {

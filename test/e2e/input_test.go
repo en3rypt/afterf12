@@ -101,16 +101,16 @@ func TestInput(t *testing.T) {
 		return map[string]any{"type": "input.text", "text": storedText, "enter": true, "app": app}
 	}
 	shortcut := map[string]any{"type": "input.keys", "keys": storedKeys, "app": "*"}
-	off := key(offKey, 5, false, shortcut)
+	off := key(offKey, 9, false, shortcut)
 	off["off"] = true
 	d.addPage(t,
 		[]map[string]any{
 			// A text that presses Return is held, as the editor saves it.
-			key(textKey, 0, true, text(frontID)),
-			key(keysKey, 1, false, shortcut),
-			key(mediaKey, 2, false, map[string]any{"type": "system", "op": "media.play"}),
-			key(stepKey, 3, false, map[string]any{"type": "macro", "macro": "m_step"}),
-			key(otherKey, 4, true, text(otherID)),
+			key(textKey, 2, true, text(frontID)),
+			key(keysKey, 3, false, shortcut),
+			key(mediaKey, 4, false, map[string]any{"type": "system", "op": "media.play"}),
+			key(stepKey, 5, false, map[string]any{"type": "macro", "macro": "m_step"}),
+			key(otherKey, 8, true, text(otherID)),
 			off,
 		},
 		[]map[string]any{macro("m_step", map[string]any{"type": "system", "op": "media.next"})})

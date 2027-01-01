@@ -201,7 +201,7 @@ type builder struct {
 func (b *builder) key(k model.Key) (fileKey, bool) {
 	a := k.Action
 	out := fileKey{
-		Slot: k.Slot, W: k.W, H: k.H, Label: k.Label, Hold: k.Hold,
+		Slot: k.Slot, W: k.W, H: k.H, Label: k.Label, Colour: k.Colour, Hold: k.Hold,
 		Action: fileAction{
 			Type: a.Type, App: a.App, URL: a.URL, Op: a.Op, Text: lf(a.Text), Name: a.Name,
 			Mode: a.Mode, Agent: a.Agent, Script: lf(a.Script), Every: a.Every,

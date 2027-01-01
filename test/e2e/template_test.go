@@ -171,11 +171,11 @@ func TestTemplate(t *testing.T) {
 		profile["pages"] = appended(t, profile["pages"], map[string]any{
 			"id": "e2e", "name": "Web", "kind": "keys", "keys": []map[string]any{
 				// Without an interval, so that it runs only when it is pressed.
-				key(testsKey, 0, false, map[string]any{"type": "widget.script", "project": "pj_first", "script": command}),
-				key(buildKey, 1, false, map[string]any{"type": "macro", "macro": "m_first"}),
-				key(askKey, 2, false, map[string]any{"type": "claude.prompt", "prompt": "pr_first"}),
-				key(docsKey, 3, false, map[string]any{"type": "url", "url": "https://example.invalid/docs"}),
-				key(statusKey, 4, false, map[string]any{"type": "widget.git", "project": "pj_first"}),
+				key(testsKey, 2, false, map[string]any{"type": "widget.script", "project": "pj_first", "script": command}),
+				key(buildKey, 3, false, map[string]any{"type": "macro", "macro": "m_first"}),
+				key(askKey, 4, false, map[string]any{"type": "claude.prompt", "prompt": "pr_first"}),
+				key(docsKey, 5, false, map[string]any{"type": "url", "url": "https://example.invalid/docs"}),
+				key(statusKey, 8, false, map[string]any{"type": "widget.git", "project": "pj_first"}),
 			},
 		})
 	})

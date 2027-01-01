@@ -21,7 +21,7 @@ func TestRule137(t *testing.T) {
 	}
 	page := model.Page{ID: "pg_drafts", Name: "Drafts", Kind: model.PageKeys}
 	for i, a := range drafts {
-		page.Keys = append(page.Keys, model.Key{ID: "k_d" + string(rune('a'+i)), Slot: i, W: 1, H: 1,
+		page.Keys = append(page.Keys, model.Key{ID: "k_d" + string(rune('a'+i)), Slot: []int{2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}[i], W: 1, H: 1,
 			Label: "Half", Icon: model.Icon{Type: model.IconAuto}, Hold: i%2 == 0, Draft: true, Action: a})
 	}
 	c.Profiles[0].Pages = append(c.Profiles[0].Pages, page)

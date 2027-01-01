@@ -88,7 +88,7 @@ func TestUsageWidgetAction(t *testing.T) {
 	for _, agent := range []string{model.SourceClaude, model.SourceCodex} {
 		for w := 1; w <= 2; w++ {
 			for h := 1; h <= 2; h++ {
-				k := sized("k_usage", 0, w, h)
+				k := sized("k_usage", 2, w, h)
 				k.Action = usage(agent)
 				c := onePage(t, k)
 				dir := t.TempDir()
@@ -107,7 +107,7 @@ func TestUsageWidgetAction(t *testing.T) {
 		{"claude ", "Unknown value"},
 		{"gemini", "Unknown value"},
 	} {
-		k := sized("k_usage", 0, 1, 1)
+		k := sized("k_usage", 2, 1, 1)
 		k.Action = usage(c.agent)
 		if err := Validate(onePage(t, k)); err == nil || err.Path != path || err.Message != c.message {
 			t.Errorf("agent %q: %v, want %s", c.agent, err, c.message)
@@ -117,7 +117,7 @@ func TestUsageWidgetAction(t *testing.T) {
 	// Every key of the test data, and the kinds it lacks, given an agent.
 	config := full(t)
 	var others []model.Action
-	for _, k := range config.Profiles[0].Pages[2].Keys {
+	for _, k := range config.Profiles[0].Pages[macrosPage].Keys {
 		others = append(others, k.Action)
 	}
 	others = append(others, model.Action{Type: model.ActApp, App: "com.apple.Notes"})
@@ -131,14 +131,14 @@ func TestUsageWidgetAction(t *testing.T) {
 		c := full(t)
 		k := *key(&c, 0)
 		k.Action, k.H = action, 2 // two high, which every kind may be
-		c.Profiles[0].Pages[2].Keys = model.List[model.Key]{k}
+		c.Profiles[0].Pages[macrosPage].Keys = model.List[model.Key]{k}
 		if err := Validate(c); err != nil {
 			t.Errorf("%s without an agent: %v", action.Type, err)
 			continue
 		}
 		for _, agent := range []string{model.SourceClaude, "x"} {
-			c.Profiles[0].Pages[2].Keys[0].Action.Agent = agent
-			want := "profiles[0].pages[2].keys[0].action.agent"
+			c.Profiles[0].Pages[macrosPage].Keys[0].Action.Agent = agent
+			want := actPath(0, "agent")
 			if err := Validate(c); err == nil || err.Path != want || err.Message != "Not used here" {
 				t.Errorf("%s with agent %q: %v, want Not used here", action.Type, agent, err)
 			}

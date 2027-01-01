@@ -21,7 +21,7 @@ func TestConfigVersion11(t *testing.T) {
 	}
 	want := generic(t, []byte(content)).(map[string]any)
 	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != "12" {
+	if fmt.Sprint(got["version"]) != fmt.Sprint(model.ConfigVersion) {
 		t.Fatalf("became version %v", got["version"])
 	}
 	delete(want, "version")
@@ -34,7 +34,7 @@ func TestConfigVersion11(t *testing.T) {
 	write(t, dir, configName, content)
 	s := open(t, dir)
 	c, _ := s.Config()
-	if s.Fresh() || c.Version != 12 || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
+	if s.Fresh() || c.Version != model.ConfigVersion || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
 		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
 	}
 	if read(t, dir, configName) != content {
@@ -119,7 +119,7 @@ func TestRule137(t *testing.T) {
 
 	// A finished key can't be hidden as a draft, whatever it takes.
 	whole := full(t)
-	for i := range whole.Profiles[0].Pages[2].Keys {
+	for i := range whole.Profiles[0].Pages[macrosPage].Keys {
 		c := full(t)
 		key(&c, i).Draft = true
 		refused("finished "+key(&c, i).ID, c, keyPath(i, "draft"), "Not used here")

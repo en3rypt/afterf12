@@ -101,6 +101,8 @@ var migrations = map[int]func(map[string]any) error{
 	11: func(map[string]any) error {
 		return nil
 	},
+	// Version 13 made a page 18 places, four of them kept for requests.
+	12: toEighteen,
 }
 
 // objects returns the objects in the list v. Anything else is left for the

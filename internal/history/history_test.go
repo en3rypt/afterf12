@@ -117,6 +117,8 @@ func TestSay(t *testing.T) {
 		{"off", func(c *model.Config) { keyOf(c, 0).Off = true }, "Local site was turned off", "key:k1", apps},
 		{"icon", func(c *model.Config) { keyOf(c, 0).Icon = model.Icon{Type: model.IconText, Value: "a"} },
 			"The icon of Local site was changed", "key:k1", apps},
+		{"colour", func(c *model.Config) { keyOf(c, 0).Colour = "teal" },
+			"The colour of Local site was changed", "key:k1", apps},
 		{"address", func(c *model.Config) { keyOf(c, 0).Action.URL = "http://localhost:2" },
 			"What Local site does was changed", "key:k1", apps},
 		{"several of one key", func(c *model.Config) { keyOf(c, 0).Hold, keyOf(c, 0).Label = true, "Docs" },
@@ -167,6 +169,10 @@ func TestSay(t *testing.T) {
 		{"look", func(c *model.Config) {
 			c.Settings.Look = model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss}
 		}, "Style: Glass with Moss", "look", ""},
+		{"tide", func(c *model.Config) { c.Settings.Look.Theme = model.ThemeTide },
+			"Style: Matte with Tide", "look", ""},
+		{"mono", func(c *model.Config) { c.Settings.Look.Theme = model.ThemeMono },
+			"Style: Matte with Mono", "look", ""},
 
 		{"follow", func(c *model.Config) { c.Settings.FollowApp = true },
 			"Follow the front app switched on", "settings", ""},
@@ -202,6 +208,13 @@ func TestSay(t *testing.T) {
 		if got := pageNames(pages); got != c.pages {
 			t.Errorf("%s: pages %q, want %q", c.name, got, c.pages)
 		}
+	}
+
+	// A page whose moved went says nothing: its reader has only seen where its
+	// keys came from.
+	seen := changed(func(c *model.Config) { c.Profiles[0].Pages[1].Moved = "apps" })
+	if what, pages, only := Changes(seen, base()); len(what) != 0 || len(pages) != 0 || only != "" {
+		t.Errorf("moved: %q about %q, pages %q", what, only, pageNames(pages))
 	}
 
 	// The order of what is stored, and a hold that goes.

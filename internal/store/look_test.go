@@ -9,7 +9,7 @@ import (
 	"deck/internal/model"
 )
 
-var defaultLook = model.LookSettings{Style: "matte", Theme: "graphite"}
+var defaultLook = model.LookSettings{Style: "glass", Theme: "tide"}
 
 // Versions 1 and 2 had no look. They get the default one and keep the rest.
 func TestConfigOlderGetsLook(t *testing.T) {
@@ -104,7 +104,7 @@ func withLook(t *testing.T, look any) string {
 // Rule 55: only the fixed words are accepted as a look.
 func TestRule55(t *testing.T) {
 	styles := []string{"matte", "soft", "glass", "contrast"}
-	themes := []string{"graphite", "midnight", "moss", "paper"}
+	themes := []string{"tide", "mono", "graphite", "midnight", "moss", "paper"}
 
 	t.Run("accepted", func(t *testing.T) {
 		for _, style := range styles {

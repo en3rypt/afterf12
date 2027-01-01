@@ -46,7 +46,8 @@ var styleNames = map[string]string{
 }
 
 var themeNames = map[string]string{
-	model.ThemeGraphite: "Graphite", model.ThemeMidnight: "Midnight", model.ThemeMoss: "Moss", model.ThemePaper: "Paper",
+	model.ThemeTide: "Tide", model.ThemeMono: "Mono", model.ThemeGraphite: "Graphite",
+	model.ThemeMidnight: "Midnight", model.ThemeMoss: "Moss", model.ThemePaper: "Paper",
 }
 
 // switches are the switches of the Settings page, by the names it gives them.
@@ -331,6 +332,9 @@ func keyChanges(was, is placed) []string {
 	}
 	if a.Icon != b.Icon {
 		say("The icon of %s was changed", name)
+	}
+	if a.Colour != b.Colour {
+		say("The colour of %s was changed", name)
 	}
 	if a.Action != b.Action || a.Draft != b.Draft {
 		say("What %s does was changed", name)

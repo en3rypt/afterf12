@@ -2,6 +2,7 @@ package template
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,6 +71,7 @@ type page struct {
 
 // document is a file taken apart, before anything in it is understood.
 type document struct {
+	format                    int
 	top                       object
 	apps                      map[string]string
 	projects, prompts, macros []item
@@ -138,7 +140,7 @@ func open(text []byte) (*document, error) {
 	switch {
 	case format > fileFormat:
 		return nil, errNewer
-	case err != nil || format != fileFormat:
+	case err != nil || format != fileFormat && format != oldFormat:
 		return nil, errDamaged
 	}
 	// Of two fields of one name a reader sees the first and the program takes
@@ -147,7 +149,7 @@ func open(text []byte) (*document, error) {
 		return nil, errDamaged
 	}
 
-	d := &document{top: top, apps: map[string]string{}, macroSteps: map[int][]item{}}
+	d := &document{format: int(format), top: top, apps: map[string]string{}, macroSteps: map[int][]item{}}
 	if raw, has := top["apps"]; has && json.Unmarshal(raw, &d.apps) != nil {
 		return nil, damagedAt("apps")
 	}
@@ -506,6 +508,13 @@ func (d *document) parts(hidden bool) (model.TemplateParts, error) {
 	if err != nil {
 		return none, err
 	}
+	pageAt := make([]int, len(pages)) // the page of the file each comes from
+	for i := range pageAt {
+		pageAt[i] = i
+	}
+	if d.format == oldFormat {
+		pages, pageAt, keyAt = eighteen(pages, keyAt)
+	}
 
 	c := store.DefaultConfig(nil, false)
 	c.Projects, c.Prompts, c.Macros = projects, prompts, macros
@@ -514,7 +523,7 @@ func (d *document) parts(hidden bool) (model.TemplateParts, error) {
 		c = unhidden(c)
 	}
 	if invalid := store.Validate(c); invalid != nil {
-		return none, damagedAt(filePlace(invalid.Path, macroAt, keyAt))
+		return none, damagedAt(filePlace(invalid.Path, macroAt, pageAt, keyAt))
 	}
 
 	parts := model.TemplateParts{
@@ -643,6 +652,70 @@ func (r *reading) pageList() (model.List[model.Page], [][]int, error) {
 	return pages, at, nil
 }
 
+// eighteen takes the pages of a file of format 1, with 24 places, to pages of
+// today, as the settings of version 12 are changed. It returns with each page the
+// page of the file it comes from, and for each key its index in that page. A
+// page with a size that no key has is left as it is, for Validate to refuse.
+func eighteen(pages model.List[model.Page], keyAt [][]int) (model.List[model.Page], []int, [][]int) {
+	used := map[string]bool{}
+	for _, p := range pages {
+		used[p.ID] = true
+	}
+	out, pageAt, at := model.List[model.Page]{}, []int{}, [][]int{}
+next:
+	for i, p := range pages {
+		bySlot := make([]int, len(p.Keys))
+		for j, k := range p.Keys {
+			if p.Kind != model.PageKeys || k.W < 1 || k.W > model.MaxSpan || k.H < 1 || k.H > model.MaxSpan {
+				out, pageAt, at = append(out, p), append(pageAt, i), append(at, keyAt[i])
+				continue next
+			}
+			bySlot[j] = j
+		}
+		slices.SortStableFunc(bySlot, func(a, b int) int { return cmp.Compare(p.Keys[a].Slot, p.Keys[b].Slot) })
+		sizes := make([]model.Size, len(bySlot))
+		for n, j := range bySlot {
+			sizes[n] = model.Size{W: p.Keys[j].W, H: p.Keys[j].H}
+		}
+		pageOf, cell := model.Rearrange(sizes)
+
+		// The page itself keeps the order of the file; what moves is in the
+		// order of the places.
+		parts, indexes := []model.Page{p}, [][]int{{}}
+		parts[0].Keys = model.List[model.Key]{}
+		onPage, slot := make([]int, len(p.Keys)), make([]int, len(p.Keys))
+		for n, j := range bySlot {
+			onPage[j], slot[j] = pageOf[n], cell[n]
+		}
+		put := func(j int) {
+			k := p.Keys[j]
+			k.Slot = slot[j]
+			n := onPage[j]
+			parts[n].Keys, indexes[n] = append(parts[n].Keys, k), append(indexes[n], keyAt[i][j])
+		}
+		for j := range p.Keys {
+			if onPage[j] == 0 {
+				put(j)
+			}
+		}
+		for _, j := range bySlot {
+			if onPage[j] == 0 {
+				continue
+			}
+			if onPage[j] == len(parts) {
+				id, name := model.MovedPage(p.ID, p.Name, len(parts)+1, used)
+				parts = append(parts, model.Page{ID: id, Name: name, Kind: p.Kind, Keys: model.List[model.Key]{}, Moved: p.ID})
+				indexes = append(indexes, []int{})
+			}
+			put(j)
+		}
+		for n, part := range parts {
+			out, pageAt, at = append(out, part), append(pageAt, i), append(at, indexes[n])
+		}
+	}
+	return out, pageAt, at
+}
+
 // Why a key is left out.
 const (
 	whyKind   = "kind"   // its action or operation is not known
@@ -741,7 +814,7 @@ func (r *reading) key(it item, place string) (model.Key, string, error) {
 
 	return model.Key{
 		ID: model.NewID("k"), Slot: k.Slot, W: k.W, H: k.H, Label: k.Label,
-		Icon: r.icon(k.Icon, it.fields["icon"]), Action: out,
+		Icon: r.icon(k.Icon, it.fields["icon"]), Colour: k.Colour, Action: out,
 		// A command is held, whatever the file says (72.4), and so is a text
 		// that presses Return.
 		Hold: k.Hold || a.Type == model.ActMacro && r.commands[out.Macro] || a.Type == model.ActInputText && a.Enter,
@@ -788,12 +861,13 @@ func (r *reading) app(id string) {
 
 var (
 	macroPlace = regexp.MustCompile(`^macros\[([0-9]+)\]`)
-	keyPlace   = regexp.MustCompile(`^pages\[([0-9]+)\]\.keys\[([0-9]+)\]`)
+	pagePlace  = regexp.MustCompile(`^pages\[([0-9]+)\](\.keys\[([0-9]+)\])?`)
 )
 
 // filePlace turns a path of the configuration that was checked into the place in
-// the file, whose lists still have what was left out.
-func filePlace(path string, macroAt []int, keyAt [][]int) string {
+// the file, whose lists still have what was left out and whose pages may hold
+// more keys.
+func filePlace(path string, macroAt, pageAt []int, keyAt [][]int) string {
 	path = strings.TrimPrefix(path, "profiles[0].")
 	number := func(s string) int {
 		n, _ := strconv.Atoi(s)
@@ -802,9 +876,13 @@ func filePlace(path string, macroAt []int, keyAt [][]int) string {
 	if m := macroPlace.FindStringSubmatch(path); m != nil {
 		return fmt.Sprintf("macros[%d]", macroAt[number(m[1])]) + path[len(m[0]):]
 	}
-	if m := keyPlace.FindStringSubmatch(path); m != nil {
+	if m := pagePlace.FindStringSubmatch(path); m != nil {
 		page := number(m[1])
-		return fmt.Sprintf("pages[%d].keys[%d]", page, keyAt[page][number(m[2])]) + path[len(m[0]):]
+		place := fmt.Sprintf("pages[%d]", pageAt[page])
+		if m[2] != "" {
+			place += fmt.Sprintf(".keys[%d]", keyAt[page][number(m[3])])
+		}
+		return place + path[len(m[0]):]
 	}
 	return path
 }
