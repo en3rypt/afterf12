@@ -1,93 +1,122 @@
-/* The Style view: the phone on the stage, and the styles and themes in the panel
-   at its side, or below it in a narrow window. The keys and their looks come from
-   shared/keys.css and extra/look.css. */
+/* The Style view: the looks in a bar, the sample deck on the stage and the twelve settings in the panel at its side, or
+   below it in a narrow window. The phone and its keys are dressed by preview.css and the deck's own files. */
+
+.sy { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+.sy > .stage { min-height: 0; }
+/* tokens.css has a colour by the name that deck.css gives a key's rows: without this a wide key is one place wide. */
+.sy .grid { --down: initial; }
+
+/* The looks, then the styles of one's own. A row that does not fit scrolls sideways in its own place; the room around
+   it is for the line of the keyboard. */
+.sy .bar > .sy-row { position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: var(--s2); min-width: 0; margin: -4px; padding: 4px; overflow: auto hidden; scrollbar-width: none; }
+.sy-row > .btn { flex: none; }
+/* More lies beyond an edge: it fades, as the tabs of a page do. */
+.sy-row[data-more="after"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent); mask-image: linear-gradient(to right, black calc(100% - 32px), transparent); }
+.sy-row[data-more="before"] { -webkit-mask-image: linear-gradient(to right, transparent, black 32px); mask-image: linear-gradient(to right, transparent, black 32px); }
+.sy-row[data-more="before after"] { -webkit-mask-image: linear-gradient(to right, transparent, black 32px calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, black 32px calc(100% - 32px), transparent); }
+.sy-row > .btn.sy-only { width: var(--e-row); gap: 0; padding: 0; }
+:is(.sy-row, .sy-looks) > .btn.on { box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
+.sy-swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(135deg, var(--a, var(--e-raise-2)) 50%, var(--b, var(--e-press)) 50%); box-shadow: 0 0 0 1px var(--e-line-2); }
+.sy-pick > bdi { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+/* The stage: what was added or refused, the size, the deck and what is said about it. */
+.sy-canvas { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--s3); min-height: 0; padding: var(--s3) var(--s4); overflow: auto; }
+.sy-canvas > * { flex: none; }
+.sy .hint { display: flex; justify-content: center; gap: var(--s4); margin: 0; }
+.sy-mono { font: var(--e-t-code); }
+/* As high as the phone at its true size, and lower where there is no room: preview.js fits the phone into it. */
+.sy-canvas > .sy-hold { display: flex; flex: 0 1 408px; align-items: center; justify-content: center; width: 100%; min-width: 0; min-height: 174px; }
+
+.sy-banner { width: 720px; max-width: 100%; }
+.sy-banner:empty { display: none; }
+.sy-added { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3); border-radius: var(--e-r-l); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.sy-added > .ic { color: var(--e-ok); }
+#sy-arrival { flex: 1 1 260px; min-width: 0; margin: 0; color: var(--e-ink-2); }
+.sy-added b { font-weight: 500; color: var(--e-ink); }
+.sy-nm { overflow-wrap: anywhere; }
+.sy-notes { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s3); width: 100%; }
+.sy-notes > .note { flex: 0 1 420px; }
+.sy-undrawn { display: flex; flex: 1 0 100%; align-items: center; justify-content: center; gap: var(--s3); }
+
+/* The panel */
+.sy-side { min-width: 0; }
+.sy-side > header > input { flex: 1; min-width: 0; }
+.sy-side > header .e-menu { right: 0; left: auto; } /* its button stands at the window's edge */
+.sy-side > .scroll > .e-limit { padding: var(--s3) var(--s4) 0; }
+.sy-side .sy-name-error { margin: 0; padding: var(--s2) var(--s4) 0; }
+
+/* One setting: its name, its control, its value */
+.sy-set { display: grid; grid-template-columns: 104px minmax(0, 1fr) 44px; align-items: center; gap: var(--s3); min-height: var(--e-row); }
+.sy-side .sect > .sy-item + .sy-item { margin-top: var(--s2); }
+.sy-span > .seg { grid-column: 2 / -1; }
+.sy-set.sy-stack { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+.sy-name { color: var(--e-ink-2); }
+.sy-val { text-align: right; font: var(--e-t-tag); color: var(--e-ink-2); }
+.sy-side .sy-why { margin: 2px 0 0; color: var(--e-ink-3); }
+.sy-side .sy-error { margin: 2px 0 0; color: var(--e-bad-ink); }
+.sy-side .seg button[aria-disabled="true"] { color: var(--e-ink-3); cursor: default; }
+.sy-side .seg button[aria-disabled="true"][aria-pressed="true"] { color: var(--e-ink-2); background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line); }
+
+/* A slider: the track filled as far as the value, or a strip of all hues */
+.sy-set .sy-range { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; padding: 0; border-radius: 10px; background: transparent; box-shadow: none; cursor: pointer; }
+.sy-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--e-ink-2) var(--v), var(--e-raise-2) var(--v)); box-shadow: inset 0 0 0 1px var(--e-line); }
+.sy-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--e-ink); box-shadow: 0 1px 3px var(--e-shade-2), 0 0 0 1px var(--e-line-2); }
+.sy-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line); }
+.sy-range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--e-ink-2); }
+.sy-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--e-ink); box-shadow: 0 1px 3px var(--e-shade-2), 0 0 0 1px var(--e-line-2); }
+.sy-hues::-webkit-slider-runnable-track { background: var(--e-hues); }
+.sy-hues::-moz-range-track { background: var(--e-hues); }
+.sy-hues::-moz-range-progress { background: transparent; }
+.sy-set .sy-range[aria-disabled="true"] { opacity: .45; cursor: default; }
+
+.sy-foot { margin: 0; font: var(--e-t-s); color: var(--e-ink-3); }
+.sy-side .sy-default { margin-left: auto; }
+.sy-side > .foot > .error { flex-basis: 100%; margin: 0; }
+
+/* The list of a narrow window */
+.sy-looks { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); }
+.sy-looks > .btn { flex: none; justify-content: flex-start; }
+.sy-looks > .btn > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sy-looks > .sep { width: auto; height: 1px; }
+
+/* The card "This computer" of Settings has one row whose name stands for three buttons. */
+.settings .set-clock { cursor: default; }
 
 @media (min-width: 1370px) {
-  .look { grid-template-columns: minmax(0, 1fr) 360px; }
-  .look .look-side { border-left: 1px solid var(--e-line); }
+  .sy { grid-template-columns: minmax(0, 1fr) 360px; }
+  .sy-side { border-left: 1px solid var(--e-line); }
+  .sy-col + .sy-col { border-top: 1px solid var(--e-line); }
+  .sy-drawer { display: none; }
 }
 
-.look .deck {
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.look .device { flex: none; }
-
-/* Twelve keys as on a phone 360 px wide: 4 across, 6 px apart. */
-.look .look-preview {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-auto-rows: 92px;
-  gap: 6px;
-  width: 360px;
-  /* On a phone the top line and the page marks give the keys this room. */
-  padding: 12px;
-  border-radius: 26px;
-}
-
-/* As wide as the phone above it. */
-.look-notes {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  width: 378px;
-}
-
-.look .look-choices {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--s4);
-}
-
-.look .look-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  cursor: pointer;
-}
-
-.look .look-frame {
-  position: relative;
-  border-radius: var(--e-r);
-}
-
-.look .look-box {
-  display: grid;
-  width: 100%;
-  height: 104px;
-  padding: 12px;
-  border-radius: inherit;
-}
-
-/* The radio button lies unseen over its box. */
-.look .look-frame input {
-  position: absolute;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-/* The chosen one, in the editor's colour for "chosen". */
-.look .look-frame:has(input:checked) {
-  box-shadow: 0 0 0 2px var(--e-panel), 0 0 0 4px var(--e-lit-ink);
-}
-
-/* The usual focus line, around the box and outside the ring of the chosen one.
-   The box wears a theme of the deck, which does not reach the editor's colour. */
-.look-frame input:focus-visible + .look-box {
-  outline: 2px solid var(--e-lit-ink);
-  outline-offset: 5px;
-}
-
-/* Narrow: the preview above, the two groups side by side below it, with four
-   choices in a row. */
+/* Narrow: the deck above, the settings below it in two columns. */
 @media (max-width: 1369.98px) {
-  /* In a low window the preview scrolls in its own place. */
-  .look .canvas { overflow: auto; justify-content: safe center; }
-  .look .look-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
-  /* Little room at the sides, so that "Contrast" and "Midnight" are not cut at 720 px. */
-  .look .look-box { padding: 12px 2px; }
+  .sy { display: flex; flex-direction: column; }
+  .sy > .stage { flex: 0 1 auto; }
+  .sy .bar > .sy-row, .sy .bar > .end > .sy-wide { display: none; }
+  .sy-canvas { flex: 0 1 auto; justify-content: safe flex-start; gap: var(--s2); padding: var(--s2) var(--s4); }
+  /* The phone leaves room for the settings under it, and gives way first where more is said on the stage. */
+  .sy-canvas > .sy-hold { flex: 0 1 clamp(174px, min(calc(100vh - 500px), calc((100vw - 106px) * .462 + 18px)), 408px); }
+  .sy-side { flex: 1; min-height: 260px; border-top: 1px solid var(--e-line); }
+  .sy-side > .scroll { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  .sy-side > .scroll > :not(.sy-col) { grid-column: 1 / -1; }
+  .sy-col { min-width: 0; }
+  .sy-col + .sy-col { border-left: 1px solid var(--e-line); }
+  .sy-side .sect { padding: var(--s3) var(--s4); }
+  .sy-set { grid-template-columns: 84px minmax(0, 1fr) 40px; gap: var(--s2); }
+  .sy-side .seg button { padding: 0 4px; }
+}
+
+/* Very low: one scrolling column. The bar, the panel's head and its foot stay. */
+@media (max-width: 1369.98px) and (max-height: 559.98px) {
+  .sy { display: block; overflow: auto; scroll-padding: 104px 0 64px; }
+  .sy > .stage { display: contents; }
+  .sy .bar { position: sticky; top: 0; z-index: 3; }
+  .sy-canvas { overflow: visible; }
+  .sy-canvas > .sy-hold { flex: none; height: clamp(174px, calc((100vw - 106px) * .462 + 18px), 408px); }
+  .sy .e-said-place { position: sticky; bottom: var(--s4); }
+  .sy-side { min-height: auto; }
+  .sy-side > header { position: sticky; top: 52px; z-index: 2; background: var(--e-panel); }
+  .sy-side > .foot { position: sticky; bottom: 0; z-index: 1; background: var(--e-panel); }
+  .sy-side > .scroll { overflow: visible; background: none; }
 }

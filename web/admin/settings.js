@@ -11,6 +11,9 @@ const gitHubAsks = (name) => 'The command gh then asks GitHub about the pull req
   + 'with your own sign-in. GitHub learns the repository, the branch and when you work there. '
   + `Nothing else is sent, and ${name} never sees your sign-in.`;
 
+// The three ways of the row "Clock".
+const CLOCKS = [['', 'As the phone'], ['12', '12-hour'], ['24', '24-hour']];
+
 // The part "Keyboard".
 const TYPE_AND_PRESS = 'Let keys type and press shortcuts';
 const canPress = (name) => `${name} can then press keys in any app of this Mac, and only the shortcuts and texts `
@@ -398,6 +401,21 @@ export function mount(root, { api, config, save, whenSaved, reload }) {
   const login = check('Start at login', setLogin, 'set-login');
   const follow = check('Follow the front app', setting('followApp'), 'set-follow');
   const awake = check('Keep the phone awake', setting('keepAwake'), 'set-awake');
+  // How every time on the deck is written. '' is as the phone has it.
+  const clocks = CLOCKS.map(([value, text]) => el('button', {
+    type: 'button',
+    'data-clock': value,
+    onClick: () => {
+      if ((current.settings.clock ?? '') === value) return;
+      current.settings.clock = value;
+      fill();
+      store();
+    },
+  }, text));
+  const clockRow = el('div', { class: 'opt' },
+    el('div', { class: 'grow' }, el('label', { id: 'set-clock', class: 'set-clock' }, 'Clock'),
+      el('p', {}, 'For every time the deck shows.')),
+    el('div', { class: 'seg', role: 'group', 'aria-labelledby': 'set-clock' }, clocks));
   const gitSetting = (name) => (on) => {
     current.settings.git[name] = on;
     store();
@@ -457,6 +475,7 @@ export function mount(root, { api, config, save, whenSaved, reload }) {
           login.row,
           follow.row,
           awake.row,
+          clockRow,
           el('h3', {}, 'Addresses'),
           addresses),
         card('Git', {}, gitShow.row, gitHub.row, gitState),
@@ -476,6 +495,9 @@ export function mount(root, { api, config, save, whenSaved, reload }) {
   function fill() {
     follow.input.checked = current.settings.followApp;
     awake.input.checked = current.settings.keepAwake;
+    for (const button of clocks) {
+      button.setAttribute('aria-pressed', String(button.dataset.clock === (current.settings.clock ?? '')));
+    }
     gitShow.input.checked = current.settings.git.show;
     gitHub.input.checked = current.settings.git.github;
     showInput();

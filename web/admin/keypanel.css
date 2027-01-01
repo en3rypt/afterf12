@@ -32,3 +32,48 @@
 
 /* Read out, not shown */
 .k-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The key's number, before its name */
+.p-side > header > .tag.lit { color: var(--e-on-lit); background: var(--e-lit); box-shadow: inset 0 0 0 1px var(--e-lit-edge); }
+
+/* "Mark and colour": the mark, which opens the icon's fields, and the seven colours */
+.k-mark-row { display: flex; align-items: center; gap: var(--s3); }
+.k-mark { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 10px; color: var(--e-ink-2); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.k-mark[aria-expanded="true"] { background: var(--e-raise-2); }
+.k-mark > svg { width: 22px; height: 22px; }
+.k-mark > img { width: 28px; height: 28px; }
+.k-mark > b { max-width: 40px; overflow: hidden; font: var(--e-t-l); white-space: nowrap; }
+.k-mark[data-c="blue"] { color: var(--e-c-blue); }
+.k-mark[data-c="sky"] { color: var(--e-c-sky); }
+.k-mark[data-c="violet"] { color: var(--e-c-violet); }
+.k-mark[data-c="teal"] { color: var(--e-c-teal); }
+.k-mark[data-c="pink"] { color: var(--e-c-pink); }
+.k-mark[data-c="slate"] { color: var(--e-c-slate); }
+.k-mark-row > p { min-width: 0; margin: 0; }
+.k-mark-row > [hidden] { display: none; }
+.k-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.k-swatch { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; background: var(--c); forced-color-adjust: none; }
+.k-swatch[data-c="blue"] { --c: var(--e-c-blue); }
+.k-swatch[data-c="sky"] { --c: var(--e-c-sky); }
+.k-swatch[data-c="violet"] { --c: var(--e-c-violet); }
+.k-swatch[data-c="teal"] { --c: var(--e-c-teal); }
+.k-swatch[data-c="pink"] { --c: var(--e-c-pink); }
+.k-swatch[data-c="slate"] { --c: var(--e-c-slate); }
+/* "Automatic" is a ring in its colour. */
+.k-swatch.auto { background: transparent; box-shadow: inset 0 0 0 3px var(--c); }
+.k-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--e-panel), 0 0 0 3.5px var(--e-ink); }
+.k-swatch.auto[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--c), 0 0 0 2px var(--e-panel), 0 0 0 3.5px var(--e-ink); }
+.k-swatch:focus-visible { outline-offset: 4px; }
+.k-mark-fields { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s3); }
+
+/* The preview of a tested script key: one key of the phone, on the ground of the deck's look */
+.k-preview { align-self: stretch; }
+.k-preview .dk { width: max-content; max-width: 100%; padding: var(--s3); border-radius: var(--e-r-l); background: var(--wall); color: var(--ink); color-scheme: dark; font: var(--t-s); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.k-preview .dk[data-light] { color-scheme: light; }
+.k-preview .grid { grid-template-columns: repeat(var(--cols, 1), var(--u)); }
+:where(.k-preview) svg { flex: 0 1 auto; }
+/* Until shared/keys.css goes, what it says of a .key is taken back, and what editor.css says of a .foot. */
+.k-preview .key { container-type: normal; transition: none; }
+.k-preview .key .label { display: block; overflow: visible; white-space: normal; text-overflow: clip; font: inherit; text-align: inherit; }
+.k-preview .key .name { position: static; inset: auto; -webkit-line-clamp: none; hyphens: manual; }
+:where(.k-preview .key) .foot { display: block; flex-wrap: nowrap; gap: normal; margin: 0; padding: 0; border: 0; }

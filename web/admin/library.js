@@ -2,6 +2,7 @@
 // and in the keys of the deck, and how a thing of it is put on the page.
 
 import { el, newId } from '/s/shared/dom.js';
+import { colourOf } from '/s/shared/key.js';
 import { symbol } from '/s/shared/symbols.js';
 import { iconButton, search, empty, fold, marked } from './parts.js';
 import { STARTERS } from './starters.js';
@@ -22,8 +23,11 @@ const ACTIONS = [
     .map((type) => ({ kind: 'action', type, name: TYPES[type][0] })),
 ];
 const WIDGET_ITEMS = Object.keys(WIDGETS).map((type) => ({ kind: 'action', type, name: TYPES[type][0] }));
-// The starters that make a macro.
-const MACRO_STARTERS = new Set(STARTERS.filter((s) => s.build({ apps: [], newId: () => '' }).macro).map((s) => s.id));
+// What each starter makes, as far as it is the same on every computer: whether a macro, and its kind of key.
+const MADE = new Map(STARTERS.map((s) => [s.id, s.build({ apps: [], newId: () => '' })]));
+
+// The colour that a key of this kind gets when it has none of its own.
+const colourFor = ({ type, op }) => colourOf({ kind: type, ref: op });
 
 // Kept while the editor is open, and not stored.
 const opened = new Set(); // the groups that are shown in full
@@ -145,40 +149,55 @@ export function createLibrary(ed) {
 
   // --- What can be added ---
 
+  // The keys of every page in the order of their numbers.
+  const deckKeys = () => ed.config.profiles.flatMap((p) => p.pages)
+    .flatMap((p) => [...p.keys ?? []].sort((a, b) => a.slot - b.slot));
+
   // One thing that can be added. kind is the word that is searched, short the
-  // one in "Used lately".
+  // one in "Used lately". colour is that of the key it makes.
   const thing = (item, name, an, kind, more) => ({
     id: `${item.kind}:${item.id ?? item.name}`, item, name, an, kind, short: kind, ...more,
   });
 
   function sections() {
     const action = (item, an, kind) => thing(item, item.name, an, kind,
-      { symbol: item.type === 'system' ? SYSTEM[item.op][1] : TYPES[item.type][1] });
+      { symbol: item.type === 'system' ? SYSTEM[item.op][1] : TYPES[item.type][1], colour: colourFor(item) });
+    // A macro has the number of the first key that runs it.
+    const keys = deckKeys();
+    const macro = (m) => {
+      const runs = keys.find((k) => k.action.type === 'macro' && k.action.macro === m.id);
+      return thing({ kind: 'macro', id: m.id }, m.name, 'A ', 'macro', {
+        symbol: 'run', typed: true, colour: colourFor({ type: 'macro' }), number: runs && ed.numberOf(runs),
+      });
+    };
     return [
       { title: 'Apps', things: (ed.apps ?? []).map((a) => thing({ kind: 'app', id: a.id }, a.name, 'An ', 'app',
-        { image: a.icon, typed: true })) },
+        { image: a.icon, typed: true, colour: colourFor({ type: 'app' }) })) },
       { title: 'Actions', things: ACTIONS.map((item) => action(item, 'An ', 'action')) },
       { title: 'Widgets', things: WIDGET_ITEMS.map((item) => action(item, 'A ', 'widget')) },
-      { title: 'Macros', things: ed.config.macros.map((m) => thing({ kind: 'macro', id: m.id }, m.name, 'A ', 'macro',
-        { symbol: 'run', typed: true })) },
+      { title: 'Macros', things: ed.config.macros.map(macro) },
       { title: 'Starters', things: STARTERS.map((s) => thing({ kind: 'starter', id: s.id }, s.name, 'A ',
-        MACRO_STARTERS.has(s.id) ? 'starter macro' : 'starter',
-        { symbol: s.icon ?? 'terminal', note: s.note, short: 'starter' })) },
+        MADE.get(s.id).macro ? 'starter macro' : 'starter',
+        { symbol: s.icon ?? 'terminal', note: s.note, short: 'starter', colour: colourFor(MADE.get(s.id).action) })) },
     ];
   }
 
-  // The keys of the deck and the things to add that have wanted in them.
+  // The keys of the deck and the things to add that have wanted in them. A key
+  // is also found by its number, whole: "F18" or "18".
   function find(all, wanted) {
     const want = fold(wanted);
     const has = (text) => fold(text).includes(want);
     const { profiles, macros } = ed.config;
     const keys = profiles.flatMap((profile) => profile.pages.flatMap((page) => (page.keys ?? []).flatMap((key) => {
       const texts = keyTexts(key, macros);
+      const number = ed.numberOf(key);
+      const numbered = want === `f${number}` || want === `${number}`;
       const command = texts.commands.find(has);
-      if (!command && ![texts.name, ...texts.others].some(has)) return [];
+      if (!numbered && !command && ![texts.name, ...texts.others].some(has)) return [];
       const { type, op, app } = key.action;
       return [{
-        id: key.id, name: texts.name, command, page: page.name,
+        id: key.id, name: texts.name, command, page: page.name, number, numbered,
+        colour: colourOf({ colour: key.colour, kind: type, ref: op }),
         profile: profiles.length > 1 ? profile.name : '',
         symbol: key.icon?.type === 'symbol' ? key.icon.value
           : type === 'system' ? SYSTEM[op]?.[1] : TYPES[type]?.[1] ?? (type === 'app' ? 'grid' : 'run'),
@@ -190,8 +209,6 @@ export function createLibrary(ed) {
   }
 
   // --- What was placed last ---
-
-  const deckKeys = () => ed.config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys ?? []);
 
   // Whether a key is what the library item makes. A starter makes what it likes.
   function isOf({ action }, item) {
@@ -225,7 +242,11 @@ export function createLibrary(ed) {
 
   // --- The list ---
 
-  function row(entry, { focus = entry.id, below, small } = {}) {
+  // The small picture of a row, in the colour of its key. An app's own picture keeps its colours.
+  const glyph = ({ image, symbol: name, colour }) => el('span', { class: 'glyph', 'data-c': !image && colour },
+    image ? picture(image) : name && mini(name));
+
+  function row(entry, { focus = entry.id, below, small = entry.number && `F${entry.number}` } = {}) {
     return el('li', {}, el('button', {
       type: 'button',
       class: below ? 'item tall l-item' : 'item l-item',
@@ -252,7 +273,7 @@ export function createLibrary(ed) {
         leave();
         render();
       },
-    }, el('span', { class: 'glyph' }, entry.image ? picture(entry.image) : entry.symbol && mini(entry.symbol)),
+    }, glyph(entry),
     below ? two(marked(entry.name, query), below) : el('span', {}, entry.name),
     small && el('small', {}, small)));
   }
@@ -260,7 +281,9 @@ export function createLibrary(ed) {
   // A key of the deck that was found: where it is, and the command that was hit.
   function keyRow(key) {
     const typed = (name) => el('span', {}, name);
-    const below = ['on the page ', typed(key.page), key.profile && [', ', typed(key.profile)],
+    const number = `F${key.number}`;
+    const below = [...(key.numbered ? marked(number, query) : [number]), ' on the page ', typed(key.page),
+      key.profile && [', ', typed(key.profile)],
       key.command && [', runs ', ...marked(key.command, query)]];
     return el('li', {}, el('button', {
       type: 'button',
@@ -272,7 +295,7 @@ export function createLibrary(ed) {
         ed.closeLibrary();
         ed.openKey(key.id);
       },
-    }, el('span', { class: 'glyph' }, key.image ? picture(key.image) : key.symbol && mini(key.symbol)),
+    }, glyph(key),
     two(marked(key.name, query), below)));
   }
 

@@ -1,9 +1,9 @@
-// The Deck view (address deck): profiles, pages, the grid of keys and the panel
-// beside it. The two views of templates (templates.js) stand in its place while
+// The Deck view (address deck): profiles, pages, the keys of the page and the
+// panel beside it. The two views of templates (templates.js) stand in its place while
 // they are open. library.js holds what can be added, keypanel.js the panel of a key,
 // pages.js the rest of the panels and what is done to pages, profiles and
-// several keys, history.js what was changed lately, and kinds.js the kinds of
-// keys.
+// several keys, stage.js the phone in the middle, drag.js what is dragged,
+// history.js what was changed lately, and kinds.js the kinds of keys.
 
 import { el, clear, clamp, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
@@ -14,20 +14,19 @@ import { STEP_TYPES, CONTROLS } from './macros.js';
 import { TYPES, RUNS, TOO_MANY, short, autoHold, missing, putKey } from './kinds.js';
 import { createLibrary } from './library.js';
 import { createKeyPanel, artOf, drawArt } from './keypanel.js';
-import { createPages, createDrag, moveKey, pageLimit } from './pages.js';
+import { createPages, moveKey, pageLimit } from './pages.js';
+import { createDrag } from './drag.js';
+import { createStage, numberOf } from './stage.js';
 import { createHistory } from './history.js';
+import { COLUMNS, ROWS, FREE, covered } from './places.js';
+import { ranges, span } from './face.js';
 
-const COLUMNS = 6;
-const ROWS = 3;
-const SLOTS = COLUMNS * ROWS;
-const GAP = 6; // px between cells, as in layout.css
 const MAX_PROFILES = 8;
 const MAX_PAGES = 10;
 const MAX_MACROS = 64;
 const MAX_SCRIPTS = 16; // script keys, across the configuration
 const MAX_UNDO = 50;
 const SAVED_AFTER = 600; // ms after a change before asking whether it was saved
-
 
 const ARROWS = {
   ArrowLeft: [-1, 0],
@@ -45,15 +44,15 @@ const ONE = { w: 1, h: 1 };
 const column = (slot) => slot % COLUMNS;
 const row = (slot) => Math.floor(slot / COLUMNS);
 const areaOf = (slot, { w, h }) => ({ x: column(slot), y: row(slot), w, h });
-const gridArea = ({ x, y, w, h }) => `${y + 1} / ${x + 1} / span ${h} / span ${w}`;
 const inside = ({ x, y, w, h }) => x >= 0 && y >= 0 && x + w <= COLUMNS && y + h <= ROWS;
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const touched = (keys, area) => keys.filter((k) => meets(area, areaOf(k.slot, k)));
 
-// The place of the request, at the top left of every page: no key stands on it.
-const KEPT = { x: 0, y: 0, w: 2, h: 2 };
-const kept = (area) => meets(area, KEPT);
+// The place of the request is at the top left of every page, sideways and upright: an area reaches it if its first
+// cell does. No key stands on it.
+const kept = ({ x, y }, columns = COLUMNS) => covered(columns, Math.max(y, 0) * columns + Math.max(x, 0));
 const KEPT_SAYS = 'This place is kept for requests';
+const SIDEWAYS_SAYS = 'Places are set on the sideways phone.';
 
 // What a drop on the area would do on the page: null where it is not allowed,
 // else the slot and the key that is there. moved is the dragged key, if any.
@@ -67,15 +66,6 @@ function landing(on, area, moved) {
   // A moved key swaps with one of its own size. A library item replaces the key.
   if (moved && (there.w !== moved.w || there.h !== moved.h)) return null;
   return { slot, there };
-}
-
-// The cell beyond a key in the direction, or the key's own at the grid's edge and
-// next to the kept place.
-function beyond(slot, { w, h }, [dx, dy]) {
-  const x = column(slot) + (dx > 0 ? w : dx);
-  const y = row(slot) + (dy > 0 ? h : dy);
-  const there = x >= 0 && x < COLUMNS && y >= 0 && y < ROWS && !kept({ x, y, ...ONE });
-  return there ? y * COLUMNS + x : slot;
 }
 
 // The profile and page shown last, so that the next mount opens on them.
@@ -119,13 +109,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const limitPages = pageLimit(newPage, MAX_PAGES);
   const undo = iconButton('undo', 'Undo', () => travel(past, future), { 'data-after-undo': true });
   const redo = iconButton('redo', 'Redo', () => travel(future, past));
-  const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
-  const frame = el('div', { class: 'l-drop', hidden: true }); // where a key would be
   const corner = makeCorner(); // of the selected key
-  const grid = el('div', { class: 'l-grid deck' }, cells,
-    el('div', { class: 'l-kept' }, 'Kept for requests'), frame, corner);
-  const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
-  const board = el('div', { class: 'l-board' }, grid, sessions);
+  let tabIds = 0;
   const full = el('p', { class: 'error l-say', role: 'alert' });
   // Under the phone while the page has a key that is not finished, and the count
   // of them in the whole deck, in the top line.
@@ -144,10 +129,11 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // As Escape does: the focus goes to the key that was open, else to the page's tab.
   const close = iconButton('close', 'Close', () => {
     const key = selectedKey() ?? chosenKeys()[0];
-    const listed = selection?.type === 'history';
+    const was = selection?.type;
     select(null);
-    if (listed) historyButton.focus();
-    else (cells[key?.slot] ?? tabs.querySelector('[aria-current]'))?.focus();
+    if (was === 'history') historyButton.focus();
+    else if (was === 'board') stage.focusBoard();
+    else (stage.cells[key?.slot] ?? tabs.querySelector('[aria-current]'))?.focus();
   });
   const inner = el('div', { class: 'scroll', 'data-scroll': true });
   const foot = el('div', { class: 'foot' });
@@ -172,6 +158,11 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     get page() { return page(); },
     get selection() { return selection; },
     get chosen() { return chosen(); },
+    get upright() { return stage.upright; },
+    get look() { return stage.look; },
+    numberOf: (key) => numberOf(config, key),
+    // The numbers of a page of the profile, from that of its card.
+    rangeOf: (on) => ranges(profile().pages)[profile().pages.indexOf(on)],
     selectedKey: () => selectedKey(),
     change,
     endTyping: () => { typing = null; },
@@ -193,19 +184,37 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     sayReplaced: (old, key) => sayReplaced(old, key),
     // What pages.js needs while something is dragged.
     landing: (on, area, moved) => landing(on, area, moved),
-    keptSays: (area) => (kept(area) ? KEPT_SAYS : ''),
-    // "Got it" on a page that took keys when a page became 18 places.
-    seen: (on) => {
-      change(() => { delete on.moved; });
+    keptSays: (area, up) => (kept(area, up ? 3 : COLUMNS) ? KEPT_SAYS : ''),
+    sayPlaces: () => say(SIDEWAYS_SAYS),
+    // "Got it" on the banner of keys that moved when a page became 18 places: of all that came from one page.
+    seen: (from) => {
+      change(() => {
+        for (const on of profile().pages) if (on.moved === from) delete on.moved;
+      });
       render();
+      tabs.querySelector('[aria-current]').focus();
     },
-    under: (e) => under(e),
-    showFrame: (area, fits) => showFrame(area, fits),
+    under: (e) => stage.under(e),
+    showFrame: (area, fits) => stage.showFrame(area, fits),
+    uprightArea: (slot, size) => stage.uprightArea(slot, size),
     mark: (dragging) => box.toggleAttribute('data-dragging', dragging),
     get drawerOpen() { return addDrawer.isOpen; },
     get box() { return box; },
-    get board() { return board; },
-    get grid() { return grid; },
+    get board() { return stage.node; },
+    get grid() { return stage.grid; },
+    // stage.js: the card and the board of the picture, and another device.
+    clickKept: () => {
+      if (!timeline.keys()) select(null);
+    },
+    clickBoard: () => {
+      if (!timeline.keys()) select({ type: 'board' });
+    },
+    shownOnChanged: () => {
+      endSizing();
+      notice = '';
+      if (selection?.type === 'board' && !stage.tablet) selection = null;
+      render();
+    },
     field,
     errorLine,
     textField,
@@ -232,17 +241,17 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     },
     // What pages.js reads and does.
     limits: {
-      profiles: MAX_PROFILES, pages: MAX_PAGES, columns: COLUMNS, slots: SLOTS - KEPT.w * KEPT.h, scripts: MAX_SCRIPTS,
+      profiles: MAX_PROFILES, pages: MAX_PAGES, columns: COLUMNS, slots: FREE, scripts: MAX_SCRIPTS,
     },
     get chosenKeys() { return chosenKeys(); },
     get chosenIds() { return chosenIds(); },
     keyAt: (slot) => keyAt(slot),
     keyOver: (slot) => keyOver(slot),
-    beyond: (slot, size, by) => beyond(slot, size, by),
+    beyond: (slot, by) => stage.beyond(slot, by),
     freeSlot,
     scriptRoom: (copied) => scriptRoom(copied),
-    holdsFocus: () => grid.contains(document.activeElement) || panel.contains(document.activeElement),
-    focusCell: (slot) => cells[slot].focus(),
+    holdsFocus: () => stage.grid.contains(document.activeElement) || panel.contains(document.activeElement),
+    focusCell: (slot) => stage.focusCell(slot),
     focusTab: () => tabs.querySelector('[aria-current]').focus(),
     focusMenu: () => profileButton.focus(),
     turnTo,
@@ -263,8 +272,10 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   };
   const timeline = createHistory(ed);
   const historyButton = el('button', {
-    type: 'button', class: 'btn', 'aria-pressed': 'false', 'data-focus': 'history', onClick: () => timeline.toggle(),
-  }, icon('history'), 'History');
+    type: 'button', class: 'btn', title: 'History', 'aria-pressed': 'false', 'data-focus': 'history',
+    onClick: () => timeline.toggle(),
+  }, icon('history'), el('span', { class: 'l-word' }, 'History'));
+  const stage = createStage(ed, { cell: makeCell, corner });
   const library = createLibrary(ed);
   const keys = createKeyPanel(ed);
   const pages = createPages(ed);
@@ -272,7 +283,8 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   const drags = createDrag(ed, pages);
   // Under the phone. Its room is always there, so that nothing jumps.
   const below = el('div', { class: 'l-under' }, drags.note, limitPages.node, full);
-  const bar = el('div', { class: 'end l-undo' }, undo, redo, el('span', { class: 'sep' }), historyButton);
+  const bar = el('div', { class: 'end l-undo' },
+    stage.seg, el('span', { class: 'sep' }), undo, redo, el('span', { class: 'sep' }), historyButton);
 
   // In a narrow window the library is a drawer, opened from the bar.
   const adder = el('button', { type: 'button', class: 'btn for-narrow', onClick: openLibrary }, icon('plus'), 'Add a key');
@@ -284,8 +296,11 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       el('div', { class: 'bar l-bar' }, adder, el('span', { class: 'sep for-narrow' }), tabs, newPage, bar),
       el('div', { class: 'canvas' },
         timeline.banner,
-        el('div', { class: 'device' }, el('div', { class: 'screen deck' }, board)),
+        stage.moved,
+        stage.sizeLine,
+        stage.holder,
         timeline.keeps,
+        stage.hints,
         draftLine,
         offLine,
         below),
@@ -324,15 +339,17 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   function freeSlot(on, size) {
     if (on.kind !== 'keys') return null;
-    const slot = cells.findIndex((_, i) => {
-      const area = areaOf(i, size);
-      return inside(area) && !kept(area) && !touched(on.keys, area).length;
-    });
-    return slot < 0 ? null : slot;
+    for (let slot = 0; slot < COLUMNS * ROWS; slot++) {
+      const area = areaOf(slot, size);
+      if (inside(area) && !kept(area) && !touched(on.keys, area).length) return slot;
+    }
+    return null;
   }
 
   // Why a key cannot have this size where it is, or ''.
   function unfit(key, w, h) {
+    // Upright the program places the keys: nothing is made larger there.
+    if (stage.upright && (w > key.w || h > key.h)) return SIDEWAYS_SAYS;
     const area = areaOf(key.slot, { w, h });
     if (!inside(area)) return 'The key would leave the page';
     if (kept(area)) return KEPT_SAYS;
@@ -551,7 +568,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     addDrawer.close();
     library.place(item, slot);
     const made = shownKeys().find((k) => !before.has(k.id));
-    if (made) cells[made.slot].focus();
+    if (made) stage.focusCell(made.slot);
   }
 
   function openLibrary() {
@@ -636,7 +653,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       profileId = owner.id;
       pageId = on.id;
       select({ type: 'key', id });
-      cells[selectedKey().slot].focus();
+      stage.focusCell(selectedKey().slot);
       return;
     }
   }
@@ -683,6 +700,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       || type === 'history'
       || (type === 'page' && id === pageId)
       || (type === 'profile' && id === profileId)
+      || (type === 'board' && stage.tablet)
       || type === 'project'
       || (type === 'off' && offCount(config) > 0);
     if (!there) selection = null;
@@ -691,7 +709,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // --- The toolbar and the grid ---
 
   function makeTab() {
-    const tab = el('button', { type: 'button', class: 'l-tab' }, el('span'));
+    // The numbers are read out as what the tab is about, not as part of its name.
+    const numbers = el('small', { id: `l-tab-${++tabIds}`, 'aria-hidden': 'true' });
+    const tab = el('button', { type: 'button', class: 'l-tab', 'aria-describedby': numbers.id }, el('span'), numbers);
     tab.addEventListener('click', () => showPage(tab.dataset.id));
     // The browser leaves a tab that is partly in view where it is, and the
     // keyboard's line would be cut. Not for a click, which would miss the tab.
@@ -716,9 +736,14 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     while (tabs.children.length > tabbed.length) tabs.lastChild.remove();
     while (tabs.children.length < tabbed.length) tabs.append(makeTab());
     const current = page().id;
+    const numbered = ranges(tabbed);
     tabbed.forEach((p, i) => {
       const tab = tabs.children[i];
       tab.dataset.id = p.id;
+      // A page that took keys of another says so until that is seen.
+      const small = p.moved ? 'new' : span(numbered[i]);
+      if (tab.lastChild.textContent !== small) tab.lastChild.textContent = small;
+      tab.lastChild.classList.toggle('tag', !!p.moved);
       if (tab.firstChild.textContent !== p.name) tab.firstChild.textContent = p.name;
       if (tab.title !== p.name) tab.title = p.name;
       if (p.id === current) tab.setAttribute('aria-current', 'page');
@@ -748,7 +773,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   // The red lamps: where a refused field is, also when it is off screen.
   function markLamps() {
     const key = invalid?.type === 'key' ? invalid.id : null;
-    cells.forEach((cell, slot) => {
+    stage.cells.forEach((cell, slot) => {
       cell.toggleAttribute('data-bad', key !== null && keyAt(slot)?.id === key);
     });
     for (const tab of tabs.children) {
@@ -777,45 +802,18 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (text) hush(); // what was not done is not to be covered
   }
 
-  // The cell under the pointer, also when that is a gap between cells.
-  function under(e) {
-    const rect = grid.getBoundingClientRect();
-    return {
-      x: clamp(Math.floor((e.clientX - rect.left) / ((rect.width + GAP) / COLUMNS)), 0, COLUMNS - 1),
-      y: clamp(Math.floor((e.clientY - rect.top) / ((rect.height + GAP) / ROWS)), 0, ROWS - 1),
-    };
-  }
-
-  // Shows where a dragged or resized key would be, or nothing.
-  function showFrame(area, fits) {
-    frame.hidden = !area;
-    if (!area) return;
-    // What lies outside the grid is not drawn.
-    const x = Math.max(area.x, 0);
-    const y = Math.max(area.y, 0);
-    frame.style.gridArea = gridArea({
-      x, y, w: Math.min(area.x + area.w, COLUMNS) - x, h: Math.min(area.y + area.h, ROWS) - y,
-    });
-    frame.toggleAttribute('data-bad', !fits);
-  }
-
   // --- Resizing with the pointer ---
 
   // The size for where the pointer is: it snaps to the nearest corner.
   function measure(e) {
-    const rect = grid.getBoundingClientRect();
-    const width = (rect.width - (COLUMNS - 1) * GAP) / COLUMNS;
-    const height = (rect.height - (ROWS - 1) * GAP) / ROWS;
-    const at = cells[sizing.key.slot].getBoundingClientRect();
-    sizing.w = e.clientX - at.left > 1.5 * width ? 2 : 1;
-    sizing.h = e.clientY - at.top > 1.5 * height ? 2 : 1;
-    showFrame(areaOf(sizing.key.slot, sizing), !unfit(sizing.key, sizing.w, sizing.h));
+    Object.assign(sizing, stage.sizeAt(e, sizing.key.slot));
+    stage.showFrame(areaOf(sizing.key.slot, sizing), !unfit(sizing.key, sizing.w, sizing.h));
   }
 
   function endSizing() {
     if (!sizing) return;
     sizing = null;
-    showFrame(null);
+    stage.showFrame(null);
     box.removeAttribute('data-dragging');
   }
 
@@ -827,10 +825,14 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       const key = selectedKey();
       if (sizing || !key || e.button !== 0) return;
       e.preventDefault(); // the focus stays where it is
+      if (stage.upright) {
+        say(SIDEWAYS_SAYS);
+        return;
+      }
       node.setPointerCapture(e.pointerId);
       sizing = { pointer: e.pointerId, key, w: key.w, h: key.h };
       box.setAttribute('data-dragging', '');
-      showFrame(areaOf(key.slot, key), true);
+      stage.showFrame(areaOf(key.slot, key), true);
     });
     node.addEventListener('pointermove', (e) => {
       if (e.pointerId === sizing?.pointer) measure(e);
@@ -851,9 +853,10 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
   }
 
   function makeCell(slot) {
-    const cell = el('button', { type: 'button', class: 'cell', 'data-slot': slot, draggable: 'true' });
+    const cell = el('button', { type: 'button', class: 'cell l-cell', 'data-slot': slot, draggable: 'true' });
     cell.addEventListener('pointerdown', (e) => {
-      const { x, y } = under(e);
+      if (stage.upright) return; // nothing is moved there
+      const { x, y } = stage.under(e);
       grabbed = { x: x - column(slot), y: y - row(slot) };
     });
     cell.addEventListener('click', (e) => {
@@ -884,54 +887,15 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   function renderGrid() {
     const keys = page().kind === 'keys';
-    grid.hidden = !keys;
-    sessions.hidden = keys;
     paintSay();
     const earlier = !!timeline.keys();
-    const marked = timeline.marks();
-    let empty = 0; // the free places are counted from 1
-    cells.forEach((cell, slot) => {
-      const key = keyAt(slot);
-      // The card's place has it, or a larger key covers it.
-      cell.hidden = kept(areaOf(slot, ONE)) || (!key && !!keyOver(slot));
-      if (!key && !cell.hidden) empty += 1;
-      cell.style.gridArea = gridArea(areaOf(slot, key ?? ONE));
-      if (key) Object.assign(cell.dataset, { w: key.w, h: key.h });
-      else {
-        delete cell.dataset.w;
-        delete cell.dataset.h;
-      }
-      const selected = !!key && chosenIds().includes(key.id);
-      cell.toggleAttribute('data-many', selected && selection.type === 'keys');
-      cell.toggleAttribute('data-key', !!key);
-      cell.toggleAttribute('data-off', !!key && isOff(config, key));
-      cell.toggleAttribute('data-draft', !!key?.draft);
-      cell.toggleAttribute('data-differs', marked.has(slot));
-      if (earlier) cell.setAttribute('aria-disabled', 'true');
-      else cell.removeAttribute('aria-disabled');
-      cell.toggleAttribute('data-selected', selected);
-      if (selected) cell.setAttribute('aria-current', 'true');
-      else cell.removeAttribute('aria-current');
-      const name = key ? key.label || TYPES[key.action.type]?.[0] : `Empty place ${empty}`;
-      cell.setAttribute('aria-label', `${name}${key?.draft ? ', not finished' : ''}${marked.has(slot) ? ', differs from now' : ''}`);
-      const view = key ? { art: artOf(ed, key), label: key.label } : null;
-      const mark = JSON.stringify(view);
-      if (cell.dataset.view === mark) return;
-      cell.dataset.view = mark;
-      clear(cell);
-      if (view) {
-        cell.append(el('span', { class: 'art' }, drawArt(view.art)), el('span', { class: 'label' }, view.label));
-      }
-    });
+    stage.draw({ keys: shownKeys(), earlier, marked: timeline.marks() });
     const several = selection?.type === 'keys' ? `${selection.ids.length} keys chosen` : '';
     if (tally.textContent !== several) tally.textContent = several;
     const off = offCount(config);
     offLine.hidden = !off;
     const counted = off ? offText(off) : '';
     if (offCounted.textContent !== counted) offCounted.textContent = counted;
-    const held = selectedKey();
-    corner.hidden = !held;
-    if (!corner.hidden) corner.style.gridArea = gridArea(areaOf(held.slot, held));
     draftLine.hidden = earlier || !(keys && page().keys.some((k) => k.draft));
     const drafts = allKeys().filter((k) => k.draft).length;
     unfinished.hidden = !drafts;
@@ -940,6 +904,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (unfinished.lastChild.textContent !== counts) unfinished.lastChild.textContent = counts;
     timeline.paint();
     markLamps();
+    stage.fit();
   }
 
   // --- Panel controls ---
@@ -1055,6 +1020,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     const build = {
       key: () => keys.build(selectedKey()),
       keys: pages.keysPanel,
+      board: stage.boardPanel,
       page: pages.pagePanel,
       profile: () => pages.profilePanel(!same),
       project: pages.projectForm,
@@ -1091,7 +1057,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
 
   function render() {
     normalize();
-    const onGrid = cells.includes(document.activeElement);
+    const onGrid = stage.cells.includes(document.activeElement);
     renderBar();
     renderGrid();
     library.render();
@@ -1099,7 +1065,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     templates?.refresh();
     // The focus ring follows the selected key.
     const key = selectedKey();
-    if (key && onGrid) cells[key.slot].focus();
+    if (key && onGrid) stage.focusCell(key.slot);
   }
 
   // --- Keyboard ---
@@ -1152,8 +1118,12 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
         const held = at && keyAt(Number(at.dataset.slot));
         key = chosenKeys().find((k) => k === held) ?? chosenKeys()[0];
         pages.choose([key.id]);
-      } else select(null);
-      if (key && inPanel) cells[key.slot].focus();
+      } else {
+        const onBoard = selection?.type === 'board';
+        select(null);
+        if (onBoard && inPanel) stage.focusBoard();
+      }
+      if (key && inPanel) stage.focusCell(key.slot);
       return;
     }
     const cell = e.target.closest?.('.cell');
@@ -1168,7 +1138,10 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
     if (at === undefined) return;
     const key = keyAt(at);
     const by = ARROWS[e.key];
-    if (by && e.shiftKey && e.altKey) {
+    if (by && e.altKey && stage.upright) {
+      e.preventDefault();
+      say(SIDEWAYS_SAYS);
+    } else if (by && e.shiftKey && e.altKey) {
       e.preventDefault();
       if (!key || key !== selectedKey()) return;
       // Right: two wide, Left: one wide, Down: two high, Up: one high.
@@ -1179,9 +1152,9 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       pages.extend(at, by);
     } else if (by && !e.altKey) {
       e.preventDefault();
-      const next = beyond(at, key ?? ONE, by);
-      const there = keyOver(next);
-      cells[there?.slot ?? next].focus();
+      const next = stage.beyond(at, by);
+      const there = keyAt(next);
+      stage.focusCell(next);
       select(there ? { type: 'key', id: there.id } : null);
     } else if (by) {
       e.preventDefault();
@@ -1201,7 +1174,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       change(() => moveKey(on, moved, on, spot.slot));
       selection = { type: 'key', id: moved.id };
       render();
-      cells[spot.slot].focus();
+      stage.focusCell(spot.slot);
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && key) {
       e.preventDefault();
       pages.removeKeys(page(), [key.id]);
@@ -1282,6 +1255,7 @@ export function mount(root, { api, config: given, save, whenSaved, tools, facts 
       panelSize.disconnect();
       keys.destroy();
       pages.destroy();
+      stage.destroy();
       templates?.destroy();
       templates?.node.remove();
       addDrawer.destroy();

@@ -3,52 +3,47 @@ package web
 import (
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"deck/internal/model"
 )
 
-// The editor has the page of the model: as many columns and rows, and the same
-// cells kept for requests. Nothing it places or moves lands on them, and the
-// colours it offers are those the program takes.
-func TestEditorPlaces(t *testing.T) {
-	script := readFile(t, "admin/layout.js")
-	numbers := func(pattern string) []int {
-		m := regexp.MustCompile(pattern).FindStringSubmatch(script)
-		if m == nil {
-			t.Fatalf("layout.js has nothing like %s", pattern)
-		}
-		out := make([]int, len(m)-1)
-		for i, s := range m[1:] {
-			n, err := strconv.Atoi(s)
-			if err != nil {
-				t.Fatal(err)
-			}
-			out[i] = n
-		}
-		return out
+// Rule 149: no way of the editor puts a key on the place that is kept for
+// requests. Every way to a slot asks covered() of places.js, whose numbers are
+// the model's (TestPlacesCopy).
+func TestRule149(t *testing.T) {
+	layout := readFile(t, "admin/layout.js")
+	if !strings.Contains(layout, "const kept = ({ x, y }, columns = COLUMNS) => covered(columns, Math.max(y, 0) * columns + Math.max(x, 0));") {
+		t.Error("layout.js: kept does not ask covered")
 	}
-	columns := numbers(`(?m)^const COLUMNS = (\d+);`)[0]
-	rows := numbers(`(?m)^const ROWS = (\d+);`)[0]
-	if columns != model.Columns || rows != model.Rows {
-		t.Errorf("layout.js has a page of %d x %d, the model of %d x %d", columns, rows, model.Columns, model.Rows)
-	}
-	kept := numbers(`(?m)^const KEPT = \{ x: (\d+), y: (\d+), w: (\d+), h: (\d+) \};`)
-	for cell := range model.SlotsPerPage {
-		x, y := cell%model.Columns, cell/model.Columns
-		inside := x >= kept[0] && x < kept[0]+kept[2] && y >= kept[1] && y < kept[1]+kept[3]
-		if want := model.CardCovers(model.Columns, cell); inside != want {
-			t.Errorf("layout.js keeps cell %d: %v, the model: %v", cell, inside, want)
+	for _, c := range []struct{ file, head, asks string }{
+		{"admin/layout.js", "function landing(", "kept(area)"},
+		{"admin/layout.js", "function freeSlot(", "kept(area)"},
+		{"admin/layout.js", "function unfit(", "kept(area)"},
+		// Copies and moves to another page.
+		{"admin/pages.js", "function places(", "ed.freeSlot("},
+		// The library, and a starter.
+		{"admin/library.js", "function place(", "ed.freeSlot("},
+		{"admin/library.js", "function place(", "ed.landing("},
+		{"admin/layout.js", "function addStarter(", "landing("},
+		{"admin/layout.js", "function addStarter(", "freeSlot("},
+		// What is dragged, and the keyboard.
+		{"admin/drag.js", "function aim(", "ed.keptSays("},
+		{"admin/drag.js", "function aim(", "ed.landing("},
+		{"admin/layout.js", "function onKeydown(", "landing("},
+		// The empty places of the picture.
+		{"admin/stage.js", "function arrange(", "covered("},
+	} {
+		if !strings.Contains(bodyOf(t, c.file, c.head), c.asks) {
+			t.Errorf("%s: %s does not ask %s", c.file, c.head, c.asks)
 		}
 	}
-	for _, head := range []string{"function landing(", "function freeSlot(", "function unfit("} {
-		if !strings.Contains(bodyOf(t, "admin/layout.js", head), "kept(area)") {
-			t.Errorf("layout.js: %s does not ask whether the place is kept", head)
-		}
-	}
+}
 
+// A page's panel names the pages a profile can hold, and the editor offers the
+// colours that the program takes.
+func TestEditorPlaces(t *testing.T) {
 	// A page's panel says which of the profile's pages it is, up to the last one
 	// a profile can hold.
 	places := regexp.MustCompile(`(?s)const ORDINALS = \[(.*?)\];`).FindStringSubmatch(readFile(t, "admin/pages.js"))

@@ -15,14 +15,7 @@ const editorTheme = "admin/theme.css"
 // comingUp are the scripts, pictures and colours whose first user is still to
 // come, with the task or view that brings it. An entry is taken out once it is
 // used; it is empty between the phases of a build.
-var comingUp = map[string]string{
-	"admin/places.js":  "the Deck view of phase 6",
-	"admin/preview.js": "the Deck view of phase 6",
-	"side":             "the choice of the device on the Deck view of phase 6",
-	"up":               "the choice of the device on the Deck view of phase 6",
-	"tablet":           "the choice of the device on the Deck view of phase 6",
-	"--e-hues":         "the sliders of the Style page of phase 6",
-}
+var comingUp = map[string]string{}
 
 // editorIcons are the names of the pictures that icons.js draws.
 func editorIcons(t *testing.T) map[string]bool {
@@ -464,9 +457,9 @@ func TestRule119(t *testing.T) {
 		"/admin/push/test", "/admin/quit", "/admin/release", "/admin/reset", "/admin/script/test", "/admin/system",
 		"/admin/template/export", "/admin/template/read", "/admin/usage", "/admin/usage/install",
 		"/admin/usage/plan", "/admin/usage/uninstall",
+		// The routes of styles, which the Style page asks.
+		"/admin/style", "/admin/style/export", "/admin/style/read", "/admin/style/resolve",
 	}
-	// The routes of styles, which the views of phase 6 ask one after the other.
-	coming := []string{"/admin/style", "/admin/style/export", "/admin/style/read", "/admin/style/resolve"}
 	address := regexp.MustCompile("['\"`](/admin/[\\w/-]*)")
 	var got []string
 	for _, name := range files(t, "admin") {
@@ -495,7 +488,7 @@ func TestRule119(t *testing.T) {
 	slices.Sort(got)
 	got = slices.Compact(got)
 	for _, one := range got {
-		if !slices.Contains(used, one) && !slices.Contains(coming, one) {
+		if !slices.Contains(used, one) {
 			t.Errorf("the editor names %s, which it did not before", one)
 		}
 	}

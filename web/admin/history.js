@@ -6,6 +6,7 @@ import { el, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
 import { sect, twoLines, cannot, limit } from './parts.js';
 import { TOO_MANY } from './kinds.js';
+import { pagesSaid } from './pages.js';
 
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
@@ -335,7 +336,7 @@ export function createHistory(ed) {
     const profile = ed.config.profiles.find((p) => p.id === profileId);
     const list = profile ? deleted(profileId) : [];
     const full = !!profile && profile.pages.length >= ed.limits.pages;
-    const most = full && limit(`${ed.limits.pages} pages is the most. Delete one to bring one back.`);
+    const most = full && limit(pagesSaid(profile.pages.length, ed.limits.pages, 'bring one back'));
     node.hidden = !list.length && !wrong;
     const items = list.map((page) => el('li', { class: 'line' },
       el('div', { class: 'grow' }, twoLines(page.name, `Deleted ${dayOf(page.at)}`)),

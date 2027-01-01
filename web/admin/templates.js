@@ -3,6 +3,7 @@
 // on. What a template holds is only ever shown, as text.
 
 import { el, clear, newId } from '/s/shared/dom.js';
+import { colourOf } from '/s/shared/key.js';
 import { icon } from './icons.js';
 import { openAt } from './open.js';
 import { cannot, drawer, empty, iconButton, note, pill, sect, toggle } from './parts.js';
@@ -1138,8 +1139,15 @@ function useView({
     if (key.off) state = 'off';
     else if (type === 'macro' && parts.macros.find((m) => m.id === macro)?.off) state = 'macro off';
     else if (type === 'claude.prompt' && parts.prompts.find((p) => p.id === prompt)?.off) state = 'prompt off';
-    return el('li', { tabindex: '-1' },
-      el('span', { class: 'tile', 'aria-hidden': 'true' }, art(key, parts.macros)),
+    // The small picture of the key, in its colour. An app's own picture keeps its colours.
+    const picture = art(key, parts.macros);
+    const small = el('span', { class: 'tile', 'aria-hidden': 'true' }, picture);
+    if (picture.localName !== 'img') {
+      const colour = colourOf({ colour: key.colour, kind: type, ref: key.action.op });
+      small.style.setProperty('color', `var(--e-c-${colour})`);
+      small.style.setProperty('background', `var(--e-c-${colour}-soft)`);
+    }
+    return el('li', { tabindex: '-1' }, small,
       el('div', {}, el('b', {}, keyName(key)), el('small', {}, whatItDoes(key, parts, appName))),
       el('span', { class: state === 'on' ? 'tag' : 'tag tp-off' }, state));
   }

@@ -27,3 +27,7 @@
 
 /* Read out, not seen */
 .l-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* An app's own picture has no ground of its own behind it, also in the results of a search. */
+.l-shelf .glyph img { width: 20px; height: 20px; }
+.l-shelf .glyph:has(img) { background: none; }

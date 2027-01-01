@@ -1,6 +1,7 @@
 package web
 
 import (
+	"path"
 	"regexp"
 	"strings"
 	"testing"
@@ -73,6 +74,33 @@ func TestLibraryHint(t *testing.T) {
 	} {
 		if shown[selector] != want {
 			t.Errorf("library.css: %s has display %q, want %q", selector, shown[selector], want)
+		}
+	}
+}
+
+// Rule 156: a key has the same number in the editor as on the phone. The
+// numbers are counted by numbers() of key.js alone: face.js takes the pages of
+// the configuration to it, and nothing else of the editor counts by itself.
+func TestRule156(t *testing.T) {
+	imported := regexp.MustCompile(`import\s*\{[^}]*\bnumbers\b[^}]*\}\s*from\s*'/s/shared/key.js'`)
+	own := regexp.MustCompile(`\bfirst\s*\+|[=+]\s*13\b|'F'\s*\+`)
+	for _, name := range files(t, "admin") {
+		if path.Ext(name) != ".js" {
+			continue
+		}
+		src := readFile(t, name)
+		if imported.MatchString(src) != (name == "admin/face.js") {
+			t.Errorf("%s: numbers() of key.js is imported by face.js, and by it alone", name)
+		}
+		// sample.js is the sample deck of the Style page: its keys are nobody's.
+		if found := own.FindString(src); found != "" && name != "admin/sample.js" {
+			t.Errorf("%s counts numbers itself: %q", name, found)
+		}
+	}
+	// The panel, its header and the library ask for a key's number.
+	for _, name := range []string{"admin/keypanel.js", "admin/library.js"} {
+		if !strings.Contains(readFile(t, name), "ed.numberOf(") {
+			t.Errorf("%s does not ask ed.numberOf for a key's number", name)
 		}
 	}
 }

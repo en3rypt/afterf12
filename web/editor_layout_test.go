@@ -4,15 +4,14 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-// The deck view has room for three parts from 1,370 px and keeps the right
-// panel at the right from 960 px, its grid is the phone's sideways
-// 6 x 3 in the script and in the stylesheet, and what the right panel shows with
-// nothing chosen is said in one place.
+// The deck view has room for three parts from 1,370 px and one column below,
+// no number of a grid stands in its scripts, the box of the phone takes no size
+// from the phone, and what the right panel shows with nothing chosen is said in
+// one place.
 func TestLayoutParts(t *testing.T) {
 	sheet := cssFile(t, "admin/layout.css")
 	// value is what the last rule of the selector sets, inside the at-rule or in none.
@@ -34,57 +33,74 @@ func TestLayoutParts(t *testing.T) {
 	if got := value(wide, ".layout", "grid-template-columns"); got != "272px minmax(0, 1fr) 320px" {
 		t.Errorf("layout.css: from 1,370 px .layout has the columns %q", got)
 	}
-	middle := "@media (min-width: 960px) and (max-width: 1369.98px)"
-	// The page of keys is 558 px wide, so it is the panel that gives way.
-	if got := value(middle, ".work.layout:has(> .p-side:not([hidden]))", "grid-template"); got != "minmax(0, 1fr) / minmax(640px, 1fr) minmax(0, 320px)" {
-		t.Errorf("layout.css: from 960 to 1,369 px .layout has the grid %q", got)
+	// Below, the panel goes under the phone, as editor.css has it: no rule of
+	// this view sets columns there, or for every width.
+	for _, rule := range sheet {
+		if rule.at == wide || (rule.selector != ".layout" && !strings.HasPrefix(rule.selector, ".work.layout")) {
+			continue
+		}
+		for _, decl := range rule.decls {
+			if decl[0] == "grid-template" || decl[0] == "grid-template-columns" {
+				t.Errorf("layout.css: %s %s has %s: %q", rule.at, rule.selector, decl[0], decl[1])
+			}
+		}
+	}
+	// The sheet under the phone is there from 560 px of height, where editor.css
+	// has the view in parts. Lower, the whole view scrolls.
+	narrow := "@media (max-width: 1369.98px) and (min-height: 560px)"
+	if got := value(narrow, ".work.layout:has(> .p-side:not([hidden]))", "grid-template-rows"); got != "fit-content(46vh) minmax(260px, 1fr)" {
+		t.Errorf("layout.css: below 1,370 px .layout has the rows %q", got)
 	}
 	// Laid over a small window's stage, what was done would cover a control.
 	small := "@media (max-width: 959.98px), (max-height: 839.98px)"
 	if got := value(small, ".layout > .stage > .e-said-place", "position"); got != "static" {
 		t.Errorf("layout.css: in a narrow or low window .e-said-place has position %q", got)
 	}
-	// Outside a media rule it would undo the narrow form of editor.css.
-	for _, property := range []string{"grid-template", "grid-template-columns"} {
-		if got := value("", ".layout", property); got != "" {
-			t.Errorf("layout.css: .layout has %s: %q for every width", property, got)
+
+	script := readFile(t, "admin/layout.js")
+	own := regexp.MustCompile(`(?m)^const (COLUMNS|ROWS|SLOTS|FREE|GAP|KEPT) = [\d{]`)
+	for _, name := range []string{"admin/layout.js", "admin/stage.js"} {
+		src := readFile(t, name)
+		if found := own.FindString(src); found != "" {
+			t.Errorf("%s says %q: the numbers of a page are those of places.js", name, found)
+		}
+		if !strings.Contains(src, "from './places.js';") {
+			t.Errorf("%s does not take its numbers from places.js", name)
 		}
 	}
 
-	script := readFile(t, "admin/layout.js")
-	number := func(name string) int {
-		m := regexp.MustCompile(`(?m)^const ` + name + ` = (\d+);`).FindStringSubmatch(script)
-		if m == nil {
-			t.Fatalf("layout.js has no %s", name)
-		}
-		n, err := strconv.Atoi(m[1])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return n
+	// preview.js fits the phone to its box, so the box's height is worked out from
+	// the width there is and the size of the device, never from the phone.
+	if got := value("", ".layout .canvas > .l-fit", "flex"); got != "0 1 var(--basis)" {
+		t.Errorf("layout.css: the box of the phone has flex %q", got)
 	}
-	columns, rows, gap := number("COLUMNS"), number("ROWS"), number("GAP")
-	if columns != 6 || rows != 3 || gap != 6 {
-		t.Errorf("layout.js has a grid of %d x %d, %d px apart", columns, rows, gap)
+	sizes := regexp.MustCompile(`(side|up|wide): \[(\d+), (\d+)\]`).FindAllStringSubmatch(readFile(t, "admin/preview.js"), -1)
+	if len(sizes) != 3 {
+		t.Fatalf("preview.js has %d devices", len(sizes))
 	}
-	for _, want := range [][2]string{
-		{"grid-template-columns", fmt.Sprintf("repeat(%d, 88px)", columns)},
-		{"grid-auto-rows", "88px"},
-		{"gap", fmt.Sprintf("%dpx", gap)},
-	} {
-		if got := value("", ".layout .l-grid", want[0]); got != want[1] {
-			t.Errorf("layout.css: the grid has %s: %q, layout.js asks for %q", want[0], got, want[1])
+	for _, m := range sizes {
+		got := value("", fmt.Sprintf(`.layout .l-fit[data-kind="%s"]`, m[1]), "--basis")
+		if want := fmt.Sprintf("(100cqw - 18px) * %s / %s + 18px", m[3], m[2]); !strings.Contains(got, want) {
+			t.Errorf("layout.css: the box for %s has the height %q, want %q in it", m[1], got, want)
 		}
 	}
-	// The grid's size is its own: no height of the window makes the keys lower.
-	if got, want := value("", ".layout .l-board", "width"), fmt.Sprintf("%dpx", columns*88+(columns-1)*gap); got != want {
-		t.Errorf("layout.css: .l-board is %q wide, the grid %q", got, want)
+
+	// The editor's colour --down must not reach the deck's grid, where a wide key
+	// would be drawn one place wide.
+	// So in the picture of the phone and in that of a tested script key.
+	cleared := map[string]bool{}
+	for _, rule := range cssFile(t, "admin/preview.css") {
+		for _, decl := range rule.decls {
+			if decl == [2]string{"--down", "initial"} {
+				for _, selector := range selectors(rule.selector) {
+					cleared[selector] = true
+				}
+			}
+		}
 	}
-	for _, at := range [][2]string{
-		{".layout .l-board", "container-type"}, {".layout .device", "min-height"}, {".layout .device", "max-height"},
-	} {
-		if got := value("", at[0], at[1]); got != "" {
-			t.Errorf("layout.css: %s has %s: %q", at[0], at[1], got)
+	for _, grid := range []string{".device .grid", ".k-preview .grid"} {
+		if !cleared[grid] {
+			t.Errorf("preview.css: %s keeps the editor's --down", grid)
 		}
 	}
 
@@ -93,12 +109,12 @@ func TestLayoutParts(t *testing.T) {
 	}
 }
 
-// The Deck view is in six files. Its state is in layout.js, which the other
-// five never read or write.
+// The Deck view is in eight files. Its state is in layout.js, which the other
+// seven never read or write.
 func TestLayoutSplit(t *testing.T) {
 	for name, limit := range map[string]int{
 		"layout.js": 1300, "library.js": 900, "keypanel.js": 900, "pages.js": 900, "kinds.js": 900,
-		"history.js": 900,
+		"history.js": 900, "stage.js": 900, "drag.js": 900,
 	} {
 		src := readFile(t, "admin/"+name)
 		if n := strings.Count(src, "\n"); n >= limit {
@@ -107,6 +123,65 @@ func TestLayoutSplit(t *testing.T) {
 		if name != "layout.js" && strings.Contains(src, "'./layout.js'") {
 			t.Errorf("%s imports layout.js", name)
 		}
+	}
+}
+
+// Upright the program places the keys: nothing is moved or made larger there,
+// by a drag, by the corner, by the keyboard or by a size of the panel.
+func TestLayoutUpright(t *testing.T) {
+	for _, c := range []struct{ file, head, want string }{
+		{"admin/drag.js", "function start(", "payload.type === 'key' && ed.upright"},
+		{"admin/layout.js", "function makeCorner(", "if (stage.upright) {"},
+		{"admin/layout.js", "function onKeydown(", "if (by && e.altKey && stage.upright) {"},
+		{"admin/layout.js", "function unfit(", "if (stage.upright && (w > key.w || h > key.h)) return SIDEWAYS_SAYS;"},
+		// A thing of the library goes to the first free place.
+		{"admin/drag.js", "function dropOnGrid(", "ed.place(dropped.item, upright ? null :"},
+	} {
+		if !strings.Contains(bodyOf(t, c.file, c.head), c.want) {
+			t.Errorf("%s: %s has no %q", c.file, c.head, c.want)
+		}
+	}
+	if !strings.Contains(readFile(t, "admin/layout.js"), "const SIDEWAYS_SAYS = 'Places are set on the sideways phone.';") {
+		t.Error("layout.js does not say where places are set")
+	}
+}
+
+// The banner of keys that moved counts them, one and several, on the page they
+// left and on the one they came to, and "Got it" is one step for all pages that
+// took keys of one.
+func TestMovedSaid(t *testing.T) {
+	banner := bodyOf(t, "admin/stage.js", "function paintMoved(")
+	for _, want := range []string{
+		"const n = page.keys.length;", "n === 1 ? 'This key' : `These ${n} keys`", "stood on “",
+		"const n = to.reduce((sum, p) => sum + p.keys.length, 0);",
+		"' One key stood in a place that no longer exists. It moved to '",
+		"keys stood in places that no longer exist. They moved to ", "A page now has 18 places. This one had 24.",
+		"gotIt(page.moved)", "gotIt(page.id)",
+	} {
+		if !strings.Contains(banner, want) {
+			t.Errorf("stage.js: paintMoved has no %q", want)
+		}
+	}
+	seen := bodyOf(t, "admin/layout.js", "seen: (from) => {")
+	if strings.Count(seen, "change(") != 1 || !strings.Contains(seen, "if (on.moved === from) delete on.moved;") {
+		t.Error(`layout.js: "Got it" is not one step for every page that took keys of one`)
+	}
+}
+
+// A profile can have more pages than the editor makes, since the move to 18
+// places: the count says how many there are, and how many to delete.
+func TestLayoutTooManyPages(t *testing.T) {
+	pages := readFile(t, "admin/pages.js")
+	for _, want := range []string{
+		"`A profile can have ${max}. These came from the move to 18 places. Delete ${pages - max + 1} to ${what}.`",
+		"`${pages} pages`",
+	} {
+		if !strings.Contains(pages, want) {
+			t.Errorf("pages.js has no %s", want)
+		}
+	}
+	if !strings.Contains(bodyOf(t, "admin/history.js", "function paintDeleted("), "pagesSaid(") {
+		t.Error("history.js says a limit of pages of its own")
 	}
 }
 
@@ -186,7 +261,7 @@ func TestLayoutSaid(t *testing.T) {
 // whole of what they copy, and no line of them looks at "off" or takes it away.
 func TestRule130Deck(t *testing.T) {
 	src := readFile(t, "admin/pages.js")
-	start, end := strings.Index(src, "// --- Copies ---"), strings.Index(src, "// --- Under the phone ---")
+	start, end := strings.Index(src, "// --- Copies ---"), strings.Index(src, "// --- Moving ---")
 	if start < 0 || end < start {
 		t.Fatal("pages.js has no part of the copies")
 	}
@@ -196,6 +271,10 @@ func TestRule130Deck(t *testing.T) {
 		if !made.MatchString(copies) {
 			t.Errorf("pages.js: %s is not with the copies", name)
 		}
+	}
+	// A copy of a page took no keys from another page.
+	if !strings.Contains(bodyOf(t, "admin/pages.js", "const copyPage = "), "const { moved: _, ...copied } = structuredClone(page);") {
+		t.Error(`pages.js: a copy of a page says that keys moved to it`)
 	}
 	if n := strings.Count(copies, "structuredClone("); n != 3 {
 		t.Errorf("pages.js copies the whole of a thing %d times, want 3", n)
@@ -280,7 +359,7 @@ func TestLayoutDraftDashOnThePhone(t *testing.T) {
 		t.Error("theme.css: --e-pick-warn is not #F2C66D in both versions")
 	}
 	for _, mark := range []string{"data-draft", "data-differs"} {
-		wanted := ".layout .deck .cell[" + mark + "]::after"
+		wanted := ".layout .l-cell[" + mark + "]::after"
 		colour := ""
 		for _, rule := range cssFile(t, "admin/layout.css") {
 			if !slices.Contains(selectors(rule.selector), wanted) {

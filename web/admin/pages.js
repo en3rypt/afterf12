@@ -1,24 +1,23 @@
 // The parts of the Deck view that are not of one key: the panels of the page, of
 // the profile and of several keys, the project that a starter asks for, the
-// entries of the profile menu, what is done to whole keys, pages and profiles,
-// and the note under the phone while something is dragged. The state is in
-// layout.js; everything here reads and changes it through ed. The drag of a key
-// or of a thing of the library is here too.
+// entries of the profile menu, and what is done to whole keys, pages and
+// profiles. The state is in layout.js; everything here reads and changes it
+// through ed.
 
 import { el, newId } from '/s/shared/dom.js';
 import { icon } from './icons.js';
 import { iconButton, sect, note, toggle, menu, count, limit } from './parts.js';
 import { STARTERS } from './starters.js';
 import { folderChooser } from './choose.js';
-import { TOO_MANY, isWidget, short, sizeOf } from './kinds.js';
+import { TOO_MANY, isWidget, short } from './kinds.js';
 import { part, artOf, drawArt } from './keypanel.js';
+import { faceOf } from './face.js';
 
 // As many as a profile can hold: the editor makes 10, the move to 18 places up to 30.
 const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth',
   'Eleventh', 'Twelfth', 'Thirteenth', 'Fourteenth', 'Fifteenth', 'Sixteenth', 'Seventeenth', 'Eighteenth',
   'Nineteenth', 'Twentieth', 'Twenty-first', 'Twenty-second', 'Twenty-third', 'Twenty-fourth', 'Twenty-fifth',
   'Twenty-sixth', 'Twenty-seventh', 'Twenty-eighth', 'Twenty-ninth', 'Thirtieth'];
-const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
 const plural = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -34,7 +33,11 @@ const canHold = ({ action }) => !isWidget(action.type) || action.type === 'widge
 // switched off stays off.
 const copyName = (name) => `${short(name, 38).trimEnd()} 2`;
 const copyKey = (key, slot = key.slot) => ({ ...structuredClone(key), id: newId('k'), slot });
-const copyPage = (page) => ({ ...structuredClone(page), id: newId('pg'), keys: page.keys.map((key) => copyKey(key)) });
+// The copy took no keys from another page, so it does not say so.
+const copyPage = (page) => {
+  const { moved: _, ...copied } = structuredClone(page);
+  return { ...copied, id: newId('pg'), keys: page.keys.map((key) => copyKey(key)) };
+};
 
 function copyProfile(profile) {
   const ids = new Map();
@@ -64,236 +67,18 @@ export function moveKey(from, key, to, slot) {
   key.slot = slot;
 }
 
-// --- Under the phone ---
-
-// What letting go would do. It is written only when it changes, so that it does
-// not flicker under a pointer that moves.
-function createDragNote(ed) {
-  const node = el('p', { class: 'l-note' });
-  let shown = '';
-  const name = (text) => el('span', { class: 'l-name', title: text }, text);
-
-  function itemName(item) {
-    if (item.kind === 'app') return ed.apps?.find((a) => a.id === item.id)?.name ?? item.id;
-    if (item.kind === 'macro') return ed.config.macros.find((m) => m.id === item.id)?.name ?? '';
-    if (item.kind === 'starter') return STARTERS.find((s) => s.id === item.id).name;
-    return item.name;
-  }
-
-  function write(what) {
-    const mark = JSON.stringify(what);
-    if (mark === shown) return;
-    shown = mark;
-    if (!what) {
-      node.replaceChildren();
-      return;
-    }
-    const { no, put, swap, replaces } = what;
-    let says = [];
-    if (no) says = [el('b', {}, no)];
-    else if (swap) says = [el('b', {}, 'Let go to swap ', name(swap[0]), ' and ', name(swap[1]), '.')];
-    else if (put !== undefined) {
-      says = [el('b', {}, 'Let go to put ', name(put), ' here.'),
-        replaces !== undefined && el('span', {}, ' ', name(replaces), ' is replaced. Undo brings it back.')];
-    }
-    node.replaceChildren(el('span', {}, ...says), el('span', { class: 'l-esc' }, 'Esc puts it back'));
-  }
-
-  return {
-    node,
-    // Over the grid. item is the library's, key the dragged key; spot is where a
-    // drop would put it, or null.
-    over(item, key, spot) {
-      if (!spot) write({ no: "It doesn't fit there." });
-      else if (item?.type === 'widget.script' && ed.noScript(spot.there)) write({ no: TOO_MANY });
-      else if (key && spot.there) write({ swap: [ed.keyName(key), ed.keyName(spot.there)] });
-      else {
-        write({ put: key ? ed.keyName(key) : itemName(item), ...(spot.there && { replaces: ed.keyName(spot.there) }) });
-      }
-    },
-    away: () => write({}), // dragging, but not over the grid
-    end: () => write(null),
-  };
-}
-
-// --- Drag and drop ---
-
-// A dragged thing of the library or key: where it may go and what a drop does.
-// A dragged key moves to a tab's page, or is removed on the panel and in the free
-// space around the grid. pages is what createPages gives.
-export function createDrag(ed, pages) {
-  const note = createDragNote(ed);
-  let drag = null; // {type: 'item', item} or {type: 'key', id, from: page ID, grab}
-  let removing = false; // a dragged key is where a drop removes it
-  let hover = null; // {id, timer} of the tab under a dragged key
-
-  // True if a drag has begun.
-  function start(e, payload) {
-    // Nothing is dragged out of the drawer: the deck behind it takes no drop.
-    if (ed.drawerOpen) {
-      e.preventDefault();
-      return false;
-    }
-    drag = payload;
-    // Some browsers start no drag without data. The payload stays in `drag`.
-    e.dataTransfer.setData('text/plain', '');
-    e.dataTransfer.effectAllowed = payload.type === 'key' ? 'move' : 'copy';
-    ed.mark(true);
-    return true;
-  }
-
-  function enterTab(id) {
-    if (drag?.type !== 'key' || hover?.id === id) return;
-    leaveTab();
-    hover = {
-      id,
-      timer: setTimeout(() => {
-        ed.turnTo(ed.profile.id, id);
-        ed.renderBar();
-        ed.renderGrid();
-      }, HOVER),
-    };
-  }
-
-  function leaveTab() {
-    clearTimeout(hover?.timer);
-    hover = null;
-  }
-
-  function end() {
-    drag = null;
-    note.end();
-    removing = false;
-    ed.showTab(); // the next render brings the current tab into view
-    ed.say('');
-    leaveTab();
-    ed.showFrame(null);
-    ed.mark(false);
-  }
-
-  // Where a drag points now: the area on the page, what a drop there would do,
-  // and the dragged key, if it is one.
-  function aim(e) {
-    const key = drag.type === 'key'
-      ? ed.profile.pages.find((p) => p.id === drag.from)?.keys.find((k) => k.id === drag.id) : undefined;
-    const cell = ed.under(e);
-    const grab = drag.grab ?? { x: 0, y: 0 };
-    const { w, h } = key ?? (drag.type === 'item' ? sizeOf(drag.item) : { w: 1, h: 1 });
-    const area = { x: cell.x - grab.x, y: cell.y - grab.y, w, h };
-    return { area, key, spot: ed.landing(ed.page, area, key) };
-  }
-
-  function overGrid(e) {
-    if (!drag) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = drag.type === 'key' ? 'move' : 'copy';
-    const { area, key, spot } = aim(e);
-    ed.showFrame(area, !!spot);
-    note.over(drag.item, key, spot);
-  }
-
-  function leftGrid(e) {
-    if (ed.grid.contains(e.relatedTarget)) return;
-    ed.showFrame(null);
-    if (drag) note.away();
-  }
-
-  function dropOnGrid(e) {
-    if (!drag) return;
-    e.preventDefault();
-    const dropped = drag;
-    const { area, key, spot } = aim(e);
-    end();
-    const kept = ed.keptSays(area); // why nothing comes to the place of the request
-    if (dropped.type === 'item') {
-      if (kept) {
-        ed.say(kept);
-        ed.render();
-      } else {
-        // An item is grabbed at its first cell, so the area starts in the grid.
-        ed.place(dropped.item, area.y * ed.limits.columns + area.x);
-      }
-      return;
-    }
-    const from = ed.profile.pages.find((p) => p.id === dropped.from);
-    const to = ed.page;
-    const moves = key && spot && (from !== to || key.slot !== spot.slot);
-    if (moves) ed.change(() => moveKey(from, key, to, spot.slot));
-    else if (key && !spot) ed.say(kept || "It doesn't fit there");
-    ed.render();
-    // A move within the page says nothing.
-    if (moves && from !== to) ed.done(`Moved ${ed.keyName(key)} to the page ${to.name}.`, ed.undoLast);
-  }
-
-  // Outside the grid, which handles its own drops.
-  const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
-  const tabAt = (node) => elementOf(node)?.closest('.l-tab');
-  const removes = (node) => ed.box.contains(node) && !ed.board.contains(node)
-    && !elementOf(node).closest('.l-bar');
-
-  const onDocument = {
-    dragover(e) {
-      if (!drag) return;
-      if (!ed.grid.contains(e.target)) note.away();
-      if (drag.type !== 'key') {
-        ed.say('');
-        return;
-      }
-      const tab = tabAt(e.target);
-      if (!tab) leaveTab();
-      removing = removes(e.target);
-      ed.say('');
-      if (!tab && !removing) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-    },
-    // The drag has left the window.
-    dragleave(e) {
-      if (e.relatedTarget) return;
-      removing = false;
-      ed.say('');
-    },
-    drop(e) {
-      if (drag?.type !== 'key') return;
-      e.preventDefault();
-      const tab = tabAt(e.target);
-      if (!tab && !removes(e.target)) return;
-      const { id, from } = drag;
-      end();
-      const source = ed.profile.pages.find((p) => p.id === from);
-      if (!source?.keys.some((k) => k.id === id)) ed.render();
-      else if (!tab) pages.removeKeys(source, [id]);
-      else pages.moveKeys([id], tab.dataset.id, source);
-    },
-    // A drag that was given up.
-    dragend() {
-      if (!drag) return;
-      end();
-      ed.render();
-    },
-  };
-
-  ed.grid.addEventListener('dragover', overGrid);
-  ed.grid.addEventListener('dragleave', leftGrid);
-  ed.grid.addEventListener('drop', dropOnGrid);
-
-  return {
-    note: note.node,
-    start,
-    enterTab,
-    leaveTab,
-    onDocument,
-    get going() { return !!drag; },
-    get removing() { return removing; },
-  };
-}
-
 // --- A limit ---
+
+// A profile can have more pages than max only since the move to 18 places.
+export const pagesSaid = (pages, max, what = 'add another') => (pages > max
+  ? `A profile can have ${max}. These came from the move to 18 places. Delete ${pages - max + 1} to ${what}.`
+  : `${max} pages is the most. Delete one to ${what}.`);
+const pagesCount = (pages, max) => (pages > max ? el('span', { class: 'tag full' }, `${pages} pages`) : count(pages, max));
 
 // "New page" is off at the most. Why stands under the phone while the pointer or
 // the keyboard is on the button.
 export function pageLimit(button, max) {
-  const node = limit(`${max} pages is the most. Delete one to add another.`);
+  const node = limit(pagesSaid(max, max));
   node.hidden = true;
   const look = () => {
     node.hidden = !(button.getAttribute('aria-disabled') === 'true'
@@ -304,7 +89,9 @@ export function pageLimit(button, max) {
     node,
     paint(pages) {
       const most = pages >= max;
-      const label = most ? `New page. ${pages} of ${max} pages.` : 'New page';
+      let label = most ? `New page. ${pages} of ${max} pages.` : 'New page';
+      if (pages > max) label = `New page. ${pages} pages.`;
+      node.lastChild.textContent = pagesSaid(pages, max);
       button.setAttribute('aria-label', label);
       button.title = label;
       if (most) {
@@ -389,8 +176,8 @@ export function createPages(ed) {
   function extend(at, by) {
     const start = ed.keyAt(at) ?? ed.keyOver(at);
     let from = at;
-    let next = ed.beyond(at, start ?? { w: 1, h: 1 }, by);
-    while (next !== from && !ed.keyOver(next)) [from, next] = [next, ed.beyond(next, { w: 1, h: 1 }, by)];
+    let next = ed.beyond(at, by);
+    while (next !== from && !ed.keyOver(next)) [from, next] = [next, ed.beyond(next, by)];
     const there = ed.keyOver(next);
     if (!there || there === start) return;
     const ids = new Set(ed.chosenIds);
@@ -572,23 +359,7 @@ export function createPages(ed) {
 
   // A button that is off at a limit keeps the focus, and says why in its name.
   const atMost = (is, label, n, max, what) => (is
-    ? { 'aria-disabled': 'true', 'aria-label': `${label}. ${n} of ${max} ${what}.` } : {});
-
-  // A page that took the keys for which another had no place, until it is seen.
-  function movedNote(current) {
-    const n = current.keys.length;
-    if (!current.moved || !n) return null;
-    const from = ed.profile.pages.find((p) => p.id === current.moved);
-    return part(null, note('info', el('p', {},
-      `A page now has 18 places. ${n === 1 ? 'This key' : `These ${n} keys`} `,
-      from && ['stood on “', el('span', { class: 'l-name', title: from.name }, from.name), '” and '],
-      'moved here. Nothing was removed.')),
-    button('got-it', 'Got it', () => {
-      const held = ed.holdsFocus();
-      ed.seen(current);
-      if (held) ed.focusTab();
-    }));
-  }
+    ? { 'aria-disabled': 'true', 'aria-label': `${label}. ${n > max ? n : `${n} of ${max}`} ${what}.` } : {});
 
   function pagePanel() {
     const { pages, name } = ed.profile;
@@ -598,6 +369,11 @@ export function createPages(ed) {
     const full = pages.length >= max;
     const used = current.keys.reduce((sum, k) => sum + k.w * k.h, 0);
     const fact = (label, value) => el('div', { class: 'line l-fact' }, el('span', {}, label), el('span', {}, value));
+    // The numbers of the keys, in the order of their places.
+    const n = current.keys.length;
+    const [low] = [...current.keys].sort((a, b) => a.slot - b.slot);
+    const { last } = ed.rangeOf(current);
+    const numbered = n > 1 ? `, F${ed.numberOf(low)} to F${last}` : n && `, F${last}`;
     const arrow = (side, label, to) => iconButton('chev', label, () => movePage(to - at), {
       'data-focus': side, // layout.css turns the arrow by it
       ...((to < 0 || to >= pages.length) && { 'aria-disabled': 'true' }),
@@ -606,12 +382,11 @@ export function createPages(ed) {
       title: current.name,
       kind: 'page',
       body: [
-        movedNote(current),
         part(null, textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 })),
         current.kind === 'keys'
-          ? part('Keys', fact('On this page', plural(current.keys.length, 'key')),
+          ? part('Keys', fact('On this page', `${plural(n, 'key')}${numbered || ''}`),
             fact('Places', `${used} of ${ed.limits.slots} used`),
-            el('p', {}, 'A key can take one, two or four places.'))
+            el('p', {}, 'A key can take one, two or four places. The four at the top left are kept for requests.'))
           : part(null, el('p', {}, 'This page fills itself with your sessions.')),
         part('Where it sits', el('div', { class: 'line' },
           el('div', { class: 'grow' },
@@ -619,8 +394,7 @@ export function createPages(ed) {
             el('span', { class: 'l-name', title: name }, name)),
           arrow('left', 'Move left', at - 1),
           arrow('right', 'Move right', at + 1))),
-        sect(['Pages', count(pages.length, max)],
-          full && limit(`${max} pages is the most. Delete one to add another.`)),
+        sect(['Pages', pagesCount(pages.length, max)], full && limit(pagesSaid(pages.length, max))),
       ],
       foot: [
         button('duplicate', 'Duplicate page', duplicatePage,
@@ -727,7 +501,7 @@ export function createPages(ed) {
           error,
           el('p', {}, 'When one of these is in front on this computer, the phone shows this profile.')),
         needs(),
-        sect(['Pages', count(pages.length, ed.limits.pages)],
+        sect(['Pages', pagesCount(pages.length, ed.limits.pages)],
           el('ul', { class: 'l-pages' }, pages.map((page, at) => pageRow(page, at, pages.length))),
           pages.length > 1 && el('p', { class: 'hint' }, 'Drag, or press ⌥ with an arrow, to change the order.')),
         ed.deletedPages(fresh),
@@ -787,7 +561,7 @@ export function createPages(ed) {
         part(null, el('ul', { class: 'l-chosen' }, keys.map((key) => {
           const name = ed.keyName(key);
           return el('li', { class: 'item' },
-            el('span', { class: 'glyph', 'aria-hidden': 'true' }, drawArt(artOf(ed, key))),
+            el('span', { class: 'glyph', 'aria-hidden': 'true', 'data-c': faceOf(ed, key).colour }, drawArt(artOf(ed, key))),
             el('span', { title: name }, name));
         }))),
         keys.every(canHold) && pressing(keys),

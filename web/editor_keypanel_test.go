@@ -1,9 +1,13 @@
 package web
 
 import (
+	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"deck/internal/model"
 )
 
 // What a key needs is true, false or not known (null). Not known is never said
@@ -73,6 +77,74 @@ func TestKeySentences(t *testing.T) {
 	for _, m := range types {
 		if !has[m[1]] && !strings.Contains(without, "'"+m[1]+"'") {
 			t.Errorf("keypanel.js says nothing about what %s does", m[1])
+		}
+	}
+}
+
+// The panel of a key offers the program's six colours and "Automatic", each with
+// its name, as one choice. "Automatic" is saved as no field.
+func TestKeyColours(t *testing.T) {
+	panel := readFile(t, "admin/keypanel.js")
+	list := regexp.MustCompile(`(?s)const COLOURS = \[(.*?)\n\];`).FindStringSubmatch(panel)
+	if list == nil {
+		t.Fatal("keypanel.js has no COLOURS")
+	}
+	var words, names []string
+	for _, m := range regexp.MustCompile(`\['([a-z]*)', '([A-Z][a-z]+)'\]`).FindAllStringSubmatch(list[1], -1) {
+		words, names = append(words, m[1]), append(names, m[2])
+	}
+	if want := append([]string{""}, model.Colours...); !slices.Equal(words, want) {
+		t.Errorf("keypanel.js offers the colours %q, want %q", words, want)
+	}
+	if want := []string{"Automatic", "Blue", "Sky", "Violet", "Teal", "Pink", "Grey"}; !slices.Equal(names, want) {
+		t.Errorf("keypanel.js calls the colours %q, want %q", names, want)
+	}
+	choose := bodyOf(t, "admin/keypanel.js", "function chooseColour(")
+	for _, want := range []string{"if (word) key.colour = word;", "else delete key.colour;"} {
+		if !strings.Contains(choose, want) {
+			t.Errorf("keypanel.js: chooseColour does not have %q", want)
+		}
+	}
+	for _, want := range []string{
+		"role: 'radiogroup'", "'aria-label': 'Colour'", "role: 'radio'", "`${name} (${",
+		`"An app's own picture keeps its colours."`,
+	} {
+		if !strings.Contains(panel, want) {
+			t.Errorf("keypanel.js does not have %s", want)
+		}
+	}
+	if !strings.Contains(panel, "!widget && markField(key)") {
+		t.Error("keypanel.js offers a mark or a colour to a tile or the slider")
+	}
+}
+
+// Rule 150: the editor draws a key with the phone's own drawing, and shows no
+// reading that it doesn't have. Only face.js, preview.js and sample.js hand
+// anything to that drawing, and face.js has nothing to hand but the
+// configuration.
+func TestRule150(t *testing.T) {
+	comments := regexp.MustCompile(`(?m)(^\s*|\s)//( .*)?$`)
+	code := func(name string) string { return comments.ReplaceAllString(readFile(t, name), "") }
+	// resting as tiles.js gives it: called, as a member or taken apart. A word of its own elsewhere is none.
+	draws := regexp.MustCompile(`\bpaintKey\b|\bresting\s*\(|\.resting\b|\(\{\s*resting\b`)
+	drawing := []string{"admin/face.js", "admin/preview.js", "admin/sample.js"}
+	for _, name := range files(t, "admin") {
+		if path.Ext(name) != ".js" || slices.Contains(drawing, name) {
+			continue
+		}
+		if found := draws.FindString(code(name)); found != "" {
+			t.Errorf("%s names %s", name, found)
+		}
+	}
+	face := code("admin/face.js")
+	for _, m := range regexp.MustCompile(`\bed\.(\w+)`).FindAllStringSubmatch(face, -1) {
+		if m[1] != "config" && m[1] != "apps" {
+			t.Errorf("face.js reads ed.%s", m[1])
+		}
+	}
+	for _, other := range []string{"fetch(", "api.", "/admin/", "EventSource", "localStorage", "facts"} {
+		if strings.Contains(face, other) {
+			t.Errorf("face.js has %q", other)
 		}
 	}
 }

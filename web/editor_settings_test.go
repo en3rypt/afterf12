@@ -31,6 +31,20 @@ func TestSettingsTitles(t *testing.T) {
 	}
 }
 
+// The row "Clock" has three buttons, and saves what the program knows.
+func TestClockRow(t *testing.T) {
+	src := readFile(t, "admin/settings.js")
+	for _, want := range []string{
+		"const CLOCKS = [['', 'As the phone'], ['12', '12-hour'], ['24', '24-hour']];",
+		"'Clock'", "'For every time the deck shows.'",
+		"current.settings.clock = value;", "'aria-pressed'",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("settings.js does not have %q", want)
+		}
+	}
+}
+
 // The card Backup asks before each loss with ask of parts.js, and has the shell
 // load the configuration anew after each of its four changes.
 func TestBackupCard(t *testing.T) {

@@ -48,6 +48,8 @@
 :where(.device) .pv-page { flex: 0 1 auto; min-height: 0; margin: -20px; padding: 20px 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
 :where(.device) .pv-hold { position: relative; width: max-content; margin: 0 auto; }
 :where(.device) .grid { justify-content: center; grid-auto-flow: dense; }
+/* tokens.css has a colour named --down, which deck.css takes for the rows that a key spans: only a key's own counts. */
+.device .grid, .k-preview .grid { --down: initial; }
 :where(.device) .pv-above { position: absolute; inset: 0; pointer-events: none; }
 
 /* ---------- 4. The three forms ---------- */

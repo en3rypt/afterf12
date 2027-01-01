@@ -1,7 +1,9 @@
 // The panel of a key on the Deck view, and the art of a key.
 
 import { el } from '/s/shared/dom.js';
+import { colourOf } from '/s/shared/key.js';
 import { symbol, SYMBOLS } from '/s/shared/symbols.js';
+import { faceOf } from './face.js';
 import { icon } from './icons.js';
 import { sect, note, pill, menu } from './parts.js';
 import { askFor, openAt } from './open.js';
@@ -32,6 +34,18 @@ const COLOURS = [
   ['', 'Automatic'], ['blue', 'Blue'], ['sky', 'Sky'], ['violet', 'Violet'], ['teal', 'Teal'], ['pink', 'Pink'],
   ['slate', 'Grey'],
 ];
+
+const STEP = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+
+const autoColour = ({ action }) => colourOf({ kind: action.type, ref: action.op });
+
+// A colour is only seen, so each says its name, and "Automatic" which colour it is.
+function nameSwatch(node, [word, name], key) {
+  const said = word ? name : `${name} (${new Map(COLOURS).get(autoColour(key)).toLowerCase()})`;
+  node.setAttribute('aria-label', said);
+  node.title = said;
+  node.dataset.c = word || autoColour(key);
+}
 
 // The sizes of a key, as width x height.
 const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
@@ -174,8 +188,11 @@ export function artOf(ed, key) {
 export function drawArt(art) {
   if (art.img) return el('img', { src: art.img, alt: '', draggable: 'false' });
   if (art.symbol) return symbol(art.symbol);
-  return el('b', {}, art.text);
+  // Two letters as wide as they are high don't fit in a mark: one shows, as on the phone.
+  const letters = [...art.text ?? ''];
+  return el('b', {}, letters.some((letter) => letter > '\u2e80') ? letters[0] : art.text);
 }
+
 export function createKeyPanel(ed) {
   const {
     api, change, field, errorLine, textField, selectField, button, clearInvalid, render, renderBar, renderGrid,
@@ -184,6 +201,8 @@ export function createKeyPanel(ed) {
   let tester = null; // the test of the script key in the panel
   let view = null; // the parts of the panel on screen that follow the key
   let recording = null; // ends the listening for a shortcut
+  let markOpen = null; // the ID of the key whose mark fields are open
+  const number = el('span', { class: 'tag lit' }); // stands in the header, before the name
   const unfinishedPill = pill('warn', 'Not finished'); // stands in the header
   let gates = []; // each looks whether what is above its "Turn on" has been in view
   const look = () => gates.forEach((gate) => gate());
@@ -238,11 +257,95 @@ export function createKeyPanel(ed) {
     return [kind];
   }
 
-  function colourField(key) {
-    return selectField('colour', 'Colour', key.colour, COLOURS, (value) => {
-      if (value) key.colour = value;
+  // --- Mark and colour ---
+
+  // Whether the mark is an app's own picture, which no colour changes. Until the apps are known, an app's mark is empty.
+  function ownPicture(key) {
+    const art = artOf(ed, key);
+    return 'img' in art ? !!art.img : !Object.keys(art).length;
+  }
+
+  // One change, and one step of undo, for each choice; "Automatic" is saved as no field.
+  function chooseColour(key, word) {
+    if ((key.colour ?? '') === word) return;
+    change(() => {
+      if (word) key.colour = word;
       else delete key.colour;
     });
+    clearInvalid('colour');
+    render();
+    view.mark.colours.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+  }
+
+  // The seven colours as one choice. The arrow keys move and choose.
+  function swatches(key) {
+    const buttons = COLOURS.map((colour) => {
+      const [word] = colour;
+      const own = word === (key.colour ?? '');
+      const node = el('button', {
+        type: 'button',
+        class: word ? 'k-swatch' : 'k-swatch auto',
+        role: 'radio',
+        'aria-checked': String(own),
+        tabindex: own ? '0' : '-1',
+        // The focus goes with the chosen one, also after an undo.
+        'data-focus': own && 'colour',
+        onClick: () => chooseColour(key, word),
+      });
+      nameSwatch(node, colour, key);
+      return node;
+    });
+    return el('div', {
+      class: 'k-swatches',
+      role: 'radiogroup',
+      'aria-label': 'Colour',
+      onKeydown: (e) => {
+        const by = STEP[e.key];
+        if (!by || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        const next = buttons[(buttons.indexOf(e.target) + by + buttons.length) % buttons.length];
+        next.focus();
+        next.click();
+      },
+    }, buttons);
+  }
+
+  // The key's mark, which opens the fields of the icon under it, and beside it the colours the key can have.
+  function markField(key) {
+    const open = markOpen === key.id;
+    const button_ = el('button', {
+      type: 'button',
+      class: 'k-mark',
+      'data-focus': 'mark',
+      'aria-label': 'Change the mark',
+      title: 'Change the mark',
+      'aria-expanded': String(open),
+      'aria-controls': open && 'l-mark-fields',
+      onClick: () => {
+        markOpen = open ? null : key.id;
+        render();
+      },
+    });
+    view.mark = { button: button_, colours: swatches(key), keeps: el('p', {}, "An app's own picture keeps its colours.") };
+    return el('div', { class: 'field', role: 'group', 'aria-labelledby': 'l-mark-title' },
+      el('label', { id: 'l-mark-title' }, 'Mark and colour'),
+      el('div', { class: 'k-mark-row' }, button_, view.mark.colours, view.mark.keeps),
+      // With the fields open, the message of a refused icon stands at them.
+      !open && errorLine('icon'),
+      errorLine('colour'),
+      open && el('div', { class: 'k-mark-fields', id: 'l-mark-fields' }, iconFields(key)));
+  }
+
+  // The mark as it is now, in its colour, as the phone draws it.
+  function paintMark(key) {
+    const { button: node, colours, keeps } = view.mark;
+    const picture = ownPicture(key);
+    colours.hidden = picture;
+    keeps.hidden = !picture;
+    const { art, colour } = faceOf(ed, key);
+    node.dataset.c = colour;
+    node.replaceChildren(drawArt(art.app ? { img: art.app } : art));
+    nameSwatch(colours.querySelector('.auto'), COLOURS[0], key);
   }
 
   // A shortcut is chosen with four buttons and a field or a list, or recorded
@@ -482,7 +585,7 @@ export function createKeyPanel(ed) {
     if (key.off) return [command, folder, runs];
     if (tester?.id !== key.id) {
       tester?.destroy();
-      tester = scriptTest({ api, key: selectedKey, look: () => ed.config.settings.look });
+      tester = scriptTest({ api, key: selectedKey, look: () => ed.look, number: () => ed.numberOf(selectedKey()) });
     }
     return [command, folder, runs, tester.node];
   }
@@ -636,13 +739,17 @@ export function createKeyPanel(ed) {
     const key = selectedKey();
     if (!view || key?.id !== view.id) {
       unfinishedPill.remove();
+      number.remove();
       return;
     }
     const { action } = key;
     const lacks = missing(action);
     const header = view.first.closest('.l-side')?.querySelector('header h2');
+    number.textContent = `F${ed.numberOf(key)}`;
+    header?.before(number);
     if (lacks.length && header) header.after(unfinishedPill);
     else unfinishedPill.remove();
+    if (view.mark) paintMark(key);
     if (view.count) view.count.textContent = `${Array.from(key.label).length} of 40`;
     for (const { name, line, control } of view.wanted) {
       let text = lacks.includes(name) ? WANTED[name] : '';
@@ -671,9 +778,9 @@ export function createKeyPanel(ed) {
       ...lacks.map((name) => ({ ok: false, text: LACKING[name], small: 'Missing.' })),
       ...needs(action, { facts: ed.facts.now, config: ed.config }),
     ];
-    const mark = JSON.stringify(rows);
-    if (mark !== view.mark) {
-      view.mark = mark;
+    const said = JSON.stringify(rows);
+    if (said !== view.said) {
+      view.said = said;
       view.needs.replaceChildren(...rows.map(needRow));
     }
   }
@@ -709,11 +816,11 @@ export function createKeyPanel(ed) {
     const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
     const labelled = !['widget.git', 'widget.clock', 'widget.usage'].includes(key.action.type);
     view = { id: key.id, wanted: [] };
+    if (markOpen !== key.id) markOpen = null;
     const off = offSection(key);
     const looks = part(null,
       labelled && nameField(key),
-      !widget && iconFields(key),
-      !widget && colourField(key));
+      !widget && markField(key));
     view.does = el('p', {});
     view.open = key.action.type === 'macro'
       ? button('open-macro', 'Open', () => openAt('macros', { macro: key.action.macro })) : null;
