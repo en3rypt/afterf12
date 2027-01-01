@@ -195,6 +195,28 @@ func deckTokens(t *testing.T, wanted ...string) map[string]string {
 	return vars
 }
 
+// solidTokens are the tokens of solid keys and stronger greys, which a phone
+// that asks for them gets on a dark ground.
+func solidTokens(t *testing.T) map[string]string {
+	t.Helper()
+	const at, selector = "@media (prefers-reduced-transparency: reduce), (prefers-contrast: more)", ".dk:not([data-light])"
+	vars := map[string]string{}
+	for _, rule := range sheetRules(t, deckSheet) {
+		if rule.at != at || rule.selector != selector {
+			continue
+		}
+		for _, decl := range rule.decls {
+			if strings.HasPrefix(decl[0], "--") {
+				vars[decl[0]] = strings.Join(strings.Fields(decl[1]), " ")
+			}
+		}
+	}
+	if len(vars) == 0 {
+		t.Fatalf("deck.css has no rule %s under %s", selector, at)
+	}
+	return vars
+}
+
 // A made style sets these and no others (plan B), so each stands in the first
 // block and is written nowhere else by hand.
 func TestStyleTokens(t *testing.T) {
@@ -298,10 +320,12 @@ func TestRule168(t *testing.T) {
 	const text, mark = 4.5, 3.0
 	light := deckTokens(t, ".dk")
 	maps.Copy(light, lightTokens(t))
+	solid := deckTokens(t, ".dk")
+	maps.Copy(solid, solidTokens(t))
 	looks := map[string]map[string]string{
 		"tide":            deckTokens(t, ".dk"),
 		"graphite":        deckTokens(t, ".dk", `.dk[data-look="graphite"]`),
-		"solid":           deckTokens(t, ".dk", ".dk[data-solid]"),
+		"solid":           solid,
 		"a light request": light,
 	}
 	// The light forms of the deck: Paper, and light styles of one's own. Their
@@ -604,7 +628,6 @@ func TestWear(t *testing.T) {
 		fmt.Sprintf("const theme = made ? '%s' : ['%s', '%s'].find((word) => word === look?.theme);",
 			model.ThemeMade, model.ThemeGraphite, model.ThemeMono),
 		"look?.theme === '" + model.ThemeMade + "' && SHEET.test(look.sheet) && MARKS.includes(look.mark) && HOLDS.includes(look.hold);",
-		"'data-solid': !made && look?.style === '" + model.StyleContrast + "' && '',",
 		"const next = dressOf(PLAIN ? null : look);",
 	} {
 		if !strings.Contains(app, want) {

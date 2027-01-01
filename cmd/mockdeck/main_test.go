@@ -354,12 +354,12 @@ func TestLook(t *testing.T) {
 		return model.Layout{}
 	}
 	first := layout()
-	if want := (model.LookView{Style: model.StyleGlass, Theme: model.ThemeTide}); first.Look != want {
+	if want := (model.LookView{Theme: model.ThemeTide}); first.Look != want {
 		t.Errorf("first look = %+v, want %+v", first.Look, want)
 	}
 
 	config := clone(fx.config)
-	want := model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss}
+	want := model.LookSettings{Theme: model.ThemeMoss}
 	config.Settings.Look = want
 	// Moss has no files of its own, so it comes as made.
 	body, err := json.Marshal(model.ConfigEnvelope{Rev: 1, Config: config})
@@ -380,7 +380,7 @@ func TestLook(t *testing.T) {
 		t.Fatalf("save: status %d", saved.StatusCode)
 	}
 	next := layout()
-	if next.Look.Style != want.Style || next.Look.Theme != model.ThemeMade || next.Look.Sheet == "" || next.Rev == first.Rev {
+	if next.Look.Theme != model.ThemeMade || next.Look.Sheet == "" || next.Rev == first.Rev {
 		t.Errorf("after the save: look %+v rev %d, want moss as made and a new rev (was %d)", next.Look, next.Rev, first.Rev)
 	}
 

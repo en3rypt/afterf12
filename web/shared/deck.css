@@ -111,12 +111,7 @@
     var(--ground);
 }
 
-/* Solid keys and stronger greys: chosen in the editor, or asked for by the phone. The two blocks are the same. */
-.dk[data-solid] {
-  --ink-2: #d6d6d3; --ink-3: #b9b9b6; --wall: #000; --solid: #1c1f21;
-  --raised-bg: #1c1f21; --raised-sh: inset 0 0 0 1px rgba(255, 255, 255, .34);
-  --sunk-bg: #000; --sunk-sh: inset 0 0 0 1px rgba(255, 255, 255, .24);
-}
+/* Solid keys and stronger greys, where the phone asks for them. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .dk:not([data-light]) {
     --ink-2: #d6d6d3; --ink-3: #b9b9b6; --wall: #000; --solid: #1c1f21;

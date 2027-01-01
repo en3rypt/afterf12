@@ -139,7 +139,7 @@ func TestSavedLookReachesStream(t *testing.T) {
 		if theme == model.ThemeMoss { // which has no files of its own
 			theme = model.ThemeMade
 		}
-		return v.Style == want.Style && v.Theme == theme && (v.Sheet != "") == (theme == model.ThemeMade)
+		return v.Theme == theme && (v.Sheet != "") == (theme == model.ThemeMade)
 	}
 	if got := layout(st.next(t)).Look; !seen(got, config.Settings.Look) {
 		t.Errorf("first look = %+v", got)
@@ -149,7 +149,7 @@ func TestSavedLookReachesStream(t *testing.T) {
 	st.next(t) // widgets
 
 	for _, look := range []model.LookSettings{
-		{Style: model.StyleGlass, Theme: model.ThemeMoss},
+		{Theme: model.ThemeMoss},
 		config.Settings.Look, // and back to the default
 	} {
 		config, rev := r.store.Config()

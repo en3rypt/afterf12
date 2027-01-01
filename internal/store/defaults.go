@@ -69,7 +69,7 @@ func DefaultConfig(pinned []platform.App, hasAgent bool) model.Config {
 			ExtraHosts: model.List[string]{},
 			Claude:     model.ClaudeSettings{Hold: model.HoldHandoff},
 			Codex:      model.CodexSettings{Ask: true},
-			Look:       model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeTide},
+			Look:       model.LookSettings{Theme: model.ThemeTide},
 			Git:        model.GitSettings{Show: true, GitHub: false},
 			Talk:       model.TalkSettings{Keep: false},
 			Usage:      model.UsageSettings{Codex: false},

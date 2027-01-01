@@ -64,22 +64,16 @@ func Catalogue() model.StyleLooks {
 
 // Made gives the settings of what a configuration wears, if they have to be
 // worked out: the worn style, or a look of the program that the phone has no
-// files for. With "Strong outlines" of before, such a look gets the surface
-// Contrast. It is false for the drawn looks.
+// files for. It is false for the drawn looks.
 func Made(c model.Config) (model.DeckStyle, bool) {
 	look := c.Settings.Look
 	if i := slices.IndexFunc(c.Styles, func(s model.DeckStyle) bool { return s.ID == look.Wear }); look.Wear != "" && i >= 0 {
 		return c.Styles[i], true
 	}
 	for _, r := range Looks() {
-		if r.ID != look.Theme || r.Drawn {
-			continue
+		if r.ID == look.Theme && !r.Drawn {
+			return r.Style, true
 		}
-		s := r.Style
-		if look.Style == model.StyleContrast {
-			s.Surface = model.StyleContrast
-		}
-		return s, true
 	}
 	return model.DeckStyle{}, false
 }

@@ -76,14 +76,7 @@ export function mount(root, { api, config: given, save, describe }) {
     const own = look.wear ? find(look.wear) : null;
     if (own) return { own, name: own.name, settings: settingsOf(own) };
     const ready = lookOf(look.theme);
-    // "Strong outlines" of before is the surface Contrast.
-    const strong = look.style === 'contrast';
-    return {
-      ready,
-      strong,
-      name: strong ? `${ready.name}, strong outlines` : ready.name,
-      settings: { ...settingsOf(ready.style), ...(strong && { surface: 'contrast' }) },
-    };
+    return { ready, name: ready.name, settings: settingsOf(ready.style) };
   }
 
   function shown() {
@@ -122,9 +115,8 @@ export function mount(root, { api, config: given, save, describe }) {
   }
   const takeBack = () => travel(past, future);
 
-  // Choosing any look puts the solid keys of before away.
-  const wearLook = (theme) => { config.settings.look = { ...config.settings.look, style: 'glass', theme, wear: '' }; };
-  const wearStyle = (id) => { config.settings.look = { ...config.settings.look, style: 'glass', wear: id }; };
+  const wearLook = (theme) => { config.settings.look = { theme, wear: '' }; };
+  const wearStyle = (id) => { config.settings.look = { ...config.settings.look, wear: id }; };
 
   const showsNow = (name) => (phones === 0
     ? ['Phones will show ', named(name), '.']
@@ -139,7 +131,7 @@ export function mount(root, { api, config: given, save, describe }) {
   function chooseLook(ready) {
     sideDrawer.close();
     const { look } = config.settings;
-    if (!look.wear && look.theme === ready.id && look.style !== 'contrast') {
+    if (!look.wear && look.theme === ready.id) {
       stopLooking();
       return;
     }
@@ -262,7 +254,7 @@ export function mount(root, { api, config: given, save, describe }) {
     const at = shown();
     if (at.ready?.drawn) {
       wanted = null;
-      phone.wear({ style: at.strong ? 'contrast' : 'glass', theme: at.ready.id });
+      phone.wear({ theme: at.ready.id });
       phone.fit();
       notes = [];
       undrawn = false;
@@ -472,7 +464,7 @@ export function mount(root, { api, config: given, save, describe }) {
     if (foot.firstChild !== kids[0]) foot.replaceChildren(...kids);
     const { look } = config.settings;
     able(saveButton, true);
-    able(defaultButton, !!look.wear || look.theme !== 'tide' || look.style === 'contrast');
+    able(defaultButton, !!look.wear || look.theme !== 'tide');
   }
 
   // --- Around the preview ---

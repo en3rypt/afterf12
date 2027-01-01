@@ -21,7 +21,7 @@ for (const type of ['contextmenu', 'gesturestart']) {
 }
 
 // The dress of the deck, as attributes. A request wears none: it looks the same in every look.
-const LOOKS = ['data-look', 'data-mark', 'data-hold', 'data-light', 'data-solid'];
+const LOOKS = ['data-look', 'data-mark', 'data-hold', 'data-light'];
 const wearOn = (node) => {
   for (const name of LOOKS) {
     if (document.body.hasAttribute(name)) node.setAttribute(name, document.body.getAttribute(name));
@@ -52,7 +52,6 @@ function dressOf(look) {
       'data-mark': mark === 'plain' && mark,
       'data-hold': drawn && hold,
       'data-light': made && look.light === true && '',
-      'data-solid': !made && look?.style === 'contrast' && '', // a made look has this in its file
     },
   };
 }

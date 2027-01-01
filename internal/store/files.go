@@ -22,6 +22,9 @@ const (
 	tempInfix    = ".tmp-"
 )
 
+// rename moves an unusable file aside. A test puts one that fails in its place.
+var rename = os.Rename
+
 // ownFiles are the files this package writes, without their backups.
 var ownFiles = []string{configName, devicesName, hookName, controlName, privateName, certificateName, pushName, historyName}
 
@@ -77,15 +80,19 @@ func removeKeyBackups(dir string) error {
 
 // load reads and parses the file name. ok is false if there is no usable
 // content. A file that does not parse is moved aside and, if backup is true, its
-// backup is used instead; one that is of no use either is moved aside too. aside
-// is the name the file got when nothing usable was left, else "". A file from a
-// newer version is left alone and gives ErrNewer.
+// backup is used instead, as it is where there is no file at all. A backup that
+// is of no use is moved aside too, before the file. aside is the name given when
+// nothing usable was left, else "". A file from a newer version is left alone and
+// gives ErrNewer.
 func load[T any](dir, name string, backup bool, parse func([]byte) (T, error)) (value T, ok bool, aside string, err error) {
 	var none T
 	path := filepath.Join(dir, name)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return none, false, "", nil
+		if !backup {
+			return none, false, "", nil
+		}
+		return loadLone(dir, name, parse)
 	}
 	if err != nil {
 		return none, false, "", err
@@ -116,17 +123,19 @@ func load[T any](dir, name string, backup bool, parse func([]byte) (T, error)) (
 		}
 	}
 
+	// The next save but one would write over the backup. It goes first: a start
+	// that stops here leaves the file under its name, and the next one finds
+	// both.
+	if copied && !ok {
+		if _, err := setAside(dir, name+bakSuffix); err != nil {
+			return none, false, "", err
+		}
+	}
 	broken, err := setAside(dir, name)
 	if err != nil {
 		return none, false, "", err
 	}
 	if !ok {
-		// The next save but one would write over the backup.
-		if copied {
-			if _, err := setAside(dir, name+bakSuffix); err != nil {
-				return none, false, "", err
-			}
-		}
 		slog.Warn("store: file and backup are unusable, starting fresh", "file", name, "movedTo", broken, "err", perr)
 		return none, false, broken, nil
 	}
@@ -135,6 +144,37 @@ func load[T any](dir, name string, backup bool, parse func([]byte) (T, error)) (
 		return none, false, "", err
 	}
 	return value, true, "", nil
+}
+
+// loadLone is load where there is no file and perhaps a backup. A usable backup
+// is written as the file before anything is saved. One that can't be used is
+// moved aside, since a save would write over it.
+func loadLone[T any](dir, name string, parse func([]byte) (T, error)) (value T, ok bool, aside string, err error) {
+	var none T
+	previous, err := os.ReadFile(filepath.Join(dir, name+bakSuffix))
+	if errors.Is(err, fs.ErrNotExist) {
+		return none, false, "", nil
+	}
+	if err != nil {
+		return none, false, "", err
+	}
+	value, perr := parse(previous)
+	if perr == nil {
+		slog.Warn("store: file is missing, using the backup", "file", name)
+		if err := writeAtomic(dir, name, previous, true); err != nil {
+			return none, false, "", err
+		}
+		return value, true, "", nil
+	}
+	if errors.Is(perr, ErrNewer) {
+		return none, false, "", fmt.Errorf("%s: %w", name+bakSuffix, ErrNewer)
+	}
+	aside, err = setAside(dir, name+bakSuffix)
+	if err != nil {
+		return none, false, "", err
+	}
+	slog.Warn("store: backup is unusable, starting fresh", "file", name+bakSuffix, "movedTo", aside, "err", perr)
+	return none, false, aside, nil
 }
 
 // setAside gives the file name another name beside it, which is returned. It
@@ -149,7 +189,7 @@ func setAside(dir, name string) (string, error) {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return "", err
 		}
-		if err := os.Rename(filepath.Join(dir, name), filepath.Join(dir, aside)); err != nil {
+		if err := rename(filepath.Join(dir, name), filepath.Join(dir, aside)); err != nil {
 			return "", err
 		}
 		return aside, os.Chmod(filepath.Join(dir, aside), fileMode)

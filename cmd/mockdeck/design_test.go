@@ -227,11 +227,10 @@ func TestStartFlags(t *testing.T) {
 	}
 
 	for look, want := range map[string]model.LookView{
-		"":         {Style: "glass", Theme: "tide"},
-		"tide":     {Style: "glass", Theme: "tide"},
-		"graphite": {Style: "glass", Theme: "graphite"},
-		"mono":     {Style: "glass", Theme: "mono"},
-		"contrast": {Style: "contrast", Theme: "tide"},
+		"":         {Theme: "tide"},
+		"tide":     {Theme: "tide"},
+		"graphite": {Theme: "graphite"},
+		"mono":     {Theme: "mono"},
 	} {
 		_, phone := startedWith(t, design, withStart("", "", look))
 		if got := heard(t, phone).layout.Look; got != want {
@@ -246,6 +245,9 @@ func TestStartFlags(t *testing.T) {
 		}
 	}
 	m, _ := startedWith(t)
+	if withStart("", "", "contrast")(m) == nil {
+		t.Error("-look takes a surface")
+	}
 	for name, bad := range map[string]func(*mock) error{
 		"-calm":    func(*mock) error { return c.Set("often") },
 		"-deck":    withDeck("other", dataDir),

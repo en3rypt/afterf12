@@ -24,7 +24,7 @@ func base() model.Config {
 	return model.Config{
 		Version: model.ConfigVersion,
 		Settings: model.Settings{Port: 47800, AdminPort: 47801,
-			Look: model.LookSettings{Style: model.StyleMatte, Theme: model.ThemeGraphite}},
+			Look: model.LookSettings{Theme: model.ThemeGraphite}},
 		Projects: model.List[model.Project]{{ID: "pj", Name: "Web", Path: "/w"}},
 		Prompts:  model.List[model.Prompt]{{ID: "pr", Name: "Fix", Text: "Fix it"}},
 		Reasons:  model.List[model.Reason]{{ID: "rs", Text: "Not now"}},
@@ -167,7 +167,7 @@ func TestSay(t *testing.T) {
 		{"reasons", func(c *model.Config) { c.Reasons[0].Text = "Later" },
 			"The reasons for denying were changed", "reason:rs", ""},
 		{"look", func(c *model.Config) {
-			c.Settings.Look = model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss}
+			c.Settings.Look = model.LookSettings{Theme: model.ThemeMoss}
 		}, "Style: Moss", "look", ""},
 		{"tide", func(c *model.Config) { c.Settings.Look.Theme = model.ThemeTide },
 			"Style: Tide", "look", ""},
@@ -397,7 +397,7 @@ func TestSayStyles(t *testing.T) {
 	night := model.DeckStyle{ID: "st_1", Name: "Night shift", Hue: 10}
 	with := func(styles ...model.DeckStyle) model.Config {
 		return model.Config{Styles: styles, Settings: model.Settings{
-			Look: model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeTide},
+			Look: model.LookSettings{Theme: model.ThemeTide},
 		}}
 	}
 	worn := with(night)

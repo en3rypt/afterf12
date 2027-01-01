@@ -22,7 +22,7 @@ const designDay = "2026-12-30"
 var (
 	deckStates  = []string{"full", "design", "sessions"}
 	waitsStates = []string{"", "computer"}
-	lookStates  = []string{"", "tide", model.ThemeGraphite, model.ThemeMono, model.StyleContrast,
+	lookStates  = []string{"", "tide", model.ThemeGraphite, model.ThemeMono,
 		model.ThemeMidnight, model.ThemeMoss, model.ThemePaper, model.ThemeMade}
 )
 
@@ -125,13 +125,10 @@ func withStart(calm calmFlag, waits, look string) func(*mock) error {
 // resetLook puts the look of -look into the configuration. The caller holds the
 // lock.
 func (m *mock) resetLook() {
-	look := &m.config.Config.Settings.Look
 	switch m.lookStart {
 	case "", model.ThemeMade: // a made style is worn by resetStyles
-	case model.StyleContrast:
-		look.Style = model.StyleContrast
 	default:
-		look.Theme = m.lookStart
+		m.config.Config.Settings.Look.Theme = m.lookStart
 	}
 }
 

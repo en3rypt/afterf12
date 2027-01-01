@@ -116,7 +116,7 @@ func TestRule153(t *testing.T) {
 	if err := model.DecodeStrict(strings.NewReader(e.data), &layout); err != nil {
 		t.Fatal(err)
 	}
-	if layout.Look != (model.LookView{Style: "glass", Theme: "made", Sheet: want.ID(), Mark: "plain", Hold: "line"}) {
+	if layout.Look != (model.LookView{Theme: "made", Sheet: want.ID(), Mark: "plain", Hold: "line"}) {
 		t.Errorf("the look of the layout: %+v", layout.Look)
 	}
 	for where, text := range map[string]string{"the file": w.Body.String(), "the layout": e.data, "the log": r.log.String()} {
@@ -154,7 +154,7 @@ func TestRule154(t *testing.T) {
 		t.Fatalf("fresh %v, or not as saved", again.Fresh())
 	}
 	layout := actions.BuildLayout(loaded, rev, r.deps.Icons.URL)
-	if layout.Look != (model.LookView{Style: "glass", Theme: "tide"}) {
+	if layout.Look != (model.LookView{Theme: "tide"}) {
 		t.Errorf("the deck wears %+v", layout.Look)
 	}
 	if log := r.log.String(); strings.Count(log, "the style can't be drawn") != 1 || strings.Contains(log, "Zzyzx") {
@@ -236,7 +236,7 @@ func TestSavedStyleReachesStream(t *testing.T) {
 		t.Errorf("clock %q, look %+v", clocked.Clock, clocked.Look)
 	}
 	off := save(func(c *model.Config) { c.Settings.Look.Wear = "" })
-	if off.Look != (model.LookView{Style: "glass", Theme: "tide"}) {
+	if off.Look != (model.LookView{Theme: "tide"}) {
 		t.Errorf("taken off: %+v", off.Look)
 	}
 	wantError(t, r.sheet("/style.css"), http.StatusNotFound, "notfound", "Not found")

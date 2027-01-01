@@ -2,7 +2,6 @@
   "rev": 1,
   "followApp": true,
   "look": {
-    "style": "glass",
     "theme": "tide"
   },
   "profiles": [

@@ -83,7 +83,7 @@ func main() {
 	flag.Var(&calm, "calm", "nothing waits at the start; -calm=first for a deck where nothing ever waited")
 	waits := flag.String("waits", "", "what waits while no request does: computer (a session at the computer)")
 	look := flag.String("look", "",
-		"the look at the start: tide, graphite, mono, contrast, midnight, moss, paper or made (a style of one's own)")
+		"the look at the start: tide, graphite, mono, midnight, moss, paper or made (a style of one's own)")
 	styles := flag.Int("styles", 0, "styles of one's own at the start: 0, 2 or 12")
 	clock := flag.String("clock", "", `the clock of the deck at the start: "" (as the phone), 12 or 24`)
 	lose := flag.Int("lose", 0, "the press of this number is carried out and its connection cut without an answer")

@@ -13,7 +13,6 @@ import (
 )
 
 type lookWords struct {
-	Style string `json:"style"`
 	Theme string `json:"theme"`
 }
 
@@ -23,9 +22,9 @@ type lookLayout struct {
 	Look lookWords `json:"look"`
 }
 
-// saveLook saves the configuration with this look through the editor's route and
-// returns the answer as it is.
-func (d *deck) saveLook(t *testing.T, look lookWords) (int, []byte) {
+// saveLook saves the configuration with this look, a lookWords or what is not
+// one, through the editor's route and returns the answer as it is.
+func (d *deck) saveLook(t *testing.T, look any) (int, []byte) {
 	t.Helper()
 	envelope := decode[struct {
 		Rev    int            `json:"rev"`
@@ -94,40 +93,42 @@ func TestLook(t *testing.T) {
 	p := d.pair(t)
 	s := p.open(t)
 
-	plain := lookWords{Style: "glass", Theme: "tide"}
-	glass := lookWords{Style: "glass", Theme: "moss"}
+	plain := lookWords{Theme: "tide"}
+	moss := lookWords{Theme: "moss"}
 	// Moss has no files of its own: a phone is told of a made look.
-	shown := lookWords{Style: "glass", Theme: "made"}
+	shown := lookWords{Theme: "made"}
 	if first := decode[lookLayout](t, s.last["layout"]); first.Look != plain {
 		t.Fatalf("the look of a new data folder: %+v, want %+v", first.Look, plain)
 	}
 
 	// Saved in the editor, it reaches the stream that is already open.
-	rev := d.mustSaveLook(t, glass)
+	rev := d.mustSaveLook(t, moss)
 	if got := layoutAt(t, s, rev, plain); got != shown {
 		t.Fatalf("the layout after saving: %+v, want %+v", got, shown)
 	}
 
 	// Only the fixed words are accepted.
 	saved := d.storedLook(t)
-	if saved.Rev != rev || saved.Look != glass {
-		t.Fatalf("stored: %+v, want revision %d with %+v", saved, rev, glass)
+	if saved.Rev != rev || saved.Look != moss {
+		t.Fatalf("stored: %+v, want revision %d with %+v", saved, rev, moss)
 	}
 	for _, c := range []struct {
-		look lookWords
-		path string
+		look          any
+		status        int
+		message, path string
 	}{
-		{lookWords{Style: "neon", Theme: glass.Theme}, "settings.look.style"},
-		{lookWords{Style: glass.Style, Theme: "sepia"}, "settings.look.theme"},
+		{lookWords{Theme: "sepia"}, http.StatusUnprocessableEntity, "Unknown value", "settings.look.theme"},
+		// A look has no style: a further field is refused with the whole request.
+		{map[string]string{"theme": moss.Theme, "style": "glass"}, http.StatusBadRequest, "The request isn't valid", ""},
 	} {
 		status, data := d.saveLook(t, c.look)
-		wantError(t, status, data, http.StatusUnprocessableEntity, "invalid")
+		wantError(t, status, data, c.status, "invalid")
 		answer := decode[struct {
 			Message string `json:"message"`
 			Path    string `json:"path"`
 		}](t, data)
-		if answer.Message != "Unknown value" || answer.Path != c.path {
-			t.Fatalf("save %+v: %s, want %q at %s", c.look, data, "Unknown value", c.path)
+		if answer.Message != c.message || answer.Path != c.path {
+			t.Fatalf("save %+v: %s, want %q at %q", c.look, data, c.message, c.path)
 		}
 		if got := d.storedLook(t); got != saved {
 			t.Fatalf("after the refused %+v: %+v, want %+v", c.look, got, saved)

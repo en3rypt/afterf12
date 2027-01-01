@@ -30,7 +30,7 @@ const (
 	HoldHandoff = "handoff"
 )
 
-// Styles of the deck: how its surfaces look. StyleGlass is the default.
+// Surfaces of a style's keys.
 const (
 	StyleMatte    = "matte"
 	StyleSoft     = "soft"
@@ -234,10 +234,8 @@ type Settings struct {
 }
 
 // LookSettings says how the deck looks on every phone. Wear decides, and without
-// it Theme; of the styles only StyleContrast still has an effect, on a look of
-// the program.
+// it Theme.
 type LookSettings struct {
-	Style string `json:"style"` // Style* above
 	Theme string `json:"theme"` // Theme* above
 	Wear  string `json:"wear"`  // the ID of a style of Config.Styles, or "" for Theme
 }

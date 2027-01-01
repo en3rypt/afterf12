@@ -168,10 +168,6 @@ func (v *validator) settings(c model.Config) *ValidationError {
 	if s.Claude.Hold != model.HoldRace && s.Claude.Hold != model.HoldHandoff {
 		return invalid("settings.claude.hold", msgUnknownValue)
 	}
-	if err := at("settings.look.style", oneOf(s.Look.Style,
-		model.StyleMatte, model.StyleSoft, model.StyleGlass, model.StyleContrast)); err != nil {
-		return err
-	}
 	if err := at("settings.look.theme", oneOf(s.Look.Theme, themes...)); err != nil {
 		return err
 	}

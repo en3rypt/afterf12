@@ -27,7 +27,7 @@ func TestAgentJSONNames(t *testing.T) {
 			"adminPort", "claude", "clock", "codex", "extraHosts", "followApp", "git", "input", "keepAwake", "look",
 			"port", "push", "talk", "usage",
 		}},
-		{"LookSettings", LookSettings{}, []string{"style", "theme", "wear"}},
+		{"LookSettings", LookSettings{}, []string{"theme", "wear"}},
 		{"Layout", Layout{}, []string{"followApp", "look", "profiles", "prompts", "rev"}},
 		{"CodexSettings", CodexSettings{}, []string{"ask"}},
 		{"CodexStatus", CodexStatus{}, []string{"both", "found", "installed", "policy", "seen"}},

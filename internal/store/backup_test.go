@@ -219,7 +219,7 @@ func everything(t *testing.T) model.Config {
 	s := &c.Settings
 	s.FollowApp, s.KeepAwake = false, false
 	c.Styles = model.List[model.DeckStyle]{oneStyle("st_1", "Night shift")}
-	s.Look = model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss, Wear: "st_1"}
+	s.Look = model.LookSettings{Theme: model.ThemeMoss, Wear: "st_1"}
 	s.Clock = model.Clock12
 	s.Port, s.AdminPort = 5000, 5001
 	s.ExtraHosts = model.List[string]{"other.local"}

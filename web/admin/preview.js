@@ -8,7 +8,7 @@ import { bringTiles, ranges, span } from './face.js';
 
 const SIZES = { side: [844, 390], up: [390, 844], wide: [1180, 820] };
 const LEAST = 0.4; // the smallest scale
-const WORN = ['data-look', 'data-mark', 'data-hold', 'data-light', 'data-solid'];
+const WORN = ['data-look', 'data-mark', 'data-hold', 'data-light'];
 const CYCLES = { 12: 'h12', 24: 'h23' }; // of the clock settings; else as this computer has it
 
 // A look without plates, or with another hold signal, has its rules in a file of its own.
@@ -142,7 +142,6 @@ export function createPhone({ name, onScale } = {}) {
       plain && 'plain',
       hold,
       own && !!look.light && '',
-      !own && look.style === 'contrast' && '',
     ];
     WORN.forEach((attr, i) => {
       if (typeof attrs[i] === 'string') deck.setAttribute(attr, attrs[i]);

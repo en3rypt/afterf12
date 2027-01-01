@@ -99,7 +99,6 @@ const ThemeMade = "made"
 // LookView says what the deck wears. The last four fields are there only where
 // Theme is ThemeMade; Sheet is then the mark of the file /style.css.
 type LookView struct {
-	Style string `json:"style"`
 	Theme string `json:"theme"` // tide | graphite | mono | made
 	Sheet string `json:"sheet,omitempty"`
 	Light bool   `json:"light,omitempty"`

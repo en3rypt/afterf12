@@ -78,7 +78,7 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 // lookView says what the deck wears. A look that can't be drawn is not worn: the
 // phones get Tide, and one line in the log says so, without the name of a style.
 func lookView(c model.Config) model.LookView {
-	view := model.LookView{Style: c.Settings.Look.Style, Theme: c.Settings.Look.Theme}
+	view := model.LookView{Theme: c.Settings.Look.Theme}
 	if _, made := style.Made(c); !made {
 		return view
 	}

@@ -145,7 +145,7 @@ func TestMadeLookParts(t *testing.T) {
 // set by the look with no more weight than the first block of deck.css, or the
 // look, which is loaded later, would take it from them.
 func TestMonoKeepsSolid(t *testing.T) {
-	solid := deckTokens(t, ".dk[data-solid]")
+	solid := solidTokens(t)
 	seen := 0
 	for _, rule := range sheetRules(t, monoSheet) {
 		for _, decl := range rule.decls {
@@ -214,7 +214,7 @@ func TestMonoContrast(t *testing.T) {
 		vars := deckTokens(t, ".dk")
 		maps.Copy(vars, base)
 		if solid {
-			maps.Copy(vars, deckTokens(t, ".dk[data-solid]"))
+			maps.Copy(vars, solidTokens(t))
 		}
 		ref := regexp.MustCompile(`var\((--[\w-]+)\)`)
 		var value func(string) string

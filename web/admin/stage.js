@@ -16,7 +16,7 @@ const UP_COLUMNS = 3;
 const UP_ROWS = 6; // upright without scrolling; a page with many large keys has up to 9
 const SEATS = SLOTS + (9 - UP_ROWS) * UP_COLUMNS; // the cells there can be: upright has more empty ones than sideways
 const DRAWN = ['tide', 'graphite', 'mono']; // the looks that the phone has in its own files
-const TIDE = { theme: 'tide', style: 'glass', values: {} };
+const TIDE = { theme: 'tide', values: {} };
 const DEVICES = {
   side: { name: 'Phone, sideways', line: 'Phone, sideways', size: '844 × 390' },
   up: { name: 'Phone, upright', line: 'Phone, upright', size: '390 × 844' },
@@ -139,19 +139,19 @@ export function createStage(ed, { cell, corner }) {
     let made = set.wear ? ed.config.styles?.find((s) => s.id === set.wear) : undefined;
     if (!made && !DRAWN.includes(set.theme)) {
       const ready = looks?.find((l) => l.id === set.theme);
-      if (ready) made = { ...ready.style, ...(set.style === 'contrast' && { surface: 'contrast' }) };
+      if (ready) made = ready.style;
     }
-    const mark = JSON.stringify(made ?? [DRAWN.includes(set.theme) ? set.theme : TIDE.theme, set.style]);
+    const mark = JSON.stringify(made ?? (DRAWN.includes(set.theme) ? set.theme : TIDE.theme));
     if (mark === wanted) return;
     wanted = mark;
     if (!made) {
-      wear({ theme: DRAWN.includes(set.theme) ? set.theme : TIDE.theme, style: set.style, values: {} });
+      wear({ theme: DRAWN.includes(set.theme) ? set.theme : TIDE.theme, values: {} });
       return;
     }
     // Until it is there, and if it can't be had, the deck wears what it wore, or Tide.
     ed.api.post('/admin/style/resolve', { style: made }).then((r) => {
       if (!ed.alive || wanted !== mark) return;
-      wear({ theme: 'made', style: set.style, light: r.light, mark: r.mark, hold: r.hold, values: r.values });
+      wear({ theme: 'made', light: r.light, mark: r.mark, hold: r.hold, values: r.values });
     }, () => {
       if (ed.alive && wanted === mark) wear(TIDE);
     });

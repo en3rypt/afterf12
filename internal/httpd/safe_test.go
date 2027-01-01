@@ -287,7 +287,7 @@ func TestBackupChanges(t *testing.T) {
 	if got := changes(before, after); len(got) != 0 {
 		t.Fatalf("the same: %v", got)
 	}
-	after.Settings.Look.Style, after.Settings.KeepAwake = model.StyleSoft, !after.Settings.KeepAwake
+	after.Settings.Look.Theme, after.Settings.KeepAwake = model.ThemeMoss, !after.Settings.KeepAwake
 	after.Profiles[0].Pages[0].Name = "Renamed"
 	after.Profiles[0].Pages = append(after.Profiles[0].Pages, model.Page{ID: "pg_new", Name: "New", Kind: model.PageKeys})
 	after.Prompts = append(after.Prompts, model.Prompt{ID: "pr_new", Name: "New", Text: "x"})
