@@ -1,8 +1,7 @@
-// Pairing, the stored device and the full-page messages.
+// The stored device and the full-page messages.
 
 import { el } from '/s/shared/dom.js';
-import { utf8 } from '/s/shared/sha256.js';
-import { authHeader, b64uDecode, b64uEncode, deriveKey } from '/s/shared/sign.js';
+import { b64uDecode } from '/s/shared/sign.js';
 
 export const store = {
   get(key) {
@@ -27,9 +26,9 @@ export const TAILNET = /\.ts\.net$/.test(location.hostname);
 // be in full screen, which would hide it.
 export const INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-const NETWORK = `Can't reach the computer. Check that ${
+// Also said where the file with the pairing can't be had.
+export const NETWORK = `Can't reach the computer. Check that ${
   TAILNET ? 'Tailscale is on, on both.' : 'both are on the same Wi-Fi.'}`;
-const EXPIRED = 'This code has expired. Click New code on the computer and scan again.';
 
 let gate;
 
@@ -44,67 +43,17 @@ export function paint(text) {
   gate.textContent = text;
 }
 
-export const unpaired = () => {
+// The unpaired page offers to type the code. taken gets the device that a typed
+// code brings; after "Disconnect" nothing waits for one, and the page starts again.
+export const unpaired = (taken = () => history.go(0)) => {
   paint(`Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
-  offerCode();
+  import('/s/extra/start.js').then((m) => m.offerCode(taken)).catch(() => {});
 };
 
-// Offers to type the code, for a phone without a camera, once the page stays: one
-// that moved to the computer's name afterwards would lose what was typed.
-async function offerCode() {
-  try {
-    const first = await ping('', 3000);
-    if (await toName(first, '')) return;
-  } catch { /* no answer: the page stays */ }
-  import('/s/extra/code.js').then((m) => m.offer(document.querySelector('.gate'), typed)).catch(() => {});
-}
+export const strip = () => history.replaceState(history.state, '', location.pathname + location.search);
 
-// Takes up the device of a typed code where loadDevice waits for it. After
-// "Disconnect" nothing does, and the page starts again.
-let waiting;
-
-async function typed(id, secret) {
-  const made = await pair(id, secret);
-  if (made) {
-    if (waiting) waiting(made);
-    else history.go(0);
-    waiting = null;
-  }
-  return made;
-}
-
-const ping = async (origin, ms) => {
-  const res = await fetch(`${origin}/ping`, { cache: 'no-store', signal: AbortSignal.timeout(ms) });
-  if (!res.ok) throw new Error('ping');
-  return res.json();
-};
-
-const strip = () => history.replaceState(history.state, '', location.pathname + location.search);
-
-function save(device) {
+export function save(device) {
   store.set('deck.device', JSON.stringify(device));
-}
-
-function deviceName() {
-  const ua = navigator.userAgent;
-  if (/Android/.test(ua)) return 'Android phone';
-  if (/iPhone/.test(ua)) return 'iPhone';
-  return isIOS ? 'iPad' : 'Phone';
-}
-
-// Goes to the computer's name, which outlives a change of its address, if the
-// page is not on it yet. true: the page is on its way.
-async function toName({ local, inst }, hash) {
-  if (!local || location.hostname.toLowerCase() === local.toLowerCase()) return false;
-  const origin = `${location.protocol}//${local}:${location.port}`;
-  try {
-    // The name must answer twice in a row, else stay on the IP.
-    if ((await ping(origin, 1500)).inst === inst && (await ping(origin, 1500)).inst === inst) {
-      location.replace(`${origin}/${hash}`);
-      return true;
-    }
-  } catch { /* no answer on the name */ }
-  return false;
 }
 
 // Returns the paired device, {id, key, inst, name}, or null when a message stays
@@ -115,16 +64,17 @@ export async function loadDevice() {
     save({ id, key: secret });
     strip();
   } else if (mode === 'p') {
-    return pair(id, secret);
+    paint('Connecting to your computer');
+    return import('/s/extra/start.js').then((m) => m.pair(id, secret), () => {
+      paint(NETWORK);
+      return null;
+    });
   }
   const device = read();
   try {
     if (device) return { ...device, key: b64uDecode(device.key) };
   } catch { /* a damaged key counts as unpaired */ }
-  return new Promise((resolve) => {
-    waiting = resolve;
-    unpaired();
-  });
+  return new Promise((resolve) => unpaired(resolve));
 }
 
 function read() {
@@ -132,42 +82,6 @@ function read() {
     const device = JSON.parse(store.get('deck.device'));
     return device?.id && device.key ? device : null;
   } catch {
-    return null;
-  }
-}
-
-async function pair(pairId, secret) {
-  paint('Connecting to your computer');
-  let failure = NETWORK;
-  try {
-    const first = await ping('', 10000);
-    const { local } = first;
-    const offset = first.now - Date.now();
-    if (local) paint(`Connecting to ${local.replace(/\.local$/, '')}`);
-    // A typed code is in no hash and would be lost by a move; the name was asked before.
-    if (location.hash && await toName(first, location.hash)) return null;
-    const S = b64uDecode(secret);
-    const body = JSON.stringify({ pairId, name: deviceName() });
-    const res = await fetch('/api/pair', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Deck-Auth': authHeader({ id: pairId, key: S }, 'POST', '/api/pair', body, Date.now() + offset),
-      },
-      body: utf8(body),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (res.status < 500) failure = EXPIRED;
-    if (!res.ok) throw new Error('pair');
-    const made = await res.json();
-    const key = deriveKey(S, made.deviceId);
-    const device = { id: made.deviceId, key: b64uEncode(key), inst: made.inst, name: made.name };
-    save(device);
-    strip();
-    paint();
-    return { ...device, key };
-  } catch {
-    paint(failure);
     return null;
   }
 }

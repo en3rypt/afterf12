@@ -1,9 +1,9 @@
 // The sheets opened by a tap: profiles, session chooser, output, home screen,
-// certificate setup.
+// certificate setup, help.
 
-import { button, holdButton, panel, say } from '/s/phone/panels.js';
+import { button, holdButton, panel, say } from '/s/extra/panels.js';
 import {
-  INSTALLED, isIOS, SECURE, store,
+  INSTALLED, isIOS, SECURE, store, TAILNET,
 } from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
 import { b64uEncode } from '/s/shared/sign.js';
@@ -165,4 +165,19 @@ export function mountSetup(root, { port, close }) {
         class: 'btn', href: `http://${location.hostname}:${port}/`, target: '_blank', rel: 'noopener',
       }, 'Open the steps'),
       button('btn', 'Not now', { onTap: close })));
+}
+
+export function mountHelp(root, { retry, close }) {
+  const { name } = document.documentElement.dataset;
+  const onIP = /^[\d.]+$|:/.test(location.hostname);
+  return panel(root,
+    el('p', { class: 'note' }, TAILNET ? 'Check that Tailscale is on, on both.'
+      : `Check that the computer is awake, ${name} is running, and both are on the same Wi-Fi.`),
+    onIP && el('p', { class: 'note' }, 'If your network changed, scan a new code.'),
+    el('div', { class: 'actions' }, button('btn', 'Try again', {
+      onTap: () => {
+        retry();
+        close();
+      },
+    })));
 }

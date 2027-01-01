@@ -4,7 +4,10 @@ import { newId } from '/s/shared/dom.js';
 import { utf8 } from '/s/shared/sha256.js';
 import { authHeader } from '/s/shared/sign.js';
 
+// offline: nothing was sent, or it was only a question. unsure: a press or the
+// like left at the time at, and no answer came.
 const offline = () => ({ code: 'offline', message: 'Not connected' });
+const unsure = (at) => ({ code: 'unsure', message: 'Not sure whether it arrived', at });
 
 export function createNet({ device, onEvent, onLink, onAuthLost }) {
   let link = 'off';
@@ -14,6 +17,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
   let fails = 0;
   let loss = []; // timers from a loss to "trying" and "lost"
   let stopped = true;
+  let started = 0; // when the program started; it forgets its answers with that
 
   const now = () => Date.now() + (offset ?? 0);
 
@@ -62,6 +66,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
     const value = JSON.parse(data);
     if (name === 'hello') {
       offset = value.now - Date.now();
+      started = value.start;
       fails = 0;
       settled();
       setLink('on');
@@ -123,10 +128,12 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
     const signal = AbortSignal.timeout(10000);
     let retried = false;
     let resigned = false;
+    let sent = 0; // when the first fetch was begun
     for (;;) {
       let res;
       let data;
       try {
+        sent ||= now();
         res = await fetch(path, {
           method,
           headers: headers(method, path, body),
@@ -136,7 +143,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
         });
         data = await res.json();
       } catch {
-        if (retried || signal.aborted) throw offline();
+        if (retried || signal.aborted) throw method === 'POST' ? unsure(sent) : offline();
         retried = true;
         await new Promise((done) => setTimeout(done, 500));
         continue;
@@ -145,6 +152,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
       if (data.error === 'clock' && !resigned) {
         resigned = true;
         offset = data.now - Date.now();
+        sent = 0; // that one was refused and did nothing
         continue;
       }
       if (data.error === 'auth') authLost();
@@ -152,9 +160,32 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
     }
   }
 
-  const act = (path, body) => (link === 'on'
-    ? request('POST', path, JSON.stringify({ rid: newId('r'), ...body }))
-    : Promise.reject(offline()));
+  // Every failure names the ID of its request, so that it can be asked about.
+  const act = async (path, body) => {
+    const rid = newId('r');
+    try {
+      if (link !== 'on') throw offline();
+      return await request('POST', path, JSON.stringify({ rid, ...body }));
+    } catch (error) {
+      error.rid = rid;
+      throw error;
+    }
+  };
+
+  // What became of the request rid, which left at the time at and was never
+  // answered: 'unsent' if it did nothing and now never will, {ok, answer} with
+  // the answer of then, or 'unknown'. The program keeps an answer for 2 minutes
+  // and no longer than it runs.
+  async function settle({ rid, at }) {
+    if (started > at || now() - at > 100000) return 'unknown';
+    try {
+      const { known, ok = false, answer, lost } = await act('/api/outcome', { of: rid });
+      if (known) return { ok, answer };
+      return lost ? 'unknown' : 'unsent';
+    } catch {
+      return 'unknown';
+    }
+  }
 
   const retry = () => {
     if (!stopped && !document.hidden) connect();
@@ -185,6 +216,6 @@ export function createNet({ device, onEvent, onLink, onAuthLost }) {
   }
 
   return {
-    act, get: (path) => request('GET', path, ''), start, stop, retry, now, stream: () => stream,
+    act, settle, get: (path) => request('GET', path, ''), start, stop, retry, now, stream: () => stream,
   };
 }

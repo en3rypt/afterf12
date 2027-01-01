@@ -67,8 +67,7 @@ export function createDeck(root, {
   let index = 0;
   let width = 0;
   let held = false; // a finger or the mouse button is down
-  let touched = -Infinity;
-  let deaf = 0;
+  let deaf = 0; // until when the keys take no touch; nothing sets it at present
   let primed = false;
   let widgets = null; // the module, once it is there
   let asked = false;
@@ -393,21 +392,11 @@ export function createDeck(root, {
     remember();
   }
 
-  // For changes of the page that no finger asked for.
-  const nameOf = (page) => `${profile.id} ${page.id} ${page.n}`;
-  const spot = () => (profile ? nameOf(pages[index]) : '');
-  const calm = (ms) => !held && !document.getElementById('layers').childElementCount
-    && performance.now() - touched >= ms;
-  function sessionsSpot(slot) {
-    const page = pages.find((p) => p.sessions && p.n === Math.floor(slot / 24));
-    return page ? nameOf(page) : '';
-  }
-  function goTo(want) {
-    const i = pages.findIndex((p) => nameOf(p) === want);
-    if (i < 0) return false;
-    go(i); // not remembered: a reload opens the page the user chose
-    deaf = performance.now() + 400;
-    return true;
+  // false: the profile on screen has no page of sessions.
+  function showSessions() {
+    const id = tools.sessionsPage();
+    if (id) showPage(id);
+    return !!id;
   }
 
   // A macro that has just failed shows the reason on its key for a while.
@@ -514,7 +503,6 @@ export function createDeck(root, {
 
   const release = () => {
     held = false;
-    touched = performance.now();
     setTimeout(() => update(data));
   };
   const watch = (type, fn) => addEventListener(type, fn, { capture: true, passive: true });
@@ -528,7 +516,5 @@ export function createDeck(root, {
     watch(type, (e) => { if (e.pointerType !== 'touch') release(); });
   }
 
-  return {
-    update, showPage, spot, calm, sessionsSpot, goTo,
-  };
+  return { update, showSessions };
 }

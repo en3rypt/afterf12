@@ -1,6 +1,6 @@
 // The conversation of a session, as plain text. Nothing of it is stored on the phone.
 
-import { button, panel } from '/s/phone/panels.js';
+import { button, panel } from '/s/extra/panels.js';
 import { el } from '/s/shared/dom.js';
 
 const EVERY = 3000; // ms between two questions while the sheet is open
@@ -40,7 +40,7 @@ export function mountTalk(root, { session, load, answer }) {
   function show(view) {
     if (!view.kept) {
       empty();
-      note.textContent = 'Conversations aren\'t kept. Turn this on in the editor, under Settings.';
+      note.textContent = 'Conversations aren\'t kept. Turn this on in the editor, under Agents.';
       return;
     }
     const follow = !last || root.scrollHeight - root.scrollTop - root.clientHeight < NEAR;

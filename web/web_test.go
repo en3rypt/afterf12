@@ -452,45 +452,68 @@ func TestRule68(t *testing.T) {
 	}
 }
 
-// The page changes by itself only through goTo, which leaves the keys deaf for a
-// moment. When it may do so is checked in a browser.
-func TestRule69(t *testing.T) {
-	named := regexp.MustCompile(`\bgoTo\b`)
-	var names []string
+// No request opens and no page turns without a touch. Nothing goes to a page by
+// itself, and a request is opened only by these lines, each of which runs in a
+// tap.
+func TestRule166(t *testing.T) {
+	opened := regexp.MustCompile(`\bopenApproval\(`)
+	var calls []string
 	for _, name := range files(t, ".") {
-		if path.Ext(name) != ".mp4" && named.MatchString(readFile(t, name)) {
-			names = append(names, name)
+		if path.Ext(name) == ".mp4" {
+			continue
+		}
+		src := readFile(t, name)
+		if regexp.MustCompile(`\bgoTo\b`).MatchString(src) {
+			t.Errorf("%s names goTo", name)
+		}
+		if !strings.HasPrefix(name, "phone/") && !strings.HasPrefix(name, "extra/") {
+			continue
+		}
+		for _, line := range strings.Split(src, "\n") {
+			if line = strings.TrimSpace(line); opened.MatchString(line) && !strings.HasPrefix(line, "function openApproval(") {
+				calls = append(calls, name+": "+line)
+			}
 		}
 	}
-	if want := []string{"extra/alerts.js", "phone/deck.js"}; !slices.Equal(names, want) {
-		t.Errorf("goTo is named in %v, want %v", names, want)
+	want := []string{
+		// In tap(), which a widget's onTap calls.
+		"extra/widgets.js: if (approval) openApproval(approval.id);",
+		// answer, which is the onTap of the line over a conversation.
+		"phone/app.js: answer: () => openApproval(data.approvals.items[0].id),",
+		// In the onTap of a session's tile, of an Approvals key and of the strip.
+		"phone/deck.js: if (waiting) openApproval(waiting.id);",
+		"phone/deck.js: case 'claude.approvals': return { onTap: () => items()[0] && openApproval(items()[0].id) };",
+		"phone/deck.js: ? openApproval(items()[0].id) : openPanel('profiles')),",
 	}
-	deck := readFile(t, "phone/deck.js")
-	_, rest, found := strings.Cut(deck, "\n  function goTo(want) {\n")
-	body, _, closed := strings.Cut(rest, "\n  }\n")
-	if !found || !closed {
-		t.Fatal("goTo not found")
+	if !slices.Equal(calls, want) {
+		t.Errorf("a request is opened by\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
-	if !strings.Contains(body, "deaf = performance.now() + 400;") {
-		t.Error("goTo does not set deaf")
+	// What makes those lines run in a tap.
+	widgets, deck := readFile(t, "extra/widgets.js"), readFile(t, "phone/deck.js")
+	inOrder(t, "a widget", widgets, "    tap() {\n", "if (approval) openApproval(approval.id);")
+	inOrder(t, "a widget's press", widgets, "tap = view.tap;", "{ onTap: () => (runs ? run(false) : tap?.()) };")
+	if n := strings.Count(widgets, "tap?.(") + strings.Count(widgets, ".tap("); n != 1 {
+		t.Errorf("widgets.js calls tap in %d places, want one, the onTap", n)
 	}
-	enabled := regexp.MustCompile(`const enabled = \(\) => [^;]*performance\.now\(\) >= deaf;`)
-	if !enabled.MatchString(deck) {
-		t.Error("enabled does not check deaf")
-	}
+	inOrder(t, "the conversation", readFile(t, "extra/talk.js"), "button('talk-wait', '', { onTap: answer });")
+	inOrder(t, "a session's tile", deck, "onTap: () => {", "if (waiting) openApproval(waiting.id);")
+	inOrder(t, "the strip", deck, "attachPress(main, {", "onTap: () => (", "? openApproval(items()[0].id)")
 }
 
-// Sound and going to the sessions page are off until switched on, on that phone.
+// Sound is off until switched on, on that phone. "Go to sessions when needed"
+// is gone, and its stored choice with it (D12).
 func TestRule70(t *testing.T) {
 	const want = `export const choices = {
   buzz: choice('deck.buzz', true),
   sound: choice('deck.sound', false),
   done: choice('deck.done', true),
-  visit: choice('deck.visit', false),
 };
 `
 	if !strings.Contains(readFile(t, "phone/feel.js"), want) {
 		t.Errorf("feel.js does not have these choices:\n%s", want)
+	}
+	if !strings.Contains(readFile(t, "phone/app.js"), "store.set('deck.visit', null);") {
+		t.Error("app.js does not clear the choice that is gone")
 	}
 }
 

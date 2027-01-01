@@ -1,9 +1,7 @@
-// What every sheet is made of, and the help sheet, which has to work when
-// nothing else can be loaded. The other sheets are in the extra folder.
+// What every sheet is made of.
 
 import { el } from '/s/shared/dom.js';
 import { attachPress } from '/s/shared/press.js';
-import { TAILNET } from './pair.js';
 
 export function button(kind, label, handlers, ...more) {
   const node = el('button', { class: kind, type: 'button' }, el('span', {}, label), more);
@@ -50,19 +48,4 @@ export function say(own, node, message, ms = 3000) {
       said.delete(node);
     }, ms),
   });
-}
-
-export function mountHelp(root, { retry, close }) {
-  const { name } = document.documentElement.dataset;
-  const onIP = /^[\d.]+$|:/.test(location.hostname);
-  return panel(root,
-    el('p', { class: 'note' }, TAILNET ? 'Check that Tailscale is on, on both.'
-      : `Check that the computer is awake, ${name} is running, and both are on the same Wi-Fi.`),
-    onIP && el('p', { class: 'note' }, 'If your network changed, scan a new code.'),
-    el('div', { class: 'actions' }, button('btn', 'Try again', {
-      onTap: () => {
-        retry();
-        close();
-      },
-    })));
 }

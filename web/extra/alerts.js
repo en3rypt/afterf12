@@ -1,13 +1,10 @@
-// Alerts in the open page: the line in the strip, sound, and going to the
-// sessions page. It reads the status of sessions and sends nothing.
+// Alerts in the open page: the line in the strip and sound. It reads the status
+// of sessions and sends nothing.
 
 import { buzz, choices } from '/s/phone/feel.js';
 
 const LONG = 30000; // ms a session must have worked for its end to alert
 const SETTLE = 1500; // ms an end must last; those within it are told together
-const CALM = 2000; // ms without a touch before the page may change
-const PATIENCE = 10000; // ms in which it may still change for a request
-const LINGER = 10000; // ms without a request before it changes back
 const NEEDS = ['approval', 'question', 'waiting'];
 const RESTING = ['idle', 'done', 'failed'];
 const WORDS = {
@@ -61,14 +58,16 @@ addEventListener('pointerup', () => {
 export function createAlerts({ can, deck, openSession, isOpen, changed }) {
   let seen = null; // session ID → {status, since}; since: when its work began, or null
   let list = [];
-  const news = new Map(); // session ID → the status it is in the line for
+  const news = new Map(); // session ID → {status, at}: what it is in the line for, since when
   const ending = new Set(); // sessions that have just ended
   let endTimer = 0;
-  let trip = null; // {ids, until}; once on the sessions page {ids, from, at, free}
-  let tripTimer = 0;
 
   const statusOf = (id) => seen.get(id)?.status;
-  const needy = (id) => NEEDS.includes(statusOf(id));
+  // What needs the person comes first, then what failed, then what is done.
+  const rank = (status) => {
+    if (NEEDS.includes(status)) return 0;
+    return status === 'failed' ? 1 : 2;
+  };
 
   function signal(kind) {
     buzz(kind);
@@ -80,40 +79,9 @@ export function createAlerts({ can, deck, openSession, isOpen, changed }) {
     const ended = [...ending].filter((id) => ['done', 'failed'].includes(statusOf(id)) && !isOpen(id));
     ending.clear();
     if (!ended.length) return;
-    for (const id of ended) news.set(id, statusOf(id));
+    for (const id of ended) news.set(id, { status: statusOf(id), at: Date.now() });
     if (!document.hidden) signal(ended.some((id) => statusOf(id) === 'failed') ? 'fail' : 'done');
     changed();
-  }
-
-  // One step of going to the sessions page and back.
-  function step() {
-    tripTimer = 0;
-    const now = Date.now();
-    trip.ids = trip.ids.filter(needy);
-    if (trip.from) {
-      if (deck.spot() !== trip.at) trip = null; // the user has moved on
-      else if (trip.ids.length) trip.free = 0;
-      else if (!trip.free) trip.free = now;
-      else if (now - trip.free >= LINGER && deck.calm(CALM)) {
-        deck.goTo(trip.from);
-        trip = null;
-      }
-    } else if (!trip.ids.length || now > trip.until) {
-      trip = null;
-    } else if (deck.calm(CALM)) {
-      const from = deck.spot();
-      const at = deck.sessionsSpot(list.find((s) => s.id === trip.ids[0]).slot);
-      trip = at && at !== from && deck.goTo(at) ? { ids: trip.ids, from, at, free: 0 } : null;
-    }
-    if (trip) tripTimer = setTimeout(step, 500);
-  }
-
-  function visit(id) {
-    if (!choices.visit.on()) return;
-    trip ??= { ids: [] };
-    trip.ids.push(id);
-    trip.until = Date.now() + PATIENCE;
-    tripTimer ||= setTimeout(step); // after the deck has drawn this state
   }
 
   // Takes in the sessions of a state. quiet: the page was hidden meanwhile.
@@ -135,41 +103,41 @@ export function createAlerts({ can, deck, openSession, isOpen, changed }) {
         // What this phone can answer has the orange strip and its own signal. An
         // open sheet of the session shows the rest.
         if ((status === 'waiting' || !can('approve')) && !isOpen(id)) {
-          news.set(id, status);
+          news.set(id, { status, at: now });
           loud ||= fresh;
         }
-        if (fresh && !quiet) visit(id);
       } else if (status === 'failed' || (status === 'done' && choices.done.on()
         && (quiet || (was && was.since !== null && now - was.since >= LONG)))) {
-        if (quiet) news.set(id, status);
+        if (quiet) news.set(id, { status, at: now });
         else ending.add(id);
       }
     }
-    for (const [id, status] of news) if (statusOf(id) !== status) news.delete(id);
+    for (const [id, { status }] of news) if (statusOf(id) !== status) news.delete(id);
     if (loud && !quiet) signal('call');
     if (ending.size) endTimer ||= setTimeout(settle, SETTLE);
   }
 
-  // The line for the strip, or null.
+  // The line for the strip, or null. items are what it tells of, the newest first
+  // within each kind, and since is when the oldest of them came.
   function line() {
     if (!news.size) return null;
-    const ids = [...news.keys()];
-    const failed = (id) => news.get(id) === 'failed';
-    const top = ids.find(needy) ?? ids.find(failed) ?? ids[0];
-    const { name, slot } = list.find((s) => s.id === top);
-    const counts = [
-      [ids.filter(needy).length, 'waiting'],
-      [ids.filter(failed).length, 'failed'],
-      [ids.filter((id) => news.get(id) === 'done').length, 'done'],
-    ];
+    const items = [...news]
+      .sort(([, a], [, b]) => rank(a.status) - rank(b.status) || b.at - a.at)
+      .map(([id, { status }]) => ({ id, name: list.find((s) => s.id === id).name, status }));
+    const [top] = items;
+    const counts = ['waiting', 'failed', 'done']
+      .map((word, i) => [items.filter((item) => rank(item.status) === i).length, word]);
     return {
-      text: ids.length === 1 ? `${WORDS[news.get(top)]}: ${name}`
+      text: items.length === 1 ? `${WORDS[top.status]}: ${top.name}`
         : counts.filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(', '),
-      tone: (needy(top) && 'call') || (failed(top) && 'bad') || 'news',
+      tone: ['call', 'bad', 'news'][rank(top.status)],
+      items,
+      since: Math.min(...[...news.values()].map((item) => item.at)),
       open() {
         news.clear();
         changed();
-        if (ids.length === 1 || !deck.goTo(deck.sessionsSpot(slot))) openSession(top);
+        // One session, or a profile without a page of them: its sheet.
+        if (items.length === 1 || !deck.showSessions()) openSession(top.id);
       },
     };
   }

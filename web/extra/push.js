@@ -1,6 +1,6 @@
 // Notifications on a locked phone, and their sheet.
 
-import { button, panel } from '/s/phone/panels.js';
+import { button, panel } from '/s/extra/panels.js';
 import { isIOS, store } from '/s/phone/pair.js';
 import { el } from '/s/shared/dom.js';
 

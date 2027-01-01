@@ -1,6 +1,7 @@
 // Boot, state and layers.
 
 import { el } from '/s/shared/dom.js';
+import { attachPress, letGo } from '/s/shared/press.js';
 import { startAwake } from './awake.js';
 import { createDeck } from './deck.js';
 import {
@@ -10,7 +11,6 @@ import { createNet } from './net.js';
 import {
   isIOS, loadDevice, paint, SECURE, store, unpaired,
 } from './pair.js';
-import { button, mountHelp } from './panels.js';
 
 const app = document.getElementById('app');
 const root = document.getElementById('layers');
@@ -56,9 +56,10 @@ const wear = (look) => dress(STYLES.includes(look?.style) && THEMES.includes(loo
 
 function start(device) {
   const { hostname } = location;
+  const unlisted = { items: [] }; // until the computer has sent its list of requests
   const data = {
     link: 'off',
-    approvals: { items: [] },
+    approvals: unlisted,
     host: hostname.endsWith('.local') ? hostname.slice(0, -6) : 'your computer',
   };
   const layers = [];
@@ -67,7 +68,6 @@ function start(device) {
   let talk = null; // the conversation's layer
   let offered = null; // the setup notice's layer, kept once closed
   let known = new Set(); // approval IDs
-  let fresh = true; // at start and after being hidden, a waiting approval opens
   let awake = true; // false once the screen could not be kept on
   let warmed = false; // the sheets' files have been asked for
   let deck;
@@ -129,13 +129,20 @@ function start(device) {
     if (talk && !can('read')) talk.close();
   }
 
+  // The button of the two panels below, whose own may not have loaded.
+  function closeButton(close) {
+    const node = el('button', { class: 'btn', type: 'button' }, el('span', {}, 'Close'));
+    attachPress(node, { onTap: close });
+    return node;
+  }
+
   // Fills a layer from a file that is loaded when it is first needed.
   const lazy = (file, mount) => (box, close) => {
     let handle;
     let last;
     let gone = false;
     const slow = el('div', { class: 'panel' }, el('p', { class: 'note' }, 'Loading'),
-      el('div', { class: 'actions' }, button('btn', 'Close', { onTap: close })));
+      el('div', { class: 'actions' }, closeButton(close)));
     const wait = setTimeout(() => box.append(slow), 400);
     import(`/s/extra/${file}.js`).then(async (module) => {
       await module.ready; // its own styles, if it has some
@@ -149,7 +156,7 @@ function start(device) {
       slow.remove();
       if (gone) return;
       box.append(el('div', { class: 'panel' }, el('p', { class: 'note' }, "Didn't load. Try again."),
-        el('div', { class: 'actions' }, button('btn', 'Close', { onTap: close }))));
+        el('div', { class: 'actions' }, closeButton(close))));
     });
     return {
       update(value) {
@@ -261,8 +268,6 @@ function start(device) {
           choices.done.toggle();
           agree();
         }],
-        data.layout.profiles.some((p) => p.pages.some((page) => page.kind === 'sessions'))
-          && ['Go to sessions when needed', choices.visit.on, choices.visit.toggle],
       ].filter(Boolean),
       fullScreen: canFull() ? () => {
         goFull();
@@ -291,15 +296,11 @@ function start(device) {
     }),
     home: (sheets, box) => sheets.mountHome(box, { ios: isIOS, device }),
     setup: (sheets, box, close, { port }) => sheets.mountSetup(box, { port, close }),
+    help: (sheets, box, close) => sheets.mountHelp(box, { retry: net.retry, close }),
   };
 
-  function openPanel(name, args) {
-    // Help is needed exactly when nothing can be loaded.
-    const fill = name === 'help'
-      ? (box, close) => mountHelp(box, { retry: net.retry, close })
-      : lazy('sheets', (sheets, box, close) => panels[name](sheets, box, close, args));
-    return openLayer('sheet', fill);
-  }
+  const openPanel = (name, args) => openLayer('sheet',
+    lazy('sheets', (sheets, box, close) => panels[name](sheets, box, close, args)));
 
   // Shows the notice once for each certificate setup, and ends it with the
   // setup. An approval goes first: the notice waits, or closes and comes back.
@@ -310,7 +311,8 @@ function start(device) {
       const top = layers.at(-1) === offered;
       offered.close(); // does nothing under another layer; asked again when that closes
       if (top || (!port && !layers.includes(offered))) offered = null;
-    } else if (port && !offered && !waiting && !fresh && !layers.length && !document.hidden) {
+    } else if (port && !offered && data.approvals !== unlisted && !waiting && !layers.length
+      && !document.hidden) {
       offered = openPanel('setup', { port });
     }
   }
@@ -319,14 +321,11 @@ function start(device) {
     const { items } = data.approvals;
     const added = items.some((a) => !known.has(a.id));
     known = new Set(items.map((a) => a.id));
+    // A request opens by a touch only.
     if (approval) {
       // Without the right the list is empty, which says nothing about the request.
       if (can('approve')) approval.layer.handle.update(asked(approval.first));
-    } else if (fresh && items.length && (!layers.length || layers.at(-1) === offered)
-      && !document.hidden) {
-      openApproval(items[0].id);
     } else if (added && !document.hidden) (alerts?.signal ?? buzz)('call');
-    fresh = false;
     offer();
   }
 
@@ -375,11 +374,10 @@ function start(device) {
     device,
     onEvent,
     onLink: (link) => {
+      // A hold must not end in a press that can't be sent.
+      if (data.link === 'on') letGo();
       data.link = link;
-      if (link === 'off') {
-        fresh = true;
-        away = true;
-      }
+      if (link === 'off') away = true;
       if (link !== 'on') asking = false;
       refresh();
     },
@@ -399,6 +397,9 @@ function start(device) {
     now: net.now,
   });
 
+  // The keys move under the finger.
+  addEventListener('orientationchange', letGo);
+
   const video = document.querySelector('.awake');
   const wake = () => {
     if (!data.hello?.keepAwake) return;
@@ -412,6 +413,8 @@ function start(device) {
   refresh();
   net.start();
 }
+
+store.set('deck.visit', null); // "Go to sessions when needed" is gone
 
 // The look of last time, so that a reload has it from the start.
 let stored;

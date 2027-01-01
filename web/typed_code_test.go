@@ -58,11 +58,11 @@ func TestTypedCode(t *testing.T) {
 }
 
 // The unpaired page offers to type the code, with the words and the field that
-// the design names, and tells the ways a pairing ends apart by what pair.js
-// paints.
+// the design names, and tells the ways a pairing ends apart by what is painted.
 func TestTypedCodeOnThePhone(t *testing.T) {
 	page, form := readFile(t, "phone/pair.js"), readFile(t, "extra/code.js")
-	offered := jsBody(t, page, "async function offerCode() {")
+	pairing := readFile(t, "extra/start.js")
+	offered := jsBody(t, pairing, "export async function offerCode(take) {")
 	if !strings.Contains(offered, "m.offer(document.querySelector('.gate'), typed)).catch(") {
 		t.Error("offerCode does not give the gate and typed to code.js, or keeps no page without it")
 	}
@@ -77,12 +77,12 @@ func TestTypedCodeOnThePhone(t *testing.T) {
 			t.Errorf("code.js does not have %s", want)
 		}
 	}
-	for said, painted := range map[string]string{
-		"startsWith('Connecting')":  "paint('Connecting to your computer')",
-		`startsWith("Can't reach")`: "const NETWORK = `Can't reach ",
+	for said, painted := range map[string][2]string{
+		"startsWith('Connecting')":  {pairing, "paint('Connecting to your computer')"},
+		`startsWith("Can't reach")`: {page, "const NETWORK = `Can't reach "},
 	} {
-		if !strings.Contains(form, said) || !strings.Contains(page, painted) {
-			t.Errorf("code.js (%s) and pair.js (%s) do not fit", said, painted)
+		if !strings.Contains(form, said) || !strings.Contains(painted[0], painted[1]) {
+			t.Errorf("code.js (%s) and what paints (%s) do not fit", said, painted[1])
 		}
 	}
 }
@@ -114,40 +114,46 @@ func inOrder(t *testing.T, what, src string, parts ...string) {
 // A code is typed once: a page that moves to the computer's name would lose it,
 // so the name is asked before the button is there.
 func TestTypedCodeOnce(t *testing.T) {
-	page := readFile(t, "phone/pair.js")
-	inOrder(t, "unpaired", jsBody(t, page, "export const unpaired = () => {"), "paint(", "offerCode();")
-	inOrder(t, "offerCode", jsBody(t, page, "async function offerCode() {"),
+	page, pairing := readFile(t, "phone/pair.js"), readFile(t, "extra/start.js")
+	inOrder(t, "unpaired", jsBody(t, page, "export const unpaired = (taken = () => history.go(0)) => {"),
+		"paint(", "import('/s/extra/start.js')", "m.offerCode(taken)")
+	inOrder(t, "offerCode", jsBody(t, pairing, "export async function offerCode(take) {"),
 		"await ping('', 3000)", "if (await toName(first, '')) return;", "catch", "import('/s/extra/code.js')")
 	// A typed code has no hash to take along, so pair() does not move with it.
-	if !strings.Contains(page, "if (location.hash && await toName(first, location.hash)) return null;") {
+	if !strings.Contains(pairing, "if (location.hash && await toName(first, location.hash)) return null;") {
 		t.Error("pair does not stay where the code was typed")
 	}
-	if n := strings.Count(page, "extra/code.js"); n != 1 {
-		t.Errorf("pair.js loads code.js %d times, want once", n)
+	if n := strings.Count(pairing, "extra/code.js"); n != 1 || strings.Contains(page, "code.js") {
+		t.Errorf("start.js loads code.js %d times, want once and pair.js never", n)
 	}
 }
 
 // The deck of a typed code starts as that of a picture: loadDevice has waited for
 // it. Only where nobody waits does the page start again.
 func TestTypedCodeStartsWithoutLoad(t *testing.T) {
-	page := readFile(t, "phone/pair.js")
+	page, pairing := readFile(t, "phone/pair.js"), readFile(t, "extra/start.js")
 	load := jsBody(t, page, "export async function loadDevice() {")
-	inOrder(t, "loadDevice", load, "new Promise(", "waiting = resolve;", "unpaired();")
+	inOrder(t, "loadDevice", load, "new Promise(", "unpaired(resolve)")
 	if strings.Contains(load, "history.go") {
 		t.Error("loadDevice loads the page again")
 	}
-	inOrder(t, "typed", jsBody(t, page, "async function typed(id, secret) {"),
-		"await pair(id, secret)", "if (waiting) waiting(made);", "else history.go(0);")
-	if n := strings.Count(page, "history.go("); n != 1 {
-		t.Errorf("pair.js loads the page again in %d places, want one", n)
+	inOrder(t, "offerCode", jsBody(t, pairing, "export async function offerCode(take) {"), "taken = take;", "typed")
+	inOrder(t, "typed", jsBody(t, pairing, "async function typed(id, secret) {"),
+		"await pair(id, secret)", "if (made) taken(made);")
+	if n := strings.Count(page, "history.go("); n != 1 || strings.Contains(pairing, "history.go(") {
+		t.Errorf("the page is loaded again in %d places of pair.js, want one and none in start.js", n)
 	}
 }
 
 // For the picture's way the page asks as before, and takes the secret along when
 // it moves to the computer's name.
 func TestPictureAsBefore(t *testing.T) {
-	page := readFile(t, "phone/pair.js")
-	inOrder(t, "pair", jsBody(t, page, "async function pair(pairId, secret) {"),
+	page := readFile(t, "extra/start.js")
+	// A picture's link goes to pairing with what it carries.
+	inOrder(t, "loadDevice", jsBody(t, readFile(t, "phone/pair.js"), "export async function loadDevice() {"),
+		"mode === 'p'", "paint('Connecting to your computer');", "import('/s/extra/start.js')", "m.pair(id, secret)",
+		"paint(NETWORK);")
+	inOrder(t, "pair", jsBody(t, page, "export async function pair(pairId, secret) {"),
 		"ping('', 10000)", "paint(`Connecting to ", "await toName(first, location.hash)) return null;",
 		"fetch('/api/pair'")
 	inOrder(t, "toName", jsBody(t, page, "async function toName({ local, inst }, hash) {"),

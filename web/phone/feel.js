@@ -17,7 +17,6 @@ export const choices = {
   buzz: choice('deck.buzz', true),
   sound: choice('deck.sound', false),
   done: choice('deck.done', true),
-  visit: choice('deck.visit', false),
 };
 
 export function buzz(kind) {
