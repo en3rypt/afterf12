@@ -238,8 +238,10 @@ h1:focus-visible { outline: none; }
 /* ---------- Larger text, on the phone that wants it: names on keys and their states ---------- */
 .dk:where([data-far]) :is(.deck, .page) { --chip: clamp(18px, calc(var(--u) - 2 * var(--pad) - 40px), 44px); --t-m: var(--w-name) 17px/20px var(--font); --t-s: 500 13px/16px var(--font); }
 .dk:where([data-far][data-form="side"], [data-far][data-form="up"]) .key.long .name { font-size: 14px; line-height: 16px; }
-.dk:where([data-far][data-form="side"], [data-far][data-form="up"]) .key.long .chip { --chip: clamp(18px, calc(var(--u) - 2 * var(--pad) - 52px), 32px); }
-.dk:where([data-far][data-form="wide"], [data-far][data-form="tall"]) :is(.deck, .page) { --chip: 46px; --t-m: var(--w-name) 22px/26px var(--font); --t-s: 500 18px/22px var(--font); }
+/* Down to 16 px: on the smallest phone two lines of a name leave no more, and the mark must not lie over them. */
+.dk:where([data-far][data-form="side"], [data-far][data-form="up"]) .key.long .chip { --chip: clamp(16px, calc(var(--u) - 2 * var(--pad) - 52px), 32px); }
+.dk:where([data-far][data-form="side"], [data-far][data-form="up"]) .key.long .chip.letters { font-size: 12px; line-height: 16px; }
+.dk:where([data-far][data-form="wide"], [data-far][data-form="tall"]) :is(.deck, .page) { --chip: min(46px, calc(var(--u) - 2 * var(--pad) - 52px)); --t-m: var(--w-name) 22px/26px var(--font); --t-s: 500 18px/22px var(--font); }
 
 /* ---------- One sentence on the ground, when nothing could be loaded ---------- */
 .gate { position: fixed; z-index: 2; inset: 0; display: grid; place-content: center; padding: var(--s5); overflow-y: auto; font: 400 16px/22px var(--font); text-align: center; }
@@ -249,6 +251,8 @@ h1:focus-visible { outline: none; }
 .layer > * { animation: rise var(--d-sheet) ease-out; }
 .layer.out > * { animation: leave var(--d-close) ease-in forwards; }
 .layer > .full { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--it) var(--ir) var(--ib) var(--il); }
+/* A request's layer wears no look: nothing of the ink or the weight of the body's look comes down to it. */
+.layer.dk[data-plain] { color: var(--ink); font-weight: 400; }
 
 /* A page whose file is on its way, or didn't come. Its rules are here, as no other file may be there. */
 .fallback { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--s3); min-height: 0; padding: var(--s5); overflow-y: auto; font: 400 16px/22px var(--font); text-align: center; }

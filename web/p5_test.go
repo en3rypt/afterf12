@@ -25,6 +25,54 @@ func TestMacroStepsNoCommand(t *testing.T) {
 	}
 }
 
+// Nothing lies over a name on a key. A key that is off says why on two lines,
+// so its mark takes what those leave and a long name keeps to one line; with
+// larger text the marks go down to what a low or a tall phone has room for, and
+// the number of a limit of one place stays under its caption.
+func TestKeyTextClear(t *testing.T) {
+	limit := `.key:not(.w2, .h2, .script):has(> .strip) > .foot > `
+	for sheet, rules := range map[string][][3]string{
+		deckSheet: {
+			{`.key.off`, "--off-chip", "clamp(12px, calc(100% - 2 * var(--pad) - 50px), 28px)"},
+			{`.dk:where([data-form="wide"], [data-form="tall"]) .key.off`, "--off-chip", "clamp(12px, calc(100% - 2 * var(--pad) - 60px), 28px)"},
+			{`.dk:where([data-far][data-form="wide"], [data-far][data-form="tall"]) .key.off`, "--off-chip", "clamp(12px, calc(100% - 2 * var(--pad) - 72px), 28px)"},
+			{`.key.off .chip`, "height", "var(--off-chip)"},
+			{`.key.off.long:not(.h2) .name`, "-webkit-line-clamp", "1"},
+			{`.dk:where([data-low], [data-far][data-form="side"], [data-far][data-form="up"]) .key.long .chip.letters`, "box-shadow", "none"},
+			{`.dk:where([data-low], [data-far][data-form="side"], [data-far][data-form="up"]) .key.off:not(.w2, .h2) .state`, "line-height", "14px"},
+		},
+		appSheet: {
+			{`.dk:where([data-far][data-form="side"], [data-far][data-form="up"]) .key.long .chip`, "--chip", "clamp(16px, calc(var(--u) - 2 * var(--pad) - 52px), 32px)"},
+			{`.dk:where([data-far][data-form="side"], [data-far][data-form="up"]) .key.long .chip.letters`, "line-height", "16px"},
+			{`.dk:where([data-far][data-form="wide"], [data-far][data-form="tall"]) :is(.deck, .page)`, "--chip", "min(46px, calc(var(--u) - 2 * var(--pad) - 52px))"},
+		},
+		monoSheet: {
+			{`.dk[data-mark="plain"] .key.off .chip`, "height", "min(24px, var(--off-chip))"},
+			{`.dk[data-look="mono"][data-low] ` + limit + `.val`, "font", "400 20px/20px var(--font)"},
+		},
+		"extra/tiles.css": {
+			{`.dk:where([data-low]) ` + limit + `.val`, "line-height", "20px"},
+			{`.dk:where([data-far][data-form="tall"], [data-far][data-short]) ` + limit + `.val`, "font-size", "22px"},
+			{`.dk:where([data-far][data-form="tall"], [data-far][data-short]) ` + limit + `.sub`, "line-height", "20px"},
+		},
+	} {
+		got := map[string]string{}
+		for _, rule := range sheetRules(t, sheet) {
+			if rule.at != "" {
+				continue
+			}
+			for _, decl := range rule.decls {
+				got[rule.selector+" | "+decl[0]] = decl[1]
+			}
+		}
+		for _, want := range rules {
+			if value := got[want[0]+" | "+want[1]]; value != want[2] {
+				t.Errorf("%s: %s sets %s to %q, want %q", sheet, want[0], want[1], value, want[2])
+			}
+		}
+	}
+}
+
 // A macro's page sends "Run again" once for a touch, through the deck, and
 // stays. It offers that only when the outcome is known: a run that goes on has
 // "Stop" in its place, which needs a hold, and an unknown outcome has neither.

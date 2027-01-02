@@ -339,8 +339,16 @@
 .key.failed .badge { display: grid; }
 /* Can't be used: flat, grey, and its line of state says why. */
 .key.off { background: var(--off-bg); box-shadow: var(--off-sh); }
-.key.off .chip { width: 28px; height: 28px; border-radius: var(--r-s); filter: grayscale(1) brightness(.62); box-shadow: none; }
-.key.off .chip svg { width: 16px; height: 16px; }
+/* Why it is off takes two lines on a narrow key. The mark takes what the words leave, 28 px at most, and a long name keeps
+   to one line, so that the two never lie over each other. */
+.key.off { --off-chip: clamp(12px, calc(100% - 2 * var(--pad) - 50px), 28px); }
+.dk:where([data-form="wide"], [data-form="tall"]) .key.off { --off-chip: clamp(12px, calc(100% - 2 * var(--pad) - 60px), 28px); }
+.dk:where([data-far][data-form="wide"], [data-far][data-form="tall"]) .key.off { --off-chip: clamp(12px, calc(100% - 2 * var(--pad) - 72px), 28px); }
+.key.off .chip { width: auto; height: var(--off-chip); aspect-ratio: 1; border-radius: var(--r-s); filter: grayscale(1) brightness(.62); box-shadow: none; }
+.key.off .chip svg { width: min(16px, 75%); height: min(16px, 75%); }
+.key.off.long:not(.h2) .name { -webkit-line-clamp: 1; }
+.dk:where([data-low], [data-far][data-form="side"], [data-far][data-form="up"]) .key.off:not(.w2, .h2) .state { line-height: 14px; }
+.dk:where([data-low]) .key.off .chip.letters { padding: 0 2px; font-size: 10px; line-height: 12px; }
 .key.off .chip.pic img { opacity: .5; }
 .key.off .name, .key.off .state { color: var(--ink-3); }
 .key.off .state { white-space: normal; text-wrap: balance; }
@@ -449,6 +457,9 @@
 .dk[data-far]:where([data-form="side"], [data-form="up"]) .key.place.long4 { padding-top: var(--s2); padding-bottom: var(--s2); }
 .dk[data-far]:where([data-form="side"], [data-form="up"]) .key.place.long4 h2 { margin-top: 0; font: var(--t-m); }
 .dk[data-far]:where([data-form="side"], [data-form="up"]) .key.place.long4 p { margin-top: 0; }
+/* The letters of a long name's mark stand on a small plate there, and on the smallest phones, without its light upper edge,
+   which would take from their contrast. */
+.dk:where([data-low], [data-far][data-form="side"], [data-far][data-form="up"]) .key.long .chip.letters { box-shadow: none; }
 .dk[data-far] .key.place .fr-in { padding: 0 var(--s1); }
 .dk[data-far][data-low][data-form="side"] .key.place .fr-acts { gap: var(--s1); }
 .dk[data-far][data-low][data-form="side"] .key.place .fr-in { flex: 1 1 auto; padding: 0; letter-spacing: -.03em; }

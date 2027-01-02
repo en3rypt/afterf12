@@ -61,6 +61,8 @@
 /* Values are large and light. The 20 px of the smallest keys stay. */
 :where(.dk[data-look="mono"]) .key .val { font: 400 28px/30px var(--font); letter-spacing: -.035em; }
 :where(.dk[data-look="mono"][data-low][data-form="side"]) .key .val { font: 400 26px/28px var(--font); }
+/* A limit of one place on the smallest phones: its lines stand close (tiles.css), so the number is no larger than they allow. */
+.dk[data-look="mono"][data-low] .key:not(.w2, .h2, .script):has(> .strip) > .foot > .val { font: 400 20px/20px var(--font); }
 :where(.dk[data-look="mono"][data-form="wide"]) .key .val { font: 400 40px/42px var(--font); }
 :where(.dk[data-look="mono"][data-short]) .key .val { font: 400 30px/32px var(--font); }
 :where(.dk[data-look="mono"][data-form="tall"]) .key .val { font: 400 34px/36px var(--font); }
@@ -90,7 +92,7 @@
 
 /* Switched on, can't be used, failed. A failed key has a red line around it, as a lime one says on. The words say why. */
 .dk[data-mark="plain"] .key.on .chip { color: var(--lit); }
-.dk[data-mark="plain"] .key.off .chip { width: min(24px, var(--chip)); height: min(24px, var(--chip)); color: var(--ink-3); }
+.dk[data-mark="plain"] .key.off .chip { width: auto; height: min(24px, var(--off-chip)); color: var(--ink-3); }
 .dk[data-mark="plain"] .key.off .chip:not(.pic) { filter: none; }   /* a picture stays grey */
 .dk[data-mark="plain"] .key .badge { display: none; }
 .dk[data-mark="plain"] .key.failed:not(.off, [data-press]) { box-shadow: inset 0 0 0 1px rgba(255, 98, 87, .60); }

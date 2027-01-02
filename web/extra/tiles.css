@@ -99,6 +99,9 @@
    stays under the caption. */
 .dk:where([data-low]) .key:not(.w2, .h2, .script):has(> .strip) > .foot > .val { line-height: 20px; }
 .dk:where([data-low]) .key:not(.w2, .h2, .script):has(> .strip) > .foot > .sub { margin-top: 0; line-height: 13px; }
+/* Larger text on an upright or a low tablet: the same lines stand closer, for the same reason. */
+.dk:where([data-far][data-form="tall"], [data-far][data-short]) .key:not(.w2, .h2, .script):has(> .strip) > .foot > .val { font-size: 22px; line-height: 24px; }
+.dk:where([data-far][data-form="tall"], [data-far][data-short]) .key:not(.w2, .h2, .script):has(> .strip) > .foot > .sub { margin-top: 0; line-height: 20px; }
 .key.old .bar-line i { background: var(--ink-3); }
 .key.old .ti-words { color: var(--ink-3); }
 

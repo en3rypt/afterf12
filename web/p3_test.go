@@ -115,6 +115,9 @@ func TestP3Prepared(t *testing.T) {
 
 // The words are those of the design's pages.
 func TestP3Words(t *testing.T) {
+	labels := map[string]bool{"Sent": true, "Copy": true, "Copied": true, "Done": true, "Failed": true, "Working": true,
+		"Codex": true, "Needs you": true, "Not waiting": true, "Starting": true, "Started": true, "New session": true,
+		"No sessions": true}
 	for name, words := range map[string][]string{
 		p3Prompts: {
 			"Send a prompt", "Stored prompts", "No prompts yet", "Write them on the computer, under Shared. They then appear here.",
@@ -141,8 +144,13 @@ func TestP3Words(t *testing.T) {
 			"Make a New session key on the computer. It then appears here too.",
 		},
 	} {
-		src := strings.ReplaceAll(readFile(t, name), `\'`, "'")
+		// A comment says nothing to a person. A label is a text of its own: a word of it inside a longer sentence, or in a
+		// name of the code, is not the label.
+		src := strings.ReplaceAll(p3Code(t, name), `\'`, "'")
 		for _, want := range words {
+			if labels[want] {
+				want = "'" + want + "'"
+			}
 			if !strings.Contains(src, want) {
 				t.Errorf("%s does not say %q", name, want)
 			}
