@@ -53,7 +53,7 @@ var switches = []struct {
 	name string
 	of   func(*model.Settings) *bool
 }{
-	{"Follow the front app", func(s *model.Settings) *bool { return &s.FollowApp }},
+	{"Follow the app in front", func(s *model.Settings) *bool { return &s.FollowApp }},
 	{"Keep the phone awake", func(s *model.Settings) *bool { return &s.KeepAwake }},
 	{"Show the Git status of sessions' folders", func(s *model.Settings) *bool { return &s.Git.Show }},
 	{"Ask GitHub about pull requests", func(s *model.Settings) *bool { return &s.Git.GitHub }},

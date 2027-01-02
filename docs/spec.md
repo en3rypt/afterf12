@@ -2138,7 +2138,7 @@ export function createDeck(root, { press, cancel, openApproval, openSession, ope
 - Alert strip: "1 waiting for you" / "2 waiting for you", whole strip is the button.
 
 **`panels.js`:** `mountProfiles`, `mountChooser`, `mountOutput`, `mountHelp`, `mountHome`, each `(root, opts) → {destroy()}`.
-- Profiles: rows "Follow the front app", each profile, then "Vibration" on/off (only if supported), "Full screen" (if supported), "Add to home screen", "Disconnect this phone" (hold). The current choice shows `check`.
+- Profiles: rows "Follow the app in front", each profile, then "Vibration" on/off (only if supported), "Full screen" (if supported), "Add to home screen", "Disconnect this phone" (hold). The current choice shows `check`.
 - Output: macro name, "Exit code 1", the lines in `--well`, buttons "Run again" (hold if the key needs it) and "Close".
 - Help: "Check that the computer is awake, AfterF12 is running, and both are on the same Wi-Fi." with "Try again". If the page is on an IP: "If your network changed, scan a new code."
 - Home, Android: "1. Open the Chrome menu. 2. Tap Add to home screen." iOS: "1. Tap Share. 2. Tap Add to Home Screen." with `#d=` in the URL only while open. The tip line of 4.6 appears on iOS only.
@@ -2211,7 +2211,7 @@ export function createDeck(root, { press, cancel, openApproval, openSession, ope
 
 Controls: scope "All projects" or "One project" with a path field; "Show what will be added" → path, events and the JSON in a scrolling code area, with "Copy", "Cancel", "Turn on". After success: "Added. A backup is at <path>. Restart open Claude sessions if they don't appear." "Turn off" removes. Hold policy, two radio rows: "Phone first: the phone has 45 seconds, then the computer asks" (`handoff`), "Both at once: the first answer counts" (`race`).
 
-**Settings:** "Start at login", "Follow the front app", "Keep the phone awake", addresses (read only), version. Port fields are not shown.
+**Settings:** "Start at login", "Follow the app in front", "Keep the phone awake", addresses (read only), version. Port fields are not shown.
 **Accept:** `make lint-web`; under mockdeck: all flows above, session end by deleting the token, 409 through a second window.
 
 ### 11.15 U4 Layout editor

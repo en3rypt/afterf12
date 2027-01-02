@@ -182,7 +182,7 @@ func TestSay(t *testing.T) {
 		{"clock 24", func(c *model.Config) { c.Settings.Clock = model.Clock24 }, "Clock: 24-hour", "clock", ""},
 
 		{"follow", func(c *model.Config) { c.Settings.FollowApp = true },
-			"Follow the front app switched on", "settings", ""},
+			"Follow the app in front switched on", "settings", ""},
 		{"awake", func(c *model.Config) { c.Settings.KeepAwake = true },
 			"Keep the phone awake switched on", "settings", ""},
 		{"git", func(c *model.Config) { c.Settings.Git.Show = true },
@@ -193,7 +193,7 @@ func TestSay(t *testing.T) {
 			"Let keys type and press shortcuts switched on", "settings", ""},
 		{"two switches and a path", func(c *model.Config) {
 			c.Settings.KeepAwake, c.Settings.FollowApp, c.Settings.Claude.ClaudePath = true, true, "/x"
-		}, "Follow the front app switched on; Keep the phone awake switched on; Settings changed", "settings", ""},
+		}, "Follow the app in front switched on; Keep the phone awake switched on; Settings changed", "settings", ""},
 		{"a port", func(c *model.Config) { c.Settings.Port = 5000 }, "Settings changed", "settings", ""},
 
 		{"more than four", func(c *model.Config) {
