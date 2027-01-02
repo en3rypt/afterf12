@@ -133,13 +133,16 @@ export function mount(box, tools) {
         sent.disabled = true;
         return [sent, turnOff()];
       }
-      case 'blocked':
-        return [button('fr-b fr-prime', 'Check again', {
+      case 'blocked': {
+        const again = button('fr-b fr-prime', 'Check again', {
           onTap: () => {
-            shown = undefined;
             paint();
+            // Nothing has changed: that is said in the button's place, each time.
+            if (now() === 'blocked') outcome(again, 'Still blocked');
           },
-        }, { net: true })];
+        }, { net: true });
+        return [again];
+      }
       case 'iphone': return [button('fr-b fr-prime', 'Show me how', { onTap: () => tools.open('home') })];
       default: return [el('div', { class: 'pane ph-nothing' }, 'Nothing to do here yet')];
     }

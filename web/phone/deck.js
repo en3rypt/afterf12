@@ -886,8 +886,11 @@ export function createDeck(root, {
   const dot = el('i');
   const computer = el('span', { class: 'nm' });
   const words = el('span');
+  // What the card tells is read out by a region of its own, beside the line: inside the line, which is read out too,
+  // it would be heard twice.
   const spoken = el('span', { class: 'sr', role: 'status' });
-  said.append(el('b', {}, dot, computer), words, spoken);
+  said.append(el('b', {}, dot, computer), words);
+  status.append(spoken);
   let newsNode = null;
   let newsShown = '';
   let line = '';
@@ -930,7 +933,7 @@ export function createDeck(root, {
         if (tone) drawing.dataset.tone = tone;
         newsNode = el('span', { class: 'news', 'data-tone': item.status }, drawing, el('bdi', { class: 'nm' }, item.name),
           `\u00a0${ended}${more ? `, ${more} more` : ''}`);
-        spoken.before(newsNode);
+        said.append(newsNode);
       }
     }
     const shownTime = clock(Date.now());

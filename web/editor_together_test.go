@@ -69,7 +69,7 @@ func TestHelpQuotesThePhone(t *testing.T) {
 	if strings.Contains(help, "Hold to run") || strings.Contains(help, "in place of its name") {
 		t.Error("help.js pictures a key that the phone no longer shows")
 	}
-	for _, quoted := range []string{"Let go too early", "Notify when locked", "Follow the app in front", "Reload this page"} {
+	for _, quoted := range []string{"Let go too early", "Notify when locked", "Follow the app in front", "Needs the new page"} {
 		var held bool
 		for _, name := range files(t, "phone", "extra") {
 			if path.Ext(name) == ".js" && strings.Contains(readFile(t, name), "'"+quoted+"'") {

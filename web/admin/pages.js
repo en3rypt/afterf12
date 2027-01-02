@@ -420,8 +420,8 @@ export function createPages(ed) {
     const link = el('a', { class: 'link act', href: '#settings' }, 'Settings');
     return part('What it also needs', ed.config.settings.followApp
       ? el('div', { class: 'line' }, icon('check'),
-        el('div', { class: 'grow' }, '“Follow the front app” is on', el('small', {}, 'In Settings.')), link)
-      : note('warn', el('b', {}, '“Follow the front app”'),
+        el('div', { class: 'grow' }, '“Follow the app in front” is on', el('small', {}, 'In Settings.')), link)
+      : note('warn', el('b', {}, '“Follow the app in front”'),
         el('p', {}, 'It is off, so no profile comes forward by itself. ', link)));
   }
 

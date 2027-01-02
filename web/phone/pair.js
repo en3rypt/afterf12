@@ -48,20 +48,21 @@ export const again = () => history.go(0);
 
 // The way in, for a phone that is not paired. how: 'new', 'removed' (the computer removed it), 'left' (after
 // "Disconnect") or 'again' ("Pair again": the pairing that is there stays until a new one succeeds). taken gets the
-// device that a typed code brings; where nobody waits for one, the page starts again.
+// device that a typed code brings; where nobody waits for one, the page starts again. With 'again' the caller is told
+// if the page of the code can't be had: its own page is still there, and says so.
 export function openStart(how, taken = again) {
-  import('/s/extra/start.js').then((m) => m.start(how, taken)).catch(() => {
-    if (how !== 'again') {
-      paint(`Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
-      return;
-    }
-    // The deck is still there and stays, so the sentence goes again by itself.
-    paint(NETWORK);
-    setTimeout(paint, 4000);
+  const opened = import('/s/extra/start.js').then((m) => m.start(how, taken));
+  if (how === 'again') return opened;
+  return opened.catch(() => {
+    paint(`Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
   });
 }
 
 export const strip = () => history.replaceState(history.state, '', location.pathname + location.search);
+
+// A code of the picture may come to a page that is open already, as in a tab that a camera uses again: only what follows
+// the # changes then. The page is loaded anew, which reads it and takes it out.
+addEventListener('hashchange', () => { if (location.hash.startsWith('#p=')) location.reload(); });
 
 const keep = (device) => store.set('deck.device', JSON.stringify(device));
 
@@ -74,13 +75,18 @@ export function save(device) {
 // Returns the paired device, {id, key, inst, name}, or null when a page of the way in stays up. On the unpaired page
 // it waits for a code to be typed.
 export async function loadDevice() {
-  const [, mode, id, secret] = /^#([dp])=([^.]+)\.(.+)$/.exec(location.hash) ?? [];
+  const { hash } = location;
+  const [, mode, id, secret] = /^#([dp])=([^.]+)\.(.+)$/.exec(hash) ?? [];
+  // What the address brought is a secret. It is taken out as soon as it is read, whatever becomes of it: the entry of
+  // the history is replaced, so that no Back or Forward brings it back.
+  if (mode) strip();
   if (mode === 'd') {
-    keep({ id, key: secret });
-    strip();
+    // The icon of an iPhone opens with it every time. A pairing that was made since, in the app of the icon, is not
+    // undone by it.
+    if (!stored()) keep({ id, key: secret });
   } else if (mode === 'p') {
     paint('Connecting to your computer');
-    return import('/s/extra/start.js').then((m) => m.pair(id, secret), () => {
+    return import('/s/extra/start.js').then((m) => m.pair(id, secret, hash), () => {
       paint(NETWORK);
       return null;
     });

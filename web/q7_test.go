@@ -151,3 +151,19 @@ func TestRule174Question(t *testing.T) {
 func TestQ7Sheet(t *testing.T) {
 	pageSheet(t, q7Sheet)
 }
+
+// Nothing that goes back with an answer is unread: every text of a question that
+// the phone is sent is on its page, the short heading with who asks.
+func TestQ7AllOfAQuestionShown(t *testing.T) {
+	src := q7Code(t)
+	inOrder(t, "the heading", q7Body(t, src, "content"), "const heading = asked.header && [' · ', el('bdi', {}, asked.header)];",
+		"el('span', {}, by, heading, many &&", "asked.question)")
+	inOrder(t, "an option", q7Body(t, src, "option"), "el('bdi', {}, label)", "el('bdi', {}, description)")
+}
+
+// While an answer is on its way or not known, the options are flat like every
+// other control.
+func TestQ7OptionsFlatWhileNotKnown(t *testing.T) {
+	inOrder(t, "paint", q7Body(t, q7Code(t), "paint"), "node.classList.toggle('fr-dim', locked());",
+		"node.setAttribute('aria-disabled', String(locked()));")
+}

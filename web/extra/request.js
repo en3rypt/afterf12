@@ -78,7 +78,7 @@ function why(item) {
 // ---- The text of a request ----
 
 const NO_BREAK = 'No line break at the end'; // the program's line after a text that ends without one
-const STEP = /^(#{1,6}|\d+\.|-) (.*)$/; // the marks of a plan that stand in the gutter
+const STEP = /^(#{1,3}|\d{1,3}\.|-) (.*)$/; // the marks of a plan that stand in the gutter, short enough to fit there
 const CUT = {
   reason: 'The reason',
   folder: 'The folder',
@@ -251,7 +251,8 @@ function content(item) {
   if (item.kind === 'plan') word = 'plan';
   const end = item.cut?.includes('body')
     ? el('div', { class: 'rd-cut' }, 'Cut here. The rest is only on the computer.')
-    : el('div', { class: 'end', 'data-end': true }, `End of the ${word}`);
+    // The mark is as wide as its words: under two fingers a wider one would never be whole on the screen.
+    : el('div', { class: 'end' }, el('span', { 'data-end': true }, `End of the ${word}`));
   let cls = 'codebox';
   let lines;
   let digits = 1; // of the largest line number
@@ -322,8 +323,8 @@ const LARGE = {
   hold: { cls: 'btn go', icon: ringMark },
 };
 
-// One element that is whichever of them now() names: { label, small, shut?, release?, hold?, act? }. What a finger does
-// asks now() again, so that nothing acts on what it no longer says.
+// One element that is whichever of them now() names: { label, small, shut?, release?, hold?, plain?, act? }. What a finger
+// does asks now() again, so that nothing acts on what it no longer says. plain: a question's button, which has no tick.
 function large(now, { live, buzz, pressed }) {
   const node = el('button', { class: 'btn', type: 'button' });
   const label = new Text();
@@ -391,7 +392,7 @@ function large(now, { live, buzz, pressed }) {
       const { cls, icon } = LARGE[kind];
       node.className = cls;
       node.disabled = kind === 'wait';
-      node.replaceChildren(...[icon?.(), label, kind !== 'release' && small].filter(Boolean));
+      node.replaceChildren(...[!state.plain && icon?.(), label, kind !== 'release' && small].filter(Boolean));
       if (handlers[kind]) off = attachPress(node, { ...handlers[kind], enabled: live(node) });
     }
     words();
@@ -438,7 +439,7 @@ export function mount(box, tools, { id }) {
   let deafUntil = 0;
   let fresh = 0; // requests that came in the last seconds
   let freshTimer;
-  let again; // the next question about an answer whose outcome is not known
+  const again = new Set(); // the next questions about answers whose outcome is not known
   let lostSeen;
 
   const hush = () => {
@@ -541,7 +542,7 @@ export function mount(box, tools, { id }) {
   // Asks what became of an answer whose outcome is not known. No control answers until this knows.
   async function settle(of) {
     const k = keptOf(of.id);
-    clearTimeout(again);
+    clearTimeout(k.again);
     if (!k.sent || k.asking || k.lost || data().link !== 'on') return;
     k.asking = true;
     const { sent } = k;
@@ -562,7 +563,10 @@ export function mount(box, tools, { id }) {
     else back = 'refused';
     k.asking = false;
     if (retry) {
-      if (alive) again = setTimeout(() => settle(of), AGAIN);
+      if (alive) {
+        k.again = setTimeout(() => settle(of), AGAIN);
+        again.add(k.again);
+      }
       return;
     }
     if (lost) k.lost = true;
@@ -595,6 +599,8 @@ export function mount(box, tools, { id }) {
     waits = null;
     pg.main.classList.remove('req');
     pg.main.replaceChildren();
+    // Where a low window scrolls the page as a whole, the next view begins at its top: else its lines would have gone by.
+    pg.node.scrollTop = 0;
     if (view === 'more') way(tools.backWord || 'Back');
   }
 
@@ -909,7 +915,7 @@ export function mount(box, tools, { id }) {
       alive = false;
       clearInterval(clockwork);
       clearTimeout(freshTimer);
-      clearTimeout(again);
+      again.forEach(clearTimeout);
       pg.destroy();
     },
   };

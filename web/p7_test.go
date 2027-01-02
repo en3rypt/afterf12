@@ -40,15 +40,21 @@ func TestPairingPage(t *testing.T) {
 		t.Error("the page does not say after 5 s that it takes long")
 	}
 	// Every request of a pairing ends with "Stop", and none is begun after it.
-	pairing := jsBody(t, src, "export async function pair(pairId, secret) {")
+	pairing := jsBody(t, src, "export async function pair(pairId, secret, hash = '') {")
 	for _, want := range []string{
-		"ping('', 10000, stop.signal)", "toName(first, location.hash, stop.signal)", "signal: limit(10000, stop.signal),",
-		"if (stop.signal.aborted) return null;\n    const key",
+		"ping('', 10000, stop.signal)", "toName(first, hash, stop.signal)",
 	} {
 		if !strings.Contains(pairing, want) {
 			t.Errorf("pair does not have %q", want)
 		}
 	}
+	// "Stop" before the code has left sends nothing. Once it has left, its answer is heard to the end, and the
+	// computer is told to forget the phone it may have stored.
+	inOrder(t, "stopped before", pairing, "if (stop.signal.aborted) return null;", "sent = true;", "fetch('/api/pair'",
+		"signal: limit(10000),", "if (stop.signal.aborted) {", "await forget(", "return null;", "save(device);",
+		"} catch (error) {", "if (stop.signal.aborted) {", "if (sent) await forget(null, offset);")
+	inOrder(t, "forget", jsBody(t, src, "async function forget(device, offset) {"),
+		"'/api/unpair'", ".ok) return;", "'The computer may still list this phone. Remove it there, under Phones.'")
 	inOrder(t, "limit", jsBody(t, src, "function limit(ms, stop) {"),
 		"AbortSignal.timeout(ms)", "if (signal.aborted) both.abort();", "addEventListener('abort'")
 	inOrder(t, "toName", jsBody(t, src, "async function toName({ local, inst }, hash, stop) {"),
@@ -61,10 +67,14 @@ func TestPairFailedPages(t *testing.T) {
 	src := readFile(t, "extra/start.js")
 	inOrder(t, "turnedAway", jsBody(t, src, "async function turnedAway(res, other) {"),
 		"{ 403: 'refused', 429: 'many' }[res.status] ?? other")
-	inOrder(t, "pair", jsBody(t, src, "export async function pair(pairId, secret) {"),
+	inOrder(t, "pair", jsBody(t, src, "export async function pair(pairId, secret, hash = '') {"),
 		"turnedAway(res, res.status < 500 ? 'code' : 'server')", "error.why ?? 'away'",
+		// A phone that the computer has removed is not told that it is paired: the computer is asked.
+		"if (why === 'code' && paired() && !await holds(offset)) from = 'removed';",
 		// A typed code that was refused, or never arrived, is said at its field.
-		"wasTyped && (why === 'code' || why === 'away')", "await showCode(why);", "showFailed(")
+		"!hash && (why === 'code' || why === 'away')", "await showCode(why);", "showFailed(")
+	inOrder(t, "holds", jsBody(t, src, "async function holds(offset) {"),
+		"const device = stored();", "'/api/outcome'", "offset)).ok;", "catch {", "return false;")
 	inOrder(t, "showFailed", jsBody(t, src, "function showFailed(why, cause, local, retry) {"),
 		"cause === 'address'",
 		"'The computer refused this phone', 'It doesn\\'t answer at this address.', 'Scan the code on the computer again.'",
@@ -103,16 +113,17 @@ func TestPairAgainKeeps(t *testing.T) {
 		}
 	}
 	// What is stored is what a pairing that was answered brought.
-	inOrder(t, "pair", jsBody(t, start, "export async function pair(pairId, secret) {"),
-		"if (!res.ok) throw", "await res.json()", "save(device);", "} catch (error) {")
+	inOrder(t, "pair", jsBody(t, start, "export async function pair(pairId, secret, hash = '') {"),
+		"if (!res.ok) {", "throw await turnedAway(", "await res.json()", "save(device);", "} catch (error) {")
 	if n := strings.Count(start, "save("); n != 1 {
 		t.Errorf("start.js stores a device in %d places, want one", n)
 	}
 	inOrder(t, "save", jsBody(t, pair, "export function save(device) {"),
 		"keep(device);", "sessionStorage.setItem('deck.new', '1')")
-	// A device that came in the address was paired before: no first minute.
+	// A device that came in the address was paired before: no first minute. It does not undo a pairing that was made
+	// since, in the app that the icon opens.
 	inOrder(t, "loadDevice", jsBody(t, pair, "export async function loadDevice() {"),
-		"mode === 'd'", "keep({ id, key: secret });")
+		"mode === 'd'", "if (!stored()) keep({ id, key: secret });")
 	// Only the first page of the way in asks the computer's name, and "Pair
 	// again" goes straight to the code.
 	inOrder(t, "start", jsBody(t, start, "export async function start(how, take) {"),
@@ -133,9 +144,30 @@ func TestTypedCodeKeptNowhere(t *testing.T) {
 	inOrder(t, "typed", jsBody(t, start, "async function typed(id, secret) {"), "await pair(id, secret)")
 	inOrder(t, "showCode", jsBody(t, start, "async function showCode(why) {"), "m.codeForm(typed)", "strip();")
 	// The secret goes only into the signature and the key.
-	pairing := jsBody(t, start, "export async function pair(pairId, secret) {")
+	pairing := jsBody(t, start, "export async function pair(pairId, secret, hash = '') {")
 	inOrder(t, "pair", pairing, "const S = b64uDecode(secret);", "JSON.stringify({ pairId, name: deviceName() })")
 	if n := len(regexp.MustCompile(`\bsecret\b`).FindAllString(pairing, -1)); n != 2 {
 		t.Errorf("pair names the secret %d times, want the decoding and the retry", n)
 	}
+}
+
+// Nothing of a pairing stays in the address or the history once the page has it: the address is replaced as soon as it
+// is read, before anything is asked, and a pairing that "Add to the home screen" put there goes with its entry.
+func TestAddressTaken(t *testing.T) {
+	load := jsBody(t, readFile(t, "phone/pair.js"), "export async function loadDevice() {")
+	inOrder(t, "loadDevice", load, "const { hash } = location;", "if (mode) strip();", "mode === 'd'", "mode === 'p'")
+	for _, before := range []string{"import(", "fetch(", "await "} {
+		if first, _, _ := strings.Cut(load, "if (mode) strip();"); strings.Contains(first, before) {
+			t.Errorf("loadDevice does %q before the address is clean", before)
+		}
+	}
+	app := readFile(t, "phone/app.js")
+	inOrder(t, "popstate", part(t, "popstate", app, "addEventListener('popstate', () => {", "\n  });\n"),
+		"if (depth > entries.length) {", "goBack(depth - entries.length);", "return;", "scrub ||= layer.secret;",
+		"if (scrub) {", "history.pushState({ depth: entries.length + 1 }, '', location.pathname + location.search);", "goBack(1);")
+	inOrder(t, "fill", app, "const clean = !location.hash;", "module.mount(box, layer.tools, layer.args);",
+		"layer.secret = clean && !!location.hash;")
+	// A phone that is removed while that page is open goes back past its entry.
+	inOrder(t, "leave", jsBody(t, app, "function start(device) {"),
+		"function leave(how) {", "scrub ||= layer.secret;", "if (scrub && !going) goBack(back);", "openStart(how);")
 }

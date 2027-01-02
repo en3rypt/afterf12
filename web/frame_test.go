@@ -100,3 +100,52 @@ func TestWhy(t *testing.T) {
 		t.Errorf("why.js has %d buttons that need the computer, want 3", n)
 	}
 }
+
+// No end mark is as wide as its part: under two fingers that have zoomed in, a
+// wider one would never be whole on the screen, and nothing could be approved.
+func TestEndMarksAreNarrow(t *testing.T) {
+	inOrder(t, "a request", readFile(t, "extra/request.js"), "el('div', { class: 'end' }, el('span', { 'data-end': true }, `End of the ${word}`));")
+	more := readFile(t, "extra/more.js")
+	inOrder(t, "a rule", more, "el('div', { class: 'end' }, el('span', { 'data-end': '' }, 'End of the command'))",
+		"el('i', { class: 'an-end', 'data-end': '' })")
+	if n := strings.Count(more, "'data-end'"); n != 2 {
+		t.Errorf("more.js has %d end marks, want 2", n)
+	}
+	for sheet, selector := range map[string]string{"extra/answer.css": ".fr .an-end", "extra/question.css": ".fr .an-opts + i"} {
+		narrow := false
+		for _, rule := range sheetRules(t, sheet) {
+			for _, decl := range rule.decls {
+				narrow = narrow || rule.selector == selector && decl[0] == "width" && decl[1] == "1px"
+			}
+		}
+		if !narrow {
+			t.Errorf("%s: %s is not narrow", sheet, selector)
+		}
+	}
+}
+
+// Rule 170 where the whole page scrolls: the bar comes for the way back, which
+// then moves what scrolls. A page has one heading of the first level.
+func TestFlatWayBackAndHeading(t *testing.T) {
+	src := readFile(t, frameFile)
+	inOrder(t, "the gap", src, "function track() {", "gap = jumped;", "if (!longer()) bar.hidden = !gap;", "tell();")
+	inOrder(t, "the bar", src, "function fit() {", "const more = longer();", "bar.hidden = !(more || gap);")
+	inOrder(t, "the way back", src, "function bring(y) {", "const by = scroller();", "else by.scrollTop += origin() + y - ")
+	inOrder(t, "zoomed, the screen can be moved", src, "const zoomed = () => {", "roam(is);")
+	inOrder(t, "one heading", src, "const rank = () => {", "if (main.querySelector('h1')) heading.setAttribute('aria-level', '2');",
+		"else heading.removeAttribute('aria-level');")
+}
+
+// The pill "1 waits" stands in the bar: it is a button of the larger kind too,
+// and must not take that kind's height, or it lies on what stands under the bar.
+func TestPillKeepsTheBar(t *testing.T) {
+	css := readFile(t, frameSheet)
+	for _, want := range []string{
+		".fr .btn.fr-waits { flex: none; gap: var(--s2); height: 44px; min-height: 44px;",
+		".btn.fr-waits { height: 56px; min-height: 56px; }",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("frame.css does not have %q", want)
+		}
+	}
+}

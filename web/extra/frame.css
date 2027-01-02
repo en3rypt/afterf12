@@ -15,7 +15,7 @@
 .fr .ctx > h1:focus-visible { outline: none; }
 .fr .ctx > span { flex: 0 4 auto; font: var(--t-s); color: var(--ink-2); }
 .fr .bar .status { flex: 0 1 auto; height: auto; min-width: 0; max-width: 32%; margin: 0 2px 0 auto; }
-.fr .fr-waits { flex: none; gap: var(--s2); height: 44px; min-height: 44px; padding: 0 var(--s3); }
+.fr .btn.fr-waits { flex: none; gap: var(--s2); height: 44px; min-height: 44px; padding: 0 var(--s3); }   /* as high as the bar, though it is a .fr-b too */
 .fr .fr-waits svg { width: 16px; height: 16px; }
 
 .fr .fr-main { display: grid; flex: none; grid-template-rows: minmax(0, 1fr); gap: var(--gap); height: min(max(300px, var(--H) - 90px), var(--H) - var(--it) - 62px - max(12px, var(--ib)), 560px); }
@@ -107,6 +107,7 @@
 .fr .fr-read { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y pinch-zoom; }
 /* Zoomed in, one finger also moves sideways over the text, and what the part does not take moves the screen. */
 .fr .fr-read.fr-zoomed { overscroll-behavior: auto; touch-action: manipulation; }
+.fr:has(.fr-zoomed) { overscroll-behavior: auto; }   /* where the whole page scrolls */
 .fr .fr-read::-webkit-scrollbar { display: none; }
 .fr .fr-read > * { flex: none; }
 .fr .fr-read > .codebox { flex: 1 0 auto; }
@@ -233,7 +234,7 @@
 .fr:where([data-form="wide"] *, [data-form="tall"] *) .fr-main { flex: 1 1 0; height: auto; min-height: 0; max-height: 520px; }
 .fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.fr-side, .req) { grid-template-columns: minmax(0, 1fr) 300px; max-height: none; }
 .fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.go, .fr:where([data-form="wide"] *, [data-form="tall"] *) .fr-wait { flex: 0 1 200px; min-height: 96px; }
-.fr:where([data-form="wide"] *, [data-form="tall"] *) .fr-waits { height: 56px; min-height: 56px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.fr-waits { height: 56px; min-height: 56px; }
 .fr:where([data-form="wide"] *, [data-form="tall"] *) .sheet :is(h1, h2).fr-ask-long { font-size: 22px; line-height: 28px; }
 .fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.fr-side > .fr-col, .answers) { justify-content: flex-end; }
 .fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.fr-b, .fr-more) { min-height: 64px; }

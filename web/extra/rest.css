@@ -57,7 +57,9 @@
 .dk.dk[data-rest="quiet"] .deck .key .use.ti-near .bar-line i,
 .dk.dk[data-rest="quiet"] .deck .key .use.ti-over .bar-line i,
 .dk.dk[data-rest="quiet"] .deck .key .gauges .ti-near .bar-line i { background: var(--bad); }
-.dk.dk[data-rest="quiet"] .deck :is(.state, .sub, .rows .r, .se-word) i { opacity: .55; }
+/* The dots step back too, and still keep 3:1: on a light ground any step back would take that from them. */
+.dk.dk[data-rest="quiet"] .deck :is(.state, .sub, .rows .r, .se-word) i { opacity: .65; }
+.dk.dk[data-light][data-rest="quiet"] .deck :is(.state, .sub, .rows .r, .se-word) i { opacity: 1; }
 /* The rail is words only; the page in use keeps its outline. */
 .dk.dk[data-rest="quiet"] .deck .rail { --sunk-sh: 0 0 transparent; }
 .dk.dk[data-rest="quiet"] .deck .status b i { background: var(--ink-3); }

@@ -2,7 +2,7 @@
 // only when it is asked for.
 
 import { agent, button } from '/s/extra/frame.js';
-import { named } from '/s/shared/card.js';
+import { headed, named } from '/s/shared/card.js';
 import { el } from '/s/shared/dom.js';
 import { mark } from '/s/shared/symbols.js';
 
@@ -105,7 +105,7 @@ export function mountAfter(main, tools, {
         side.replaceChildren(
           el('div', { class: 'cap' }, 'Next'),
           el('div', { class: 'pane an-next' },
-            el('div', { class: 'an-kind' }, el('bdi', {}, other.title)),
+            el('div', { class: 'an-kind' }, el('bdi', {}, headed(other.title))),
             el('div', { class: 'an-who' }, el('bdi', {}, other.session), ' · ', el('bdi', {}, other.project)),
             clock || ''),
           button('fr-need fr-grow an-read fr-big', 'Read the next one', { onTap: () => turn(other.id) }),
@@ -114,6 +114,8 @@ export function mountAfter(main, tools, {
       }
     }
     if (time) {
+      // Without a connection nobody knows when it goes to the computer.
+      time.parentElement.style.setProperty('visibility', tools.data().link === 'on' ? '' : 'hidden');
       const words = left(other.expiresAt, tools.now());
       if (time.textContent !== words) time.textContent = words;
     }

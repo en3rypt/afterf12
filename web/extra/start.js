@@ -7,7 +7,7 @@ import {
 import {
   again, isIOS, NETWORK, paint, save, SECURE, store, stored, strip, TAILNET,
 } from '/s/phone/pair.js';
-import { el } from '/s/shared/dom.js';
+import { el, newId } from '/s/shared/dom.js';
 import { watchForm } from '/s/shared/form.js';
 import { utf8 } from '/s/shared/sha256.js';
 import { authHeader, b64uDecode, b64uEncode, deriveKey } from '/s/shared/sign.js';
@@ -26,7 +26,6 @@ const typing = () => import('/s/extra/code.js');
 
 let taken = again; // gets the device that a typed code brings
 let from = 'new'; // how the way in was come to
-let atField = false; // the code under way was typed
 let form; // the field of the code: it keeps what was typed
 let stage; // what is on the screen: {node, box, under, view, parts, timer}
 let dress; // writes the form of the window on a layer
@@ -113,15 +112,17 @@ function focus(node) {
 // A pairing that still counts: one the computer has removed does not.
 const paired = () => from !== 'removed' && from !== 'left' && !!stored();
 
-// The computer's name, as far as this page knows it.
+// The computer's name, as far as this page knows it, else ''.
 function computer(local = '') {
   const name = local || (location.hostname.endsWith('.local') ? location.hostname : '');
-  return name.replace(/\.local$/, '') || 'your computer';
+  return name.replace(/\.local$/, '');
 }
 
-const status = (local) => (paired()
-  ? el('span', { class: 'nm' }, 'Paired with ', el('bdi', {}, computer(local)))
-  : 'Not paired');
+function status(local) {
+  if (!paired()) return 'Not paired';
+  const name = computer(local);
+  return name ? el('span', { class: 'nm' }, 'Paired with ', el('bdi', {}, name)) : 'Paired';
+}
 
 // Leaves the way in for the deck of the stored pairing. The hash goes first: a picture would be paired with anew.
 function toDeck() {
@@ -140,7 +141,7 @@ function showStart(ask) {
     { sign: '2', text: 'Choose Connect a phone.' },
     { sign: '3', text: 'Open this phone\'s camera and point it at the code.', small: 'It works for two minutes and for one phone.' },
   ]));
-  const words = el('div', { class: 'fr-read' }, el('h1', {}, 'Type the code'),
+  const words = el('div', { class: 'fr-read' }, el('h2', {}, 'Type the code'),
     el('p', {}, '26 letters and digits. On the computer: No camera?, beside the picture.'));
   const plain = !SECURE && note('warn', 'Wi-Fi is not encrypted. Use it only on a network you trust.');
   if (plain) plain.classList.add('fr-foot');
@@ -186,15 +187,14 @@ async function showCode(why) {
 
 // A code that was typed and refused, or that never arrived, is said at the field, where it can be mended.
 async function typed(id, secret) {
-  atField = true;
   const made = await pair(id, secret);
   if (made) taken(made);
   return made;
 }
 
 // The same, for the code of the picture that is tried again.
-async function finish(id, secret) {
-  const made = await pair(id, secret);
+async function finish(id, secret, hash) {
+  const made = await pair(id, secret, hash);
   if (made) taken(made);
 }
 
@@ -205,7 +205,13 @@ function line(node, text, state, side) {
   const now = state === 'now';
   const sign = state === 'done' ? mark('tick')
     : el('span', { class: 'st-mark', 'aria-hidden': 'true' }, now && el('i', { class: 'fr-dot', 'data-tone': 'busy' }));
-  if (state === 'done') sign.classList.add('fr-ok');
+  if (state === 'done') {
+    // The tick says by itself that the line is done.
+    sign.removeAttribute('aria-hidden');
+    sign.setAttribute('role', 'img');
+    sign.setAttribute('aria-label', 'Done');
+    sign.classList.add('fr-ok');
+  }
   node.className = state ? '' : 'fr-weak';
   if (now) node.setAttribute('aria-current', 'step');
   else node.removeAttribute('aria-current');
@@ -234,7 +240,8 @@ function showPairing(stop) {
     },
   });
   view.main.append(
-    panel('One moment', part(el('div', { role: 'status' }, heading), el('ul', { class: 'fr-steps st-lines' }, find, check, open), slow)),
+    panel('One moment', part(el('div', { role: 'status' }, heading), el('ul', { class: 'fr-steps st-lines' }, find, check, open),
+      el('div', { role: 'status' }, slow))),
     el('div', { class: 'fr-col' }, el('div', { class: 'pane fr-grow' },
       el('div', { class: 'cap' }, 'This phone'),
       el('div', { class: 'st-fact' }, el('bdi', {}, deviceName())),
@@ -359,23 +366,62 @@ async function toName({ local, inst }, hash, stop) {
   return false;
 }
 
-// Gives the device, or null: the page then says why, is on its way to the computer's name, or was stopped.
-export async function pair(pairId, secret) {
-  const wasTyped = atField;
-  atField = false;
+// A request of the phone's own, signed with device: offset makes this phone's clock the computer's.
+function signed(device, path, fields, offset) {
+  const body = JSON.stringify({ rid: newId('r'), ...fields });
+  return fetch(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Deck-Auth': authHeader(device, 'POST', path, body, Date.now() + offset),
+    },
+    body: utf8(body),
+    signal: limit(5000),
+  });
+}
+
+// Whether the computer still knows the pairing that is stored. It is asked what became of a request that was never
+// sent, which needs no right and does nothing. Without an answer nothing is claimed.
+async function holds(offset) {
+  try {
+    const device = stored();
+    return (await signed({ id: device.id, key: b64uDecode(device.key) }, '/api/outcome', { of: newId('r') }, offset)).ok;
+  } catch {
+    return false;
+  }
+}
+
+// "Stop" came after the code had left, so the computer may have paired this phone: it is told to forget it. Where that
+// can't be done, the page says that the phone may still be listed.
+async function forget(device, offset) {
+  try {
+    if (device && (await signed(device, '/api/unpair', {}, offset)).ok) return;
+  } catch { /* no answer: said below */ }
+  const said = note('warn', 'The computer may still list this phone. Remove it there, under Phones.');
+  said.setAttribute('role', 'alert');
+  stage?.node.querySelector('.fr-main > .sheet')?.append(said);
+}
+
+// Gives the device, or null: the page then says why, is on its way to the computer's name, or was stopped. hash is the
+// picture's code as it stood in the address, and '' for a typed one.
+export async function pair(pairId, secret, hash = '') {
   await styled;
   const stop = new AbortController();
   const view = showPairing(stop);
   let local = '';
+  let offset = 0;
+  let sent = false; // the code has left: the computer may have paired this phone, whatever becomes of the answer
   try {
     const first = await ping('', 10000, stop.signal);
     local = first.local ?? '';
-    const offset = first.now - Date.now();
+    offset = first.now - Date.now();
     view.found(local);
-    // A typed code is in no hash and would be lost by a move; the name was asked before.
-    if (location.hash && await toName(first, location.hash, stop.signal)) return null;
+    // A typed code has no hash and would be lost by a move; the name was asked before.
+    if (hash && await toName(first, hash, stop.signal)) return null;
+    if (stop.signal.aborted) return null;
     const S = b64uDecode(secret);
     const body = JSON.stringify({ pairId, name: deviceName() });
+    sent = true;
     const res = await fetch('/api/pair', {
       method: 'POST',
       headers: {
@@ -383,23 +429,35 @@ export async function pair(pairId, secret) {
         'X-Deck-Auth': authHeader({ id: pairId, key: S }, 'POST', '/api/pair', body, Date.now() + offset),
       },
       body: utf8(body),
-      signal: limit(10000, stop.signal),
+      // "Stop" does not end this one: what the computer did must be heard, so that it can be undone.
+      signal: limit(10000),
     });
-    if (!res.ok) throw await turnedAway(res, res.status < 500 ? 'code' : 'server');
+    if (!res.ok) {
+      sent = false; // it was turned away, and no phone was stored
+      throw await turnedAway(res, res.status < 500 ? 'code' : 'server');
+    }
     // An answer that can't be read is the computer's fault, not the network's.
     const made = await res.json().catch(() => { throw Object.assign(new Error('pair'), { why: 'server' }); });
-    if (stop.signal.aborted) return null;
     const key = deriveKey(S, made.deviceId);
+    if (stop.signal.aborted) {
+      await forget({ id: made.deviceId, key }, offset);
+      return null;
+    }
     const device = { id: made.deviceId, key: b64uEncode(key), inst: made.inst, name: made.name };
     save(device);
     strip();
     close();
     return { ...device, key };
   } catch (error) {
-    if (stop.signal.aborted) return null;
+    if (stop.signal.aborted) {
+      if (sent) await forget(null, offset);
+      return null;
+    }
     const why = error.why ?? 'away';
-    if (wasTyped && (why === 'code' || why === 'away')) await showCode(why);
-    else showFailed(why, error.cause, local, () => (wasTyped ? typed : finish)(pairId, secret));
+    // What is said of a stored pairing is what the computer says of it now: it may have removed this phone.
+    if (why === 'code' && paired() && !await holds(offset)) from = 'removed';
+    if (!hash && (why === 'code' || why === 'away')) await showCode(why);
+    else showFailed(why, error.cause, local, () => (hash ? finish : typed)(pairId, secret, hash));
     return null;
   }
 }

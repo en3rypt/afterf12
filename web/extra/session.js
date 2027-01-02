@@ -99,6 +99,7 @@ function fill(node, next) {
 
 export function mount(box, tools, { id }) {
   let session; // as last heard
+  let finished = null; // when it finished, if this page has seen it done: "seen" makes it idle at once
   let seenAt = 0; // when it was last in the list
   let titled = ''; // what the bar says
   let detail = null; // the title and the names of the checks of the pull request
@@ -147,6 +148,8 @@ export function mount(box, tools, { id }) {
     try {
       await tools.act('/api/session', { sessionId: id, op, held });
       if (done) said(node, done);
+      // A stop has no words of its own: the button that takes its place says them, and they are read out.
+      else frame.node.querySelector(':scope > .fr-sr').textContent = 'Stops at the next step';
     } catch (error) {
       unsaid(node);
       outcome(node, error.message, { bad: true });
@@ -181,7 +184,11 @@ export function mount(box, tools, { id }) {
   }
 
   function headOf(theirs) {
-    const [word, sign, cls, tone] = HEADS[session.status] ?? HEADS.idle;
+    // Opening it was what made it idle: the page goes on saying that it is done, and since when.
+    const seen = session.status === 'idle' && finished !== null;
+    const status = seen ? 'done' : session.status;
+    const since = seen ? finished : session.since;
+    const [word, sign, cls, tone] = HEADS[status] ?? HEADS.idle;
     let icon;
     if (tone) {
       icon = el('i', { class: sign === 'ring' ? 'fr-dot se-ring' : 'fr-dot' });
@@ -189,7 +196,7 @@ export function mount(box, tools, { id }) {
     } else {
       icon = mark(sign);
     }
-    const lapse = session.since ? tools.now() - session.since : null;
+    const lapse = since ? tools.now() - since : null;
     const several = theirs.length > 1 && `${theirs.length} requests`;
     const detailOf = {
       approval: () => several || (theirs.length ? headed(theirs[0].title) : 'A request'),
@@ -198,7 +205,7 @@ export function mount(box, tools, { id }) {
       busy: () => lapse !== null && lasted(lapse),
       failed: () => lapse !== null && ago(lapse),
       done: () => lapse !== null && ago(lapse),
-    }[session.status]?.();
+    }[status]?.();
     return [el('h1', { class: cls }, icon, word), detailOf && el('span', { class: 'se-detail' }, detailOf)].filter(Boolean);
   }
 
@@ -320,8 +327,8 @@ export function mount(box, tools, { id }) {
     if (!keys && !sessions && !read && !theirs.length) {
       const { name = '' } = tools.data().hello?.device ?? {};
       return [control('look', name, () => el('div', { class: 'pane se-look' }, el('div', { class: 'cap' }, 'This phone'),
-        'This phone may only look. To stop or answer a session, change it on the computer: Phones, then ',
-        named(name, '') ? el('bdi', {}, name) : 'this phone', '.'))];
+        el('div', {}, 'This phone may only look. To stop or answer a session, change it on the computer: Phones, then ',
+          named(name, '') ? el('bdi', {}, name) : 'this phone', '.')))];
     }
     const nodes = [];
     if (theirs.length) nodes.push(requestButton(theirs[0]));
@@ -397,6 +404,8 @@ export function mount(box, tools, { id }) {
     }
     const first = !session;
     session = found;
+    if (found.status === 'done') finished = found.since ?? 0;
+    else if (found.status !== 'idle') finished = null;
     seenAt = data.link === 'on' ? tools.now() : (data.lostAt ?? seenAt);
     // Opening a finished session says that it was seen.
     if (first && found.status === 'done' && tools.can('sessions')) {
@@ -417,8 +426,10 @@ export function mount(box, tools, { id }) {
     fill(facts, factsOf(rules));
     if (!rules.length) back.remove();
     else if (!back.isConnected) sheet.append(back);
-    // The buttons change under a finger.
+    // The buttons change under a finger. A keyboard whose button is gone stands on the title.
+    const held = side.contains(document.activeElement);
     if (arrange(side, controls(theirs)) && drawn) frame.hush();
+    if (held && !side.contains(document.activeElement)) frame.node.querySelector('.ctx > h1')?.focus();
     if (shown !== 'live') show('live', sheet, side);
     drawn = true;
     ask();

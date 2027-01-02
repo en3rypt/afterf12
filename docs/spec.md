@@ -17992,7 +17992,7 @@ A request of Codex says "Codex" where these say "Claude". With two or more waiti
 
 **The card** says "Nothing waits". Under it, on a phone that may answer: "Last request at 16:20", "Last request yesterday, 16:20" or "Last request on 28 December", and one line of the kind and what became of it, such as "Run a command, approved on this phone", "…, approved on another phone", "…, denied at the computer" or "…, went to the computer". A phone that may not answer is told "This phone may not read or answer requests."
 
-**A command line that is long** stays a line: the reader moves sideways.
+**A long line wraps** and hangs under its text: nothing of a request runs out to the side. Only under two fingers that have zoomed in does a person move sideways; the end mark must still have been whole on the screen.
 
 ### 114.4 Rules
 

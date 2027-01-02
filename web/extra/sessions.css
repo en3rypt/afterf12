@@ -16,7 +16,8 @@
 .fr .se-facts dd { min-width: 0; margin: 0; font: var(--t-m); font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }   /* never cut */
 .fr .se-facts code { font: var(--t-code); }
 .fr .se-facts svg { display: inline-block; width: 12px; height: 12px; margin-right: var(--s1); vertical-align: -1px; }
-.fr .se-more { display: inline-block; margin-left: var(--s2); color: var(--ink-2); }
+.fr .se-facts dd :has(+ .se-more) { margin-right: var(--s3); }   /* the gap stays with what it follows: a wrapped line starts at the edge */
+.fr .se-more { display: inline-block; color: var(--ink-2); }
 
 /* The column of actions: all equally high, together as high as the panel. :where keeps the frame's own heights of a
    button in force */
@@ -26,6 +27,7 @@
    much */
 .fr:where([data-form="side"] *) .se-col:has(> :nth-child(6)) { gap: 6px; overflow: hidden auto; }
 .fr:where([data-form="side"] *) .se-col:has(> :nth-child(6)) > .btn { min-height: 44px; }
+.fr:where([data-low][data-form="side"] *) .se-col:has(> :nth-child(6)) { gap: var(--s1); }   /* so that the sixth is whole on the smallest phone */
 .fr .se-col > .btn:has(small.fr-failed) { min-height: min-content; }   /* why something failed is never cut */
 .fr .se-col .fr-need small { color: var(--on-need); }
 .fr .se-col .fr-dim small { color: var(--ink-3); }
@@ -48,7 +50,7 @@
 
 /* Upright */
 .fr:where([data-form="up"] *, [data-form="tall"] *) .se-facts > div { min-height: 40px; padding: var(--s2) 0; }
-.fr:where([data-form="up"] *, [data-form="tall"] *) .se-facts .se-more { display: block; margin-left: 0; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-facts .se-more { display: block; }
 .fr:where([data-form="up"]:not([data-flat]) *, [data-form="tall"] *) .fr-main.se-one > .sheet { flex: 1 1 0; min-height: 0; }   /* beside the buttons the facts give way, and scroll */
 .fr:where([data-form="up"] *, [data-form="tall"] *) .se-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: 68px; }
 .fr:where([data-form="up"] *, [data-form="tall"] *) .se-col > .btn { padding: 0 var(--s3); }

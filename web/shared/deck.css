@@ -180,7 +180,8 @@
 .key .chip.pic { background: none; box-shadow: none; }
 .key .chip.pic img { display: block; width: 100%; height: 100%; }
 /* Letters are text: a darker plate, for 4.5 to 1. */
-.key .chip.letters { min-width: max-content; background: var(--letters-bg); font: var(--t-m); white-space: nowrap; }
+/* Letters that fill a small plate get room at both sides: they stand on the plate, not on its light rim. */
+.key .chip.letters { min-width: max-content; padding: 0 4px; background: var(--letters-bg); font: var(--t-m); white-space: nowrap; }
 .key .chip.letters.three { font-size: 12px; letter-spacing: -.04em; }
 
 .key .label { position: absolute; left: var(--pad); right: var(--s1); bottom: var(--pad); }
@@ -300,7 +301,8 @@
 .key.calm .sub svg { width: 11px; height: 11px; }
 
 .key.place { display: flex; flex-direction: column; text-wrap: pretty; }
-.key.place > .cap { flex: none; }
+/* The caption of a card can say something, "Paired, with full control": it takes a second line, never dots. */
+.key.place > .cap { flex: none; white-space: normal; }
 .key.place h2, .key.place p { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .key.place h2 { margin: var(--s3) 0 0; font: var(--t-l); letter-spacing: -.03em; }
 .key.place p { margin: var(--s1) 0 0; font: var(--t-s); color: var(--ink-2); -webkit-line-clamp: 3; }
@@ -410,7 +412,7 @@
 .key.se-empty .fr-in:disabled { color: var(--ink-3); background: var(--off-bg); box-shadow: var(--off-sh); }
 .key.se-place { background: none; box-shadow: inset 0 0 0 1px var(--rule); }
 .key.se-counts { display: flex; flex-direction: column; justify-content: space-between; }
-.key.se-counts > .cap { max-width: 100%; }   /* no number stands beside it */
+.key.se-counts > .cap { max-width: none; overflow: visible; letter-spacing: -.01em; }   /* no number stands beside it; the word stays whole in a narrow column */
 /* A live tile before its own file is there: its label and nothing else. */
 .key.live .chip { display: none; }
 
@@ -434,7 +436,7 @@
 .dk[data-low][data-form="side"] .key.place { padding-bottom: var(--s2); }
 .dk[data-low][data-form="side"] .key.place h2 { margin-top: 0; }
 .dk[data-low][data-form="side"] .key.place .fr-in { padding: 0 var(--s1); }
-.dk[data-low][data-form="side"] .key.need:has(> .cn-foot) .cap span { display: block; margin-left: 0; }
+.dk[data-low] .key.need:has(> .cn-foot) .cap span { display: block; margin-left: 0; }
 .dk[data-low][data-form="side"] .key .cn-new { font: var(--t-s); }
 /* Keys of 86 px on a short upright phone. */
 @media (orientation: portrait) and (max-height: 669.98px) {

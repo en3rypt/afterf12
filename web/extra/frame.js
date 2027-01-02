@@ -57,7 +57,15 @@ export function page(box, tools, {
       flat[on ? 'delete' : 'add'](control);
     }
   };
-  const added = new MutationObserver(flatten);
+  // A page has one heading of the first level: what it says large itself, else the bar's title.
+  const rank = () => {
+    if (main.querySelector('h1')) heading.setAttribute('aria-level', '2');
+    else heading.removeAttribute('aria-level');
+  };
+  const added = new MutationObserver(() => {
+    flatten();
+    rank();
+  });
 
   function setTitle(name, ...more) {
     heading.replaceChildren(el('bdi', {}, name));
@@ -101,6 +109,7 @@ export function page(box, tools, {
     on = now;
     if (paintWaits(data.approvals?.items ?? [])) changed = true;
     flatten();
+    rank();
     paintLink(data);
     if (changed && painted) hush(node);
   }
@@ -145,6 +154,15 @@ function zoomable(on) {
     view.content = limit.replace(/,\s*maximum-scale=[^,]*/, '');
   } else if (!on && !--readers) {
     view.content = limit;
+    roam(false);
+  }
+}
+
+// The phone's page lets nothing scroll past its edge. Zoomed in, that would also hold the screen where it is for a finger
+// that is not on the text: over the buttons, and once the text has been moved out of sight.
+function roam(zoomed) {
+  for (const node of [document.documentElement, document.body]) {
+    node.style.setProperty('overscroll-behavior', zoomed ? 'auto' : '');
   }
 }
 
@@ -214,7 +232,9 @@ export function reading(unit, {
   const origin = () => box.getBoundingClientRect().top + box.clientTop - box.scrollTop;
   // The lines the mark can stand on, and what the part holds, so that nothing added at the end counts as part of the
   // line before it. A line that stays is not among them: it does not stand where its place in the text is.
-  const lines = () => [...box.children, ...box.querySelectorAll(MARKED)].filter((line) => !(stick && line.matches(stick)));
+  // A note of the moment comes and goes, and a kept place is found by the number of its line: it is not one either.
+  const lines = () => [...box.children, ...box.querySelectorAll(MARKED)]
+    .filter((line) => !(stick && line.matches(stick)) && !line.parentElement.closest('[role="status"]'));
 
   // Where each line that is shown begins.
   function tops() {
@@ -266,13 +286,25 @@ export function reading(unit, {
     return { top: top - from, bottom: bottom - from };
   }
 
+  const longer = () => box.scrollHeight > box.clientHeight + 1;
+  // What scrolls the text: the part, or in a window too low for that the whole page.
+  const scroller = () => {
+    if (longer()) return box;
+    for (let around = box.parentElement; around && around !== document.body; around = around.parentElement) {
+      if (around.scrollHeight > around.clientHeight + 1 && getComputedStyle(around).overflowY !== 'visible') return around;
+    }
+    return box;
+  };
+
   // Scrolls so that y is the first thing that can be seen, below what stays at the top.
   function bring(y) {
-    box.scrollTop = y;
+    const by = scroller();
+    if (by === box) box.scrollTop = y;
+    else by.scrollTop += origin() + y - Math.max(by.getBoundingClientRect().top, visualViewport.offsetTop);
     for (let again = 0; again < 2; again += 1) {
       const now = view();
       if (!now || now.top <= y + 1) return;
-      box.scrollTop -= now.top - y;
+      by.scrollTop -= now.top - y;
     }
   }
 
@@ -300,6 +332,8 @@ export function reading(unit, {
     if (!jumped && now.bottom > to) far = point(now.bottom, all) ?? far;
     if (jumped === gap) return;
     gap = jumped;
+    // Where the part itself has nothing to scroll, the bar is there for the way back alone.
+    if (!longer()) bar.hidden = !gap;
     tell();
     onGap?.(gap);
   }
@@ -364,8 +398,9 @@ export function reading(unit, {
     if (!box.clientHeight) return;
     const at = box.scrollTop;
     bar.hidden = true;
-    const longer = box.scrollHeight > box.clientHeight + 1;
-    bar.hidden = !longer;
+    const more = longer();
+    bar.hidden = !(more || gap);
+    if (strip) strip.hidden = !more;
     // A line higher than a third of the part would hide too much of what passes under it.
     const room = Math.min(box.clientHeight, visualViewport.height);
     for (const line of stick ? box.querySelectorAll(stick) : []) {
@@ -374,8 +409,8 @@ export function reading(unit, {
     box.style.setProperty('scroll-padding-top', `${stays()}px`);
     box.scrollTop = at;
     // The arrow keys scroll it, unless a row in it takes the focus.
-    if (longer && !box.querySelector('button, a, [tabindex]')) box.tabIndex = 0;
-    else if (!longer) box.removeAttribute('tabindex');
+    if (more && !box.querySelector('button, a, [tabindex]')) box.tabIndex = 0;
+    else if (!more) box.removeAttribute('tabindex');
     if (rested) restore();
     tell();
   }
@@ -424,7 +459,11 @@ export function reading(unit, {
   }
 
   // While two fingers have zoomed in, the style lets one finger move sideways too.
-  const zoomed = () => box.classList.toggle('fr-zoomed', visualViewport.scale > 1.01);
+  const zoomed = () => {
+    const is = visualViewport.scale > 1.01;
+    box.classList.toggle('fr-zoomed', is);
+    roam(is);
+  };
   const moved = () => {
     zoomed();
     track();

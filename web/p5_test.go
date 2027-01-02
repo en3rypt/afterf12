@@ -69,6 +69,23 @@ func TestMacroNotSure(t *testing.T) {
 	inOrder(t, "the page stays", why, "keep: () => sending || doubtful,", "unfollow?.();")
 }
 
+// A keyboard whose button was taken away, as "Stop" gives way to "Run again",
+// stands on the title, not nowhere.
+func TestMacroKeepsPlace(t *testing.T) {
+	offer := part(t, "offer", readFile(t, whyFile), "\n  function offer(...kids) {\n", "\n  }\n")
+	inOrder(t, "offer", offer, "const held = side.contains(document.activeElement);", "side.insertBefore(",
+		"if (held && !side.contains(document.activeElement)) frame.node.querySelector('.ctx > h1')?.focus();")
+}
+
+// A row of the board that has just changed places takes no touch for a moment,
+// nor does one while the deck is deaf or the computer is away.
+func TestBoardRowsDeaf(t *testing.T) {
+	board := part(t, "the board", readFile(t, "extra/tiles.js"), "\nexport function mountBoard(", "\n}\n")
+	inOrder(t, "a row", board, "const enabled = () => data.link === 'on' && !deaf() && performance.now() >= still;",
+		"attachPress(button, {", "enabled,")
+	inOrder(t, "a move", board, "if (order !== null && next !== order) still = performance.now() + DEAF;", "order = next;")
+}
+
 // On a tile that carries the arrow no gesture runs anything, and there is
 // nothing to hold.
 func TestArrowTiles(t *testing.T) {

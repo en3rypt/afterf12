@@ -81,7 +81,8 @@ func TestSessionCannot(t *testing.T) {
 		"const NOT_ALLOWED = 'Not allowed on this phone';",
 		"const copies = !session.canFollow;",
 		"'Codex can be stopped only at the computer.'",
-		"'This phone may only look. To stop or answer a session, change it on the computer: Phones, then '",
+		// One element holds the sentence, so that the name and the full stop stay in it.
+		"el('div', {}, 'This phone may only look. To stop or answer a session, change it on the computer: Phones, then '",
 		"if (!keys && !sessions && !read && !theirs.length) {",
 	} {
 		if !strings.Contains(src, want) {
@@ -160,6 +161,29 @@ func TestSessionMissing(t *testing.T) {
 			t.Errorf("session.js does not have %q", want)
 		}
 	}
+}
+
+// Opening a finished session makes it idle; its page goes on saying "Done" and
+// since when, until the session does something again.
+func TestSessionStaysDone(t *testing.T) {
+	src := p1Code(t)
+	inOrder(t, "paint", p1Body(t, src, "paint"), "session = found;", "if (found.status === 'done') finished = found.since ?? 0;",
+		"else if (found.status !== 'idle') finished = null;")
+	inOrder(t, "headOf", p1Body(t, src, "headOf"), "const seen = session.status === 'idle' && finished !== null;",
+		"const status = seen ? 'done' : session.status;", "const since = seen ? finished : session.since;", "HEADS[status]", "}[status]?.();")
+}
+
+// The stop that was sent is read out: its button is replaced by one that cannot
+// be used, which says nothing by itself.
+func TestSessionStopReadOut(t *testing.T) {
+	inOrder(t, "send", p1Body(t, p1Code(t), "send"), "await tools.act(", "if (done) said(node, done);",
+		"else frame.node.querySelector(':scope > .fr-sr').textContent = 'Stops at the next step';", "catch (error) {")
+}
+
+// A keyboard whose button was taken away stands on the title, not nowhere.
+func TestSessionKeepsPlace(t *testing.T) {
+	inOrder(t, "paint", p1Body(t, p1Code(t), "paint"), "const held = side.contains(document.activeElement);",
+		"arrange(side, controls(theirs))", "if (held && !side.contains(document.activeElement)) frame.node.querySelector('.ctx > h1')?.focus();")
 }
 
 // A name of a person, a title and the name of a check get into the page as text

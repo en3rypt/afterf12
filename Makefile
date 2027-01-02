@@ -17,11 +17,18 @@ MAX_EXTRA_SRC := 24576
 MAX_AHEAD     := 28672
 # Drawn by the editor and the setup page only. No phone file names them (rule 160).
 NOT_PHONE := web/shared/tokens.css
-# What a phone loads by itself in the first minute after the first load.
+# What a phone loads by itself in the first minute after the first load: what must be there when the connection is gone
+# or slow, and what runs by itself. Every other page is loaded when it is opened (web/phone/app.js, warm).
+#   tiles              the live tiles that are on the screen
+#   alerts             the news and the sound of the first state
+#   frame              the frame of every page below
+#   why                "Not sure": opened when the connection has just failed
+#   request, answer,   a request waits for a short while only: it and every part of its answering
+#   more, after, question
+#   check, link        "What to check", for a computer that can't be reached
+#   rest               the clock that closes pages and dims the deck, also without the computer
 AHEAD     := tiles.js tiles.css alerts.js frame.js frame.css why.js request.js request.css answer.css more.js \
-	check.js link.css \
-	after.js question.js question.css session.js sessions.css settings.js phone.css push.js waiting.js waiting.css \
-	rest.js rest.css
+	after.js question.js question.css check.js link.css rest.js rest.css
 # A page file as the program sends it, without its comments (internal/httpd,
 # withoutComments), and its size packed.
 SENT      := perl -0777 -pe 'if ($$ARGV =~ /\.js$$/) { s{^[ \t]*//[^\r\n]*}{}mg } \

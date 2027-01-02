@@ -1,7 +1,9 @@
 package web
 
 import (
+	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -43,4 +45,37 @@ func TestNoOptionalReadOfFalse(t *testing.T) {
 // "What to check" is for a computer that can't be reached, so it is had before.
 func TestCheckIsLoadedAhead(t *testing.T) {
 	inOrder(t, "warm", readFile(t, "phone/app.js"), "function warm() {", "'check'", "function arrived() {")
+}
+
+// Only what must be there when the connection is gone or slow is fetched ahead: the frame, "Not sure", a request with
+// its parts and "What to check". The Makefile counts those, and what runs by itself.
+func TestOnlyTheNeededIsAhead(t *testing.T) {
+	warm := part(t, "warm", readFile(t, "phone/app.js"), "\n  function warm() {\n", "\n  }\n")
+	var fetched []string
+	for _, list := range regexp.MustCompile(`\[('[a-z]+'(?:, '[a-z]+')*)\]\.forEach\(ahead\)|ahead\(('[a-z]+')\)`).
+		FindAllStringSubmatch(warm, -1) {
+		for _, name := range regexp.MustCompile(`[a-z]+`).FindAllString(list[1]+list[2], -1) {
+			fetched = append(fetched, name)
+		}
+	}
+	slices.Sort(fetched)
+	if want := []string{"check", "frame", "request", "why"}; !slices.Equal(fetched, want) {
+		t.Errorf("warm fetches %q, want %q", fetched, want)
+	}
+	src, err := os.ReadFile("../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(src), "\nAHEAD     :=")
+	list, _, closed := strings.Cut(strings.ReplaceAll(rest, "\\\n", " "), "\n")
+	if !found || !closed {
+		t.Fatal("AHEAD not found in the Makefile")
+	}
+	counted := strings.Fields(list)
+	slices.Sort(counted)
+	want := strings.Fields("after.js alerts.js answer.css check.js frame.css frame.js link.css more.js question.css " +
+		"question.js request.css request.js rest.css rest.js tiles.css tiles.js why.js")
+	if !slices.Equal(counted, want) {
+		t.Errorf("AHEAD has %q, want %q", counted, want)
+	}
 }

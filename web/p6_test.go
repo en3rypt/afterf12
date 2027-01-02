@@ -67,7 +67,8 @@ for (let set = 0; set < 64; set += 1) console.log(set + '\t' + rightsInWords(six
 		5:  "Keys and sessions, no macros or requests",
 		13: "Keys, sessions and requests, no macros",
 		1:  "Keys, no macros, sessions or requests",
-		16: "Conversations, no keys, macros, sessions or requests",
+		16: "May only look",
+		32: "Typing, no keys, macros, sessions or requests",
 		39: "Keys, macros, sessions and typing, no requests",
 	} {
 		if said[set] != want {
@@ -278,4 +279,54 @@ func TestFlatSaysWhy(t *testing.T) {
 func TestP6Sheets(t *testing.T) {
 	pageSheet(t, "extra/phone.css")
 	pageSheet(t, "extra/notify.css")
+}
+
+// p6Notify stubs what notify.js takes from the frame and from push.js. A button
+// is kept with what its tap does; outcome is written down.
+const p6Notify = `
+let SECURE = true, isIOS = false, so = 'blocked';
+const said = [], buttons = [];
+const node = () => ({ classList: { add() {}, toggle() {} }, replaceChildren() {}, append() {}, contains: () => false,
+  querySelector: () => null, focus() {} });
+const el = node, note = node;
+const button = (kind, label, { onTap }) => { const b = { ...node(), label, onTap }; buttons.push(b); return b; };
+const outcome = (b, text) => said.push(b.label + ': ' + text);
+const reading = () => ({ node: node(), destroy() {} });
+const page = () => ({ main: node(), title() {}, hush() {}, update() {}, destroy() {} });
+const framed = Promise.resolve();
+const state = () => so, left = () => 0;
+const on = () => Promise.resolve(so), off = on, test = on;
+globalThis.document = { head: { append() {} }, addEventListener() {}, removeEventListener() {}, activeElement: null };
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'x' } });
+const tools = { data: () => ({ hello: { push: 'key' } }) };
+`
+
+// Where the browser still blocks notifications, "Check again" says so each time
+// it is tapped. Where it no longer does, the page moves on and says nothing.
+func TestNotifyCheckAgain(t *testing.T) {
+	out := p6Run(t, p6Notify, "extra/notify.js", `
+mount({ contains: () => false }, tools);
+const again = buttons.at(-1);
+again.onTap(); again.onTap();
+console.log(said.join('; '));
+so = 'off'; said.length = 0; again.onTap();
+console.log(said.length, buttons.at(-1).label);
+`)
+	const want = "Check again: Still blocked; Check again: Still blocked\n0 Turn on\n"
+	if out != want {
+		t.Errorf("\"Check again\" said:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// Who is sent what to build the app is said of Chrome alone: of another browser
+// it isn't known.
+func TestHomeSaysOnlyWhatIsKnown(t *testing.T) {
+	out := p6Run(t, p6Home, "extra/home.js", `
+globalThis.location.hostname = 'mac.example';
+for (const name of ['Chrome', 'your browser']) console.log(name, texts('android', name).know.filter(Boolean).length);
+`)
+	const want = "Chrome 2\nyour browser 1\n"
+	if out != want {
+		t.Errorf("the page says %q of the browsers, want %q", out, want)
+	}
 }

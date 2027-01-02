@@ -241,3 +241,18 @@ func TestRule168Request(t *testing.T) {
 		}
 	}
 }
+
+// A mark of a plan stands in a narrow gutter only if it fits there: a long one
+// would lie over the words of its line.
+func TestQ5PlanMarksFit(t *testing.T) {
+	if !strings.Contains(q5Code(t), "const STEP = /^(#{1,3}|\\d{1,3}\\.|-) (.*)$/;") {
+		t.Error("a plan's mark of any length goes to the gutter")
+	}
+}
+
+// In a window so low that the whole page scrolls, a new view begins at the top:
+// one that began further down would count its first lines as gone by.
+func TestQ5NewViewBeginsAtTop(t *testing.T) {
+	inOrder(t, "leaving a view", q5Body(t, q5Code(t), "function leave() {"), "pg.main.replaceChildren();", "pg.node.scrollTop = 0;")
+	inOrder(t, "the next question", q7Body(t, q7Code(t), "turn"), "main.closest('.fr').scrollTop = 0;", "render();")
+}

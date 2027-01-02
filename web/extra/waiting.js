@@ -165,8 +165,12 @@ export function mount(box, tools) {
 
   function tick() {
     const now = tools.now();
+    // Without a connection nobody knows when a request goes to the computer.
+    const known = tools.data().link === 'on';
     for (const it of asked.values()) {
-      if (!it.gone && it.time) write(it.time, countdown(it.ends - now));
+      if (it.gone || !it.time) continue;
+      it.time.style.setProperty('visibility', known ? '' : 'hidden');
+      write(it.time, countdown(it.ends - now));
     }
     for (const it of there.values()) {
       if (it.gone) continue;

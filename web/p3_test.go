@@ -39,7 +39,7 @@ func TestRule173Prompt(t *testing.T) {
 	}
 	prompts, choose := p3Code(t, p3Prompts), p3Code(t, p3Choose)
 	inOrder(t, "deliver", prompts, "export function deliver(tools, { sessionId, promptId, hold }, tell) {",
-		"tools.act('/api/session', hold\n    ? { sessionId, op: 'follow', promptId, held: true }\n    : { sessionId, op: 'prompt', promptId })")
+		"tools.act('/api/session', hold\n    ? { sessionId, op: 'follow', promptId, held: true }\n    : { sessionId, op: 'prompt', promptId, held: false })")
 	// A row that is held acts from its hold alone, and any other row is a tap's.
 	inOrder(t, "sendRow", prompts, "export function sendRow(tools, hold, press) {",
 		"const node = hold\n    ? holdButton('row', 'Row', () => {\n      tools.buzz('hold');\n      press();\n    })\n    : row('', { onTap: press });")

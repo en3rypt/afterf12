@@ -63,6 +63,12 @@ func TestP8PairAgain(t *testing.T) {
 	if found := gone.FindString(src); found != "" {
 		t.Errorf("check.js has %q", found)
 	}
+	// While the computer is away the page of the code can't be had. The page says so where it stands, with what to do:
+	// no sentence is laid over it.
+	inOrder(t, "check.js", src, "Scan a new code from the computer", "This phone stays paired until then.",
+		"openStart('again').catch(() => {", "unhad = true;", "el('p', {}, AWAY)")
+	inOrder(t, "openStart", jsBody(t, readFile(t, "phone/pair.js"), "export function openStart(how, taken = again) {"),
+		"if (how === 'again') return opened;", "return opened.catch(")
 }
 
 // The first minute names a key by its own label, and only one that it found on

@@ -48,7 +48,7 @@ func TestTypedCode(t *testing.T) {
 	}
 	sum := sha256.Sum256(append([]byte(label), secret...))
 	if got := "p_" + hex.EncodeToString(sum[:])[:digits]; got != id {
-		t.Errorf("code.js names the offer %d characters long, unlike the program's %d", len(got), len(id))
+		t.Errorf("code.js names the offer %s, the program %s", got, id)
 	}
 
 	kept := regexp.MustCompile(`\b(localStorage|sessionStorage|indexedDB|cookie|location|history|console)\b`)
@@ -122,7 +122,7 @@ func TestTypedCodeOnce(t *testing.T) {
 	// A typed code has no hash to take along, so pair() does not move with it.
 	inOrder(t, "typed", jsBody(t, pairing, "async function typed(id, secret) {"), "await pair(id, secret)")
 	inOrder(t, "showCode", jsBody(t, pairing, "async function showCode(why) {"), "m.codeForm(typed)", "strip();", "show(")
-	if !strings.Contains(pairing, "if (location.hash && await toName(first, location.hash, stop.signal)) return null;") {
+	if !strings.Contains(pairing, "if (hash && await toName(first, hash, stop.signal)) return null;") {
 		t.Error("pair does not stay where the code was typed")
 	}
 	if n := strings.Count(pairing, "extra/code.js"); n != 1 || strings.Contains(page, "code.js") {
@@ -153,11 +153,11 @@ func TestPictureAsBefore(t *testing.T) {
 	page := readFile(t, "extra/start.js")
 	// A picture's link goes to pairing with what it carries.
 	inOrder(t, "loadDevice", jsBody(t, readFile(t, "phone/pair.js"), "export async function loadDevice() {"),
-		"mode === 'p'", "paint('Connecting to your computer');", "import('/s/extra/start.js')", "m.pair(id, secret)",
+		"mode === 'p'", "paint('Connecting to your computer');", "import('/s/extra/start.js')", "m.pair(id, secret, hash)",
 		"paint(NETWORK);")
-	inOrder(t, "pair", jsBody(t, page, "export async function pair(pairId, secret) {"),
-		"ping('', 10000", "view.found(local);", "await toName(first, location.hash, stop.signal)) return null;",
-		"fetch('/api/pair'", "limit(10000, stop.signal)")
+	inOrder(t, "pair", jsBody(t, page, "export async function pair(pairId, secret, hash = '') {"),
+		"ping('', 10000", "view.found(local);", "await toName(first, hash, stop.signal)) return null;",
+		"fetch('/api/pair'", "limit(10000)")
 	inOrder(t, "toName", jsBody(t, page, "async function toName({ local, inst }, hash, stop) {"),
 		"location.hostname.toLowerCase()", "ping(origin, 1500, stop)", "ping(origin, 1500, stop)",
 		"location.replace(`${origin}/${hash}`)", "return true;", "return false;")

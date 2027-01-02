@@ -64,8 +64,9 @@ function texts(state, name) {
   return {
     list: [menu, { sign: 'home', text: 'Tap Install.', small }],
     know: [
-      p(`${name === 'Chrome' ? name : 'Your browser'} sends Google the deck's name, its icon and this address to build `
-        + 'the app. Nothing of your work.'),
+      // Said of Chrome alone: what another browser sends, and to whom, isn't known.
+      name === 'Chrome' && p('Chrome sends Google the deck\'s name, its icon and this address to build the app. Nothing of '
+        + 'your work.'),
       p('No Install? Tap Create shortcut.'),
       number && p('The app belongs to ', el('bdi', {}, location.hostname),
         '. With another address, pair and add it again.'),

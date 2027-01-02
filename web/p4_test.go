@@ -4,6 +4,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -184,6 +185,37 @@ func TestRestContrast(t *testing.T) {
 	for _, name := range []string{"--ink-2", "--ink-3", "--bad-ink", "--need-ink", "--lit"} {
 		need("light: "+name+" on the quiet ground", token(light, name), ground)
 	}
+
+	// A dot is a mark: it keeps 3:1 as far as it steps back, dark and light.
+	dim := map[string]float64{}
+	for _, rule := range sheetRules(t, restSheet) {
+		selector, found := strings.CutSuffix(rule.selector, ` .deck :is(.state, .sub, .rows .r, .se-word) i`)
+		for _, decl := range rule.decls {
+			if found && decl[0] == "opacity" {
+				n, err := strconv.ParseFloat(decl[1], 64)
+				if err != nil {
+					t.Fatalf("rest.css: opacity %q", decl[1])
+				}
+				dim[selector] = n
+			}
+		}
+	}
+	dark, onLight := dim[`.dk.dk[data-rest="quiet"]`], dim[`.dk.dk[data-light][data-rest="quiet"]`]
+	if dark == 0 || onLight == 0 {
+		t.Fatalf("rest.css dims the dots of a quiet deck by %v, want a dark and a light value", dim)
+	}
+	marks := func(what string, vars map[string]string, opacity float64, back colour) {
+		t.Helper()
+		for _, name := range []string{"--ok", "--bad", "--busy", "--need"} {
+			c := token(vars, name)
+			c.a *= opacity
+			if ratio := contrast(c.over(back), back); ratio < 3 {
+				t.Errorf("%s: a dot in %s has %.2f, under 3", what, name, ratio)
+			}
+		}
+	}
+	marks("quiet", deckTokens(t, ".dk"), dark, colour{255, 255, 255, .03}.over(black))
+	marks("quiet on a light ground", light, onLight, ground)
 }
 
 // "Alerts and rest screen": the words of the design, and switches that show what

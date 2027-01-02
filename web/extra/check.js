@@ -16,6 +16,9 @@ export const ready = Promise.all([framed, styled]);
 
 const TRYING = 10000; // ms for which a try that was asked for is shown as under way
 
+// Said where the page of the code can't be had, which is the way it goes while the computer is away.
+const AWAY = "Scan a new code from the computer with this phone's camera. This phone stays paired until then.";
+
 const numbered = (...lines) => steps(lines.map(([text, small], i) => ({ sign: String(i + 1), text, small })));
 const AWAKE = ['Is the computer awake?', "A sleeping computer doesn't answer. Press a key on it."];
 const SAME = ['Are both on the same Wi-Fi?', 'Not mobile data, not a guest network.'];
@@ -46,6 +49,7 @@ export function mount(box, tools) {
   let kind; // which of KINDS is on the page
   let since; // when the computer was last there
   let trying = false;
+  let unhad = false; // "Pair again" found no page to open
   let timer;
   let drawn = ''; // what the column was made from
 
@@ -74,8 +78,12 @@ export function mount(box, tools) {
 
   function buttons(back) {
     const address = kind === 'address';
-    const again = button(address && !back ? 'fr-b cn-end fr-prime' : 'fr-b cn-end', 'Pair again',
-      { onTap: () => openStart('again') });
+    const again = button(address && !back ? 'fr-b cn-end fr-prime' : 'fr-b cn-end', 'Pair again', {
+      onTap: () => openStart('again').catch(() => {
+        unhad = true;
+        update();
+      }),
+    });
     if (back) return [again, button('fr-b fr-prime fr-grow cn-try', 'Back to the deck', { onTap: () => tools.close() })];
     if (trying) {
       return [again, el('button', { class: 'btn fr-wait', type: 'button', disabled: true }, 'Trying',
@@ -96,8 +104,10 @@ export function mount(box, tools) {
     const data = tools.data();
     const back = data.link === 'on';
     ui.update();
-    if (back) stop();
-    else since = data.lostAt ?? since;
+    if (back) {
+      stop();
+      unhad = false;
+    } else since = data.lostAt ?? since;
     // Once the connection is back, what was read stays.
     if (!kind || (!back && kind !== kindOf(data))) {
       kind = kindOf(data);
@@ -106,19 +116,26 @@ export function mount(box, tools) {
     const at = since ? tools.clock(since) : '';
     // A last time is named only for a computer that this page has heard from.
     const last = data.hello ? at : '';
-    const now = JSON.stringify([kind, back, trying, at, last, data.host]);
+    const now = JSON.stringify([kind, back, trying, unhad, at, last, data.host]);
     if (now === drawn) return;
     drawn = now;
     if (back) ui.title('Connected again');
     else ui.title(["Can't reach ", el('bdi', {}, data.host)], at && `since ${at}`);
-    const held = column.contains(document.activeElement);
-    column.replaceChildren(el('div', { class: 'pane cn-last', hidden: back && !last },
+    const held = [...column.querySelectorAll('button')].indexOf(document.activeElement);
+    // After a "Pair again" that found nothing, what to do stands where the last time stood: the column has no room
+    // for both.
+    const pane = unhad ? [el('div', { class: 'cap' }, "Can't pair from here"), el('p', {}, AWAY)] : [
       last && el('div', { class: 'cap' }, 'Last connected'),
       last && el('div', { class: 'val' }, el('time', {}, last)),
-      !back && el('p', {}, 'Until it is back, answer requests at the computer.')), ...buttons(back));
-    // A keyboard stays among the buttons.
-    if (held) [...column.querySelectorAll('button:enabled')].at(-1)?.focus();
+      !back && el('p', {}, 'Until it is back, answer requests at the computer.')];
+    column.replaceChildren(el('div', { class: 'pane cn-last', hidden: back && !last }, ...pane), ...buttons(back));
+    // A keyboard stays on the button it was on, or goes to the last that can be used.
+    if (held >= 0) {
+      const drawnNow = [...column.querySelectorAll('button')];
+      (drawnNow[held]?.disabled === false ? drawnNow[held] : drawnNow.findLast((one) => !one.disabled))?.focus();
+    }
     let heard = trying ? 'Trying' : '';
+    if (unhad) heard = AWAY;
     if (back) heard = 'Connected again';
     if (said.textContent !== heard) said.textContent = heard;
   }

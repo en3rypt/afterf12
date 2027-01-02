@@ -117,9 +117,9 @@ export function mountQuestion(main, tools, { item, kept, parts }) {
       return { label, small: part?.gap ? 'Some lines went by unseen' : 'Read to the end first', shut: true };
     }
     if (!chosen().length) return { label, small: 'Choose one first', shut: true };
-    if (!last) return { label, small: `Question ${step + 2} of ${questions.length}`, act: guarded(() => turn(step + 1)) };
+    if (!last) return { label, small: `Question ${step + 2} of ${questions.length}`, plain: true, act: guarded(() => turn(step + 1)) };
     // A request that is shown as it arrived is never answered by a tap.
-    return { label, small: summary(), hold: item.raw === true, act: guarded(send) };
+    return { label, small: summary(), plain: item.raw !== true, hold: item.raw === true, act: guarded(send) };
   }
   const big = parts.big(large);
 
@@ -133,8 +133,8 @@ export function mountQuestion(main, tools, { item, kept, parts }) {
         node.firstChild.replaceChildren(...(on ? [mark('tick')] : []));
       }
       // Not "disabled": the keyboard still goes through the options, and so through what is read.
-      node.classList.toggle('fr-dim', item.truncated);
-      if (item.truncated) node.setAttribute('aria-disabled', 'true');
+      node.classList.toggle('fr-dim', locked());
+      node.setAttribute('aria-disabled', String(locked()));
       if (!questions[step].multi) node.tabIndex = i === (set[0] ?? 0) ? 0 : -1;
     });
     const free = parts.free();
@@ -180,6 +180,8 @@ export function mountQuestion(main, tools, { item, kept, parts }) {
     const folder = short ? `~${item.cwd.slice(home.length)}` : item.cwd;
     const inFolder = short ? hidden.map((at) => at - home.length + 1) : hidden;
     const by = item.agent ? [`${who}'s `, el('bdi', {}, item.agent), ' agent asks'] : `${who} asks`;
+    // The question's short heading goes back to the agent with the answer, so it is read too.
+    const heading = asked.header && [' · ', el('bdi', {}, asked.header)];
 
     options = asked.options.map(option);
     const name = newId('an'); // ties the choice to its question, without the text in an attribute
@@ -198,7 +200,7 @@ export function mountQuestion(main, tools, { item, kept, parts }) {
 
     return [
       el('div', { class: 'cap an-head' },
-        el('span', {}, by, many && ` · question ${step + 1} of ${questions.length}`),
+        el('span', {}, by, heading, many && ` · question ${step + 1} of ${questions.length}`),
         el('span', {}, asked.multi ? 'Choose any number' : 'Choose one')),
       el('div', { class: 'fr-ask' },
         el('h1', { id: name, class: asked.question.length > LONG ? 'fr-ask-long' : false, tabindex: '-1' }, asked.question),
@@ -268,6 +270,8 @@ export function mountQuestion(main, tools, { item, kept, parts }) {
     kept.step = to;
     // Other buttons lie under the finger now.
     deafUntil = performance.now() + DEAF;
+    // Where a low window scrolls the page as a whole, the next question begins at its top.
+    main.closest('.fr').scrollTop = 0;
     render();
     sheet.querySelector('h1').focus({ preventScroll: true });
     parts.repaint();

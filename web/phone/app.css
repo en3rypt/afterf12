@@ -44,6 +44,8 @@ h1:focus-visible { outline: none; }
 .rail .profile svg { flex: none; width: 12px; height: 12px; color: var(--ink-3); }
 .rail .profile .nm { flex: 0 1 auto; padding: 0; }
 .rail hr { width: 36px; height: 1px; margin: 0 auto var(--s1); border: 0; background: var(--track); }
+/* Before the first layout there is no profile, and nothing for a line to part. */
+.rail .profile[hidden] + hr { display: none; }
 .rail .nm { max-width: 100%; padding: 0 2px; }
 /* The pages scroll between the profile and Settings, which never leave the window. */
 .pages { display: flex; flex-direction: column; gap: inherit; flex: 1 1 0; min-height: 0; margin: 0 calc(-1 * var(--s1)); padding: 0 var(--s1); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }

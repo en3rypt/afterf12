@@ -28,10 +28,11 @@ const listed = (words, join) => (words.length > 1
 
 // What this phone may do, in words. What it lacks is named only from what full control holds.
 export function rightsInWords(may) {
+  // As the card says it: reading alone changes nothing on the computer.
+  if (may.every((right) => right === 'read')) return 'May only look';
   const has = RIGHTS.filter(([right]) => may.includes(right)).map(([, word]) => word);
   const lacks = RIGHTS.slice(0, FULL).filter(([right]) => !may.includes(right)).map(([, word]) => word);
   if (!lacks.length) return 'Full control';
-  if (!has.length) return 'May only look';
   const all = listed(has, 'and');
   return `${all[0].toUpperCase()}${all.slice(1)}, no ${listed(lacks, 'or')}`;
 }

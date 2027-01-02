@@ -707,8 +707,8 @@ function script(key, data, { now }, {
 }
 
 // A kind this page doesn't know: the page is older than the program.
-const newer = (key, data, tools, { wide, lost }) => {
-  const words = wide ? 'Reload this page' : 'Reload';
+const newer = (key, data, tools, { lost }) => {
+  const words = 'Needs the new page'; // a tap reloads the page
   return {
     cls: [lost && 'old'],
     kids: [div('foot cn-new', words)],
@@ -1038,7 +1038,7 @@ export function resting(kind_, {
     case 'widget.clock': return picture(size, 'show', div('foot', div('ti-words', 'The time'), div('sub ti-lines', 'The date')));
     case 'widget.usage': return told(size, agentName(ref), 'How much is used');
     case 'widget.script': return told(size, text || 'Script', 'What it prints', 'ti-tile');
-    default: return told(size, '', w === 2 ? 'Reload this page' : 'Reload', '');
+    default: return told(size, '', 'Needs the new page', '');
   }
 }
 

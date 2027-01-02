@@ -169,3 +169,21 @@ func TestQ6Words(t *testing.T) {
 func TestQ6Sheet(t *testing.T) {
 	pageSheet(t, q6Sheet)
 }
+
+// Without a connection nobody knows when a request goes to the computer: no
+// time counts down, neither for the next one nor on the list.
+func TestNoCountdownWhileAway(t *testing.T) {
+	inOrder(t, "the next one", q6Code(t, q6After),
+		"time.parentElement.style.setProperty('visibility', tools.data().link === 'on' ? '' : 'hidden');")
+	inOrder(t, "the list", readFile(t, "extra/waiting.js"), "function tick() {",
+		"const known = tools.data().link === 'on';", "it.time.style.setProperty('visibility', known ? '' : 'hidden');")
+}
+
+// Beside the reasons stands what is denied in words of a person: a plan by its
+// first line, a change by its files, and the next request by its short title.
+func TestQ6WhatIsDenied(t *testing.T) {
+	inOrder(t, "denying", q6Code(t, q6More), "function denying(item) {", "if (item.kind === 'plan')",
+		".replace(/^#{1,6} /, '')", "if (item.bodyKind !== 'diff') return item.body;", "line.startsWith('@ ')",
+		"el('bdi', {}, denying(item))")
+	inOrder(t, "next", q6Code(t, q6After), "el('bdi', {}, headed(other.title))")
+}

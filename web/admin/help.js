@@ -743,7 +743,7 @@ function old(data) {
   } else lines.push(passed(`${startOf(phone.device)} shows “${shown}”`, changed ? `You changed “${changed}”.` : 'No change to a page is kept.'));
 
   lines.push(skipped('The page on the phone',
-    `Not checked. ${product} can't tell its age. Only an unknown widget says “Reload this page”.`));
+    `Not checked. ${product} can't tell its age. Only an unknown widget says “Needs the new page”.`));
 
   const listedProfiles = config.profiles.slice(0, 4);
   const pinnedOne = phone?.pinned && config.profiles.find((p) => p.id === shownId);

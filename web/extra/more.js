@@ -10,6 +10,14 @@ import { mark } from '/s/shared/symbols.js';
 const SAID = 2000; // ms for which a row says why its reason was not taken
 const EDITS = 'file edits, and commands such as mv and cp'; // the program's label for "accept edits"
 
+// What is denied or sent back, as it is said beside the reasons: a plan by its first line, a change by the names of its
+// files, everything else as it was read.
+function denying(item) {
+  if (item.kind === 'plan') return (item.body.split('\n').find((line) => line.trim()) ?? '').replace(/^#{1,6} /, '');
+  if (item.bodyKind !== 'diff') return item.body;
+  return item.body.split('\n').filter((line) => line.startsWith('@ ')).map((line) => line.slice(2)).join('\n');
+}
+
 // A rule's words and, where the words alone make it sure, what they cover. A command is only called exact when it is the
 // very command the person has just read.
 function described(label, item) {
@@ -142,7 +150,7 @@ export function mountMore(main, tools, { item, kind, parts }) {
 
     const denied = el('div', { class: 'pane an-what', tabindex: '0' },
       el('div', { class: 'cap' }, plan ? 'You send back' : 'You deny'),
-      el('div', { class: 'an-cmd' }, el('bdi', {}, item.body)));
+      el('div', { class: 'an-cmd' }, el('bdi', {}, denying(item))));
     side.append(...[parts.waits, denied, without, stop].filter(Boolean));
 
     const title = plan
@@ -169,10 +177,12 @@ export function mountMore(main, tools, { item, kind, parts }) {
     el('h1', {}, exact ? 'Always allow this command' : 'Always allow this'),
     el('div', { class: 'codebox' },
       el('div', { class: 'ln' }, el('span', {}, '1'), el('span', {}, el('bdi', {}, words))),
-      exact ? el('div', { class: 'end', 'data-end': '' }, 'End of the command') : null),
+      exact ? el('div', { class: 'end' }, el('span', { 'data-end': '' }, 'End of the command')) : null),
     exact
       ? el('p', { class: 'an-under' }, 'Claude Code stops asking for exactly this command until the session ends. Any other command still asks.')
-      : el('p', { class: 'an-under', 'data-end': '' }, 'Claude Code stops asking for this until the session ends.'));
+      : [el('p', { class: 'an-under' }, 'Claude Code stops asking for this until the session ends.'),
+        // An end mark of its own, narrow: the words above are as wide as the part.
+        el('i', { class: 'an-end', 'data-end': '' })]);
     sheet.append(part.node);
 
     // The large button stays shut until the rule has been on the screen.

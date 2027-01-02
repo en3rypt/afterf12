@@ -167,6 +167,7 @@ function start(device) {
   const entries = []; // the history entries made here: {layer}, or {layer, onBack} for a step inside that page
   const later = []; // what waits until the history has gone back
   let going = false; // it is on its way back
+  let scrub = false; // a page that put the pairing into the address is gone: its entry of the history must go too
   let known = new Set(); // approval IDs
   let warmed = false; // the pages' files have been asked for
   let deck = null;
@@ -240,8 +241,15 @@ function start(device) {
   }
 
   addEventListener('popstate', () => {
+    // A new code of a picture came to this tab: the page is about to be loaded anew (pair.js).
+    if (location.hash.startsWith('#p=')) return;
     going = false;
     const depth = history.state?.depth ?? 0;
+    // The browser's "Forward", to a page that is closed: there is nothing there to show.
+    if (depth > entries.length) {
+      goBack(depth - entries.length);
+      return;
+    }
     while (entries.length > depth) {
       const { layer, onBack } = entries.pop();
       if (onBack) {
@@ -251,6 +259,7 @@ function start(device) {
       layers.splice(layers.indexOf(layer), 1);
       layer.closing = true;
       layer.gone = true;
+      scrub ||= layer.secret;
       cover();
       if (layer.had?.isConnected) layer.had.focus();
       // What lay under the layer has not been under a finger.
@@ -264,8 +273,16 @@ function start(device) {
         layers.at(-1)?.handle?.update?.('state');
       }, 120);
     }
+    // "Add to the home screen" on an iPhone wrote the pairing into the address of its entry, which now lies ahead. A new
+    // entry drops all that lies ahead; going back from it leaves nothing that "Forward" could bring.
+    if (scrub) {
+      scrub = false;
+      // One deeper than the page counts, so that a "Forward" to it goes back by itself.
+      history.pushState({ depth: entries.length + 1 }, '', location.pathname + location.search);
+      goBack(1);
+    }
     shut();
-    later.splice(0).forEach((run) => run());
+    if (!going) later.splice(0).forEach((run) => run());
   });
 
   // What stands in a page whose file is on its way, or didn't come. Its rules are in app.css: no other file may be there.
@@ -294,7 +311,10 @@ function start(device) {
       clearTimeout(slow);
       if (layer.gone) return;
       box.replaceChildren();
+      const clean = !location.hash;
       layer.handle = module.mount(box, layer.tools, layer.args);
+      // Only "Add to the home screen" writes into the address, and only a pairing.
+      layer.secret = clean && !!location.hash;
       focusTitle(layer, box);
     }, () => {
       clearTimeout(slow);
@@ -384,13 +404,17 @@ function start(device) {
     welcome?.destroy();
     rest = null;
     welcome = null;
+    const back = entries.length;
     for (const layer of layers.splice(0)) {
+      scrub ||= layer.secret;
       layer.gone = true;
       layer.handle?.destroy();
       layer.node.remove();
     }
     entries.length = 0;
     later.length = 0;
+    // The entry with the pairing in its address may lie behind: the history goes back past it.
+    if (scrub && !going) goBack(back);
     app.hidden = true;
     openStart(how);
   }
@@ -410,14 +434,15 @@ function start(device) {
 
   // ---- What comes by itself ----
 
-  // Fetches those files ahead, so that no tap waits for them.
+  // Fetches ahead only what must be there when the connection is gone or slow. Every other page is loaded when it is
+  // opened.
   function warm() {
     if (warmed) return;
     warmed = true;
     const ahead = (file) => import(`/s/extra/${file}.js`).catch(() => {});
-    ['frame', 'why', 'request'].forEach(ahead);
-    // "What to check" is opened when the computer can't be reached: then it could not be had any more.
-    setTimeout(() => ['session', 'settings', 'waiting', 'check'].forEach(ahead), 3000);
+    // A request waits for a short while only. "Not sure" is opened when the connection has just failed, and "What to
+    // check" when the computer can't be reached: then neither could be had any more.
+    ['frame', 'why', 'request', 'check'].forEach(ahead);
   }
 
   function arrived() {

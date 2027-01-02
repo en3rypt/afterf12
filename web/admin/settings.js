@@ -399,7 +399,7 @@ export function mount(root, { api, config, save, whenSaved, reload }) {
   };
 
   const login = check('Start at login', setLogin, 'set-login');
-  const follow = check('Follow the front app', setting('followApp'), 'set-follow');
+  const follow = check('Follow the app in front', setting('followApp'), 'set-follow');
   const awake = check('Keep the phone awake', setting('keepAwake'), 'set-awake');
   // How every time on the deck is written. '' is as the phone has it.
   const clocks = CLOCKS.map(([value, text]) => el('button', {

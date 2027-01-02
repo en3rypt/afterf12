@@ -146,6 +146,7 @@ export function mount(box, tools, args) {
   // What may be pressed stands at the lower edge. Without any, what is read has the whole page. A node that is there
   // already stays where it is, so that a finger on it is not cut off.
   function offer(...kids) {
+    const held = side.contains(document.activeElement);
     frame.main.classList.toggle('fr-side', kids.length > 0);
     frame.main.classList.toggle('fr-one', !kids.length);
     for (const old of [...side.children]) if (!kids.includes(old)) old.remove();
@@ -154,6 +155,8 @@ export function mount(box, tools, args) {
     });
     if (kids.length) frame.main.append(side);
     else side.remove();
+    // A keyboard whose button is gone stands on the title.
+    if (held && !side.contains(document.activeElement)) frame.node.querySelector('.ctx > h1')?.focus();
   }
   offer();
   // Pressing again after an outcome that isn't known could run it twice.

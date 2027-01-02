@@ -86,7 +86,8 @@ export function codeForm(connect) {
       refuse(SHORT);
       return;
     }
-    await connect(offerId(secret), b64uEncode(secret));
+    // Once it has paired, the code is nowhere any more.
+    if (await connect(offerId(secret), b64uEncode(secret))) field.value = '';
   }
 
   const send = el('button', { class: 'btn fr-b fr-prime', type: 'submit' }, 'Connect');

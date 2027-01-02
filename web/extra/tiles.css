@@ -95,6 +95,10 @@
 .dk:where([data-low]) .key:not(.h2) .ti-windows .bar-line { margin-top: 2px; }
 .dk:where([data-low]) .key:not(.w2).ti-high .sub { letter-spacing: -.04em; }
 .dk:where([data-low]) .key:not(.h2) .ti-at { display: none; }   /* the weekday says enough there */
+/* A limit of one place whose words take two lines, as "Codex, Week": the lines stand closer there, so that the number
+   stays under the caption. */
+.dk:where([data-low]) .key:not(.w2, .h2, .script):has(> .strip) > .foot > .val { line-height: 20px; }
+.dk:where([data-low]) .key:not(.w2, .h2, .script):has(> .strip) > .foot > .sub { margin-top: 0; line-height: 13px; }
 .key.old .bar-line i { background: var(--ink-3); }
 .key.old .ti-words { color: var(--ink-3); }
 

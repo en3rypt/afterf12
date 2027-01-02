@@ -11,11 +11,11 @@
 .fr .own .row.ph-shut > svg.fr-chev { visibility: hidden; }
 .fr .own .row > svg.ph-brand { color: var(--lit); }
 /* Where the row is too narrow for a name and a long value side by side, the value stands under the name. */
-.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under { display: grid; grid-template-columns: 20px minmax(0, 1fr) 16px; grid-template-rows: auto auto; row-gap: 0; align-content: center; }
-.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > svg { grid-column: 1; grid-row: 1 / 3; }
-.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > .what { grid-column: 2; grid-row: 1; }
-.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > em { grid-column: 2; grid-row: 2; }
-.fr:where([data-low][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > svg.fr-chev { grid-column: 3; }
+.fr:where([data-low][data-form="side"] *, [data-far][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under { display: grid; grid-template-columns: 20px minmax(0, 1fr) 16px; grid-template-rows: auto auto; row-gap: 0; align-content: center; }
+.fr:where([data-low][data-form="side"] *, [data-far][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > svg { grid-column: 1; grid-row: 1 / 3; }
+.fr:where([data-low][data-form="side"] *, [data-far][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > .what { grid-column: 2; grid-row: 1; }
+.fr:where([data-low][data-form="side"] *, [data-far][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > em { grid-column: 2; grid-row: 2; }
+.fr:where([data-low][data-form="side"] *, [data-far][data-form="side"] *, [data-form="up"] *, [data-form="tall"] *) .own .row.ph-under > svg.fr-chev { grid-column: 3; }
 /* On the smallest phone the left column is wider still, so that the lines under the names stay whole words on few lines. */
 .fr:where([data-low][data-form="side"] *) .ph-settings { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 

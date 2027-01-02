@@ -119,7 +119,7 @@ export function deliver(tools, { sessionId, promptId, hold }, tell) {
   };
   tools.act('/api/session', hold
     ? { sessionId, op: 'follow', promptId, held: true }
-    : { sessionId, op: 'prompt', promptId }).then(() => {
+    : { sessionId, op: 'prompt', promptId, held: false }).then(() => {
     if (!left) done();
   }, (error) => {
     if (left) return;

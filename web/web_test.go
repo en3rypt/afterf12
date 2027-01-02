@@ -371,6 +371,20 @@ func TestRule166(t *testing.T) {
 	}
 	// The seam opens a request itself only when a page or the card asks for it.
 	app := readFile(t, "phone/app.js")
+	// What runs when the computer or a timer says something opens no page at all.
+	unasked := regexp.MustCompile(`\b(openPage|openSession|openApproval|openStart)\(`)
+	for _, head := range []string{"arrived() {", "onEvent(name, value) {", "refresh() {", "tell(what) {",
+		"bringAlerts() {", "bringWelcome() {", "bringRest() {", "shut() {", "closePages() {"} {
+		if found := unasked.FindString(part(t, head, app, "\n  function "+head+"\n", "\n  }\n")); found != "" {
+			t.Errorf("app.js: %s calls %s", head, found)
+		}
+	}
+	deckSrc := readFile(t, "phone/deck.js")
+	for _, head := range []string{"update(next) {", "rebuild() {", "paintCards() {", "paintStatus() {", "schedule() {"} {
+		if found := unasked.FindString(part(t, head, deckSrc, "\n  function "+head+"\n", "\n  }\n")); found != "" {
+			t.Errorf("deck.js: %s calls %s", head, found)
+		}
+	}
 	if n := len(regexp.MustCompile(`\bopenApproval\(`).FindAllString(app, -1)); n != 1 {
 		t.Errorf("app.js calls openApproval %d times, want only its declaration", n)
 	}

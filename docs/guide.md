@@ -198,7 +198,7 @@ The top line says whether your work is saved. **Not saved** comes with the reaso
 - **One page:** on **Deck**, choose **History**. Pick a change to see the page as it was, then **Restore this page**. A page you deleted is in the profile’s panel, under **Deleted pages**. **Overview → Recent changes** leads to the same places.
 - **The last change:** **Settings → Go back to it** takes back the whole of it.
 - **A backup:** **Settings → Save a backup** writes your deck, macros, styles, and settings to one file. It holds your commands and stored texts as you wrote them, so keep it where only you can read it. Paired phones, keys, and certificates are not in it.
-- **Restore:** **Restore from a file** says what differs and asks first. A file that was changed, or that was made on another Mac, arrives with everything that can start something switched off, and keeps your own settings apart from the look and its styles, the clock, **Follow the front app**, and **Keep the phone awake**.
+- **Restore:** **Restore from a file** says what differs and asks first. A file that was changed, or that was made on another Mac, arrives with everything that can start something switched off, and keeps your own settings apart from the look and its styles, the clock, **Follow the app in front**, and **Keep the phone awake**.
 - **Start again:** **Settings → Reset** gives you the deck of the first start and removes every paired phone and the history. It can’t be taken back, so save a backup first. Your connection and the agents’ own files stay.
 
 The history stays on this Mac, for 30 days at most. It includes what you have deleted since; **Delete the history** removes it.

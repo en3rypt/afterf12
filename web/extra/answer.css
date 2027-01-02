@@ -8,6 +8,7 @@
 .fr .own .row.an-dim, .fr .own .row.an-dim em, .fr .own .row.an-dim small, .fr .own .row.an-dim > svg { color: var(--ink-3); }
 .fr .own .row.an-dim.fr-hold::after { display: none; }
 .fr .an-rule code { display: block; font: var(--t-code); }
+.fr .an-end { flex: none; align-self: flex-start; width: 1px; height: 1px; }
 .fr .an-say { padding: 0 var(--s4); }
 .fr .an-what { flex: 1 1 0; min-height: 0; }                         /* a long command scrolls in its pane, and the buttons stay */
 .fr .an-cmd { font: var(--t-code); white-space: pre-wrap; overflow-wrap: anywhere; }
