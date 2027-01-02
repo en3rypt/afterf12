@@ -41,9 +41,10 @@
 .dk[data-look="mono"][data-form="wide"] { --t-s: 400 16px/20px var(--font); --t-l: 600 30px/34px var(--font); --t-code: 500 16px/22px var(--mono); }
 .dk[data-look="mono"][data-short] { --t-s: 400 14px/18px var(--font); --t-l: 600 26px/30px var(--font); --t-code: 500 15px/20px var(--mono); }
 .dk[data-look="mono"][data-form="tall"] { --t-s: 400 14px/18px var(--font); --t-l: 600 26px/30px var(--font); --t-code: 500 16px/22px var(--mono); }
-/* A page of the frame writes its own sizes in a large window. A request wears no look, so this is never one. */
-.dk[data-look="mono"]:where([data-form="wide"], [data-form="tall"]) .fr { --t-s: 400 16px/20px var(--font); --t-l: 600 30px/34px var(--font); --t-code: 500 16px/22px var(--mono); }
-.dk[data-look="mono"][data-form="tall"] .fr { --t-l: 600 26px/30px var(--font); }
+/* A page of the frame writes its own sizes in a large window. A request wears no look, but the deck under it wears this
+   one: what reaches down from there leaves out a request ([data-plain]). */
+.dk[data-look="mono"]:where([data-form="wide"], [data-form="tall"]) .fr:not([data-plain] *) { --t-s: 400 16px/20px var(--font); --t-l: 600 30px/34px var(--font); --t-code: 500 16px/22px var(--mono); }
+.dk[data-look="mono"][data-form="tall"] .fr:not([data-plain] *) { --t-l: 600 26px/30px var(--font); }
 /* A card of small keys, and the card that says something else on a short upright phone. */
 .dk[data-look="mono"] .key.tight { --t-l: 600 20px/24px var(--font); }
 @media (orientation: portrait) and (max-height: 669.98px) {
@@ -55,7 +56,7 @@
 .dk[data-look="mono"] .rail { background: none; box-shadow: none; }
 .dk[data-look="mono"] .rail button { font-weight: 500; color: var(--ink-3); }
 .dk[data-look="mono"] .rail button[aria-current], .dk[data-look="mono"] .rail .profile { color: var(--ink); }
-.dk[data-look="mono"] .status b { font-weight: 500; }
+.dk[data-look="mono"] .status:not([data-plain] *) b { font-weight: 500; }
 
 /* Values are large and light. The 20 px of the smallest keys stay. */
 :where(.dk[data-look="mono"]) .key .val { font: 400 28px/30px var(--font); letter-spacing: -.035em; }

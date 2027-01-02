@@ -256,3 +256,26 @@ func TestQ5NewViewBeginsAtTop(t *testing.T) {
 	inOrder(t, "leaving a view", q5Body(t, q5Code(t), "function leave() {"), "pg.main.replaceChildren();", "pg.node.scrollTop = 0;")
 	inOrder(t, "the next question", q7Body(t, q7Code(t), "turn"), "main.closest('.fr').scrollTop = 0;", "render();")
 }
+
+// A look is worn by the deck, and the layer of a request lies inside the deck's
+// page: a rule of a look that reaches down to what a request is made of must
+// leave the request out.
+func TestQ5LooksLeaveRequestAlone(t *testing.T) {
+	page := regexp.MustCompile(`\.(fr|bar|status|back|sheet|pane|cap|btn|codebox|waits|answers|ctx)\b`)
+	for _, sheet := range []string{"shared/deck.css", "extra/mono.css"} {
+		css := cssComments.ReplaceAllString(readFile(t, sheet), "")
+		for _, head := range regexp.MustCompile(`[^{};]+\{`).FindAllString(css, -1) {
+			for _, selector := range selectors(strings.TrimSpace(strings.TrimSuffix(head, "{"))) {
+				if !regexp.MustCompile(`\[data-(look|mark|hold|light)`).MatchString(selector) {
+					continue
+				}
+				_, under, found := strings.Cut(selector, " ")
+				// What is under a key, the rail or the board is not on a request's page.
+				if found && page.MatchString(under) && !regexp.MustCompile(`\.(key|rail|now|page|deck)\b`).MatchString(under) &&
+					!strings.Contains(under, ":not([data-plain] *)") {
+					t.Errorf("%s: %q styles a request", sheet, selector)
+				}
+			}
+		}
+	}
+}
