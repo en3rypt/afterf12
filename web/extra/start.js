@@ -391,6 +391,17 @@ async function holds(offset) {
   }
 }
 
+// A pairing that replaces a stored one leaves one phone on the computer, not two: the former one is ended with its own
+// key, as "Disconnect this phone" does. Once, and nothing is said if that fails: the new pairing stands.
+async function endFormer(former, inst, offset) {
+  // A pairing of another installation is not this computer's to end.
+  if (!former || (former.inst && former.inst !== inst)) return;
+  try {
+    const res = await signed({ id: former.id, key: b64uDecode(former.key) }, '/api/unpair', {}, offset);
+    await res.text(); // read to its end: the page may be loaded anew next
+  } catch { /* the computer is away, or a damaged key */ }
+}
+
 // "Stop" came after the code had left, so the computer may have paired this phone: it is told to forget it. Where that
 // can't be done, the page says that the phone may still be listed.
 async function forget(device, offset) {
@@ -444,8 +455,10 @@ export async function pair(pairId, secret, hash = '') {
       return null;
     }
     const device = { id: made.deviceId, key: b64uEncode(key), inst: made.inst, name: made.name };
+    const former = stored();
     save(device);
     strip();
+    await endFormer(former, made.inst, offset);
     close();
     return { ...device, key };
   } catch (error) {

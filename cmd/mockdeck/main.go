@@ -117,6 +117,8 @@ func main() {
 	setup := flag.String("setup", "", "address to serve the setup page on, such as 127.0.0.1:47902")
 	pairing := flag.String("pairing", "",
 		"how a pairing fails: expired, refused, address, many, slow (7 s) or silent (no answer)")
+	claim := flag.Duration("claim", 0,
+		"a pairing lists a phone of its own, removed unless it opens its stream within this time (0: off)")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 
@@ -133,7 +135,7 @@ func main() {
 		withAsks(*ask, *wait, *both, *dataDir), withEnd(*end, *last),
 		withAnswerCut(*loseAnswer, *swallowAnswer, *refuseAnswer),
 		withPageOf(*pageOf, *dataDir), withStarts(*starts, *start, *open, *step),
-		withWay(*stream, *page, *ends, *setup, *pairing))
+		withWay(*stream, *page, *ends, *setup, *pairing), withClaim(*claim))
 	if err != nil {
 		slog.Error("Mock server failed", "error", err)
 		os.Exit(1)

@@ -19,6 +19,9 @@ const (
 	Removed = "removed" // a phone that isn't paired any more
 	Clock   = "clock"   // a clock that is off
 	Blocked = "blocked" // too many failures from where it came
+	// Abandoned is a pairing whose phone never opened its stream, and that was
+	// removed for that.
+	Abandoned = "abandoned"
 )
 
 const (
@@ -31,7 +34,7 @@ const (
 // browser's name, a code or any other text of the request.
 type Arrival struct {
 	At     int64  `json:"at"`
-	What   string `json:"what"`             // page, paired, expired, used, unknown, removed, clock, blocked
+	What   string `json:"what"`             // page, paired, expired, used, unknown, removed, clock, blocked, abandoned
 	Device string `json:"device,omitempty"` // ID, if it is known
 	Made   int64  `json:"made,omitempty"`   // when the code it brought was made
 }

@@ -51,6 +51,7 @@ type phone struct {
 	start   int64  // when the program started, in ms
 
 	pairing sync.Mutex // one new name at a time
+	claims  unclaimed  // pairings whose phone has not opened its stream yet
 }
 
 // NewPhone returns the handler of the phone port.
@@ -335,13 +336,15 @@ func signer(r *http.Request) string {
 // noteRefused notes for the editor why a phone's signature did not pass; the
 // phone is not told. A wrong clock is only found once the signature is right, so
 // the ID is a paired phone's. The ID of a removed phone is not known any more,
-// and what a request claims is not kept.
+// and what a request claims is not kept. A removed phone that asks to be
+// disconnected is no news: a phone that paired again asks that of its former
+// pairing, which may be gone already.
 func (p *phone) noteRefused(r *http.Request, err error) {
 	id := signer(r)
 	switch {
 	case errors.Is(err, auth.ErrClock):
 		p.d.Recent.Arrived(recent.Arrival{What: recent.Clock, Device: id})
-	case strings.HasPrefix(id, "d_"):
+	case strings.HasPrefix(id, "d_") && r.URL.Path != "/api/unpair":
 		if _, known := p.d.Store.DeviceKey(id); !known {
 			p.d.Recent.Arrived(recent.Arrival{What: recent.Removed})
 		}
@@ -590,6 +593,7 @@ func (p *phone) complete(offer, name, was string) (model.PairResponse, error) {
 	}
 	p.noteOffer(offer, recent.Paired, id)
 	p.log.Info("phone paired", "device", id)
+	p.claims.add(id, func() { p.drop(id) })
 	return model.PairResponse{DeviceID: id, Name: name, Inst: p.d.Store.Inst()}, nil
 }
 

@@ -27,6 +27,8 @@ func frame(event string, data []byte) []byte {
 
 // events keeps a phone's live stream open. secret says that it is encrypted.
 func (p *phone) events(w http.ResponseWriter, r *http.Request, device string, secret bool) {
+	// The phone holds its key, also if no stream can be given to it now.
+	p.claims.claim(device)
 	sub, err := p.d.Hub.Subscribe(device)
 	if err != nil {
 		if code, message := explain(p.log, err); errors.Is(err, hub.ErrFull) {

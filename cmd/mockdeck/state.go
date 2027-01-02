@@ -252,6 +252,8 @@ type mock struct {
 	askNext     int
 	config      model.ConfigEnvelope
 	devices     []model.DeviceView
+	claim       time.Duration          // of -claim; 0: a pairing answers the paired phone
+	claims      map[string]*time.Timer // by device ID: paired, and no stream opened yet
 	offers      map[string]*offer
 	plans       map[string]string // plan ID → settings path
 	installed   bool
@@ -487,6 +489,7 @@ func (m *mock) reset() {
 		{ID: "d_fedcba9876543210", Name: "Old Android", CreatedAt: model.Ms(now.Add(-30 * 24 * time.Hour)), LastSeen: model.Ms(now.Add(-3 * 24 * time.Hour)), May: model.FullControl()},
 	}
 	m.offers = map[string]*offer{}
+	m.claims = nil // a wait of before finds its phone gone
 	m.runSteps, m.runBegan = map[string][]model.Step{}, map[string]time.Time{}
 	m.resetWay(now)
 	m.plans = map[string]string{}

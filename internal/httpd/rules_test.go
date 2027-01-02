@@ -480,6 +480,9 @@ func TestRule07(t *testing.T) {
 			t.Errorf("second use: status %d", code)
 		}
 
+		// Its phone opens its stream, so that the pairing is kept.
+		r.phone.claims.claim(r.store.Devices()[0].ID)
+
 		id, secret = r.offer()
 		time.Sleep(2 * time.Minute)
 		if code, _ := r.pairWith(id, secret, pairBody(id, "Late")); code != http.StatusUnauthorized {

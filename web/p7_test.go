@@ -120,6 +120,17 @@ func TestPairAgainKeeps(t *testing.T) {
 	}
 	inOrder(t, "save", jsBody(t, pair, "export function save(device) {"),
 		"keep(device);", "sessionStorage.setItem('deck.new', '1')")
+	// Once the new pairing is stored, the one it replaces is ended on the computer with its own key, once, and nothing
+	// is said of a failure. Nothing else ends it.
+	inOrder(t, "the former pairing", jsBody(t, start, "export async function pair(pairId, secret, hash = '') {"),
+		"const former = stored();", "save(device);", "await endFormer(former, made.inst, offset);", "close();",
+		"} catch (error) {")
+	end := jsBody(t, start, "async function endFormer(former, inst, offset) {")
+	inOrder(t, "endFormer", end, "if (!former || (former.inst && former.inst !== inst)) return;",
+		"b64uDecode(former.key)", "'/api/unpair'", "catch {")
+	if strings.Contains(end, "note(") || strings.Count(start, "endFormer(") != 2 {
+		t.Error("the former pairing is ended in more than one place, or a failure of it is said")
+	}
 	// A device that came in the address was paired before: no first minute. It does not undo a pairing that was made
 	// since, in the app that the icon opens.
 	inOrder(t, "loadDevice", jsBody(t, pair, "export async function loadDevice() {"),

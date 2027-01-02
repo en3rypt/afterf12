@@ -118,6 +118,7 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 	if m.refusedStream(w) {
 		return
 	}
+	m.claimed(deviceOf(r))
 	sub := m.subscribe(deviceOf(r))
 	defer m.unsubscribe(sub)
 
@@ -236,9 +237,19 @@ func (m *mock) pair(r *http.Request, req model.PairRequest) reply {
 	if answer, failed := m.failedPairing(r); failed {
 		return answer
 	}
+	// With -claim every pairing makes a phone of its own.
+	paired := func(may model.List[string]) reply {
+		id := pairedPhone
+		if m.claim > 0 {
+			id = m.newPhone(req.Name, may)
+		}
+		return ok(model.PairResponse{DeviceID: id, Name: req.Name, Inst: m.fx.hello.Inst})
+	}
 	switch req.PairID {
 	case "p_mock":
-		return ok(model.PairResponse{DeviceID: pairedPhone, Name: req.Name, Inst: m.fx.hello.Inst})
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return paired(m.mayStart)
 	case "p_expired":
 		return fail(model.ErrGone, "This code has expired")
 	}
@@ -246,7 +257,7 @@ func (m *mock) pair(r *http.Request, req model.PairRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if o := m.offers[req.PairID]; o != nil && !o.ended && m.now().Sub(o.created) < o.life {
-		return ok(model.PairResponse{DeviceID: pairedPhone, Name: req.Name, Inst: m.fx.hello.Inst})
+		return paired(o.may)
 	}
 	return fail(model.ErrAuth, "Unknown pairing code")
 }
@@ -538,6 +549,10 @@ func (m *mock) cancel(r *http.Request, req model.CancelRequest) reply {
 func (m *mock) unpair(r *http.Request, _ model.UnpairRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// With -claim the list is kept as the program keeps it.
+	if m.claim > 0 {
+		m.removePhone(deviceOf(r))
+	}
 	m.closeStreams(deviceOf(r))
 	m.dropPush(deviceOf(r))
 	return done
