@@ -24,7 +24,6 @@
 .fr .an-left time { font: var(--t-code); color: var(--ink); }
 .fr .an-next { flex: none; }
 .fr .btn.an-read { min-height: 52px; }
-.fr:where([data-look="mono"] *) .btn.an-read { font-weight: 600; }   /* as heavy as .btn.go: it stands where that stood */
 
 /* The smallest phone, sideways */
 .fr:where([data-low][data-form="side"] *) .an-say { padding: 0 var(--s2); }

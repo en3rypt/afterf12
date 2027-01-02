@@ -136,6 +136,36 @@ func TestFlatWayBackAndHeading(t *testing.T) {
 		"else heading.removeAttribute('aria-level');")
 }
 
+// The way back to what was missed must get clear of a line that stays. Where
+// its section ends just below the place, that line is pushed up and comes down
+// again as the text does: stepping by what it covers never gets there, and the
+// one tap that is offered leads nowhere. Back by the rest of the line's height
+// it is clear; by more, the kept line would move up at every turn of the phone.
+func TestWayBackClearsAStayingLine(t *testing.T) {
+	inOrder(t, "the way back", readFile(t, frameFile), "function bring(y) {",
+		"const covered = () => (view()?.top ?? y) - y;",
+		"const first = covered();",
+		"if (first > 1) by.scrollTop -= first;",
+		"if (left > 1) by.scrollTop -= left > JUMP ? Math.max(stays() - first, left) : left;",
+		"function turned() {")
+}
+
+// A place that is reached is kept as a character of a line, not as a height: a
+// turn breaks the lines anew, and a body that is one high element (a request
+// shown as it arrived) would else count rows as seen that never were.
+func TestPlaceIsKeptByItsCharacter(t *testing.T) {
+	src := readFile(t, frameFile)
+	inOrder(t, "a point", src, "function point(y, all = tops()) {", "const own = charBox(node, mid);",
+		"char: first,", "width: box.clientWidth,")
+	inOrder(t, "where it lies", src, "function place(at, all = tops()) {",
+		"const same = at.width === box.clientWidth;",
+		"const own = charBox(at.node, at.char);",
+		"if (own) return own.top - origin() + (same ? at.into : 0);")
+	// A kept place holds all of the point, so that a page opened again turned finds it.
+	inOrder(t, "a kept place", src, "const { node, ...where } = at;", "return { ...where, line: lines().indexOf(node), text: node.textContent };",
+		"return line ? { node: line, ...where } : null;")
+}
+
 // The pill "1 waits" stands in the bar: it is a button of the larger kind too,
 // and must not take that kind's height, or it lies on what stands under the bar.
 func TestPillKeepsTheBar(t *testing.T) {

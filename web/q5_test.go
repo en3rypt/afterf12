@@ -160,12 +160,14 @@ func TestQ5StaysUntilTouch(t *testing.T) {
 }
 
 // A request looks the same whatever style the deck wears: neither the script nor
-// the sheet asks for one, and the sheet writes no colour.
+// any sheet of its pages asks for one, and the request's writes no colour.
 func TestQ5OneLook(t *testing.T) {
 	pageSheet(t, q5Sheet)
-	css := cssComments.ReplaceAllString(readFile(t, q5Sheet), "")
-	if found := regexp.MustCompile(`data-(look|mark|hold|light)|\.dk\b`).FindString(css); found != "" {
-		t.Errorf("request.css has %q", found)
+	for _, sheet := range []string{q5Sheet, q6Sheet, q7Sheet, frameSheet} {
+		css := cssComments.ReplaceAllString(readFile(t, sheet), "")
+		if found := regexp.MustCompile(`data-(look|mark|hold|light)|\.dk\b`).FindString(css); found != "" {
+			t.Errorf("%s has %q", sheet, found)
+		}
 	}
 	if found := regexp.MustCompile(`data-(look|mark|hold|light)|\.look\b|\.theme\b|document\.body|mono\.css|light\.css`).FindString(q5Code(t)); found != "" {
 		t.Errorf("request.js has %q", found)

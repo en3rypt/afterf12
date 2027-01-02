@@ -176,6 +176,7 @@ const ITEMS = {
 const MARKED = '.ln, .rd-path, .rd-step, .rd-raw, .ru-line, .an-opt, .fr-where, h1, p, .fr-note, .end';
 const OVERLAP = 28; // px that stay in sight from one panel to the next
 const JUMP = 4; // px beyond the mark from which lines have gone by unseen
+const SLIVER = 3; // px of a line that must show for it to be the one at the top
 
 // The part of an area that is not cut off by whatever stands around node.
 function within(node, [top, left, bottom, right]) {
@@ -246,7 +247,26 @@ export function reading(unit, {
   // Where the first line below y begins, else the end of all.
   const below = (all, y) => all.reduce((next, [, top]) => (top > y ? Math.min(next, top) : next), box.scrollHeight);
 
-  // The line that y stands in, and how much of the way to the next one y is. Nothing above the first line.
+  // Where the character k of a line stands, else the next one that has a box.
+  function charBox(node, k) {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      for (; k < text.length; k += 1) {
+        range.setStart(text, k);
+        range.setEnd(text, k + 1);
+        const own = range.getClientRects()[0];
+        if (own) return own;
+      }
+      k -= text.length;
+    }
+    return null;
+  }
+
+  // The line that y stands in, and the place in its text: the first character that is not wholly above y, and how far y
+  // is into it. Nothing above the first line. A turn breaks the lines anew and moves every height, but no character has
+  // another place in its text: a body that is one high element would else count rows as seen that never were. share is
+  // how much of the way to the next line y is, for what has no text there.
   function point(y, all = tops()) {
     let found = null;
     for (const one of all) {
@@ -255,15 +275,36 @@ export function reading(unit, {
     if (!found) return null;
     const [node, start] = found;
     const next = below(all, y);
-    return { node, share: next > start ? Math.min((y - start) / (next - start), 1) : 1 };
+    const from = origin();
+    let [first, end] = [0, node.textContent.length];
+    while (first < end) {
+      const mid = (first + end) >> 1;
+      const own = charBox(node, mid);
+      if (own && own.bottom - from > y + 0.5) end = mid;
+      else first = mid + 1;
+    }
+    const own = charBox(node, first);
+    return {
+      node,
+      share: next > start ? Math.min((y - start) / (next - start), 1) : 1,
+      char: first,
+      into: own ? y - (own.top - from) : 0,
+      width: box.clientWidth,
+    };
   }
 
-  // Where such a point lies now. A line that is gone counts for nothing.
+  // Where such a point lies now. A line that is gone counts for nothing. After a turn only what stands above the row of
+  // the character counts: how far y was into it says nothing of the rows as they are now.
   function place(at, all = tops()) {
     const found = at && all.find(([line]) => line === at.node);
     if (!found) return 0;
     const [, start] = found;
-    return start + at.share * (below(all, start + 0.5) - start);
+    const same = at.width === box.clientWidth;
+    const own = charBox(at.node, at.char);
+    if (own) return own.top - origin() + (same ? at.into : 0);
+    // Every character was above it.
+    const end = below(all, start + 0.5);
+    return same || at.node.textContent ? start + (same ? at.share : 1) * (end - start) : start;
   }
 
   // What of the part is on the screen, below what stays at the top, in the content's measure. Nothing if none of it is.
@@ -301,11 +342,14 @@ export function reading(unit, {
     const by = scroller();
     if (by === box) box.scrollTop = y;
     else by.scrollTop += origin() + y - Math.max(by.getBoundingClientRect().top, visualViewport.offsetTop);
-    for (let again = 0; again < 2; again += 1) {
-      const now = view();
-      if (!now || now.top <= y + 1) return;
-      by.scrollTop -= now.top - y;
-    }
+    const covered = () => (view()?.top ?? y) - y;
+    // A line that stays lies over y: back by what it covers.
+    const first = covered();
+    if (first > 1) by.scrollTop -= first;
+    // It still does where its section ends just below y: there the line is pushed up, and comes down again as the text
+    // does. Back by the rest of such a line's height y is clear. Else the way back to what was missed leads nowhere.
+    const left = covered();
+    if (left > 1) by.scrollTop -= left > JUMP ? Math.max(stays() - first, left) : left;
   }
 
   // A turn of the phone breaks the lines anew: the line at the top stays there.
@@ -314,7 +358,16 @@ export function reading(unit, {
     if (!now || now === width) return;
     const was = width;
     width = now;
+    if (was) sticks(); // what stayed in the old form may pass in this one, and would be stepped back for
     if (was && rested && head) bring(place(head));
+  }
+
+  // Which lines stay at the top. A line higher than a third of the part would hide too much of what passes under it.
+  function sticks() {
+    const room = Math.min(box.clientHeight, visualViewport.height);
+    for (const line of stick ? box.querySelectorAll(stick) : []) {
+      line.classList.toggle('fr-stuck', line.offsetHeight <= room / 3);
+    }
   }
 
   // Notes what is on the screen: what stands at the top, and how far it has been seen.
@@ -324,7 +377,10 @@ export function reading(unit, {
     const now = view();
     if (!now) return;
     const all = tops();
-    head = point(now.top, all);
+    // A line of which only a sliver shows is not the one at the top: a turn would bring it back, and what stands under
+    // it further down.
+    head = point(now.top + SLIVER, all);
+    if (head) head.into -= SLIVER;
     if (done) return;
     const to = place(far, all);
     const jumped = now.top > to + JUMP;
@@ -339,13 +395,18 @@ export function reading(unit, {
   }
 
   // A line of a kept place, by its number and its words. Of two with the same words the first, which claims less.
-  const keep = (at) => at && { line: lines().indexOf(at.node), share: at.share, text: at.node.textContent };
+  const keep = (at) => {
+    if (!at) return at;
+    const { node, ...where } = at;
+    return { ...where, line: lines().indexOf(node), text: node.textContent };
+  };
   function found(kept) {
     if (!kept) return null;
     const all = lines();
     const same = (one) => one?.textContent === kept.text;
-    const line = same(all[kept.line]) ? all[kept.line] : all.find(same);
-    return line ? { node: line, share: kept.share } : null;
+    const { line: at, text, ...where } = kept;
+    const line = same(all[at]) ? all[at] : all.find(same);
+    return line ? { node: line, ...where } : null;
   }
 
   function restore() {
@@ -401,11 +462,7 @@ export function reading(unit, {
     const more = longer();
     bar.hidden = !(more || gap);
     if (strip) strip.hidden = !more;
-    // A line higher than a third of the part would hide too much of what passes under it.
-    const room = Math.min(box.clientHeight, visualViewport.height);
-    for (const line of stick ? box.querySelectorAll(stick) : []) {
-      line.classList.toggle('fr-stuck', line.offsetHeight <= room / 3);
-    }
+    sticks();
     box.style.setProperty('scroll-padding-top', `${stays()}px`);
     box.scrollTop = at;
     // The arrow keys scroll it, unless a row in it takes the focus.
