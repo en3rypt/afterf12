@@ -9,45 +9,16 @@ import (
 	"deck/internal/model"
 )
 
-// Version 8 had nothing to switch off. It becomes the current version and nothing
-// else changes.
-func TestConfigVersion8(t *testing.T) {
-	old := full(t)
-	content := withVersion(t, old, 8)
-
-	data, err := migrate([]byte(content), 8)
-	if err != nil {
-		t.Fatal(err)
+// objects returns the objects in the list v.
+func objects(v any) []map[string]any {
+	list, _ := v.([]any)
+	var out []map[string]any
+	for _, item := range list {
+		if object, ok := item.(map[string]any); ok {
+			out = append(out, object)
+		}
 	}
-	want := generic(t, []byte(content)).(map[string]any)
-	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != "11" {
-		t.Fatalf("became version %v", got["version"])
-	}
-	// What later steps add.
-	want["settings"].(map[string]any)["push"] = map[string]any{"on": false}
-	want["settings"].(map[string]any)["input"] = map[string]any{"on": false}
-	delete(want, "version")
-	delete(got, "version")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the step changed more than the version:\n%s", data)
-	}
-
-	dir := t.TempDir()
-	write(t, dir, configName, content)
-	s := open(t, dir)
-	c, _ := s.Config()
-	if s.Fresh() || c.Version != 11 || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
-	}
-	if read(t, dir, configName) != content {
-		t.Fatal("Open rewrote config.json")
-	}
-	save(t, s, c)
-	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 11 || read(t, dir, configName+bakSuffix) != content {
-		t.Fatalf("saved as %v, %v", version, err)
-	}
+	return out
 }
 
 // offIn returns the IDs of what a file says is switched off, in its lists of

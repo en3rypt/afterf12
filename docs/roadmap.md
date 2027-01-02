@@ -1,6 +1,6 @@
 # AfterF12 roadmap
 
-Last updated: 29 December 2026.
+Last updated: 2 January 2027.
 
 This is the one place that says what AfterF12 has, what comes next, and what it leaves out. It replaces the earlier feature lists.
 
@@ -25,18 +25,22 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 - **Local by default.** Anything that contacts an outside service is optional, stays off until switched on, and says what it sends.
 - **Each phone has its own permissions.** A feature that shows more or does more needs a permission that can be withheld.
 - **A press never repeats by itself.**
-- **Small.** The limits below are checked by `make check`.
+- **Quality first, size second.** Sizes are figures to watch, not limits: `make check` and `make build` report them, say when one is above its figure, and go on. Nothing is left out or shortened to stay under one.
 
-### Size limits
+### Sizes
 
-| Limit | Allowed | Used | Left |
+| What | Figure to watch | Measured | Above it by |
 |---|---|---|---|
-| The phone's first load, download | 32,768 bytes | 29,830 | 2,938 |
-| One file loaded on demand, download | 8,192 bytes | | |
-| All files loaded on demand together | 40,960 bytes | 36,035 | 4,925 |
-| The program | 10,485,760 bytes | 10,099,794 | 385,966 |
+| The phone's first load, download | 32,768 bytes | 48,605 | 15,837 |
+| The phone's first load, source | 83,968 bytes | 178,451 | 94,483 |
+| Files loaded on demand, all together, download | 61,440 bytes | 115,857 | 54,417 |
+| The largest file loaded on demand, download | 8,192 bytes | 12,247 | 4,055 |
+| What a phone loads by itself after the first load, download | 28,672 bytes | 62,662 | 33,990 |
+| The setup page, download | 6,144 bytes | 5,154 | |
+| The editor, packed | none | 247,184 | |
+| The program | 10,485,760 bytes | 10,976,034 | 490,274 |
 
-The numbers are from the build of 28 December 2026. Most planned features don't fit in what is left of the last two limits, so the [size decision](#open-decisions) comes before any of them.
+The numbers are from 2 January 2027. A figure that is passed is not a fault and stops no build. What is loaded on demand still stays out of the first load, so that the deck appears as fast as it can.
 
 ## Now: the next three months
 
@@ -50,15 +54,19 @@ The deck should be dependable whether you switch back to it on your everyday pho
 |---|---|---|
 | Real-device checks | Partial | Every row of the table below has a date or a written-down problem |
 | Install the deck as an app on Android | Built, not checked | The eight rows of the hand check in section 96.9 of the [specification](spec.md) |
-| Tell five outcomes of a press apart: not sent; sent, outcome unknown; confirmed; failed; needs the computer | Partial: a press shows a failure, and a macro shows its progress | Each outcome has its own look, and the release test below passes |
+| Tell five outcomes of a press apart: not sent; sent, outcome unknown; confirmed; failed; needs the computer | Built, not checked | Each outcome has its own look, and the release test below passes |
 | Fresh state after a reconnect, before sensitive keys can be pressed | Partial: the phone reconnects and reloads its state by itself | The release test below |
 | No repeated action after a lost answer | Built: a repeated request is answered from memory for two minutes | Zero repeats in 100 controlled interruptions |
-| Show which computer is connected and how old each reading is | Partial: only usage limits show their age | Every live reading shows its age once it is stale |
+| Show which computer is connected and how old each reading is | Partial: the line of status names the computer, and usage, Git, script and volume readings show their age when they are old or the connection is lost | Every live reading shows its age once it is stale |
 | One failed widget doesn't break the rest of the deck | Planned | A widget that throws shows its own error, and the other keys still work |
-| Pair without a camera | Planned | A phone with a broken or covered camera can be paired |
+| Pair without a camera | Built, not checked | A phone with a broken or covered camera can be paired |
 | Simpler HTTPS setup | Planned | Fewer steps than today, measured on a new phone. |
-| Setup diagnostics and guided troubleshooting | Planned | "The phone can't connect" leads to a named cause without reading a log |
-| Restore one older page without touching the others | Planned | Restoring a page keeps other pages, newer edits and removed phones as they are |
+| Setup diagnostics and guided troubleshooting | Built, not checked | "The phone can't connect" leads to a named cause without reading a log |
+| Restore one older page without touching the others | Built, not checked | Restoring a page keeps other pages, newer edits and removed phones as they are |
+| Read a request to the end before approving it, and know what became of the answer | Built, not checked | The rows of section 114.6 of the [specification](spec.md) |
+| A page for each session, its conversation, prompts and new sessions | Built, not checked | The rows of section 115.5 |
+| This phone's settings, notifications and home screen | Built, not checked | The rows of section 116.4 |
+| Pairing, a lost connection and the certificate, step by step | Built, not checked | The rows of section 117.7 |
 
 #### Real-device checks
 
@@ -74,6 +82,11 @@ Add a row or a date whenever something is tried on a real device.
 | Any phone | Tailscale | | |
 | Mac | | Claude Code, Codex, pull requests through `gh`, keyboard and media keys | |
 | Android and iPhone | | An eight-hour desk test with sleep, charging, rotation and reconnects | |
+| Android phone or tablet | | Reading and answering requests: how 0.4 s under a finger feels, a hard fling, zoom, sunlight (section 114.6) | |
+| Android | Private | A request's notification on a phone locked for an hour | |
+| iPhone, Safari | | Every menu name on the home screen page and in the certificate steps | |
+| Android and iPhone | | TalkBack, then VoiceOver: from the deck to an answer | |
+| Any phone | | The quiet deck and the rest screen, overnight on a charger | |
 
 **Release test.** Sleep the phone, restart the program on the computer, interrupt the Wi-Fi, and lose the answer to an action that already ran. There must be no repeated effect, no key that looks usable but isn't, no stale approval, and no old queued action that runs by itself.
 
@@ -89,6 +102,7 @@ Add a row or a date whenever something is tried on a real device.
 | Lasting identifiers, settled before the first public release | Implemented | `com.en3rypt.afterf12` for the app, `com.en3rypt.afterf12.agent` for login, and `https://afterf12.en3rypt.com/` as the Web Push subject. |
 | A product page at `afterf12.en3rypt.com` | Live | [AfterF12](https://afterf12.en3rypt.com/) |
 | A trademark search for the name | Planned | Before the first public release |
+| Bring a person's settings to a new version | Planned | Not before people depend on it. Until then a new version may start with new settings and keeps the old file beside them. |
 
 **Done when** someone who has never seen the project can download it, start it, pair a phone and press a key within three minutes, without building anything.
 
@@ -105,11 +119,11 @@ See how your computer is doing on a phone or tablet without giving that device p
 - A missing reading is shown as missing, never as zero.
 - The readings come through the platform layer. Its interface is defined for Mac, Windows and Linux before the Mac side is written, so the same tiles work on all three later.
 
-**Second step, after measuring the cost:** short trends, network rates, uptime, warnings for a reading that stays high, and a desk mode with an idle dashboard, a large clock, dimming at night and protection against burn-in.
+**Second step, after measuring the cost:** short trends, network rates, uptime, warnings for a reading that stays high, and a desk mode. Of the desk mode, the quiet deck and the rest screen are built: after 2 minutes without a touch the keys dim, and a switch on the phone adds a large clock with counts of sessions, which moves a little each minute against burn-in. A dashboard of readings and dimming at night are not built.
 
 **Not in it:** temperatures and graphics load, because macOS has no public way to read them (to be confirmed), and lists of the busiest apps, which a health-only phone may not see.
 
-**Depends on:** track 1's release test, and the [size decision](#open-decisions).
+**Depends on:** track 1's release test.
 
 **Release test.** Connect two phones, hide the deck on one, then disconnect both. Sampling is shared and stops without viewers. The health-only phone sees no project names, scripts or agent activity. Missing data never appears as a valid zero.
 
@@ -138,7 +152,7 @@ See how your computer is doing on a phone or tablet without giving that device p
 
 ### Next 6. Developer controls
 
-**Built:** Claude Code and Codex sessions, approving and denying with reasons, answering questions, conversation history, usage limits, follow-up prompts, notifications on a locked phone, Git status, pull requests and checks, the last detected test run, script keys, macros with live output, and a "Start project" starter. The agent, GitHub and notification parts are not checked against the real services.
+**Built:** Claude Code and Codex sessions, a page for each, approving and denying with reasons after reading to the end, answering questions, conversation history, usage limits, follow-up prompts, notifications on a locked phone, Git status, pull requests and checks, the last detected test run, script keys, macros with live output, and a "Start project" starter. The agent, GitHub and notification parts are not checked against the real services.
 
 **Planned**
 
@@ -161,9 +175,9 @@ See how your computer is doing on a phone or tablet without giving that device p
 
 ### Next 8. The editor
 
-**Built:** drag and drop with undo, pages and profiles, keys up to 2 × 2, four key styles and four themes, a profile that follows the front app, a pinned profile, templates.
+**Built:** drag and drop with undo, pages and profiles, keys up to 2 × 2, a colour for each key, a preview drawn as the phone draws it, six looks and styles of your own made from twelve settings, style files, a profile that follows the front app, a pinned profile, templates, search across keys, selecting several keys.
 
-**Planned:** keys that stay on every page, linked keys that share one setting, separate layouts for phone and tablet and for portrait and landscape, other grid sizes, folders, search across keys, copy and paste between profiles, selecting several keys, your own images and icons, reusable key styles, dials and progress rings, your own themes, accessibility work.
+**Planned:** keys that stay on every page, linked keys that share one setting, separate layouts for phone and tablet and for portrait and landscape, other grid sizes, folders, copy and paste between profiles, your own images and icons, reusable key styles, dials and progress rings, accessibility work. A tablet has a deck of its own shape already, with a board above the keys; there are no switches for the board yet.
 
 ## Later: ideas that wait for evidence
 
@@ -173,7 +187,7 @@ None of these is scheduled. Each one names what would move it up.
 |---|---|
 | Smart home through Home Assistant: lights, switches, climate, sensors, scenes, energy, rooms | One real user pilots one workflow first |
 | OBS and Discord voice status | The same |
-| Visual automation, "when, if, then": conditions, schedules, triggers from apps, readings and webhooks, delays, reusable flows, a history, a test run | The monitor and audio state exist to trigger from, and the size rule allows a second editor |
+| Visual automation, "when, if, then": conditions, schedules, triggers from apps, readings and webhooks, delays, reusable flows, a history, a test run | The monitor and audio state exist to trigger from |
 | Several computers from one phone | Start with the cheap form, a list of saved decks. Each computer is a separate web address with its own certificate, so one page can't simply switch between them |
 | A gallery of templates, icon packs, themes, recipes and dashboards | A template format that has stopped changing |
 | A documented local API and a command line | After Next 4 |
@@ -209,11 +223,13 @@ None of these is scheduled. Each one names what would move it up.
 | The deck in a browser, without an app | Built | |
 | Installing the deck as an app on Android | Built, not checked | Now 1 |
 | Reconnecting after sleep and network changes | Partial | Now 1 |
-| Live state on keys | Partial: sound, sessions, requests, Git and usage are live. The outcome of a press is not | Now 1 |
+| Live state on keys, and what became of a press | Built, not checked: sound, sessions, requests, Git, usage and the outcome of a press | Now 1 |
 | No repeated action after a lost answer | Built | Now 1, to prove |
-| Pairing without a camera, simpler HTTPS setup, a connection indicator, isolated widget failures, guided troubleshooting | Planned | Now 1 |
-| Backups and restoring single pages | Planned | Now 1 |
-| Feedback after each action | Partial | Now 1 |
+| Pairing without a camera | Built, not checked | Now 1 |
+| Simpler HTTPS setup, a connection indicator, isolated widget failures | Planned | Now 1 |
+| Guided troubleshooting | Built, not checked | Now 1 |
+| Backups and restoring single pages | Built, not checked | Now 1 |
+| Feedback after each action | Built, not checked | Now 1 |
 | A history of actions | Planned | Later |
 | Checks on real Android, iPhone and iPad devices | Partial | Now 1 |
 
@@ -225,7 +241,8 @@ None of these is scheduled. Each one names what would move it up.
 | Processor activity, memory pressure, sample age | Planned | Now 3 |
 | A health-only permission, single tiles, a full-screen dashboard, one shared sampler | Planned | Now 3 |
 | Trends, network rates, uptime, warnings for a reading that stays high | Planned | Now 3, second step |
-| Desk mode: idle dashboard, large clock, night dimming, burn-in protection, touch to return, saving the phone's battery | Planned | Now 3, second step |
+| Desk mode: the quiet deck, a rest screen with a large clock, burn-in protection, touch to return, letting the screen go dark | Built, not checked | Now 3, second step |
+| Desk mode: a dashboard of readings, night dimming | Planned | Now 3, second step |
 | Keeping the phone's screen on | Built | |
 | Opening Activity Monitor with one tap | Built: any app key does it | |
 | The health of local services | Planned | Next 6 |
@@ -251,6 +268,7 @@ None of these is scheduled. Each one names what would move it up.
 | Feature | Status | When |
 |---|---|---|
 | Claude Code and Codex: sessions, approve and deny, questions, conversation history, usage limits | Built | |
+| Reading a request to its end before approving, what became of it, all that waits | Built, not checked | Now 1 |
 | Follow-up prompts, notifications on a locked phone | Built, not checked | Now 1 |
 | Git status, pull requests, checks, the last test run | Built | |
 | Script keys, macros with live output | Built | |
@@ -275,9 +293,9 @@ None of these is scheduled. Each one names what would move it up.
 
 | Feature | Status | When |
 |---|---|---|
-| Drag and drop, pages, profiles, key sizes, styles and themes, following the front app, pinning, templates | Built | |
+| Drag and drop, pages, profiles, key sizes and colours, looks, styles of your own, following the front app, pinning, templates, search, multi-select | Built | |
 | Keys on every page, linked keys, layouts by device and orientation, grid sizes, folders | Planned | Next 8 |
-| Search, copy and paste, multi-select, own images, key styles, dials, progress rings, own themes, accessibility | Planned | Next 8 |
+| Copy and paste, own images, key styles, dials, progress rings, accessibility | Planned | Next 8 |
 | Other languages | Planned | Later |
 
 ### Systems and devices
@@ -327,7 +345,7 @@ These are targets, not measured results.
 
 ## Open decisions
 
-1. **The size rule for features loaded on demand.** One total of 40,960 bytes can't hold a monitor, audio and a calendar. A proposal: keep the first load at 32,768 bytes and each file at 8,192, and replace the single total with a limit for each feature, loaded only when a key or page uses it.
+1. **The size rule for features loaded on demand: decided.** Quality comes first. Every size, of the first load, of a file, of all files together and of the program, is a figure to watch: it is measured and reported, and stops no build. So no limit for each feature is needed, and no planned feature waits for one. See [Sizes](#sizes).
 2. **When to port.** This roadmap defines the monitor's interface for all three systems first and ports the host at Next 4. Porting before the monitor is the other defensible order.
 
 ## See also

@@ -14,36 +14,35 @@ import (
 )
 
 // The values of -follow.
-var followStates = []string{"on", "off"}
+var followStates = []string{"on", "off", "gone"}
 
-// mockReasons are what -reasons takes the first of: with 3 the examples of the
-// editor, with 12 as many as can be stored, one of them as long as one can be.
+// mockReasons are the twelve of the design's page of reasons, as many as can be
+// stored; -reasons 3 takes the first three, the examples of the editor.
 var mockReasons = []string{
 	"Explain first what this does and why.",
 	"Find a way that changes fewer files.",
 	"Don't install anything new.",
-	"Write the test first.",
-	"Not on this branch.",
-	"Ask me before you delete anything.",
-	"Use the package manager of this project.",
-	"Run it in a temporary folder.",
-	"Leave the configuration as it is.",
-	"Too broad: do one thing at a time.",
-	"Show me the plan before you go on.",
-	strings.Repeat("Read the notes of this folder first, then try again. ", 3) +
-		"And say in one line what you found there.",
+	"Use the tools that are already in the project.",
+	"Do it in a branch of its own.",
+	"Show me the plan first.",
+	"Leave the tests as they are.",
+	"Not now. Finish the current task first.",
+	"Ask again with a smaller command.",
+	"Do not touch files outside this folder.",
+	"Do not delete anything.",
+	"Write down what you found and stop.",
 }
 
 // withFollow sets -follow and -reasons.
 func withFollow(follow string, reasons int) func(*mock) error {
 	return func(m *mock) error {
 		if !slices.Contains(followStates, follow) {
-			return fmt.Errorf("-follow must be on or off, not %q", follow)
+			return fmt.Errorf("-follow must be on, off or gone, not %q", follow)
 		}
 		if reasons != 0 && reasons != 3 && reasons != model.MaxReasons {
 			return fmt.Errorf("-reasons must be 0, 3 or 12, not %d", reasons)
 		}
-		m.followStart, m.reasonsStart = follow == "on", reasons
+		m.followStart, m.followGone, m.reasonsStart = follow != "off", follow == "gone", reasons
 		return nil
 	}
 }
@@ -88,8 +87,8 @@ func reasonProblem(reasons []model.Reason) (where, message string) {
 	return "", ""
 }
 
-// waits reports whether a session waits for a stored prompt: with -follow on,
-// every finished one of Claude's. The session is one as it is sent.
+// waits reports whether a session waits for a stored prompt: with -follow on or
+// gone, every finished one of Claude's. The session is one as it is sent.
 func (m *mock) waits(s model.Session) bool {
 	finished := s.Status == model.StDone || s.Status == model.StIdle || s.Status == model.StFailed
 	return m.followStart && s.Source != model.SourceCodex && finished
@@ -114,6 +113,11 @@ func (m *mock) followUp(req model.SessionRequest) reply {
 	}
 	state, _ := m.snapshot()
 	if !slices.ContainsFunc(state.Sessions, func(s model.Session) bool { return s.ID == req.SessionID && s.CanFollow }) {
+		return fail(model.ErrConflict, "This session isn't waiting any more")
+	}
+	if m.followGone { // it was typed into at the computer just before
+		m.session(req.SessionID).Status = model.StBusy
+		m.publish(true, false)
 		return fail(model.ErrConflict, "This session isn't waiting any more")
 	}
 	m.hear(req.SessionID, prompt(prompts[i].Text))

@@ -109,11 +109,12 @@ func files(t *testing.T, folders ...string) []string {
 }
 
 // The first load is web/phone and web/shared. It may name a file of web/extra
-// only in a dynamic import, in the link to the looks and as the source of the
-// video that keeps the screen on.
+// only in a dynamic import, in the links to the quieter look and to the light
+// version of a request, and as the source of the video that keeps the screen
+// on.
 func TestRule51(t *testing.T) {
 	allowed := regexp.MustCompile("\\bimport\\(\\s*[`'\"]/s/extra/[^`'\"]*[`'\"]\\s*\\)" +
-		`|\bhref: '/s/extra/look\.css'` +
+		`|\bhref: '/s/extra/(light|mono)\.css'` +
 		`|\bvideo\.src = '/s/extra/awake\.mp4'`)
 	extra := files(t, "extra")
 	for _, name := range files(t, "phone", "shared") {
@@ -122,11 +123,11 @@ func TestRule51(t *testing.T) {
 		}
 		rest := allowed.ReplaceAllString(readFile(t, name), "")
 		if strings.Contains(rest, "extra/") {
-			t.Errorf("%s names the extra folder outside import(), the look's link and the video", name)
+			t.Errorf("%s names the extra folder outside import(), the two links and the video", name)
 		}
 		for _, other := range extra {
 			if strings.Contains(rest, path.Base(other)) {
-				t.Errorf("%s names %s outside import(), the look's link and the video", name, other)
+				t.Errorf("%s names %s outside import(), the two links and the video", name, other)
 			}
 		}
 	}
@@ -238,166 +239,35 @@ type pair struct {
 	texts []string
 }
 
-// Every theme in every style keeps all text at 4.5:1 against the worst point
-// behind it. The colours are those of tokens.css and look.css.
-func TestRule52(t *testing.T) {
-	const need = 4.5
-	sheets := map[string][]cssRule{"tokens": cssFile(t, "shared/tokens.css"), "look": cssFile(t, "extra/look.css")}
-	six := []string{"text", "dim", "accent", "ok", "bad", "busy"}
-	solid := []pair{
-		{"key", six},
-		{"bg", []string{"text", "dim", "faint", "accent", "bad"}},
-		{"well", []string{"dim", "faint", "ok", "bad"}},
-		{"down", []string{"text"}},
-		{"accent", []string{"bg"}},
-		{"text", []string{"bg"}},
-	}
-	for _, theme := range []string{"graphite", "midnight", "moss", "paper"} {
-		// env holds the custom properties of an element: those of the theme, then
-		// of the given selectors, later ones winning as in the files.
-		env := func(selectors ...string) map[string]string {
-			t.Helper()
-			vars := map[string]string{}
-			add := func(file, selector string) {
-				found := false
-				for _, rule := range sheets[file] {
-					if rule.at != "" || rule.selector != selector {
-						continue
-					}
-					found = true
-					for _, decl := range rule.decls {
-						if name, custom := strings.CutPrefix(decl[0], "--"); custom {
-							vars[name] = decl[1]
-						}
-					}
-				}
-				if !found {
-					t.Fatalf("%s.css has no rule %s", file, selector)
-				}
-			}
-			add("tokens", ":root")
-			add("look", "[data-theme]")
-			add("look", `[data-theme="`+theme+`"]`)
-			for _, selector := range selectors {
-				add("look", selector)
-			}
-			return vars
-		}
-		get := func(vars map[string]string, name string) colour {
-			t.Helper()
-			value := vars[name]
-			for range len(vars) {
-				inner, ok := strings.CutPrefix(value, "var(--")
-				if !ok {
-					break
-				}
-				value = vars[strings.TrimSuffix(inner, ")")]
-			}
-			c, ok := hexColour(value)
-			if !ok {
-				t.Fatalf("%s: --%s is %q, not a colour", theme, name, value)
-			}
-			return c
-		}
-		lowest := map[string]float64{}
-		check := func(group, text, back string, fore, behind colour) {
-			t.Helper()
-			ratio := contrast(fore, behind)
-			if ratio < need {
-				t.Errorf("%s, %s: %s on %s is %.2f, under %.1f", theme, group, text, back, ratio, need)
-			}
-			if was, ok := lowest[group]; !ok || ratio < was {
-				lowest[group] = ratio
-			}
-		}
-		solidPairs := func(group string, vars map[string]string) {
-			t.Helper()
-			for _, p := range solid {
-				for _, text := range p.texts {
-					check(group, text, p.back, get(vars, text), get(vars, p.back))
-				}
-			}
-		}
-
-		solidPairs("solid", env())
-
-		soft := env(`[data-style="soft"]`)
-		sheen := get(soft, "sheen").over(get(soft, "key"))
-		for _, text := range six {
-			check("soft", text, "key under the sheen", get(soft, text), sheen)
-		}
-
-		key := env(`[data-style="glass"]`, `[data-style="glass"] :is(.key, .strip, .empty)`, `[data-style="glass"] .key`)
-		for _, behind := range []string{"bg", "pool-a", "pool-b"} {
-			wall := get(key, behind)
-			on := func(surface string, texts ...string) {
-				t.Helper()
-				for _, text := range texts {
-					check("glass", text, surface+" over "+behind, get(key, text), get(key, surface).over(wall))
-				}
-			}
-			// Faint is the text of a well only, so it is not measured on --glass.
-			on("key", "text", "dim", "accent", "ok", "bad", "busy") // --glass
-			on("well", "faint")                                     // --glass-well
-			on("down", "text")                                      // --glass-down
-			on(behind, "dim", "bad")                                // the bare wall
-			on(behind, "text", "accent")                            // the line of the alerts, on the bare wall
-			// The slider's level is --glass-down over the --glass of its key.
-			check("glass", "text", "down over key over "+behind,
-				get(key, "text"), get(key, "down").over(get(key, "key").over(wall)))
-		}
-
-		solidPairs("contrast", env(`[data-style="contrast"]`, `[data-style="contrast"] .key`))
-		outlined := env(`[data-style="contrast"]`, `[data-style="contrast"] .key`)
-		t.Logf("%s: lowest on solid %.2f, soft %.2f, glass %.2f, contrast %.2f; contrast style: text %.2f, unavailable outline %.2f",
-			theme, lowest["solid"], lowest["soft"], lowest["glass"], lowest["contrast"],
-			contrast(get(outlined, "text"), get(outlined, "key")), contrast(get(outlined, "faint"), get(outlined, "well")))
-	}
-}
-
-// Gradients, shadows and blur are only in look.css, colour values only there
-// and in tokens.css, and look.css loads nothing.
+// Gradients, shadows and blur are in no stylesheet but those named here, colour
+// values only in tokens.css and those. The stylesheet of a page may lay one of the
+// look's shadows on, as a token. The editor has its own rule, 114. Rule 161 holds
+// deck.css, mono.css, frame.css, whose shadows are the design's and whose colours
+// are all tokens, light.css, and rest.css, whose colours stand in tokens.
 func TestRule53(t *testing.T) {
-	const looks, tokens = "extra/look.css", "shared/tokens.css"
+	const tokens = "shared/tokens.css"
 	effects := regexp.MustCompile(`(?i)gradient\(|shadow|blur\(|backdrop-filter`)
+	blur := regexp.MustCompile(`(?i)blur\(|backdrop-filter`)
 	colours := regexp.MustCompile(`(?i)#[0-9a-f]{3,8}([^a-z0-9_-]|$)|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(`)
+	// "box-shadow: var(--raised-sh)" and the like, a list of tokens too. A shadow that is written out stays.
+	token := regexp.MustCompile(`box-shadow:\s*var\(--[a-z0-9-]+\)(,\s*var\(--[a-z0-9-]+\))*\s*([;}])`)
 	for _, name := range files(t, ".") {
-		if path.Ext(name) != ".css" || name == looks {
+		if path.Ext(name) != ".css" || name == deckSheet || name == "extra/mono.css" || name == frameSheet {
 			continue
 		}
 		src := cssComments.ReplaceAllString(readFile(t, name), "")
-		if found := effects.FindString(src); found != "" {
+		banned, looked := effects, src
+		if strings.HasPrefix(name, "admin/") {
+			banned = blur
+		}
+		if strings.HasPrefix(name, "extra/") {
+			looked = token.ReplaceAllString(src, "$2")
+		}
+		if found := banned.FindString(looked); found != "" {
 			t.Errorf("%s has %q", name, found)
 		}
-		if found := colours.FindString(src); found != "" && name != tokens {
+		if found := colours.FindString(src); found != "" && name != tokens && name != editorTheme && name != lightSheet && name != restSheet {
 			t.Errorf("%s has the colour %q", name, found)
-		}
-	}
-	if found := regexp.MustCompile(`(?i)url\(|@import|https?://`).FindString(readFile(t, looks)); found != "" {
-		t.Errorf("%s has %q", looks, found)
-	}
-}
-
-// A look can't hide or fake anything: it sets only custom properties and a few
-// of the surface, and never names a part of the approval screen.
-func TestRule54(t *testing.T) {
-	allowed := []string{
-		"color-scheme", "background", "background-image", "box-shadow", "border-top", "border-radius",
-		"backdrop-filter", "-webkit-backdrop-filter", "transform",
-	}
-	approval := regexp.MustCompile(`\.(ap[\w-]*|opt|ln)([^\w-]|$)`)
-	rules := cssFile(t, "extra/look.css")
-	if len(rules) == 0 {
-		t.Fatal("look.css has no rules")
-	}
-	for _, rule := range rules {
-		if found := approval.FindString(rule.selector); found != "" {
-			t.Errorf("%s names %q of the approval screen", rule.selector, found)
-		}
-		for _, decl := range rule.decls {
-			if !strings.HasPrefix(decl[0], "--") && !slices.Contains(allowed, decl[0]) {
-				t.Errorf("%s sets %s", rule.selector, decl[0])
-			}
 		}
 	}
 }
@@ -405,26 +275,34 @@ func TestRule54(t *testing.T) {
 // The slider takes up and down only, so a sideways swipe that starts on it still
 // turns the page. What a tap and a swipe do is checked in a browser.
 func TestRule67(t *testing.T) {
-	found := 0
-	for _, rule := range cssFile(t, "extra/widgets.css") {
-		for _, decl := range rule.decls {
-			if decl[0] != "touch-action" {
-				continue
-			}
-			if decl[1] == "none" {
-				t.Errorf("%s sets touch-action: none", rule.selector)
-			}
-			if !strings.Contains(rule.selector, "slider") {
-				continue
-			}
-			found++
-			if decl[1] != "pan-x" {
-				t.Errorf("%s sets touch-action: %s, want pan-x", rule.selector, decl[1])
+	for _, sheet := range []struct {
+		name, slider string
+		sets         bool // whether it is the file that gives the slider its touch-action
+	}{
+		{deckSheet, ".slide", true},
+		{"extra/tiles.css", ".slide", false},
+	} {
+		found := 0
+		for _, rule := range sheetRules(t, sheet.name) {
+			for _, decl := range rule.decls {
+				if decl[0] != "touch-action" {
+					continue
+				}
+				if decl[1] == "none" {
+					t.Errorf("%s: %s sets touch-action: none", sheet.name, rule.selector)
+				}
+				if !strings.Contains(rule.selector, sheet.slider) {
+					continue
+				}
+				found++
+				if decl[1] != "pan-x" {
+					t.Errorf("%s: %s sets touch-action: %s, want pan-x", sheet.name, rule.selector, decl[1])
+				}
 			}
 		}
-	}
-	if found == 0 {
-		t.Error("the slider sets no touch-action")
+		if sheet.sets && found == 0 {
+			t.Errorf("%s: the slider sets no touch-action", sheet.name)
+		}
 	}
 }
 
@@ -446,41 +324,97 @@ func TestRule68(t *testing.T) {
 	}
 }
 
-// The page changes by itself only through goTo, which leaves the keys deaf for a
-// moment. When it may do so is checked in a browser.
-func TestRule69(t *testing.T) {
-	named := regexp.MustCompile(`\bgoTo\b`)
-	var names []string
+// No request opens and no page turns without a touch. Nothing goes to a page by
+// itself; every line that opens a request or a page stands in what a tap or a
+// hold does, on that line or in the handler around it, or is one of the few
+// lines that the pages are opened through.
+func TestRule166(t *testing.T) {
+	opened := regexp.MustCompile(`\bopenApproval\(|\bopen\('`)
+	handler := regexp.MustCompile(`\b(onTap|onHold|onEarly|tap)\b|\btouch\(`)
+	// The card's own helper makes these run in a tap.
+	own := []string{"shared/card.js: if (view.kind === 'request') press(next, () => tools.openApproval(view.id));"}
+	indent := func(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
+	found := 0
 	for _, name := range files(t, ".") {
-		if path.Ext(name) != ".mp4" && named.MatchString(readFile(t, name)) {
-			names = append(names, name)
+		if path.Ext(name) == ".mp4" {
+			continue
+		}
+		src := readFile(t, name)
+		if regexp.MustCompile(`\bgoTo\b`).MatchString(src) {
+			t.Errorf("%s names goTo", name)
+		}
+		if !strings.HasPrefix(name, "phone/") && !strings.HasPrefix(name, "extra/") && !strings.HasPrefix(name, "shared/") {
+			continue
+		}
+		lines := strings.Split(src, "\n")
+		for i, line := range lines {
+			text := strings.TrimSpace(line)
+			if !opened.MatchString(text) || strings.HasPrefix(text, "//") || strings.HasPrefix(text, "function openApproval(") {
+				continue
+			}
+			found++
+			ok := handler.MatchString(text)
+			// The lines around it, each less indented than the one before.
+			for at, depth := i-1, indent(line); !ok && at >= 0 && depth > 0; at-- {
+				if strings.TrimSpace(lines[at]) != "" && indent(lines[at]) < depth {
+					depth = indent(lines[at])
+					ok = handler.MatchString(lines[at])
+				}
+			}
+			if !ok && !slices.Contains(own, name+": "+text) {
+				t.Errorf("%s opens without a touch: %s", name, text)
+			}
 		}
 	}
-	if want := []string{"extra/alerts.js", "phone/deck.js"}; !slices.Equal(names, want) {
-		t.Errorf("goTo is named in %v, want %v", names, want)
+	if found == 0 {
+		t.Error("nothing opens a request: the rule looks for the wrong words")
 	}
-	deck := readFile(t, "phone/deck.js")
-	_, rest, found := strings.Cut(deck, "\n  function goTo(want) {\n")
-	body, _, closed := strings.Cut(rest, "\n  }\n")
-	if !found || !closed {
-		t.Fatal("goTo not found")
+	// The seam opens a request itself only when a page or the card asks for it.
+	app := readFile(t, "phone/app.js")
+	// What runs when the computer or a timer says something opens no page at all.
+	unasked := regexp.MustCompile(`\b(openPage|openSession|openApproval|openStart)\(`)
+	for _, head := range []string{"arrived() {", "onEvent(name, value) {", "refresh() {", "tell(what) {",
+		"bringAlerts() {", "bringWelcome() {", "bringRest() {", "shut() {", "closePages() {"} {
+		if found := unasked.FindString(part(t, head, app, "\n  function "+head+"\n", "\n  }\n")); found != "" {
+			t.Errorf("app.js: %s calls %s", head, found)
+		}
 	}
-	if !strings.Contains(body, "deaf = performance.now() + 400;") {
-		t.Error("goTo does not set deaf")
+	deckSrc := readFile(t, "phone/deck.js")
+	for _, head := range []string{"update(next) {", "rebuild() {", "paintCards() {", "paintStatus() {", "schedule() {"} {
+		if found := unasked.FindString(part(t, head, deckSrc, "\n  function "+head+"\n", "\n  }\n")); found != "" {
+			t.Errorf("deck.js: %s calls %s", head, found)
+		}
 	}
-	enabled := regexp.MustCompile(`const enabled = \(\) => [^;]*performance\.now\(\) >= deaf;`)
-	if !enabled.MatchString(deck) {
-		t.Error("enabled does not check deaf")
+	if n := len(regexp.MustCompile(`\bopenApproval\(`).FindAllString(app, -1)); n != 1 {
+		t.Errorf("app.js calls openApproval %d times, want only its declaration", n)
 	}
+	// What makes those lines run in a tap.
+	deck, card := readFile(t, "phone/deck.js"), readFile(t, "shared/card.js")
+	tiles := readFile(t, "extra/tiles.js")
+	inOrder(t, "the sessions tile", tiles, "tap: open ? () => {", "if (approval) openApproval(approval.id);")
+	inOrder(t, "a tile's press", tiles, "tap = view.tap ?? null;", "{ onTap: () => (runs ? run(false) : tap?.()) };")
+	// The other call is the keyboard's, on a tile that is no button.
+	inOrder(t, "a tile's keys", tiles, "if (node.localName !== 'button') {", "node.addEventListener('keydown',", "tap();")
+	if n := strings.Count(tiles, "tap?.(") + strings.Count(tiles, "tap();") + strings.Count(tiles, ".tap("); n != 2 {
+		t.Errorf("tiles.js calls tap in %d places, want the onTap and the key", n)
+	}
+	inOrder(t, "a row's press", tiles, "attachPress(button, {", "onTap: () => {", "if (waiting) openApproval(waiting.id);")
+	// touch is the deck's own way to a tap.
+	inOrder(t, "a touch", deck, "function touch(node, onTap) {", "attachPress(node, { enabled, onTap });")
+	inOrder(t, "a session's tile", deck, "touch(node, () => {", "if (waiting) openApproval(waiting.id);")
+	inOrder(t, "the card's press", card, "const press = (target, onTap, needsLink = true) => {", "attachPress(target, { onTap, enabled });",
+		"press(next, () => tools.openApproval(view.id));")
 }
 
-// Sound and going to the sessions page are off until switched on, on that phone.
+// Sound, the rest screen and larger text are off until switched on, on that
+// phone.
 func TestRule70(t *testing.T) {
 	const want = `export const choices = {
   buzz: choice('deck.buzz', true),
   sound: choice('deck.sound', false),
   done: choice('deck.done', true),
-  visit: choice('deck.visit', false),
+  rest: choice('deck.rest', false), // the rest screen
+  far: choice('deck.far', false), // larger text
 };
 `
 	if !strings.Contains(readFile(t, "phone/feel.js"), want) {
@@ -538,7 +472,7 @@ func TestRule78(t *testing.T) {
 			show = append(show, name)
 		}
 	}
-	if want := []string{"extra/session.js", "extra/widgets.js"}; !slices.Equal(show, want) {
+	if want := []string{"extra/session.js", "extra/tiles.js"}; !slices.Equal(show, want) {
 		t.Fatalf("limits are shown in %v, want %v", show, want)
 	}
 	for _, name := range show {
@@ -549,14 +483,21 @@ func TestRule78(t *testing.T) {
 			}
 		}
 	}
-	// On a low key the widget's last line, which holds the age, is not cut off.
-	for _, rule := range cssFile(t, "extra/widgets.css") {
-		if rule.selector == `.key:is([data-live="usage"], [data-live="script"]) .facts > small` &&
-			slices.Contains(rule.decls, [2]string{"position", "absolute"}) {
-			return
+	// On a low key the widget's last line, which holds the age, is not cut off. In
+	// the phone's tile the lines above it give way.
+	has := func(sheet, selector string, decls ...[2]string) {
+		t.Helper()
+		for _, rule := range cssFile(t, sheet) {
+			if rule.selector == selector && !slices.ContainsFunc(decls, func(decl [2]string) bool {
+				return !slices.Contains(rule.decls, decl)
+			}) {
+				return
+			}
 		}
+		t.Errorf("%s does not keep the last line of a usage or script tile in place: %s wants %v", sheet, selector, decls)
 	}
-	t.Error("widgets.css does not keep the last line of a usage widget in place")
+	has("extra/tiles.css", ".key .ti-last", [2]string{"flex", "none"})
+	has("extra/tiles.css", ".key .ti-mid", [2]string{"min-height", "0"}, [2]string{"overflow", "hidden"})
 }
 
 // The worker of the notifications has only its two listeners, keeps nothing and

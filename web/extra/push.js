@@ -1,17 +1,41 @@
-// Notifications on a locked phone, and their sheet.
+// Signing this phone up for notifications on a locked phone, and off again. It has no page and says nothing: notify.js
+// shows what is so, and settings.js names it in a word.
 
-import { button, panel } from '/s/phone/panels.js';
-import { isIOS, store } from '/s/phone/pair.js';
-import { el } from '/s/shared/dom.js';
-
-let working = false; // one step at a time, also after the sheet was closed and opened again
-let latest = () => {}; // draws the sheet that was opened last
+import {
+  INSTALLED, isIOS, SECURE, store,
+} from '/s/phone/pair.js';
 
 const MINE = 'deck.push'; // {key, endpoint, done}, or with again: a tap is needed
+const TESTED = 60000; // ms for which a test message counts as just sent
+
 const mine = () => {
   try { return JSON.parse(store.get(MINE)); } catch { return null; }
 };
 const keep = (value) => store.set(MINE, value && JSON.stringify(value));
+
+let working = false; // one step at a time, also after the page was closed and opened again
+let testedAt = -Infinity;
+let reports = 0; // registrations that the computer has taken from this page
+
+// Whether this browser has what notifications need. None has it without an encrypted connection.
+export const able = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+// ms for which a test message still counts as just sent.
+export const left = () => Math.max(testedAt + TESTED - Date.now(), 0);
+
+// What is so on this phone, in the word of a state of the page: no-private, iphone, blocked, again, tested, on, on-less
+// or off. On an iPhone on plain Wi-Fi the private connection is named first.
+export function state(tools) {
+  if (!SECURE) return 'no-private';
+  if (isIOS && !INSTALLED) return 'iphone';
+  if (!able()) return 'off';
+  if (Notification.permission === 'denied') return 'blocked';
+  const had = mine();
+  if (!had) return 'off';
+  if (had.again || Notification.permission !== 'granted') return 'again';
+  if (left()) return 'tested';
+  return tools.choices.done.on() ? 'on' : 'on-less';
+}
 
 // A new registration for this key. One for another key has to go first.
 async function signUp(key) {
@@ -21,9 +45,7 @@ async function signUp(key) {
   return worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
 }
 
-let reports = 0; // registrations that the Mac has taken from this page
-
-// Tells the Mac, and remembers what it was told.
+// Tells the computer, and remembers what it was told.
 async function report(sub, { hello, act, done }) {
   const { endpoint, keys } = sub.toJSON();
   await act('/api/push', { endpoint, p256dh: keys.p256dh, auth: keys.auth, done });
@@ -34,14 +56,15 @@ async function report(sub, { hello, act, done }) {
 
 // Forgets everything about notifications on this phone.
 export async function forget() {
+  testedAt = -Infinity;
   keep(null);
   const worker = await navigator.serviceWorker.getRegistration('/');
   await (await worker?.pushManager.getSubscription())?.unsubscribe();
   await worker?.unregister();
 }
 
-// Brings phone and Mac together again, after each hello and each change of
-// "Alert when done". What fails for want of a connection is tried next time.
+// Brings phone and computer together again, after each hello and each change of "Alert when done". It asks the person
+// nothing. What fails for want of a connection is tried next time.
 async function settle(all, told) {
   const { hello, done } = all;
   const had = mine();
@@ -77,81 +100,54 @@ export function agree(all) {
   return busy;
 }
 
-export function mountPush(root, {
-  hello, act, done, home, close, changed,
-}) {
-  const own = panel(root);
-  const tap = (label, onTap) => button('btn', label, { enabled: () => !working, onTap });
-
-  // As things stand, or with a message in place of the text.
-  function draw(message) {
-    const had = mine();
-    const again = had?.again && 'This phone has to sign up again.';
-    const show = (texts, ...buttons) => {
-      own.node.replaceChildren(
-        el('div', { class: 'head' }, el('h2', {}, 'Notify when locked')),
-        ...(message ? [message] : texts.filter(Boolean)).map((text) => el('p', { class: 'note' }, text)),
-      );
-      if (buttons[0]) own.node.append(el('div', { class: 'actions' }, buttons));
-    };
-    if (isIOS && !navigator.standalone) {
-      show(['Add the deck to your home screen first and open it from there.'], tap('Show me how', home));
-    } else if (Notification.permission === 'denied') {
-      show([again, "Notifications are blocked for this page. Allow them in your browser's settings for it."],
-        ...(had ? [tap('Turn off', off)] : []));
-    } else if (had && !again) {
-      show([`On. You ${done() ? 'also get a message when an agent has finished' : 'get a message only when an agent needs you or fails'}.`],
-        tap('Send a test', test), tap('Turn off', off));
-    } else {
-      const maker = (isIOS && 'Apple') || (/Firefox/.test(navigator.userAgent) && 'Mozilla') || 'Google';
-      show([again,
-        'This phone then tells you when an agent needs you or has finished, also when it is locked.',
-        `The message goes through ${maker}'s servers. They see that your computer sent something, and when, but not what.`],
-      tap('Turn on', on), tap('Not now', close));
+// Asks the browser and signs this phone up: call it in the tap itself. stays() says whether the page that asked is still
+// there; an answer after it was closed signs up nobody. Resolves to the state, or to 'failed' where the push service
+// didn't answer. It throws what the computer said where that refused or didn't answer.
+export async function on(tools, stays = () => true) {
+  if (working || !able() || !tools.data().hello?.push) return state(tools);
+  // Nothing may be waited for before this: a browser takes the question from a tap only.
+  const answer = await Notification.requestPermission().catch(() => 'default');
+  const { hello } = tools.data(); // a newer one may have come while the browser asked
+  if (!stays() || working || !hello?.push) return state(tools);
+  if (answer !== 'granted') return answer === 'denied' ? 'blocked' : 'off';
+  working = true;
+  try {
+    let sub;
+    try {
+      sub = await signUp(hello.push);
+    } catch {
+      return 'failed';
     }
+    await report(sub, { hello, act: tools.act, done: tools.choices.done.on() });
+    return state(tools);
+  } finally {
+    working = false;
   }
+}
 
-  // Ends with what the step says, or why it failed, in the sheet.
-  const step = (work) => {
-    working = true;
-    work().then((message) => latest(message), (error) => latest(error.message)).finally(() => { working = false; });
-  };
-  const test = () => step(async () => {
-    await act('/api/push/test', {});
-    return 'Sent. It can take a few seconds. Lock the phone to see it there.';
-  });
-  const off = () => step(async () => {
-    // The phone is off even if the page is closed now. The Mac is told if it can
-    // be; else it learns it from the push service.
+// The phone is off at once, also if the page is closed now. The computer is told if it can be; else it learns it from
+// the push service.
+export async function off(tools) {
+  if (working) return state(tools);
+  working = true;
+  try {
     await forget().catch(() => {});
-    changed();
-    latest();
-    await act('/api/push/off', {}).catch(() => {});
-  });
-  const on = async () => {
-    const now = hello();
-    if (!now.push) { // switched off meanwhile
-      close();
-      return;
-    }
-    // Asked in the tap itself. The question may stay unanswered, so nothing waits
-    // for it, and an answer after the sheet was closed signs up nobody.
-    const answer = await Notification.requestPermission().catch(() => 'default');
-    if (!own.node.isConnected || working) return;
-    if (answer !== 'granted') {
-      draw();
-      return;
-    }
-    step(async () => {
-      const sub = await signUp(now.push).catch(() => {
-        throw new Error("This phone couldn't sign up for notifications.");
-      });
-      await report(sub, { hello: now, act, done: done() });
-      changed();
-    });
-  };
+    tools.act('/api/push/off', {}).catch(() => {});
+    return state(tools);
+  } finally {
+    working = false;
+  }
+}
 
-  latest = draw;
-  draw();
-  return own;
+// Has the computer send one message. It throws what the computer said.
+export async function test(tools) {
+  if (working) return state(tools);
+  working = true;
+  try {
+    await tools.act('/api/push/test', {});
+    testedAt = Date.now();
+    return state(tools);
+  } finally {
+    working = false;
+  }
 }

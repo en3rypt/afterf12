@@ -62,8 +62,8 @@ func TestScript(t *testing.T) {
 
 	d.addPage(t, []map[string]any{
 		// An interval so long that no second run by itself falls into the test.
-		key(counterKey, 0, false, map[string]any{"type": "widget.script", "script": counter, "every": 3600}),
-		key(sleepKey, 1, false, map[string]any{"type": "widget.script", "script": sleeper}),
+		key(counterKey, 2, false, map[string]any{"type": "widget.script", "script": counter, "every": 3600}),
+		key(sleepKey, 3, false, map[string]any{"type": "widget.script", "script": sleeper}),
 	}, nil)
 	for _, part := range []string{`"` + counterKey + `"`, `"` + sleepKey + `"`, "/bin/sleep 600"} {
 		if saved := d.admin(t, "GET", "/admin/config", nil); !strings.Contains(string(saved), part) {

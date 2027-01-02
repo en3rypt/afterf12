@@ -10,7 +10,7 @@ approvals sent: [
     "kind": "plan",
     "tool": "ExitPlanMode",
     "title": "Approve this plan",
-    "body": "# Plan: add rate limiting to the API\n\n## Goal\nReject clients that send more than 100 requests per minute.\n\n## Steps\n1. Add a `RateLimiter` class in `src/limiter.ts`.\n2. Keep one token bucket per client address.\n3. Register the middleware before the router.\n4. Return status 429 with a `Retry-After` header.\n5. Read the limit from `RATE_LIMIT`, default 100.\n\n## Files\n- `src/limiter.ts` (new)\n- `src/server.ts`\n- `test/limiter.test.ts` (new)\n\n## Tests\n- A client under the limit is served.\n- The 101st request in a minute gets 429.\n- The bucket refills after a minute.\n\n## Out of scope\nSharing limits between several server processes.\nNothing else changes.",
+    "body": "# Plan: add rate limiting to the API\n\n## Goal\nReject clients that send more than 100 requests per minute.\n\n## Steps\n1. Add a `RateLimiter` class in `src/limiter.ts`.\n2. Keep one token bucket per client address.\n3. Register the middleware before the router.\n4. Return status 429 with a `Retry-After` header.\n5. Read the limit from `RATE_LIMIT`, default 100.\n\n## Files\n- `src/limiter.ts` (new)\n- `src/server.ts`\n- `test/limiter.test.ts` (new)\n\n## Tests\n- A client under the limit is served.\n- The 101st request in a minute gets 429.\n- The bucket refills after a minute.\n\n## Out of scope\nSharing limits between several server processes.\nNothing else changes.\nPlan file: /tmp/plan.md",
     "bodyKind": "text",
     "cwd": "CWD",
     "reason": "",
@@ -18,6 +18,7 @@ approvals sent: [
     "truncated": false,
     "stop": true,
     "always": [],
+    "why": "plan",
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }
@@ -32,6 +33,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "question",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": true
   }
@@ -52,6 +54,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "waiting",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -77,6 +80,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "idle",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -106,7 +110,7 @@ approvals sent: [
     "kind": "plan",
     "tool": "ExitPlanMode",
     "title": "Approve this plan",
-    "body": "# Plan: add rate limiting to the API\n\n## Goal\nReject clients that send more than 100 requests per minute.\n\n## Steps\n1. Add a `RateLimiter` class in `src/limiter.ts`.\n2. Keep one token bucket per client address.\n3. Register the middleware before the router.\n4. Return status 429 with a `Retry-After` header.\n5. Read the limit from `RATE_LIMIT`, default 100.\n\n## Files\n- `src/limiter.ts` (new)\n- `src/server.ts`\n- `test/limiter.test.ts` (new)\n\n## Tests\n- A client under the limit is served.\n- The 101st request in a minute gets 429.\n- The bucket refills after a minute.\n\n## Out of scope\nSharing limits between several server processes.\nNothing else changes.",
+    "body": "# Plan: add rate limiting to the API\n\n## Goal\nReject clients that send more than 100 requests per minute.\n\n## Steps\n1. Add a `RateLimiter` class in `src/limiter.ts`.\n2. Keep one token bucket per client address.\n3. Register the middleware before the router.\n4. Return status 429 with a `Retry-After` header.\n5. Read the limit from `RATE_LIMIT`, default 100.\n\n## Files\n- `src/limiter.ts` (new)\n- `src/server.ts`\n- `test/limiter.test.ts` (new)\n\n## Tests\n- A client under the limit is served.\n- The 101st request in a minute gets 429.\n- The bucket refills after a minute.\n\n## Out of scope\nSharing limits between several server processes.\nNothing else changes.\nPlan file: /tmp/plan.md",
     "bodyKind": "text",
     "cwd": "CWD",
     "reason": "",
@@ -114,6 +118,8 @@ approvals sent: [
     "truncated": false,
     "stop": true,
     "always": [],
+    "both": true,
+    "why": "plan",
     "createdAt": "NOW",
     "expiresAt": "NOW+580000ms"
   }

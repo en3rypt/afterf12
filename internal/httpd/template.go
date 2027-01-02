@@ -45,7 +45,9 @@ func (a *admin) templateRead(w http.ResponseWriter, r *http.Request) {
 	}
 	parts, err := template.Read([]byte(req.Text))
 	if err != nil { // its text is written for the page
-		writeError(w, model.ErrInvalid, err.Error())
+		writeJSON(w, http.StatusBadRequest, model.ErrorResponse{
+			Error: model.ErrInvalid, Message: err.Error(), Checks: template.Checks(err),
+		})
 		return
 	}
 	writeJSON(w, http.StatusOK, parts)

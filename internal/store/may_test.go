@@ -65,8 +65,6 @@ func wantMay(t *testing.T, s *Store, want map[string][]string) {
 }
 
 func TestRule43(t *testing.T) {
-	full := []string{"keys", "macros", "approve", "sessions"}
-
 	t.Run("version 2", func(t *testing.T) {
 		dir := t.TempDir()
 		content := devicesJSON("2",
@@ -99,43 +97,6 @@ func TestRule43(t *testing.T) {
 		wantMay(t, open(t, dir), want)
 	})
 
-	t.Run("version 1", func(t *testing.T) {
-		// Whatever a version 1 file says about rights, its phones had all.
-		content := devicesJSON("1", ``, `,"may":[]`)
-		want := map[string][]string{"d_1": full, "d_2": full}
-		for name, next := range map[string]func(*testing.T, *Store){
-			"rename": func(t *testing.T, s *Store) {
-				if _, err := s.RenameDevice("d_1", "Desk phone"); err != nil {
-					t.Fatal(err)
-				}
-			},
-			"last seen": func(t *testing.T, s *Store) {
-				s.written = s.now() // so that only Close writes
-				s.Touch("d_1", time.Now())
-				if err := s.Close(); err != nil {
-					t.Fatal(err)
-				}
-			},
-		} {
-			t.Run(name, func(t *testing.T) {
-				dir := t.TempDir()
-				write(t, dir, devicesName, content)
-				s := open(t, dir)
-				wantMay(t, s, want)
-				if read(t, dir, devicesName) != content {
-					t.Error("opening changed the file")
-				}
-				next(t, s)
-				version, may := onDisk(t, dir)
-				if version != 2 || !reflect.DeepEqual(may, [][]string{full, full}) {
-					t.Errorf("written: version %d, may %q", version, may)
-				}
-				wantMay(t, open(t, dir), want)
-			})
-		}
-	})
-
-	// An older copy refuses any version above its own, which was 1.
 	t.Run("a new folder", func(t *testing.T) {
 		dir := t.TempDir()
 		open(t, dir)
@@ -145,7 +106,7 @@ func TestRule43(t *testing.T) {
 	})
 
 	t.Run("other versions", func(t *testing.T) {
-		for _, version := range []string{"0", "1.5", "-1"} {
+		for _, version := range []string{"0", "1", "1.5", "-1"} {
 			dir := t.TempDir()
 			write(t, dir, devicesName, devicesJSON(version, `,"may":["keys"]`))
 			if s := open(t, dir); len(s.Devices()) != 0 || len(brokenFiles(t, dir, devicesName)) != 1 {

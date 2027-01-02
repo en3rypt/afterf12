@@ -1,0 +1,47 @@
+/* The Agents view: the two agents, what the chosen one does with the deck, and at
+   the right the change to a file before it is made, the question before an agent
+   is turned off, or why a thing can't be turned on. */
+
+@media (min-width: 1370px) {
+  .agents-view:has(> .ag-side:not([hidden])) { grid-template-columns: minmax(0, 1fr) 432px; }
+  .agents-view > .ag-side { border-left: 1px solid var(--e-line); }
+}
+
+/* A path may have no place to break. */
+.agents-view { overflow-wrap: anywhere; }
+
+/* An agent in the list: its name, how it stands and a word about it, in columns. */
+.ag-agent { display: grid; grid-template-columns: 28px minmax(0, 1.3fr) minmax(0, 1.4fr) minmax(0, 1fr) 16px; gap: var(--s3); }
+.ag-state { display: flex; align-items: center; gap: 6px; }
+.ag-state .dot.busy { --d: var(--e-busy); }
+.ag-agent > .tag { justify-self: start; }
+.ag-agent[aria-current] > .tag { color: var(--e-ink); background: var(--e-line-2); }
+.ag-agent > .ic { grid-column: 5; color: var(--e-ink-3); transform: rotate(-90deg); }
+.agents-view .card > .body > .note { margin-top: var(--s2); }
+
+/* What an agent does: a switch, its name, what it means and how it stands. */
+.ag-use { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3) 0; }
+.ag-use + .ag-use { border-top: 1px solid var(--e-line); }
+.ag-use > .grow { flex: 1; min-width: 0; }
+.ag-use label { display: block; cursor: pointer; }
+.ag-use b { font-weight: 500; }
+:where(.ag-use) p { margin: 2px 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+:where(.ag-use) p:empty { margin: 0; }
+.ag-use .ag-why { color: var(--e-warn-ink); }
+.ag-use .sw[aria-disabled="true"] { opacity: .45; cursor: default; }
+.ag-use .sw[data-why] { cursor: pointer; } /* it says why */
+.ag-choice .seg { flex-wrap: wrap; margin-top: var(--s2); }
+
+/* A choice that doesn't count yet */
+.agents-view .seg button[aria-disabled="true"] { color: var(--e-ink-3); cursor: default; }
+:where(.ag-hold) p { margin: var(--s2) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.ag-hold .row { justify-content: flex-end; margin-top: var(--s3); }
+
+/* The panel: the change to review, what was changed, the question, the refusal */
+.ag-side .sect > .ag-lead { margin: 0; font: var(--e-t-m); color: var(--e-ink); }
+.ag-for { display: flex; flex-wrap: wrap; column-gap: var(--s4); }
+.ag-path { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--e-r); background: var(--e-raise); }
+.ag-path .path { flex: 1; min-width: 0; margin: 0; font: var(--e-t-code); color: var(--e-ink); }
+.ag-kept { display: flex; align-items: flex-start; gap: var(--s2); }
+.ag-kept .ic { flex: none; margin-top: 1px; color: var(--e-ok); }
+.ag-side .sect > .ag-again { margin: 0; }

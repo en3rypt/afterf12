@@ -1,36 +1,35 @@
 // The test of a script key (spec 68.5): one run on the Mac, then the key as the
-// phone will show it and what was printed.
+// phone will show it, in the deck's look, and what was printed.
 
 import { el } from '/s/shared/dom.js';
-import { loadLooks } from './look.js';
+import { bringTiles } from './face.js';
+import { createPhone } from './preview.js';
 
 const LIMIT = 40000; // ms for the request: a run takes 30 s at most, and 3 s more to be ended
 const SLOW = 3000; // ms from which a run is long for an interval of 30 s
 
-// The preview is a picture: nothing on it can be pressed.
+// The preview is a picture: nothing on it can be pressed, and nothing is in doubt.
 const TOOLS = {
   now: () => Date.now(), deaf: () => true, buzz: () => {}, press: () => Promise.resolve(),
+  reason: () => null, guard: () => (act) => act, doubt: () => {},
 };
 
-// The phone's drawing of its keys, loaded for the first test. null: not there.
-let drawing;
-function loadDrawing() {
-  drawing ??= import('/s/extra/widgets.js').then(async (module) => {
-    await module.ready;
-    return module;
-  }).catch(() => {
-    drawing = undefined;
-    return null;
-  });
-  return drawing;
+// The .dk of a phone that is not shown, dressed in the look as the Deck view's is.
+function wornDeck(look) {
+  const phone = createPhone();
+  phone.wear(look, look.values);
+  phone.destroy();
+  return phone.deck;
 }
 
-// key() is the key in the panel, as it is now; look() is the chosen look.
-export function scriptTest({ api, key, look }) {
+// key() is the key in the panel, as it is now; look() is the worn look and number() the key's number.
+export function scriptTest({
+  api, key, look, number,
+}) {
   const { id } = key();
   let alive = true;
   let request = null; // of the test that runs
-  let done = null; // the last answer, with how long it took and the drawing
+  let done = null; // the last answer, with how long it took and the tiles
   let live = null; // draws the preview
   let drawn = ''; // what the preview was made of
 
@@ -39,24 +38,23 @@ export function scriptTest({ api, key, look }) {
   }, 'Test');
   const refused = el('p', { class: 'error', role: 'alert' });
   const slow = el('p', { class: 'dim', role: 'status', hidden: true });
-  const preview = el('div', { class: 'l-preview deck wall', inert: true, hidden: true });
-  const out = el('pre', { tabindex: '0' });
-  const err = el('pre', { class: 'error', tabindex: '0' });
+  const preview = el('div', { class: 'k-preview', inert: true, hidden: true });
+  const out = el('pre', { class: 'code wrap', tabindex: '0' });
+  const err = el('pre', { class: 'code wrap error', tabindex: '0' });
   const why = el('p', { class: 'error' }); // "Exit code 1", "Timed out"
   const output = el('div', { class: 'field', 'aria-live': 'polite', hidden: true },
     el('label', {}, 'Output'), out, err, why);
   const node = el('div', { class: 'l-test' }, button, refused, slow, preview, output);
 
-  // What follows the key: the preview's label and size, and the word on time.
+  // What follows the key: the preview's label, size and number, the look, and the word on time.
   function paint() {
     const shown = key();
     const long = done && done.took > SLOW && shown.action.every === 30
       ? `This took ${Math.round(done.took / 1000)} s. A longer interval is easier on your Mac.` : '';
     if (slow.textContent !== long) slow.textContent = long;
     slow.hidden = !long;
-    preview.hidden = !done?.widgets;
+    preview.hidden = !done?.tiles;
     if (preview.hidden) return;
-    Object.assign(preview.dataset, look());
     const made = {
       id,
       kind: 'widget.script',
@@ -66,15 +64,20 @@ export function scriptTest({ api, key, look }) {
       hold: shown.hold,
       ref: String(shown.action.every ?? ''), // as the layout sends the interval
     };
-    const mark = JSON.stringify(made);
+    const worn = look();
+    const mark = JSON.stringify([made, worn, number()]);
     if (mark === drawn) return;
     drawn = mark;
     live?.destroy();
     const face = el('button', {
-      type: 'button', class: 'key', tabindex: '-1', 'data-w': made.w, 'data-h': made.h,
+      type: 'button', class: 'key', tabindex: '-1', 'data-n': number(),
     });
-    preview.replaceChildren(face);
-    live = done.widgets.mountLive(face, made, TOOLS);
+    const grid = el('div', { class: 'grid' }, face);
+    grid.style.setProperty('--cols', made.w);
+    const deck = wornDeck(worn);
+    deck.replaceChildren(grid);
+    preview.replaceChildren(deck);
+    live = done.tiles.mountLive(face, made, TOOLS);
     live.update({ link: 'on', widgets: { items: { [id]: done.view } } }, true);
   }
 
@@ -101,15 +104,15 @@ export function scriptTest({ api, key, look }) {
     button.setAttribute('aria-disabled', 'true');
     paint();
     print();
-    loadLooks();
-    const loading = loadDrawing();
+    // The phone's file of tiles. Without it the output is shown alone.
+    const loading = bringTiles().catch(() => null);
     const started = performance.now();
     try {
       const answer = await api.post('/admin/script/test', { script, project }, mine.signal);
       const took = performance.now() - started;
-      const widgets = await loading;
+      const tiles = await loading;
       if (!alive) return;
-      done = { ...answer, took, widgets };
+      done = { ...answer, took, tiles };
     } catch (error) {
       if (!alive) return;
       refused.textContent = error.message;

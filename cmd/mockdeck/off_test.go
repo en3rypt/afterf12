@@ -27,11 +27,13 @@ func TestOff(t *testing.T) {
 		config := clone(m.config)
 		m.mu.Unlock()
 		c := &config.Config
-		for i := range c.Profiles[0].Pages {
-			for j, k := range c.Profiles[0].Pages[i].Keys {
-				switch k.ID {
-				case "k_app0", "k_script", "k_slider":
-					c.Profiles[0].Pages[i].Keys[j].Off = off
+		for _, profile := range c.Profiles {
+			for _, page := range profile.Pages {
+				for j, k := range page.Keys {
+					switch k.ID {
+					case "k_app0", "k_script", "k_slider":
+						page.Keys[j].Off = off
+					}
 				}
 			}
 		}

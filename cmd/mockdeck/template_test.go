@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -49,7 +50,7 @@ func TestTemplatesOfTheMock(t *testing.T) {
 	}
 
 	var file model.TemplateFile
-	post("export", `{"profile":"main","pages":["template"],"name":"Mock","note":""}`, http.StatusOK, &file)
+	post("export", `{"profile":"meeting","pages":["template"],"name":"Mock","note":""}`, http.StatusOK, &file)
 	var parts model.TemplateParts
 	post("read", reading(file.Text), http.StatusOK, &parts)
 	if len(parts.Pages) != 1 || len(parts.Pages[0].Keys) != 8 || len(parts.Macros) != 1 || len(parts.Prompts) != 1 {
@@ -58,7 +59,8 @@ func TestTemplatesOfTheMock(t *testing.T) {
 
 	var refused model.ErrorResponse
 	post("read", reading("{}"), http.StatusBadRequest, &refused)
-	if want := (model.ErrorResponse{Error: model.ErrInvalid, Message: "This isn't a template."}); refused != want {
+	want := model.ErrorResponse{Error: model.ErrInvalid, Message: "This isn't a template.", Checks: []bool{true, false}}
+	if !reflect.DeepEqual(refused, want) {
 		t.Errorf("not a template: %+v", refused)
 	}
 	// Longer than the limit of the other routes.

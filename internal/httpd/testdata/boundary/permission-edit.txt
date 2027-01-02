@@ -23,6 +23,10 @@ approvals sent: [
         "label": "file edits, and commands such as mv and cp"
       }
     ],
+    "why": "inside",
+    "files": [
+      ""
+    ],
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }
@@ -37,6 +41,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "approval",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": true
   }
@@ -57,6 +62,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "waiting",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -82,6 +88,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "idle",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -123,6 +130,11 @@ approvals sent: [
         "index": 0,
         "label": "file edits, and commands such as mv and cp"
       }
+    ],
+    "both": true,
+    "why": "inside",
+    "files": [
+      ""
     ],
     "createdAt": "NOW",
     "expiresAt": "NOW+580000ms"

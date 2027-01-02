@@ -41,7 +41,9 @@ func (m *mock) templateExport(_ *http.Request, req model.TemplateExport) reply {
 func (m *mock) templateRead(_ *http.Request, req templateText) reply {
 	parts, err := template.Read([]byte(req.Text))
 	if err != nil {
-		return fail(model.ErrInvalid, err.Error())
+		return reply{http.StatusBadRequest, model.ErrorResponse{
+			Error: model.ErrInvalid, Message: err.Error(), Checks: template.Checks(err),
+		}}
 	}
 	return ok(parts)
 }

@@ -420,8 +420,7 @@ func TestPrivateOn(t *testing.T) {
 }
 
 // A step that fails before the choice is stored removes our rule again, and the
-// connection stays off. The phones are removed just before the choice is stored,
-// so only a failure to store it takes them.
+// connection stays off. The phones go only with a choice that is stored.
 func TestPrivateOnFailsClean(t *testing.T) {
 	for name, c := range map[string]struct {
 		fail     func(r *privateRig)
@@ -449,15 +448,15 @@ func TestPrivateOnFailsClean(t *testing.T) {
 		"the rule is not ours": {func(r *privateRig) { r.ts.foreignAfterOn = true },
 			stateBusy, msgUnavailable, []string{"on PORT"}, false, false},
 		"phones not removed from disk": {func(r *privateRig) { r.inTheWay("devices.json") },
-			stateReady, msgFailed, []string{"on PORT", "off"}, false, false},
+			stateReady, msgNotSaved, []string{"on PORT", "off"}, false, false},
 		// The record cannot be removed either, so the page goes on offering to
 		// try again.
 		"not stored": {func(r *privateRig) { r.ts.onOn = func() { r.inTheWay("private.json") } },
-			stateReady, msgRuleLeft, []string{"on PORT", "off"}, true, true},
+			stateReady, msgRuleLeft, []string{"on PORT", "off"}, false, true},
 		"not stored, and the rule stays": {func(r *privateRig) {
 			r.ts.onOn = func() { r.inTheWay("private.json") }
 			r.ts.offErr = errTest
-		}, stateReady, msgRuleLeft, []string{"on PORT", "off"}, true, true},
+		}, stateReady, msgRuleLeft, []string{"on PORT", "off"}, false, true},
 		"the rule stays": {func(r *privateRig) { r.ts.onErr, r.ts.setsRule, r.ts.offErr = errTest, true, errTest },
 			stateReady, msgRuleLeft, []string{"on PORT", "off"}, false, true},
 	} {
@@ -577,7 +576,7 @@ func TestPrivateOff(t *testing.T) {
 		r.on()
 		r.inTheWay("private.json")
 		view := r.set(false)
-		if !view.On || view.State != stateOn || view.Message != msgFailed || r.p.Host() != tailHost {
+		if !view.On || view.State != stateOn || view.Message != msgNotSaved || r.p.Host() != tailHost {
 			t.Errorf("view: %+v, host %q", view, r.p.Host())
 		}
 		r.wantChanges()
@@ -637,7 +636,7 @@ func TestPrivateRepair(t *testing.T) {
 		"renamed, not stored": {func(r *privateRig) {
 			r.ts.info.Name = newTailName
 			r.ts.onOn = func() { r.inTheWay("private.json") }
-		}, msgFailed, []string{"on PORT", "off"}, tailName, false, stateBroken},
+		}, msgNotSaved, []string{"on PORT", "off"}, tailName, true, stateBroken},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPrivateRig(t, 0)
@@ -698,16 +697,47 @@ func TestPrivateView(t *testing.T) {
 	r.ts.reaches = testAdminPort
 	check("on, with a rule at the editor", model.PrivateView{On: true, State: "on", Address: tailURL, Exposed: true})
 	r.ts.reaches = 0
-	broken := model.PrivateView{On: true, State: "broken", Address: tailURL}
+	broken := func(cause, name string) model.PrivateView {
+		return model.PrivateView{On: true, State: "broken", Address: tailURL, Cause: cause, Name: name}
+	}
 	r.ts.serving = ""
-	check("the rule is gone", broken)
+	check("the rule is gone", broken("rule", ""))
 	r.ts.serving = tailName
 	r.ts.info.Running = false
-	check("Tailscale is off", broken)
+	check("Tailscale is off", broken("stopped", ""))
 	r.ts.info.Running, r.ts.info.Name = true, newTailName
-	check("renamed", broken)
+	check("renamed", broken("renamed", newTailName))
 	r.gone = true
-	check("no Tailscale", broken)
+	check("no Tailscale", broken("missing", ""))
+}
+
+// A connection that is broken says why: the first of these that holds. The new
+// name of this computer is shown and never logged.
+func TestPrivateCause(t *testing.T) {
+	for _, c := range []struct {
+		what        string
+		fail        func(r *privateRig)
+		cause, name string
+	}{
+		{"no Tailscale", func(r *privateRig) { r.gone, r.ts.info.Running = true, false }, "missing", ""},
+		{"no answer", func(r *privateRig) { r.ts.infoErr = errTest }, "stopped", ""},
+		{"not running", func(r *privateRig) { r.ts.info.Running, r.ts.info.HTTPS = false, false }, "stopped", ""},
+		{"no HTTPS", func(r *privateRig) { r.ts.info.HTTPS, r.ts.info.Name = false, newTailName }, "nohttps", ""},
+		{"no name", func(r *privateRig) { r.ts.info.Name = "" }, "nohttps", ""},
+		{"renamed", func(r *privateRig) { r.ts.info.Name, r.ts.serving = newTailName, "" }, "renamed", newTailName},
+		{"no rule", func(r *privateRig) { r.ts.serving = "" }, "rule", ""},
+		{"another rule", func(r *privateRig) { r.ts.foreign = true }, "other", ""},
+		{"rules not read", func(r *privateRig) { r.ts.ruleErr = errTest }, "other", ""},
+	} {
+		r := newPrivateRig(t, 0)
+		r.phone.start(false)
+		r.on()
+		c.fail(r)
+		if view := r.view(); view.State != stateBroken || view.Cause != c.cause || view.Name != c.name {
+			t.Errorf("%s: %q, cause %q, name %q", c.what, view.State, view.Cause, view.Name)
+		}
+		r.wantNoNameInLog()
+	}
 }
 
 // Rule 18: while private the phone port listens on this computer only: after the
@@ -913,7 +943,8 @@ func settled(t *testing.T, g *agent, token string) model.PrivateView {
 
 func pairOffer(t *testing.T, g *agent, token string) model.PairOffer {
 	t.Helper()
-	status, data := call(t, http.MethodPost, g.editor+"/admin/pair", "", "Authorization", "Bearer "+token)
+	status, data := call(t, http.MethodPost, g.editor+"/admin/pair",
+		mustJSON(t, model.PairOfferRequest{May: model.FullControl()}), "Authorization", "Bearer "+token)
 	if status != http.StatusOK {
 		t.Fatalf("pair offer: %d %s", status, data)
 	}
@@ -1520,7 +1551,7 @@ func TestDevicesNotWritable(t *testing.T) {
 		}
 		putBack := r.setAside("devices.json")
 		view := r.set(on)
-		if view.On == on || view.Message != msgFailed {
+		if view.On == on || view.Message != msgNotSaved {
 			t.Errorf("to %v: view %+v", on, view)
 		}
 		same := func() {

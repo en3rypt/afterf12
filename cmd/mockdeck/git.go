@@ -12,9 +12,16 @@ import (
 
 // The values of -git and -github.
 var (
-	gitStates    = []string{"none", "clean", "busy", "failed"}
-	githubStates = []string{"ok", "waiting", "missing", "signedout", "failed", "nogit"}
+	gitStates    = []string{"none", "clean", "busy", "failed", "off", "many", "wait"}
+	githubStates = []string{"ok", "waiting", "missing", "signedout", "failed", "nogit", "off", "elsewhere", "none"}
 )
+
+// Why a phone gets no pull request under each value of -github that takes it
+// away.
+var githubMissing = map[string]string{
+	"waiting": model.MissingWait, "missing": model.MissingTool, "signedout": model.MissingSignedOut,
+	"failed": model.MissingFailed, "elsewhere": model.MissingElsewhere, "none": model.MissingNone,
+}
 
 // How long ago the mock's last answer from GitHub was.
 const githubAge = 2 * time.Minute
@@ -28,6 +35,7 @@ type gitSession struct {
 	repo  *model.RepoView
 	test  *model.TestView
 	title string // of the pull request
+	pull  string // why there is none, for this session alone
 }
 
 // The names of checks, handed out to the failed, running and passed ones in turn.
@@ -40,7 +48,7 @@ var checkNames = []string{
 
 // gitSessions is what -git says about the sessions of the fixtures, by ID.
 func gitSessions(state string, now time.Time) map[string]gitSession {
-	if state == "none" {
+	if state == "none" || state == "many" || state == "wait" {
 		return nil
 	}
 	ago := func(d time.Duration) int64 { return model.Ms(now.Add(-d)) }
@@ -119,16 +127,45 @@ func (m *mock) fillGit(sessions []model.Session) {
 	for i := range sessions {
 		s := &sessions[i]
 		known := m.repos[s.ID]
-		s.Repo, s.Test = nil, known.test
-		if known.repo != nil && settings.Show {
+		s.Repo, s.Test, s.Missing = nil, known.test, nil
+		var missing model.MissingView
+		switch {
+		case !settings.Show:
+			missing.Git = model.MissingOff
+		case m.gitStart == "many" || m.gitStart == "wait":
+			missing.Git = m.gitStart // the words are those of the program
+		case known.repo == nil:
+			missing.Git = model.MissingNone
+		default:
 			repo := *known.repo
-			if !settings.GitHub {
+			if missing.Pull = m.noPull(known, settings); missing.Pull != "" {
 				repo.PR = nil
 			}
 			s.Repo = &repo
 		}
+		if missing != (model.MissingView{}) {
+			s.Missing = &missing
+		}
 		s.Note = note(s.Repo, s.Test)
 	}
+}
+
+// noPull is why the repository of a session shows no pull request, or "" if it
+// has one to show.
+func (m *mock) noPull(known gitSession, settings model.GitSettings) string {
+	switch {
+	case !settings.GitHub:
+		return model.MissingOff
+	case known.repo.Branch == "": // a detached head has none
+		return model.MissingNone
+	case githubMissing[m.githubStart] != "":
+		return githubMissing[m.githubStart]
+	case known.pull != "":
+		return known.pull
+	case known.repo.PR == nil:
+		return model.MissingNone
+	}
+	return ""
 }
 
 // note is the problem that a tile shows, the first that fits.
@@ -148,8 +185,8 @@ func note(repo *model.RepoView, test *model.TestView) string {
 // nil. The caller holds the lock.
 func (m *mock) pullRequest(id string) *model.PRView {
 	settings := m.config.Config.Settings.Git
-	if repo := m.repos[id].repo; repo != nil && settings.Show && settings.GitHub {
-		return repo.PR
+	if known := m.repos[id]; known.repo != nil && settings.Show && m.noPull(known, settings) == "" {
+		return known.repo.PR
 	}
 	return nil
 }
@@ -213,8 +250,10 @@ func (m *mock) gitStatus(w http.ResponseWriter, _ *http.Request) {
 	switch {
 	case !on || state == "nogit":
 		status.GitHub = "off"
-	case state == "ok":
-		status.At = model.Ms(time.Now().Add(-githubAge))
+	case state == "ok" || state == "off" || state == "elsewhere" || state == "none":
+		// GitHub itself is well; off is here once it is switched on again.
+		status.GitHub = "ok"
+		status.At = model.Ms(m.now().Add(-githubAge))
 	}
 	writeJSON(w, http.StatusOK, status)
 }

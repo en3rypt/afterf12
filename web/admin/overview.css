@@ -1,0 +1,59 @@
+/* The Overview view. */
+
+/* The headline */
+.ov-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
+.ov-head .grow { flex: 1; min-width: 0; }
+.ov-head .right { margin-left: auto; }
+.ov-head h2 { margin: 0; font: var(--e-t-xl); }
+:where(.ov-head) p { margin: var(--s1) 0 0; color: var(--e-ink-2); }
+.ov-lamp { align-self: flex-start; flex: none; width: 10px; height: 10px; margin: 9px 0 0 var(--s1); border-radius: 50%; background: var(--e-ink-3); }
+.ov-lamp.ok { background: var(--e-lit-ink); box-shadow: 0 0 0 4px var(--e-lit-soft); }
+.ov-lamp.bad { background: var(--e-bad); }
+
+/* Four facts */
+.ov-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.ov-fact { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: var(--s4); overflow-wrap: anywhere; }
+.ov-fact h3 { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s3); font: var(--e-t-s); color: var(--e-ink-3); }
+.ov-fact strong { font: 600 18px/24px var(--font); }
+:where(.ov-fact) p { margin: var(--s1) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.ov-fact p.warn { color: var(--e-warn-ink); }
+.ov-fact .act { margin: auto 0 calc(-1 * var(--s1)); padding-top: var(--s2); }
+
+/* Worth a look */
+.ov-look { margin: 0; padding: var(--s1) var(--s4); list-style: none; }
+.ov-look > li > .ic { align-self: flex-start; flex: none; margin-top: 1px; color: var(--e-warn-ink); }
+.ov-look .grow { overflow-wrap: anywhere; }
+.ov-look b { display: block; font-weight: 500; }
+.ov-look small { display: block; font: var(--e-t-s); color: var(--e-ink-2); }
+.ov-more { margin: 0; padding: 0 var(--s4) var(--s4); font: var(--e-t-s); }
+
+/* The two lists, one above the other until there is room beside */
+.ov-lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+
+/* Recent changes */
+.ov-changes { margin: 0; padding: var(--s1) var(--s4); list-style: none; }
+.ov-changes > li { min-height: 44px; padding: var(--s2) 0; }
+.ov-changes time { flex: none; width: 72px; font: var(--e-t-code); color: var(--e-ink-3); }
+.ov-changes .grow { overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.ov-after { margin: 0; padding: var(--s1) var(--s4) var(--s4); font: var(--e-t-s); }
+.ov-unread:not(:empty) { padding: var(--s3) var(--s4) var(--s4); }
+.ov-lists .card > header .act { margin: calc(-1 * var(--s1)) 0; }
+
+/* If something does not work: the questions of the help guide */
+:where(.ov-help) p { margin: var(--s1) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.ov-help > .body { display: flex; flex-wrap: wrap; gap: var(--s2); }
+/* The mark points to where the button leads. */
+.ov-help .btn > .ic { transform: rotate(-90deg); color: var(--e-ink-3); }
+
+/* The connection in the top line, when it is broken or not settled */
+.top .pill.bad { color: var(--e-bad-ink); }
+.top .pill.bad .dot { --d: var(--e-bad); }
+.top .pill.idle .dot { --d: var(--e-ink-3); }
+
+@media (min-width: 1100px) {
+  .ov-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ov-lists { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+}
+@media (max-width: 899.98px) {
+  .ov-head .right { width: 100%; margin-left: 0; padding-left: calc(10px + var(--s1) + var(--s4)); }
+}

@@ -180,7 +180,7 @@ func (m *mock) testPush(device string) reply {
 	case i < 0:
 		return fail(model.ErrNotFound, "No such phone")
 	}
-	now := time.Now()
+	now := m.now()
 	if last, ok := m.push.tested[device]; ok && now.Sub(last) < testEvery {
 		return fail(model.ErrConflict, "Wait a minute before the next test")
 	}

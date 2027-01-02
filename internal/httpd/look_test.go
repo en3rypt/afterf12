@@ -16,13 +16,13 @@ import (
 
 // The three files that a page loads only when it needs them.
 var extraFiles = map[string]string{
-	"/s/extra/look.css":   "text/css; charset=utf-8",
-	"/s/extra/sheets.js":  "text/javascript; charset=utf-8",
+	"/s/extra/mono.css":   "text/css; charset=utf-8",
+	"/s/extra/frame.js":   "text/javascript; charset=utf-8",
 	"/s/extra/session.js": "text/javascript; charset=utf-8",
 }
 
 // Each page serves its own folders under /s/ and no other: the phone and the
-// editor have the extra files, the setup page does not.
+// editor have the extra files, the setup page only the two of the frame.
 func TestPageFolders(t *testing.T) {
 	own := newOwn(t, lanIP)
 	own.open = true
@@ -41,7 +41,8 @@ func TestPageFolders(t *testing.T) {
 			func(m, p string) *http.Request { return phoneRequest(m, p, "") }, []string{"shared", "phone", "extra"}},
 		{"editor", r.admin, r.admin.files,
 			func(m, p string) *http.Request { return adminRequest(m, p, "") }, []string{"shared", "admin", "extra"}},
-		{"setup", setup, setup.files, setupRequest, []string{"shared", "setup"}},
+		{"setup", setup, setup.files, setupRequest,
+			[]string{"shared", "setup", "extra/frame.js", "extra/frame.css"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ask := func(method, path string) *httptest.ResponseRecorder {
@@ -58,7 +59,7 @@ func TestPageFolders(t *testing.T) {
 						continue
 					}
 					path := "/s/" + dir + "/" + e.Name()
-					if slices.Contains(tc.folders, dir) {
+					if slices.Contains(tc.folders, dir) || slices.Contains(tc.folders, dir+"/"+e.Name()) {
 						want = append(want, path)
 						wantOK(t, ask("GET", path))
 					} else {
@@ -78,7 +79,7 @@ func TestPageFolders(t *testing.T) {
 
 			for path, kind := range extraFiles {
 				w := ask("GET", path)
-				if !slices.Contains(tc.folders, "extra") {
+				if !slices.Contains(tc.folders, "extra") && !slices.Contains(tc.folders, strings.TrimPrefix(path, "/s/")) {
 					wantError(t, w, http.StatusNotFound, "notfound", "Not found")
 					continue
 				}
@@ -86,6 +87,7 @@ func TestPageFolders(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				data = withoutComments(path, data)
 				h := w.Header()
 				if w.Code != http.StatusOK || h.Get("Content-Type") != kind || w.Body.String() != string(data) {
 					t.Errorf("%s: %d %q, %d bytes", path, w.Code, h.Get("Content-Type"), w.Body.Len())
@@ -101,7 +103,7 @@ func TestPageFolders(t *testing.T) {
 			}
 			// Nothing outside the folders, however it is spelled.
 			for _, path := range []string{
-				"/s/extra", "/s/extra/", "/extra/look.css", "/s/extra/../admin/admin.js", "/s/shared/../extra/look.css",
+				"/s/extra", "/s/extra/", "/extra/mono.css", "/s/extra/../admin/admin.js", "/s/shared/../extra/mono.css",
 				"/s/web/embed.go", "/s/embed.go",
 			} {
 				wantError(t, ask("GET", path), http.StatusNotFound, "notfound", "Not found")
@@ -134,7 +136,14 @@ func TestSavedLookReachesStream(t *testing.T) {
 		return l
 	}
 	st.next(t) // hello
-	if got := layout(st.next(t)).Look; got != config.Settings.Look {
+	seen := func(v model.LookView, want model.LookSettings) bool {
+		theme := want.Theme
+		if theme == model.ThemeMoss { // which has no files of its own
+			theme = model.ThemeMade
+		}
+		return v.Theme == theme && (v.Sheet != "") == (theme == model.ThemeMade)
+	}
+	if got := layout(st.next(t)).Look; !seen(got, config.Settings.Look) {
 		t.Errorf("first look = %+v", got)
 	}
 	st.next(t) // state
@@ -142,7 +151,7 @@ func TestSavedLookReachesStream(t *testing.T) {
 	st.next(t) // widgets
 
 	for _, look := range []model.LookSettings{
-		{Style: model.StyleGlass, Theme: model.ThemeMoss},
+		{Theme: model.ThemeMoss},
 		config.Settings.Look, // and back to the default
 	} {
 		config, rev := r.store.Config()
@@ -152,7 +161,7 @@ func TestSavedLookReachesStream(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantOK(t, r.editor("PUT", "/admin/config", string(body)))
-		if got := layout(st.next(t)).Look; got != look {
+		if got := layout(st.next(t)).Look; !seen(got, look) {
 			t.Errorf("look = %+v, want %+v", got, look)
 		}
 	}

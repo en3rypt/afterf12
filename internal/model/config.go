@@ -2,15 +2,26 @@ package model
 
 // Limits of a configuration.
 const (
-	ConfigVersion = 11
+	// ConfigVersion only goes up. A file of a lower number is set aside, not
+	// converted; one of a higher number is refused.
+	ConfigVersion = 15
 	MaxProfiles   = 8
 	MaxPages      = 10
 	MaxMacros     = 64
 	MaxReasons    = 12
 	MaxSteps      = 30
 	MaxScriptKeys = 16 // across the configuration
-	SlotsPerPage  = 24
-	MaxSpan       = 2 // the widest and the highest a key can be, in cells
+	MaxSpan       = 2  // the widest and the highest a key can be, in cells
+)
+
+// The grid of a page.
+const (
+	SlotsPerPage    = Columns * Rows
+	Columns         = 6 // of a page held sideways, which the slots count row by row
+	Rows            = 3
+	UprightColumns  = 3
+	UprightRows     = 6 // a page with many wide keys has up to 9
+	SessionsPerPage = 7
 )
 
 // How long a permission prompt is held for the phone.
@@ -19,7 +30,7 @@ const (
 	HoldHandoff = "handoff"
 )
 
-// Styles of the deck: how its surfaces look. StyleMatte is the default.
+// Surfaces of a style's keys.
 const (
 	StyleMatte    = "matte"
 	StyleSoft     = "soft"
@@ -27,12 +38,79 @@ const (
 	StyleContrast = "contrast"
 )
 
-// Themes of the deck: its colours. ThemeGraphite is the default.
+// Themes of the deck: its colours. ThemeTide is the default. The phone draws
+// tide, graphite and mono; the others are worked out like a person's style.
 const (
+	ThemeTide     = "tide"
+	ThemeMono     = "mono"
 	ThemeGraphite = "graphite"
 	ThemeMidnight = "midnight"
 	ThemeMoss     = "moss"
 	ThemePaper    = "paper"
+)
+
+// A DeckStyle is a look that a person made: twelve settings and a name. Every
+// colour is worked out from them.
+type DeckStyle struct {
+	ID       string `json:"id"`             // "st_…"
+	Name     string `json:"name"`           // 1 to MaxStyleName characters
+	From     string `json:"from,omitempty"` // the look of the program it was made from
+	Light    bool   `json:"light"`
+	Hue      int    `json:"hue"`      // 0 to MaxHue
+	Tint     int    `json:"tint"`     // 0 to MaxTint
+	Contrast string `json:"contrast"` // Contrast* below
+	Pools    bool   `json:"pools"`
+	Hue2     int    `json:"hue2"`    // 0 to MaxHue, used with pools
+	Surface  string `json:"surface"` // Style* above
+	Corners  int    `json:"corners"` // 0 to MaxCorners px
+	Gap      int    `json:"gap"`     // MinGap to MaxGap px
+	Weight   int    `json:"weight"`  // Weight* below
+	Mark     string `json:"mark"`    // Mark* below
+	Hold     string `json:"hold"`    // Signal* below
+}
+
+// The clock of the deck. "" is as the phone has it.
+const (
+	Clock12 = "12"
+	Clock24 = "24"
+)
+
+// Limits of a style.
+const (
+	MaxStyles    = 12
+	MaxStyleName = 40
+	MaxHue       = 359
+	MaxTint      = 100
+	MaxCorners   = 18
+	MinGap       = 4
+	MaxGap       = 10
+)
+
+// How far the keys of a style stand out from its ground.
+const (
+	ContrastGentle = "gentle"
+	ContrastNormal = "normal"
+	ContrastStrong = "strong"
+)
+
+// The weights a style can give the names on its keys.
+const (
+	WeightMedium   = 500
+	WeightSemibold = 600
+	WeightBold     = 700
+)
+
+// How the mark of a key stands on it.
+const (
+	MarkPlain = "plain" // a line drawing
+	MarkPlate = "plate" // on a coloured plate
+)
+
+// How a key shows that it must be held. A ring needs a plate to go round.
+const (
+	SignalRing = "ring"
+	SignalLine = "line" // on the lower edge
+	SignalKey  = "key"  // the whole key fills
 )
 
 // Kinds of page.
@@ -132,6 +210,8 @@ type Config struct {
 	Reasons  List[Reason]  `json:"reasons"` // at most MaxReasons
 	Profiles List[Profile] `json:"profiles"`
 	Macros   List[Macro]   `json:"macros"`
+	// Styles are the looks that a person made.
+	Styles List[DeckStyle] `json:"styles"` // at most MaxStyles
 }
 
 // Settings holds the options that are not part of a layout.
@@ -149,12 +229,15 @@ type Settings struct {
 	Usage      UsageSettings  `json:"usage"`
 	Push       PushSettings   `json:"push"`
 	Input      InputSettings  `json:"input"`
+	// Clock is how every time on the deck is written: "", Clock12 or Clock24.
+	Clock string `json:"clock"`
 }
 
-// LookSettings says how the deck looks on every phone.
+// LookSettings says how the deck looks on every phone. Wear decides, and without
+// it Theme.
 type LookSettings struct {
-	Style string `json:"style"` // Style* above
 	Theme string `json:"theme"` // Theme* above
+	Wear  string `json:"wear"`  // the ID of a style of Config.Styles, or "" for Theme
 }
 
 // GitSettings says what is shown of the repositories of sessions.
@@ -234,16 +317,25 @@ type Page struct {
 
 // Key is one configured key.
 type Key struct {
-	ID     string `json:"id"`
-	Slot   int    `json:"slot"` // the top left cell
-	W      int    `json:"w"`    // cells wide, 1 or 2
-	H      int    `json:"h"`    // cells high, 1 or 2
-	Label  string `json:"label"`
-	Icon   Icon   `json:"icon"`
+	ID    string `json:"id"`
+	Slot  int    `json:"slot"` // the top left cell
+	W     int    `json:"w"`    // cells wide, 1 or 2
+	H     int    `json:"h"`    // cells high, 1 or 2
+	Label string `json:"label"`
+	Icon  Icon   `json:"icon"`
+	// Colour is a word of Colours, or "" for the colour of what it does.
+	Colour string `json:"colour,omitempty"`
 	Hold   bool   `json:"hold"`
 	Action Action `json:"action"`
 	Off    bool   `json:"off,omitempty"` // switched off: a press does nothing
+	// Draft says that the key is not finished: it lacks what it needs, and a
+	// press does nothing.
+	Draft bool `json:"draft,omitempty"`
 }
+
+// Colours are the colours a key can have. There is no red, green or orange:
+// those say something about a key.
+var Colours = []string{"blue", "sky", "violet", "teal", "pink", "slate"}
 
 // Icon says what a key or macro shows.
 type Icon struct {

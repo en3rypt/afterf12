@@ -1,0 +1,119 @@
+/* The phone and the tablet that the editor shows (preview.js). Keys, colours and shadows are those of shared/deck.css.
+   The places of the rail and of the line of status, and the sizes of a form, are those of phone/app.css, which the
+   editor can't load: keep the two alike. There, .deck, main and .pager are what .pv-deck, .pv-main and .pv-page are here.
+   Every rule begins at .device, under :where() where it has to weigh what the phone's rule weighs. */
+
+/* ---------- 1. The device, by what it is; editor.css has the phone held sideways ---------- */
+.device { --z: 1; width: max-content; }
+.device[data-kind="up"] .screen { width: calc(390px * var(--z)); height: calc(844px * var(--z)); }
+.device[data-kind="wide"] { border-radius: 26px; }
+.device[data-kind="wide"] .screen { width: calc(1180px * var(--z)); height: calc(820px * var(--z)); border-radius: 18px; }
+/* On the dark deck the line where the keyboard is has the colour of what is chosen. */
+.device :focus-visible { outline-color: var(--e-pick); }
+
+/* ---------- 2. The deck at its true size, made smaller ---------- */
+:where(.device) .dk {
+  position: relative; width: var(--W); height: var(--H); overflow: hidden; transform: scale(var(--z)); transform-origin: 0 0;
+  --il: 0px; --ir: 0px; --it: 0px; --ib: 0px;
+  background: var(--wall); color: var(--ink); color-scheme: dark; font: var(--t-s); font-variant-numeric: tabular-nums;
+  text-align: start; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none;
+}
+:where(.device) .dk[data-light] { color-scheme: light; }
+:where(.device .dk) svg { flex: 0 1 auto; }
+
+/* ---------- 3. The rail, the line of status and the page ---------- */
+:where(.device) .pv-deck { position: relative; display: flex; margin: 0 auto; }
+:where(.device) .pv-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; width: calc(var(--cols, 6) * var(--u) + (var(--cols, 6) - 1) * var(--gap)); }
+:where(.device) .nm { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+
+:where(.device) .rail { position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; gap: var(--s1); width: var(--rail); min-height: 0; padding: var(--s1); border-radius: var(--r); }
+:where(.device) .rail button { display: flex; flex-direction: column; flex: none; align-items: center; justify-content: center; gap: 2px; width: calc(var(--rail) - 8px); min-height: 52px; border-radius: var(--r-in); font: var(--t-s); font-weight: 600; color: var(--ink-2); }
+:where(.device) .rail button small { font: var(--t-tag); letter-spacing: .02em; color: var(--ink-3); }
+:where(.device) .rail button svg { width: 20px; height: 20px; }
+:where(.device) .rail .profile { flex-direction: row; gap: 3px; min-height: 44px; color: var(--ink); }
+:where(.device) .rail .profile svg { flex: none; width: 12px; height: 12px; color: var(--ink-3); }
+:where(.device) .rail .profile .nm { flex: 0 1 auto; padding: 0; }
+:where(.device) .rail hr { width: 36px; height: 1px; margin: 0 auto var(--s1); border: 0; background: var(--track); }
+:where(.device) .rail .nm { max-width: 100%; padding: 0 2px; }
+:where(.device) .pages { display: flex; flex-direction: column; gap: inherit; flex: 1 1 0; min-height: 0; margin: 0 calc(-1 * var(--s1)); padding: 0 var(--s1); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+
+:where(.device) .status { display: flex; align-items: center; gap: var(--s2); min-width: 0; height: 16px; margin: 0 2px var(--s2); color: var(--ink-2); white-space: nowrap; }
+:where(.device) .said { display: flex; flex: 1; align-items: center; gap: var(--s2); min-width: 0; }
+:where(.device) .status b { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; color: var(--ink); }
+:where(.device) .status .said .nm { display: flex; white-space: pre; }
+:where(.device) .status .said .nm > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:where(.device) .status > time { margin-left: auto; font: var(--t-code); color: var(--ink); }
+
+/* The margins let the shadows and the glow of the keys out. The layer over the grid is as large as the grid. */
+:where(.device) .pv-page { flex: 0 1 auto; min-height: 0; margin: -20px; padding: 20px 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+:where(.device) .pv-hold { position: relative; width: max-content; margin: 0 auto; }
+:where(.device) .grid { justify-content: center; grid-auto-flow: dense; }
+/* tokens.css has a colour named --down, which deck.css takes for the rows that a key spans: only a key's own counts. */
+.device .grid, .k-preview .grid { --down: initial; }
+:where(.device) .pv-above { position: absolute; inset: 0; pointer-events: none; }
+
+/* ---------- 4. The three forms ---------- */
+/* A phone, sideways. */
+:where(.device) .dk:where([data-form="side"]) {
+  --u: max(68px, min(86px, calc((var(--W) - var(--rail) - 68px - var(--il) - var(--ir)) / 6)), min(104px, calc((var(--W) - var(--rail) - 68px - var(--il) - var(--ir)) / 6), calc((var(--H) - 58px - var(--ib)) / 3)));
+  --pad: clamp(8px, calc(var(--u) * .12), 12px); --chip: clamp(18px, calc(var(--u) - 2 * var(--pad) - 38px), 40px);
+}
+:where(.device) .dk:where([data-form="side"]) .pv-deck { column-gap: var(--s3); width: max-content; max-height: var(--H); padding: calc(10px + var(--it)) var(--ir) var(--ib) var(--il); }
+
+/* A phone, upright. A page of more than 6 rows has smaller keys: the caller says how many with --rows on the grid. */
+:where(.device) .dk:where([data-form="up"]) { --cols: 3; }
+:where(.device) .dk:where([data-form="up"]), :where(.device .dk[data-form="up"]) .grid {
+  --u: max(68px, min(86px, calc((var(--W) - 24px - 2 * var(--gap)) / 3)), min(104px, calc((var(--W) - 24px - 2 * var(--gap)) / 3), calc((var(--H) - 106px - var(--news, 0px) - (var(--rows, 6) - 1) * var(--gap) - var(--it) - var(--ib)) / var(--rows, 6))));
+  --pad: clamp(8px, calc(var(--u) * .12), 12px); --chip: clamp(18px, calc(var(--u) - 2 * var(--pad) - 38px), 40px);
+}
+:where(.device) .dk:where([data-form="up"]) .pv-deck { flex-direction: column; align-items: center; height: var(--H); padding: calc(10px + var(--it)) 12px calc(8px + var(--ib)); }
+:where(.device) .dk:where([data-form="up"]) .pv-main { order: 1; }
+:where(.device) .dk:where([data-form="up"]) .rail { flex-direction: row; align-items: stretch; order: 2; width: min(440px, 100%); margin-top: auto; }
+:where(.device) .dk:where([data-form="up"]) .rail button { flex: 1; width: auto; min-width: 0; }
+:where(.device) .dk:where([data-form="up"]) .rail hr { display: none; }
+:where(.device) .dk:where([data-form="up"]) .rail > .profile { flex: 0 1 72px; }
+:where(.device) .dk:where([data-form="up"]) .rail > .set { flex: none; width: 60px; }
+:where(.device) .dk:where([data-form="up"]) .pages { flex-direction: row; margin: 0; padding: 0; overflow: auto hidden; }
+:where(.device) .dk:where([data-form="up"]) .pages > button { flex: 1 0 56px; max-width: 104px; }
+
+/* A tablet, sideways. */
+:where(.device) .dk:where([data-form="wide"]) {
+  --gap: calc(var(--space) * 1.5); --edge: 4px; --t-tag: 500 13px/16px var(--mono); --glyph: 56%;
+  --rail: 92px; --pad: 16px; --chip: 54px; --r: calc(var(--corner) * 9 / 7); --r-in: calc(var(--corner) * 13 / 14);
+  --u: min(140px, calc((var(--W) - var(--rail) - 124px) / 6), calc((var(--H) - 320px) / 3));
+  --t-s: 500 16px/20px var(--font); --t-m: var(--w-name) 19px/24px var(--font); --t-l: 700 30px/34px var(--font); --t-code: 600 16px/22px var(--mono);
+}
+:where(.device) .dk:where([data-form="wide"]) .pv-deck { height: var(--H); width: max-content; max-width: var(--W); gap: var(--s4); padding: 24px 0; }
+:where(.device) .dk:where([data-form="wide"]) .pv-page { margin-top: auto; }
+:where(.device) .dk:where([data-form="wide"]) .status { height: 20px; margin-bottom: var(--s3); }
+:where(.device) .dk:where([data-form="wide"]) .rail { gap: 6px; width: calc(var(--rail) + 4px); padding: 6px; }
+:where(.device) .dk:where([data-form="wide"]) .rail button { min-height: 68px; }
+:where(.device) .dk:where([data-form="wide"]) .rail button svg { width: 24px; height: 24px; }
+:where(.device) .dk:where([data-form="wide"]) .rail .profile svg { width: 12px; height: 12px; }
+:where(.device) .dk:where([data-form="wide"]) .key :is(.state, .sub) i { width: 8px; height: 8px; }
+:where(.device) .dk:where([data-form="wide"]) .key.tog::before { top: calc(var(--pad) + 4px); right: calc(var(--pad) + 34px); width: 8px; height: 8px; }
+:where(.device) .dk:where([data-form="wide"]) .key.hold .chip::after { inset: -5px; border-radius: calc(var(--r-in) + 5px); }
+:where(.device) .dk:where([data-form="wide"]) .key.git strong { font-size: 17px; line-height: 22px; }
+:where(.device) .dk:where([data-form="wide"]) .key .cap.code { font-size: 14px; line-height: 18px; }
+:where(.device) .dk:where([data-form="wide"]) .key.slide > svg { width: 30px; height: 30px; }
+/* The profile stays low where the other buttons of the rail are higher. */
+:where(.device) .dk .rail .profile { min-height: 44px; }
+/* The board of a tablet stands in a box of its own, so that a click on it can be heard. */
+:where(.device) .pv-board { display: none; }
+:where(.device) .dk:is([data-form="wide"]) .pv-board { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-bottom: var(--gap); }
+:where(.device) .dk:is([data-form="wide"]) .pv-board .board { margin-bottom: 0; }
+:where(.device) .dk .pv-board ~ .pv-page { margin-top: -20px; }
+
+/* ---------- 5. What the editor's own rules for these names would add to the deck's parts ---------- */
+:where(.device .dk) .line { min-height: 0; align-items: normal; gap: normal; }
+:where(.device .key) .foot { display: block; flex-wrap: nowrap; gap: normal; margin: 0; padding: 0; border: 0; }
+:where(.device .key) .act { height: auto; font: inherit; }
+:where(.device) .cap.code { max-height: none; margin: 0; overflow: hidden; padding: 0; border-radius: 0; background: none; box-shadow: none; white-space: nowrap; }
+
+/* ---------- 6. The six colours of a key as marks in the editor ---------- */
+.glyph[data-c="blue"] { color: var(--e-c-blue); background: var(--e-c-blue-soft); }
+.glyph[data-c="sky"] { color: var(--e-c-sky); background: var(--e-c-sky-soft); }
+.glyph[data-c="violet"] { color: var(--e-c-violet); background: var(--e-c-violet-soft); }
+.glyph[data-c="teal"] { color: var(--e-c-teal); background: var(--e-c-teal-soft); }
+.glyph[data-c="pink"] { color: var(--e-c-pink); background: var(--e-c-pink-soft); }
+.glyph[data-c="slate"] { color: var(--e-c-slate); background: var(--e-c-slate-soft); }

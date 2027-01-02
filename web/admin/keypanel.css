@@ -1,0 +1,79 @@
+/* The panel of a key in the Deck view. */
+
+/* What a key that is switched off would do, across both columns where there are two. */
+.layout .p-side > .scroll > .k-off { grid-column: 1 / -1; border-left: 0; }
+.k-off > ul { margin: var(--s2) 0 0; padding: 0; list-style: none; }
+.k-off > .note { margin-top: var(--s3); }
+
+/* A field that still lacks its value says so under it. */
+.k-why { display: flex; align-items: flex-start; gap: 6px; }
+.sect .k-why { margin-top: 6px; color: var(--e-warn-ink); }
+.sect .k-why:empty { margin: 0; }
+.k-why .ic { width: 14px; height: 14px; margin-top: 1px; }
+.field > .note { margin-top: 6px; }
+
+/* The four modifiers, and the button that listens to the keyboard */
+.k-mods { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.layout .k-mods > .l-symbols { display: flex; }
+.sect .k-heard { margin-top: var(--s2); }
+.sect .k-heard:empty { margin: 0; }
+
+/* What the key needs */
+.k-needs { margin: 0; padding: 0; list-style: none; }
+.k-needs li { position: relative; display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s1) 0; }
+.k-needs li > .ic { margin-top: 1px; }
+.k-needs .yes > .ic { color: var(--e-ok); }
+.k-needs .no > .ic { color: var(--e-warn-ink); }
+.k-needs .unknown > .ic { color: var(--e-ink-3); }
+.k-needs li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.k-needs small { display: block; font: var(--e-t-s); color: var(--e-ink-3); }
+.k-needs .link { flex: none; }
+.k-name { unicode-bidi: plaintext; }
+
+/* Read out, not shown */
+.k-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The key's number, before its name */
+.p-side > header > .tag.lit { color: var(--e-on-lit); background: var(--e-lit); box-shadow: inset 0 0 0 1px var(--e-lit-edge); }
+
+/* "Mark and colour": the mark, which opens the icon's fields, and the seven colours */
+.k-mark-row { display: flex; align-items: center; gap: var(--s3); }
+.k-mark { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 10px; color: var(--e-ink-2); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.k-mark[aria-expanded="true"] { background: var(--e-raise-2); }
+/* The press is the button's: a picture that is drawn anew under the pointer, as when a name is left, would lose it. */
+.k-mark > * { pointer-events: none; }
+.k-mark > svg { width: 22px; height: 22px; }
+.k-mark > img { width: 28px; height: 28px; }
+.k-mark > b { max-width: 40px; overflow: hidden; font: var(--e-t-l); white-space: nowrap; }
+.k-mark[data-c="blue"] { color: var(--e-c-blue); }
+.k-mark[data-c="sky"] { color: var(--e-c-sky); }
+.k-mark[data-c="violet"] { color: var(--e-c-violet); }
+.k-mark[data-c="teal"] { color: var(--e-c-teal); }
+.k-mark[data-c="pink"] { color: var(--e-c-pink); }
+.k-mark[data-c="slate"] { color: var(--e-c-slate); }
+.k-mark-row > p { min-width: 0; margin: 0; }
+.k-mark-row > [hidden] { display: none; }
+.k-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.k-swatch { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; background: var(--c); forced-color-adjust: none; }
+.k-swatch[data-c="blue"] { --c: var(--e-c-blue); }
+.k-swatch[data-c="sky"] { --c: var(--e-c-sky); }
+.k-swatch[data-c="violet"] { --c: var(--e-c-violet); }
+.k-swatch[data-c="teal"] { --c: var(--e-c-teal); }
+.k-swatch[data-c="pink"] { --c: var(--e-c-pink); }
+.k-swatch[data-c="slate"] { --c: var(--e-c-slate); }
+/* "Automatic" is a ring in its colour; in grey ink where several keys would get different ones. */
+.k-swatch.auto:not([data-c]) { --c: var(--e-ink-3); }
+.k-swatch.auto { background: transparent; box-shadow: inset 0 0 0 3px var(--c); }
+.k-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--e-panel), 0 0 0 3.5px var(--e-ink); }
+.k-swatch.auto[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--c), 0 0 0 2px var(--e-panel), 0 0 0 3.5px var(--e-ink); }
+.k-swatch:focus-visible { outline-offset: 4px; }
+.k-mark-fields { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s3); }
+
+/* The preview of a tested script key: one key of the phone, on the ground of the deck's look */
+.k-preview { align-self: stretch; }
+.k-preview .dk { width: max-content; max-width: 100%; padding: var(--s3); border-radius: var(--e-r-l); background: var(--wall); color: var(--ink); color-scheme: dark; font: var(--t-s); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.k-preview .dk[data-light] { color-scheme: light; }
+.k-preview .grid { grid-template-columns: repeat(var(--cols, 1), var(--u)); }
+:where(.k-preview) svg { flex: 0 1 auto; }
+/* What editor.css says of a .foot, the foot of a panel, is taken back from the foot of a tile. */
+:where(.k-preview .key) .foot { display: block; flex-wrap: nowrap; gap: normal; margin: 0; padding: 0; border: 0; }

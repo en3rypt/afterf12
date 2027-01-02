@@ -20,6 +20,7 @@ import (
 	"deck/internal/model"
 	"deck/internal/platform"
 	"deck/internal/platform/fake"
+	"deck/internal/recent"
 )
 
 const (
@@ -46,12 +47,16 @@ func (m *mock) phoneHandler() http.Handler {
 	mux := http.NewServeMux()
 	m.pageRoutes(mux, "phone")
 	mux.HandleFunc("GET /ping", m.ping)
+	mux.HandleFunc("GET /style.css", m.styleSheet)
 	mux.HandleFunc("GET /api/events", m.events)
 	mux.HandleFunc("GET /api/run", m.run)
+	mux.HandleFunc("GET /api/request", m.request)
 	mux.HandleFunc("GET /api/repo", m.repoDetail)
 	mux.HandleFunc("GET /api/talk", m.talkView)
 	mux.HandleFunc("POST /api/pair", action(maxPhoneBody, m.pair))
 	mux.HandleFunc("POST /api/press", phoneAction(m, m.press))
+	mux.HandleFunc("POST /api/shown", phoneAction(m, m.shownNow))
+	mux.HandleFunc("POST /api/outcome", phoneAction(m, m.outcome))
 	mux.HandleFunc("POST /api/slide", m.slide)
 	mux.HandleFunc("POST /api/approval", phoneAction(m, m.approval))
 	mux.HandleFunc("POST /api/session", phoneAction(m, m.sessionOp))
@@ -62,7 +67,7 @@ func (m *mock) phoneHandler() http.Handler {
 	mux.HandleFunc("POST /api/push/test", phoneAction(m, m.phoneTest))
 	mux.HandleFunc("GET /sw.js", m.serviceWorker)
 	mux.HandleFunc("GET "+httpd.ManifestPath, m.manifest)
-	return withHeaders(m.phoneGate(mux))
+	return withHeaders(m.phoneGate(m.once(mux)))
 }
 
 // phoneGate applies the simulated disconnect and asks for a signature header.
@@ -71,7 +76,7 @@ func (m *mock) phoneGate(next http.Handler) http.Handler {
 		api := strings.HasPrefix(r.URL.Path, "/api/")
 		if api || r.URL.Path == "/ping" {
 			m.mu.Lock()
-			down := time.Now().Before(m.downUntil)
+			down := m.now().Before(m.downUntil)
 			m.mu.Unlock()
 			if down {
 				writeJSON(w, http.StatusServiceUnavailable,
@@ -106,10 +111,14 @@ func (m *mock) manifest(w http.ResponseWriter, r *http.Request) {
 
 func (m *mock) ping(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	writeJSON(w, http.StatusOK, model.PingResponse{OK: true, Inst: m.fx.hello.Inst, Now: model.Ms(time.Now())})
+	writeJSON(w, http.StatusOK, model.PingResponse{OK: true, Inst: m.fx.hello.Inst, Now: model.Ms(m.now())})
 }
 
 func (m *mock) events(w http.ResponseWriter, r *http.Request) {
+	if m.refusedStream(w) {
+		return
+	}
+	m.claimed(deviceOf(r))
 	sub := m.subscribe(deviceOf(r))
 	defer m.unsubscribe(sub)
 
@@ -132,7 +141,8 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 	key, switches := "", 0 // the Push of the latest hello, and the switches it knew
 	greet := func() bool {
 		hello := m.fx.hello
-		hello.Now = model.Ms(time.Now())
+		hello.Now, hello.Start = model.Ms(m.now()), m.started
+		m.greeting(&hello)
 		m.mu.Lock()
 		hello.Device.May = m.told(sub.device)
 		hello.Push, hello.Pushed = m.helloPush(sub.device)
@@ -166,6 +176,8 @@ func (m *mock) events(w http.ResponseWriter, r *http.Request) {
 		// The rights are read for each event. Without the right, no request is named.
 		if !model.Allows(m.mayOf(sub.device), model.MayApprove) {
 			approvals.Items, approvals.Reasons = nil, nil
+		} else {
+			approvals.Last, approvals.Allowed = m.lastFor(sub.device), slices.Clone(m.ended.allowed)
 		}
 		widgets := m.widgets(sub.device)
 		m.mu.Unlock()
@@ -221,17 +233,88 @@ func (m *mock) run(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view.Detail)
 }
 
-func (m *mock) pair(_ *http.Request, req model.PairRequest) reply {
+func (m *mock) pair(r *http.Request, req model.PairRequest) reply {
+	if answer, failed := m.failedPairing(r); failed {
+		return answer
+	}
+	// With -claim every pairing makes a phone of its own.
+	paired := func(may model.List[string]) reply {
+		id := pairedPhone
+		if m.claim > 0 {
+			id = m.newPhone(req.Name, may)
+		}
+		return ok(model.PairResponse{DeviceID: id, Name: req.Name, Inst: m.fx.hello.Inst})
+	}
 	switch req.PairID {
 	case "p_mock":
-		return ok(model.PairResponse{DeviceID: pairedPhone, Name: req.Name, Inst: m.fx.hello.Inst})
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return paired(m.mayStart)
 	case "p_expired":
 		return fail(model.ErrGone, "This code has expired")
+	}
+	// A code that the editor shows, also one that was typed.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if o := m.offers[req.PairID]; o != nil && !o.ended && m.now().Sub(o.created) < o.life {
+		return paired(o.may)
 	}
 	return fail(model.ErrAuth, "Unknown pairing code")
 }
 
+// press is POST /api/press. It notes the press for the help guide, as the
+// program does.
 func (m *mock) press(r *http.Request, req model.PressRequest) reply {
+	answer := m.pressKey(r, req)
+	press := recent.Press{Device: deviceOf(r), Held: req.Held, Result: recent.ResultOK}
+	if model.ValidID(req.KeyID) {
+		press.Key = req.KeyID
+	}
+	switch body := answer.body.(type) {
+	case model.ActionResponse:
+		if body.Status != "ok" {
+			press.Result = recent.ResultRunning
+		}
+		press.RunID = body.RunID
+	case model.ErrorResponse:
+		press.Result, press.Message = pressResult(body), body.Message
+		if strings.HasPrefix(press.Message, "Only in ") { // it names an app
+			press.Message = ""
+		}
+	}
+	m.mu.Lock()
+	m.recent.Pressed(press)
+	m.mu.Unlock()
+	return answer
+}
+
+// pressResult is the Result of a press that was refused with e.
+func pressResult(e model.ErrorResponse) string {
+	switch {
+	case e.Message == switchedOffText:
+		return recent.ResultOff
+	case e.Message == "Needs an encrypted connection":
+		return recent.ResultPlain
+	case e.Error == model.ErrForbidden:
+		return recent.ResultDenied
+	case e.Error == model.ErrNotFound:
+		return recent.ResultNotFound
+	}
+	return e.Error
+}
+
+// shownNow is POST /api/shown.
+func (m *mock) shownNow(r *http.Request, req model.ShownRequest) reply {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !slices.ContainsFunc(m.config.Config.Profiles, func(p model.Profile) bool { return p.ID == req.Profile }) {
+		return fail(model.ErrInvalid, "The request body is not valid")
+	}
+	m.recent.Showing(deviceOf(r), recent.Shown{Profile: req.Profile, Pinned: req.Pinned})
+	return done
+}
+
+func (m *mock) pressKey(r *http.Request, req model.PressRequest) reply {
 	m.mu.Lock()
 	key, found := m.keys[req.KeyID]
 	m.mu.Unlock()
@@ -271,7 +354,9 @@ func (m *mock) press(r *http.Request, req model.PressRequest) reply {
 		return m.startRun(key.Ref)
 	case model.ActWidgetScript:
 		return m.tapScript(req.KeyID)
-	case model.ActURL, model.ActClipboard, model.ActShortcut, model.ActClaudeNew:
+	case model.ActClaudeNew:
+		return m.startSession(r)
+	case model.ActURL, model.ActClipboard, model.ActShortcut:
 	default:
 		return fail(model.ErrInvalid, "This key is handled on the phone")
 	}
@@ -360,6 +445,10 @@ func (m *mock) approval(r *http.Request, req model.ApprovalRequest) reply {
 	if !model.Allows(m.mayOf(deviceOf(r)), model.MayApprove) {
 		return notAllowed
 	}
+	if m.ended.refuse {
+		m.ended.refuse = false
+		return fail(model.ErrFailed, "Something went wrong")
+	}
 	i := m.findApproval(req.ID)
 	if i < 0 {
 		return fail(model.ErrGone, "This request is no longer waiting")
@@ -380,7 +469,18 @@ func (m *mock) approval(r *http.Request, req model.ApprovalRequest) reply {
 	case req.Choice == "answer" && len(req.Answers) == 0:
 		return fail(model.ErrInvalid, "Choose an answer")
 	}
-	m.removeApproval(i, model.StBusy)
+	how, choice := model.HowPhone, req.Choice
+	switch {
+	case req.Choice == "release":
+		how = model.HowHanded
+	case req.Choice == "deny" && req.Interrupt:
+		choice = model.ChoiceStop
+	case req.Choice == "deny" && req.ReasonID != "":
+		choice = model.ChoiceReason
+	case req.Choice == "always":
+		m.allow(a, req.Suggestion)
+	}
+	m.finish(i, model.StBusy, how, choice, deviceOf(r))
 	return done
 }
 
@@ -419,10 +519,16 @@ func (m *mock) sessionOp(r *http.Request, req model.SessionRequest) reply {
 		if m.promptOff(req.PromptID) {
 			return switchedOff
 		}
+		if m.work.noOpen {
+			return fail(model.ErrFailed, "Copied, but the session didn't open")
+		}
 		return ok(model.ActionResponse{Status: "ok", Message: "Copied. Paste it in the session."})
 	case "follow":
 		return m.followUp(req)
 	case "jump":
+		if m.work.pageOf == "refused" && s == &m.state.Sessions[0] {
+			return fail(model.ErrFailed, "App not found")
+		}
 	case "pr": // the mock opens nothing
 		if m.pullRequest(req.SessionID) == nil {
 			return fail(model.ErrNotFound, "No pull request")
@@ -443,6 +549,10 @@ func (m *mock) cancel(r *http.Request, req model.CancelRequest) reply {
 func (m *mock) unpair(r *http.Request, _ model.UnpairRequest) reply {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// With -claim the list is kept as the program keeps it.
+	if m.claim > 0 {
+		m.removePhone(deviceOf(r))
+	}
 	m.closeStreams(deviceOf(r))
 	m.dropPush(deviceOf(r))
 	return done
@@ -450,6 +560,8 @@ func (m *mock) unpair(r *http.Request, _ model.UnpairRequest) reply {
 
 // switchedOff is the program's answer to what is switched off.
 var switchedOff = fail(actions.ErrOff.Code, actions.ErrOff.Message)
+
+var switchedOffText = actions.ErrOff.Message
 
 // promptOff reports whether the stored prompt with the ID is switched off. The
 // caller holds the lock.
@@ -472,13 +584,16 @@ func (m *mock) pageRoutes(mux *http.ServeMux, page string) {
 	mux.HandleFunc("GET /s/extra/{file}", m.static("extra"))
 	mux.HandleFunc("GET /s/"+page+"/{file}", m.static(page))
 	mux.HandleFunc("GET /icon/{name}", icon)
-	mux.HandleFunc("POST /mock/{digit}", func(w http.ResponseWriter, r *http.Request) {
-		if !m.trigger(r.PathValue("digit")) {
-			http.NotFound(w, r)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
+	mux.HandleFunc("POST /mock/{digit}", m.mockTrigger)
+}
+
+// mockTrigger is POST /mock/{digit}, a trigger by its number or word.
+func (m *mock) mockTrigger(w http.ResponseWriter, r *http.Request) {
+	if !m.trigger(r.PathValue("digit")) {
+		http.NotFound(w, r)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (m *mock) static(folder string) http.HandlerFunc {
@@ -501,6 +616,7 @@ func serveFile(w http.ResponseWriter, r *http.Request, path string, edits ...fun
 	}
 	if filepath.Base(path) == "index.html" {
 		data = bytes.ReplaceAll(data, []byte("%NAME%"), []byte(brand.Name))
+		data = bytes.ReplaceAll(data, []byte("%PAGE%"), []byte(pageMark))
 	}
 	for _, edit := range edits {
 		data = edit(data)

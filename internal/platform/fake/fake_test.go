@@ -163,3 +163,26 @@ func TestSetEnv(t *testing.T) {
 		t.Errorf("reading is not a side effect: %v", calls)
 	}
 }
+
+// No window is shown: the fake answers what it was given.
+func TestChooseFolder(t *testing.T) {
+	f := New()
+	if got, err := f.ChooseFolder(context.Background()); got != "" || err != nil {
+		t.Errorf("nothing set: %q %v", got, err)
+	}
+	f.SetFolder("/Users/me/Work")
+	if got, err := f.ChooseFolder(context.Background()); got != "/Users/me/Work" || err != nil {
+		t.Errorf("set: %q %v", got, err)
+	}
+	if n := len(f.CallsTo("ChooseFolder")); n != 2 {
+		t.Errorf("%d calls", n)
+	}
+	broken := errors.New("broken")
+	f.Fail("ChooseFolder", broken)
+	if got, err := f.ChooseFolder(context.Background()); got != "" || err != broken {
+		t.Errorf("failing: %q %v", got, err)
+	}
+	if _, err := (platform.Unsupported{}).ChooseFolder(context.Background()); !errors.Is(err, platform.ErrUnsupported) {
+		t.Errorf("unsupported: %v", err)
+	}
+}

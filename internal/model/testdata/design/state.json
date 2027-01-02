@@ -1,0 +1,135 @@
+{
+  "rev": 1,
+  "front": "com.example.terminal",
+  "running": ["com.example.terminal", "com.example.mail", "com.example.editor"],
+  "audio": {
+    "volume": 38,
+    "muted": false,
+    "micMuted": false,
+    "hasMic": true,
+    "hasVolume": true
+  },
+  "claude": {
+    "installed": true,
+    "roster": "ok"
+  },
+  "sessions": [
+    {
+      "id": "s_0",
+      "source": "claude",
+      "slot": 0,
+      "name": "API refactor",
+      "project": "web",
+      "in": "web",
+      "kind": "interactive",
+      "status": "busy",
+      "startedAt": 1797997600000,
+      "since": 1797999940000,
+      "stopping": false,
+      "canStop": true
+    },
+    {
+      "id": "s_1",
+      "source": "claude",
+      "slot": 1,
+      "name": "Database migration",
+      "project": "backend",
+      "in": "backend",
+      "kind": "interactive",
+      "status": "busy",
+      "startedAt": 1797998200000,
+      "since": 1797999280000,
+      "stopping": false,
+      "canStop": true,
+      "repo": {
+        "branch": "feature/db-migration",
+        "commit": "1a2b3c4",
+        "upstream": true,
+        "ahead": 0,
+        "behind": 0,
+        "changed": 5,
+        "untracked": 0,
+        "conflicts": 0,
+        "stash": 0,
+        "at": 1797999760000,
+        "pr": {
+          "number": 123,
+          "state": "open",
+          "passed": 14,
+          "failed": 1,
+          "running": 0,
+          "at": 1797999880000
+        }
+      }
+    },
+    {
+      "id": "s_2",
+      "source": "claude",
+      "slot": 2,
+      "name": "Docs site",
+      "project": "docs",
+      "in": "docs",
+      "kind": "interactive",
+      "status": "busy",
+      "startedAt": 1797999100000,
+      "since": 1797999820000,
+      "stopping": false,
+      "canStop": true
+    },
+    {
+      "id": "s_3",
+      "source": "claude",
+      "slot": 3,
+      "name": "Flaky test",
+      "project": "infra",
+      "in": "infra",
+      "kind": "interactive",
+      "status": "failed",
+      "startedAt": 1797999400000,
+      "since": 1797999760000,
+      "stopping": false,
+      "canStop": false
+    },
+    {
+      "id": "s_4",
+      "source": "claude",
+      "slot": 4,
+      "name": "Release notes",
+      "project": "web",
+      "in": "web",
+      "kind": "interactive",
+      "status": "done",
+      "startedAt": 1797996400000,
+      "since": 1797998800000,
+      "stopping": false,
+      "canStop": false
+    }
+  ],
+  "runs": [
+    {
+      "id": "r_tests",
+      "macroId": "m_tests",
+      "status": "ok",
+      "step": 1,
+      "steps": 1,
+      "label": "Step 1",
+      "endedAt": 1797999760000
+    }
+  ],
+  "usage": [
+    {
+      "agent": "claude",
+      "kind": "5h",
+      "used": 42,
+      "resetsAt": 1798007680000,
+      "at": 1797999880000
+    },
+    {
+      "agent": "claude",
+      "kind": "week",
+      "used": 18,
+      "resetsAt": 1798086400000,
+      "at": 1797999880000
+    }
+  ]
+}

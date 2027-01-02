@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"deck/internal/cert"
+	"deck/internal/model"
+	"deck/internal/push"
 )
 
 const certName = "certificate.json"
@@ -268,4 +270,123 @@ func TestCertificateFails(t *testing.T) {
 		t.Error("removed")
 	}
 	wantCertificate(t, s, Certificate{}, true, false)
+}
+
+// A switch that can't be saved leaves everything as it was: the phones with their
+// rights and keys, their registrations and the connection, in memory and on disk.
+func TestRule131(t *testing.T) {
+	type kept struct {
+		devices           []model.Device
+		pushed            []push.Phone
+		certificate       Certificate
+		certified, usable bool
+		private           bool
+		name              string
+	}
+	look := func(s *Store) (k kept) {
+		k.devices, k.pushed = s.Devices(), s.PushPhones()
+		k.certificate, k.certified, k.usable = s.Certificate()
+		k.private, k.name = s.Private()
+		return k
+	}
+	// Without the values, which hold keys.
+	same := func(t *testing.T, what string, got, want kept) {
+		t.Helper()
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %d phones, %d registrations, certificate %v, private %v; want %d, %d, %v, %v",
+				what, len(got.devices), len(got.pushed), got.certified, got.private,
+				len(want.devices), len(want.pushed), want.certified, want.private)
+		}
+	}
+	// ready is a store with two paired phones that have signed up, and the state
+	// that the switch leaves.
+	ready := func(t *testing.T, before func(s *Store) error) (string, *Store) {
+		t.Helper()
+		dir := t.TempDir()
+		s := pushOn(t, dir, "d_1", "d_2")
+		if ok, err := s.SetDeviceMay("d_2", model.List[string]{model.MayMacros}); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		putPush(t, s, registration(t, "d_1"))
+		putPush(t, s, registration(t, "d_2"))
+		if before != nil {
+			if err := before(s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir, s
+	}
+	certified := func(s *Store) error { return s.SetCertificate(makeCertificate(t, time.Now())) }
+	private := func(s *Store) error { return s.SetPrivate(true, tailName) }
+
+	for name, c := range map[string]struct {
+		before func(s *Store) error
+		file   string // the second file of the switch
+		do     func(s *Store) ([]string, error)
+	}{
+		"to the certificate": {nil, certName, func(s *Store) ([]string, error) {
+			return s.SwitchToCertificate(makeCertificate(t, time.Now()))
+		}},
+		"from the certificate": {certified, certName, (*Store).SwitchFromCertificate},
+		"to private": {nil, privateName, func(s *Store) ([]string, error) {
+			return s.SwitchToPrivate(tailName)
+		}},
+		"from private": {private, privateName, (*Store).SwitchFromPrivate},
+	} {
+		for _, blocked := range []string{c.file, devicesName} {
+			t.Run(name+", "+blocked+" blocked", func(t *testing.T) {
+				dir, s := ready(t, c.before)
+				want := look(s)
+				clear := block(t, dir, blocked)
+				gone, err := c.do(s)
+				if err == nil || errors.Is(err, ErrPhonesLost) || gone != nil {
+					t.Errorf("gone %v, %v", gone, err)
+				}
+				same(t, "in memory", look(s), want)
+				clear()
+				same(t, "on disk", look(openAt(t, dir)), want)
+
+				// And then it works.
+				gone, err = c.do(s)
+				if err != nil || !slices.Equal(gone, []string{"d_1", "d_2"}) {
+					t.Errorf("tried again: gone %v, %v", gone, err)
+				}
+				if now := look(s); len(now.devices) != 0 || len(now.pushed) != 0 {
+					t.Errorf("%d phones, %d registrations", len(now.devices), len(now.pushed))
+				}
+			})
+		}
+	}
+
+	t.Run("an unusable certificate", func(t *testing.T) {
+		dir, s := ready(t, nil)
+		want, file := look(s), read(t, dir, devicesName)
+		if gone, err := s.SwitchToCertificate(Certificate{}); !errors.Is(err, errUnusable) || gone != nil {
+			t.Errorf("gone %v, %v", gone, err)
+		}
+		same(t, "in memory", look(s), want)
+		if read(t, dir, devicesName) != file {
+			t.Error("devices.json was written")
+		}
+	})
+
+	// The way back is taken away too: memory then follows the disk.
+	t.Run("the phones cannot be put back", func(t *testing.T) {
+		dir, s := ready(t, nil)
+		failed := errors.New("made to fail")
+		var clear func()
+		gone, err := s.withoutPhones(func() error {
+			clear = block(t, dir, devicesName)
+			return failed
+		})
+		if !errors.Is(err, ErrPhonesLost) || !errors.Is(err, failed) || !slices.Equal(gone, []string{"d_1", "d_2"}) {
+			t.Errorf("gone %v, %v", gone, err)
+		}
+		got := look(s)
+		clear()
+		if len(got.devices) != 0 || len(got.pushed) != 0 {
+			t.Errorf("in memory: %d phones, %d registrations", len(got.devices), len(got.pushed))
+		}
+		same(t, "on disk", look(openAt(t, dir)), got)
+	})
 }

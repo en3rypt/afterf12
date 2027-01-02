@@ -1,0 +1,40 @@
+/* The way in: a phone that is not paired, the code that is typed, pairing, and why it failed. The frame is frame.css. */
+
+/* ---------- 1. The bar ---------- */
+.fr .fr-logo { flex: none; width: 28px; height: 28px; fill: var(--lit); }
+
+/* ---------- 2. Not paired: the button stands under its words ---------- */
+.fr .st-type { margin-top: var(--s4); flex-shrink: 0; }
+/* The words beside the button take only their own height, so that the button stands under them. */
+.fr .st-start > .sheet:last-child > .fr-read { flex-grow: 0; }
+.fr .st-start .fr-foot { padding-top: var(--s3); }
+/* Upright, the way with the camera is the first one and takes the room; the typed code stands at the lower edge. */
+/* In a window too low to stand still the page scrolls as one column, and each panel is as high as what it holds. */
+.fr:where([data-form="up"]:not([data-flat]) *, [data-form="tall"]:not([data-flat]) *) .st-start > .sheet:first-child { flex: 1 1 0; }
+.fr:where([data-form="up"]:not([data-flat]) *, [data-form="tall"]:not([data-flat]) *) .st-start > .sheet:last-child { flex: none; }
+/* On the smallest phone the steps take a little more than half, so that they stay whole. */
+.fr:where([data-low][data-form="side"] *) .st-start { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+
+/* ---------- 3. The typed code ---------- */
+/* Wide enough for the whole code with its dashes, so that it can be compared with the computer's. */
+.fr .st-code { grid-template-columns: minmax(0, 1fr) min(344px, 44%); }
+.fr .st-form { display: flex; flex-direction: column; gap: var(--s2); }
+.fr .st-form > * { flex-shrink: 0; }
+/* 16 px at least: under that a phone enlarges the page when the field is touched. */
+.fr .st-field { width: 100%; min-width: 0; min-height: 52px; padding: 0 var(--s3); border: 1px solid var(--track); border-radius: var(--r-in); font: var(--t-code); font-size: 16px; background: var(--sunk-bg); user-select: text; -webkit-user-select: text; }
+.fr .st-field[aria-invalid="true"] { border-color: var(--bad); }
+/* Never taken away while empty: a screen reader hears only what comes into a line that is already there. */
+.fr .st-form .fr-note { margin: 0; }
+
+/* ---------- 4. Pairing: three lines, each with its mark, and what is at work says Now ---------- */
+.fr .st-lines li { grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: var(--s1); }
+.fr .st-mark { display: grid; place-items: center; width: 18px; height: 18px; }
+.fr .st-side { font: var(--t-s); color: var(--ink-2); }
+.fr .st-host { font: var(--t-code); }
+.fr .st-hint { margin-top: var(--s3); }
+.fr .st-fact { font: var(--t-m); }
+.fr .st-fact + .cap { margin: var(--s4) 0 var(--s2); }
+
+/* ---------- 5. Pairing failed: the next action stands apart, the buttons are under the thumb ---------- */
+.fr .sheet .st-do { margin-top: var(--s3); color: var(--ink); }
+.fr .st-end { justify-content: flex-end; }

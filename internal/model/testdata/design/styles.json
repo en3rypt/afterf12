@@ -1,0 +1,16 @@
+{
+  "styles": [
+    {"id": "st_night", "name": "Night shift", "from": "mono", "light": false, "hue": 264, "tint": 40, "contrast": "strong", "pools": false, "hue2": 124, "surface": "matte", "corners": 10, "gap": 6, "weight": 600, "mark": "plain", "hold": "line"},
+    {"id": "st_harbour", "name": "Harbour", "from": "tide", "light": false, "hue": 190, "tint": 80, "contrast": "normal", "pools": true, "hue2": 250, "surface": "glass", "corners": 14, "gap": 8, "weight": 600, "mark": "plate", "hold": "ring"},
+    {"id": "st_mint", "name": "Mint tea", "from": "paper", "light": true, "hue": 155, "tint": 40, "contrast": "normal", "pools": false, "hue2": 205, "surface": "soft", "corners": 16, "gap": 8, "weight": 600, "mark": "plate", "hold": "ring"},
+    {"id": "st_ink", "name": "Ink", "from": "mono", "light": false, "hue": 0, "tint": 0, "contrast": "strong", "pools": false, "hue2": 0, "surface": "contrast", "corners": 4, "gap": 4, "weight": 700, "mark": "plain", "hold": "key"},
+    {"id": "st_dusk", "name": "Dusk", "from": "midnight", "light": false, "hue": 300, "tint": 70, "contrast": "gentle", "pools": true, "hue2": 25, "surface": "soft", "corners": 18, "gap": 10, "weight": 500, "mark": "plate", "hold": "line"},
+    {"id": "st_fern", "name": "Fern", "from": "moss", "light": false, "hue": 140, "tint": 60, "contrast": "normal", "pools": true, "hue2": 90, "surface": "matte", "corners": 14, "gap": 8, "weight": 600, "mark": "plate", "hold": "key"},
+    {"id": "st_chalk", "name": "Chalk", "from": "paper", "light": true, "hue": 230, "tint": 10, "contrast": "gentle", "pools": false, "hue2": 0, "surface": "matte", "corners": 8, "gap": 8, "weight": 500, "mark": "plain", "hold": "line"},
+    {"id": "st_plum", "name": "Plum", "from": "tide", "light": false, "hue": 330, "tint": 65, "contrast": "normal", "pools": true, "hue2": 280, "surface": "glass", "corners": 14, "gap": 8, "weight": 600, "mark": "plate", "hold": "ring"},
+    {"id": "st_sand", "name": "Sand", "from": "paper", "light": true, "hue": 80, "tint": 45, "contrast": "normal", "pools": true, "hue2": 60, "surface": "soft", "corners": 12, "gap": 8, "weight": 600, "mark": "plate", "hold": "ring"},
+    {"id": "st_slate", "name": "Slate", "from": "graphite", "light": false, "hue": 220, "tint": 20, "contrast": "normal", "pools": false, "hue2": 124, "surface": "glass", "corners": 12, "gap": 6, "weight": 600, "mark": "plate", "hold": "ring"},
+    {"id": "st_long", "name": "A style with a name of forty characters.", "from": "tide", "light": false, "hue": 205, "tint": 70, "contrast": "normal", "pools": false, "hue2": 124, "surface": "glass", "corners": 14, "gap": 8, "weight": 600, "mark": "plate", "hold": "ring"},
+    {"id": "st_kana", "name": "夜の仕事 · Ночная смена", "from": "midnight", "light": false, "hue": 250, "tint": 55, "contrast": "strong", "pools": true, "hue2": 200, "surface": "matte", "corners": 6, "gap": 6, "weight": 700, "mark": "plate", "hold": "line"}
+  ]
+}

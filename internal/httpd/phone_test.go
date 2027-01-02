@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"deck/internal/agent"
+	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/model"
 	"deck/internal/platform"
@@ -78,9 +79,12 @@ func TestStreamOrder(t *testing.T) {
 	}
 	want := model.Hello{
 		Inst: r.store.Inst(), Name: brand.Name, Host: "macbook", OS: "macos", Version: brand.Version,
-		Now: hello.Now, Device: model.HelloDevice{ID: d.id, Name: "Pixel", May: model.FullControl()}, KeepAwake: true,
+		Now: hello.Now, Start: hello.Start,
+		Device: model.HelloDevice{ID: d.id, Name: "Pixel", May: model.FullControl()}, KeepAwake: true,
+		Page: r.phone.page,
 	}
-	if !reflect.DeepEqual(hello, want) || time.Since(time.UnixMilli(hello.Now)).Abs() > time.Minute {
+	if !reflect.DeepEqual(hello, want) || time.Since(time.UnixMilli(hello.Now)).Abs() > time.Minute ||
+		hello.Start == 0 || hello.Start > hello.Now {
 		t.Errorf("hello = %+v", hello)
 	}
 	if seen := r.store.Devices()[0].LastSeen; seen == 0 {
@@ -643,7 +647,7 @@ func TestStatusOf(t *testing.T) {
 func TestOverTheNetwork(t *testing.T) {
 	r := newRig(t)
 	s := server(t, r.phone)
-	id, encoded, _ := r.pairing.New(model.FullControl())
+	id, encoded, _ := r.pairing.New(model.FullControl(), auth.PairLife)
 	secret, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		t.Fatal(err)

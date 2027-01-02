@@ -2,6 +2,7 @@ package template
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestMain(m *testing.M) {
 // example is a file in the form of section 72.2.
 const example = `{
   "kind": "deck-template",
-  "format": 1,
+  "format": 2,
   "name": "Web work",
   "note": "Start, test and look after a web project.",
   "apps": {
@@ -58,13 +59,13 @@ const example = `{
       "name": "Web",
       "kind": "keys",
       "keys": [
-        { "slot": 0, "w": 1, "h": 1, "label": "Chrome", "icon": { "type": "auto" }, "hold": false,
+        { "slot": 2, "w": 1, "h": 1, "label": "Chrome", "icon": { "type": "auto" }, "hold": false,
           "action": { "type": "app", "app": "com.google.Chrome" } },
-        { "slot": 1, "w": 1, "h": 1, "label": "Tests", "icon": { "type": "auto" }, "hold": true,
+        { "slot": 3, "w": 1, "h": 1, "label": "Tests", "icon": { "type": "auto" }, "hold": true,
           "action": { "type": "macro", "macro": "macro1" } },
-        { "slot": 2, "w": 2, "h": 2, "label": "Git status", "icon": { "type": "auto" }, "hold": false,
+        { "slot": 4, "w": 2, "h": 2, "label": "Git status", "icon": { "type": "auto" }, "hold": false,
           "action": { "type": "widget.git", "project": "project1" } },
-        { "slot": 4, "w": 1, "h": 1, "label": "Commits", "icon": { "type": "auto" }, "hold": false,
+        { "slot": 8, "w": 1, "h": 1, "label": "Commits", "icon": { "type": "auto" }, "hold": false,
           "action": { "type": "widget.script", "project": "project1", "every": 300,
             "script": "git log --since=midnight --oneline | wc -l\necho commits today" } }
       ]
@@ -81,25 +82,46 @@ func with(t testing.TB, old, new string) string {
 	return strings.Replace(example, old, new, 1)
 }
 
+// free is the nth place of a page, counted from 0, that is not the card's.
+func free(n int) int {
+	return []int{2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}[n]
+}
+
 // file1 writes a file of one page with the given keys, prompts and macros, each
 // a list of objects without its brackets. The project "project1" and the app
 // "com.example.app" are in it.
 func file1(keys, prompts, macros string) string {
-	return `{"kind":"deck-template","format":1,"name":"T","note":"",` +
+	return `{"kind":"deck-template","format":2,"name":"T","note":"",` +
 		`"apps":{"com.example.app":"Example"},` +
 		`"projects":[{"id":"project1","name":"Project 1"}],` +
 		`"prompts":[` + prompts + `],"macros":[` + macros + `],` +
 		`"pages":[{"id":"page1","name":"P","kind":"keys","keys":[` + keys + `]}]}`
 }
 
-// key1 writes a key of one cell with the given action.
-func key1(slot int, action string) string {
-	s, _ := json.Marshal(slot)
+// key1 writes a key of one cell with the given action, in the nth free place.
+func key1(n int, action string) string {
+	s, _ := json.Marshal(free(n))
 	return `{"slot":` + string(s) + `,"w":1,"h":1,"label":"k","icon":{"type":"auto"},"hold":false,"action":` + action + `}`
 }
 
 func macro1(steps string) string {
 	return `{"id":"macro1","name":"M","project":"project1","icon":{"type":"auto"},"steps":[` + steps + `]}`
+}
+
+// keyAt1 is a key of a file with a place and a size of its own.
+func keyAt1(label string, slot, w, h int, action string) string {
+	return fmt.Sprintf(`{"slot":%d,"w":%d,"h":%d,"label":"%s","icon":{"type":"auto"},"hold":false,"action":%s}`,
+		slot, w, h, label, action)
+}
+
+// file1Pages writes a file of these pages and of nothing else.
+func file1Pages(pages ...string) string {
+	return `{"kind":"deck-template","format":2,"name":"T","note":"","pages":[` + strings.Join(pages, ",") + `]}`
+}
+
+// page1 writes a page of keys, each written already.
+func page1(id, name string, keys ...string) string {
+	return `{"id":"` + id + `","name":"` + name + `","kind":"keys","keys":[` + strings.Join(keys, ",") + `]}`
 }
 
 const prompt1 = `{"id":"prompt1","name":"P","text":"Do it"}`
@@ -136,8 +158,9 @@ func config(t testing.TB, macros []model.Macro, pages ...model.Page) model.Confi
 	return c
 }
 
-func key(id string, slot int, label string, a model.Action) model.Key {
-	return model.Key{ID: id, Slot: slot, W: 1, H: 1, Label: label, Icon: model.Icon{Type: model.IconAuto}, Action: a}
+// key returns a key of one cell in the nth free place.
+func key(id string, n int, label string, a model.Action) model.Key {
+	return model.Key{ID: id, Slot: free(n), W: 1, H: 1, Label: label, Icon: model.Icon{Type: model.IconAuto}, Action: a}
 }
 
 func keysPage(id string, keys ...model.Key) model.Page {

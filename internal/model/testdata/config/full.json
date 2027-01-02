@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 15,
   "settings": {
     "port": 47800,
     "adminPort": 47801,
@@ -14,8 +14,8 @@
       "ask": true
     },
     "look": {
-      "style": "matte",
-      "theme": "graphite"
+      "theme": "tide",
+      "wear": ""
     },
     "git": {
       "show": true,
@@ -32,7 +32,8 @@
     },
     "input": {
       "on": false
-    }
+    },
+    "clock": ""
   },
   "projects": [
     {
@@ -78,7 +79,7 @@
           "keys": [
             {
               "id": "k_app0",
-              "slot": 0,
+              "slot": 2,
               "w": 1,
               "h": 1,
               "label": "Calendar",
@@ -93,7 +94,7 @@
             },
             {
               "id": "k_app1",
-              "slot": 1,
+              "slot": 3,
               "w": 1,
               "h": 1,
               "label": "Notes",
@@ -108,7 +109,7 @@
             },
             {
               "id": "k_app2",
-              "slot": 2,
+              "slot": 4,
               "w": 1,
               "h": 1,
               "label": "System Settings",
@@ -123,7 +124,7 @@
             },
             {
               "id": "k_app3",
-              "slot": 3,
+              "slot": 5,
               "w": 1,
               "h": 1,
               "label": "Terminal",
@@ -138,7 +139,7 @@
             },
             {
               "id": "k_app4",
-              "slot": 4,
+              "slot": 8,
               "w": 1,
               "h": 1,
               "label": "Activity Monitor",
@@ -153,7 +154,7 @@
             },
             {
               "id": "k_app5",
-              "slot": 5,
+              "slot": 9,
               "w": 1,
               "h": 1,
               "label": "iTerm",
@@ -168,7 +169,7 @@
             },
             {
               "id": "k_app6",
-              "slot": 6,
+              "slot": 10,
               "w": 1,
               "h": 1,
               "label": "Zoom",
@@ -183,7 +184,7 @@
             },
             {
               "id": "k_app7",
-              "slot": 7,
+              "slot": 11,
               "w": 1,
               "h": 1,
               "label": "Spotify",
@@ -198,7 +199,7 @@
             },
             {
               "id": "k_app8",
-              "slot": 8,
+              "slot": 12,
               "w": 1,
               "h": 1,
               "label": "Slack",
@@ -213,7 +214,7 @@
             },
             {
               "id": "k_app9",
-              "slot": 9,
+              "slot": 13,
               "w": 1,
               "h": 1,
               "label": "Cursor",
@@ -228,7 +229,7 @@
             },
             {
               "id": "k_app10",
-              "slot": 10,
+              "slot": 14,
               "w": 1,
               "h": 1,
               "label": "Dia",
@@ -243,7 +244,7 @@
             },
             {
               "id": "k_app11",
-              "slot": 11,
+              "slot": 15,
               "w": 1,
               "h": 1,
               "label": "Claude",
@@ -258,7 +259,7 @@
             },
             {
               "id": "k_app12",
-              "slot": 12,
+              "slot": 16,
               "w": 1,
               "h": 1,
               "label": "Obsidian",
@@ -273,7 +274,7 @@
             },
             {
               "id": "k_app13",
-              "slot": 13,
+              "slot": 17,
               "w": 1,
               "h": 1,
               "label": "Ghostty",
@@ -285,10 +286,17 @@
                 "type": "app",
                 "app": "com.mitchellh.ghostty"
               }
-            },
+            }
+          ]
+        },
+        {
+          "id": "apps_2",
+          "name": "Apps 2",
+          "kind": "keys",
+          "keys": [
             {
               "id": "k_app14",
-              "slot": 14,
+              "slot": 2,
               "w": 1,
               "h": 1,
               "label": "Safari",
@@ -303,7 +311,7 @@
             },
             {
               "id": "k_app15",
-              "slot": 15,
+              "slot": 3,
               "w": 1,
               "h": 1,
               "label": "Mail",
@@ -318,7 +326,7 @@
             },
             {
               "id": "k_app16",
-              "slot": 16,
+              "slot": 4,
               "w": 1,
               "h": 1,
               "label": "Messages",
@@ -333,7 +341,7 @@
             },
             {
               "id": "k_app17",
-              "slot": 17,
+              "slot": 5,
               "w": 1,
               "h": 1,
               "label": "Music",
@@ -348,7 +356,7 @@
             },
             {
               "id": "k_app18",
-              "slot": 18,
+              "slot": 8,
               "w": 1,
               "h": 1,
               "label": "Preview",
@@ -363,7 +371,7 @@
             },
             {
               "id": "k_app19",
-              "slot": 19,
+              "slot": 9,
               "w": 1,
               "h": 1,
               "label": "Reminders",
@@ -378,7 +386,7 @@
             },
             {
               "id": "k_mic",
-              "slot": 20,
+              "slot": 10,
               "w": 1,
               "h": 1,
               "label": "Mic",
@@ -394,7 +402,7 @@
             },
             {
               "id": "k_voldn",
-              "slot": 21,
+              "slot": 11,
               "w": 1,
               "h": 1,
               "label": "Quieter",
@@ -410,7 +418,7 @@
             },
             {
               "id": "k_volup",
-              "slot": 22,
+              "slot": 12,
               "w": 1,
               "h": 1,
               "label": "Louder",
@@ -426,7 +434,7 @@
             },
             {
               "id": "k_lock",
-              "slot": 23,
+              "slot": 13,
               "w": 1,
               "h": 1,
               "label": "Lock",
@@ -455,7 +463,7 @@
           "keys": [
             {
               "id": "k_start",
-              "slot": 0,
+              "slot": 2,
               "w": 1,
               "h": 1,
               "label": "Start web",
@@ -471,7 +479,7 @@
             },
             {
               "id": "k_test",
-              "slot": 1,
+              "slot": 3,
               "w": 1,
               "h": 1,
               "label": "Run tests",
@@ -487,7 +495,7 @@
             },
             {
               "id": "k_fail",
-              "slot": 2,
+              "slot": 4,
               "w": 1,
               "h": 1,
               "label": "Build",
@@ -503,7 +511,7 @@
             },
             {
               "id": "k_push",
-              "slot": 3,
+              "slot": 5,
               "w": 1,
               "h": 1,
               "label": "Push",
@@ -519,7 +527,7 @@
             },
             {
               "id": "k_appr",
-              "slot": 4,
+              "slot": 8,
               "w": 1,
               "h": 1,
               "label": "Approvals",
@@ -534,7 +542,7 @@
             },
             {
               "id": "k_new",
-              "slot": 5,
+              "slot": 9,
               "w": 1,
               "h": 1,
               "label": "New session",
@@ -552,7 +560,7 @@
             },
             {
               "id": "k_prompt",
-              "slot": 6,
+              "slot": 10,
               "w": 1,
               "h": 1,
               "label": "Run tests",
@@ -568,7 +576,7 @@
             },
             {
               "id": "k_clip",
-              "slot": 7,
+              "slot": 11,
               "w": 1,
               "h": 1,
               "label": "Address",
@@ -584,7 +592,7 @@
             },
             {
               "id": "k_url",
-              "slot": 8,
+              "slot": 12,
               "w": 1,
               "h": 1,
               "label": "Local site",
@@ -600,7 +608,7 @@
             },
             {
               "id": "k_short",
-              "slot": 9,
+              "slot": 13,
               "w": 1,
               "h": 1,
               "label": "Focus",
@@ -616,7 +624,7 @@
             },
             {
               "id": "k_mute",
-              "slot": 10,
+              "slot": 14,
               "w": 1,
               "h": 1,
               "label": "Mute",
@@ -632,7 +640,7 @@
             },
             {
               "id": "k_text",
-              "slot": 11,
+              "slot": 15,
               "w": 1,
               "h": 1,
               "label": "Deploy notes and changelog",
@@ -648,7 +656,7 @@
             },
             {
               "id": "k_page",
-              "slot": 12,
+              "slot": 16,
               "w": 1,
               "h": 1,
               "label": "Apps",
@@ -664,7 +672,7 @@
             },
             {
               "id": "k_prof",
-              "slot": 13,
+              "slot": 17,
               "w": 1,
               "h": 1,
               "label": "Meeting",
@@ -687,7 +695,7 @@
           "keys": [
             {
               "id": "k_big",
-              "slot": 0,
+              "slot": 2,
               "w": 2,
               "h": 2,
               "label": "Calendar",
@@ -702,7 +710,7 @@
             },
             {
               "id": "k_slider_big",
-              "slot": 2,
+              "slot": 4,
               "w": 2,
               "h": 2,
               "label": "Volume",
@@ -716,7 +724,7 @@
             },
             {
               "id": "k_wide",
-              "slot": 8,
+              "slot": 12,
               "w": 2,
               "h": 1,
               "label": "Deploy notes and changelog",
@@ -731,37 +739,8 @@
               }
             },
             {
-              "id": "k_high",
-              "slot": 10,
-              "w": 1,
-              "h": 2,
-              "label": "Activity Monitor",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "app",
-                "app": "com.apple.ActivityMonitor"
-              }
-            },
-            {
-              "id": "k_slider",
-              "slot": 11,
-              "w": 1,
-              "h": 2,
-              "label": "Volume",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "slider.volume"
-              }
-            },
-            {
               "id": "k_small",
-              "slot": 12,
+              "slot": 14,
               "w": 1,
               "h": 1,
               "label": "Notes",
@@ -776,7 +755,7 @@
             },
             {
               "id": "k_clock",
-              "slot": 13,
+              "slot": 15,
               "w": 1,
               "h": 1,
               "label": "Clock",
@@ -787,10 +766,46 @@
               "action": {
                 "type": "widget.clock"
               }
+            }
+          ]
+        },
+        {
+          "id": "sizes_2",
+          "name": "Sizes 2",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_high",
+              "slot": 2,
+              "w": 1,
+              "h": 2,
+              "label": "Activity Monitor",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "app",
+                "app": "com.apple.ActivityMonitor"
+              }
+            },
+            {
+              "id": "k_slider",
+              "slot": 3,
+              "w": 1,
+              "h": 2,
+              "label": "Volume",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "slider.volume"
+              }
             },
             {
               "id": "k_sessions_big",
-              "slot": 16,
+              "slot": 4,
               "w": 2,
               "h": 2,
               "label": "Sessions",
@@ -800,20 +815,6 @@
               "hold": false,
               "action": {
                 "type": "widget.sessions"
-              }
-            },
-            {
-              "id": "k_git_big",
-              "slot": 18,
-              "w": 2,
-              "h": 2,
-              "label": "Git status",
-              "icon": {
-                "type": "auto"
-              },
-              "hold": false,
-              "action": {
-                "type": "widget.git"
               }
             }
           ]
@@ -825,7 +826,7 @@
           "keys": [
             {
               "id": "k_clock_big",
-              "slot": 0,
+              "slot": 2,
               "w": 2,
               "h": 2,
               "label": "Clock",
@@ -839,7 +840,7 @@
             },
             {
               "id": "k_sessions_high",
-              "slot": 2,
+              "slot": 4,
               "w": 1,
               "h": 2,
               "label": "Sessions",
@@ -853,7 +854,7 @@
             },
             {
               "id": "k_git_high",
-              "slot": 3,
+              "slot": 5,
               "w": 1,
               "h": 2,
               "label": "Git status",
@@ -867,7 +868,7 @@
             },
             {
               "id": "k_sessions_wide",
-              "slot": 8,
+              "slot": 12,
               "w": 2,
               "h": 1,
               "label": "Sessions",
@@ -881,7 +882,7 @@
             },
             {
               "id": "k_git_wide",
-              "slot": 10,
+              "slot": 14,
               "w": 2,
               "h": 1,
               "label": "Git status",
@@ -895,7 +896,7 @@
             },
             {
               "id": "k_clock_wide",
-              "slot": 12,
+              "slot": 16,
               "w": 2,
               "h": 1,
               "label": "Clock",
@@ -906,10 +907,17 @@
               "action": {
                 "type": "widget.clock"
               }
-            },
+            }
+          ]
+        },
+        {
+          "id": "widgets_2",
+          "name": "Widgets 2",
+          "kind": "keys",
+          "keys": [
             {
               "id": "k_clock_high",
-              "slot": 14,
+              "slot": 2,
               "w": 1,
               "h": 2,
               "label": "Clock",
@@ -923,7 +931,7 @@
             },
             {
               "id": "k_sessions",
-              "slot": 15,
+              "slot": 3,
               "w": 1,
               "h": 1,
               "label": "Sessions",
@@ -936,8 +944,22 @@
               }
             },
             {
+              "id": "k_git_big",
+              "slot": 4,
+              "w": 2,
+              "h": 2,
+              "label": "Git status",
+              "icon": {
+                "type": "auto"
+              },
+              "hold": false,
+              "action": {
+                "type": "widget.git"
+              }
+            },
+            {
               "id": "k_git",
-              "slot": 16,
+              "slot": 9,
               "w": 1,
               "h": 1,
               "label": "Git status",
@@ -951,7 +973,7 @@
             },
             {
               "id": "k_git_web",
-              "slot": 17,
+              "slot": 12,
               "w": 1,
               "h": 1,
               "label": "Git status",
@@ -973,7 +995,7 @@
           "keys": [
             {
               "id": "k_usage_big",
-              "slot": 0,
+              "slot": 2,
               "w": 2,
               "h": 2,
               "label": "Usage limits",
@@ -988,7 +1010,7 @@
             },
             {
               "id": "k_usage_high",
-              "slot": 2,
+              "slot": 4,
               "w": 1,
               "h": 2,
               "label": "Usage limits",
@@ -1003,7 +1025,7 @@
             },
             {
               "id": "k_usage",
-              "slot": 3,
+              "slot": 5,
               "w": 1,
               "h": 1,
               "label": "Usage limits",
@@ -1018,7 +1040,7 @@
             },
             {
               "id": "k_usage_codex",
-              "slot": 7,
+              "slot": 11,
               "w": 1,
               "h": 1,
               "label": "Usage limits",
@@ -1033,7 +1055,7 @@
             },
             {
               "id": "k_usage_wide",
-              "slot": 8,
+              "slot": 12,
               "w": 2,
               "h": 1,
               "label": "Usage limits",
@@ -1047,6 +1069,54 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "id": "meeting",
+      "name": "Meeting",
+      "apps": [
+        "us.zoom.xos"
+      ],
+      "pages": [
+        {
+          "id": "meet",
+          "name": "Meeting",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_m_mic",
+              "slot": 2,
+              "w": 1,
+              "h": 1,
+              "label": "Mic",
+              "icon": {
+                "type": "symbol",
+                "value": "mic"
+              },
+              "hold": false,
+              "action": {
+                "type": "system",
+                "op": "mic.mute"
+              }
+            },
+            {
+              "id": "k_m_lock",
+              "slot": 3,
+              "w": 1,
+              "h": 1,
+              "label": "Lock",
+              "icon": {
+                "type": "symbol",
+                "value": "lock"
+              },
+              "hold": false,
+              "action": {
+                "type": "system",
+                "op": "lock"
+              }
+            }
+          ]
         },
         {
           "id": "scripts",
@@ -1055,7 +1125,7 @@
           "keys": [
             {
               "id": "k_script_big",
-              "slot": 0,
+              "slot": 2,
               "w": 2,
               "h": 2,
               "label": "Battery",
@@ -1065,13 +1135,13 @@
               "hold": false,
               "action": {
                 "type": "widget.script",
-                "script": "p=$(pmset -g batt | grep -Eo \"[0-9]+%\" | head -1 | tr -d %)\n[ -n \"$p\" ] || { echo \"No battery\"; exit; }\necho \"$p%\"\npmset -g batt | grep -q \"AC Power\" && echo \"Charging\" || echo \"On battery\"\necho \"@value $p\"\n[ \"$p\" -gt 15 ] || echo \"@state bad\"",
+                "script": "p=$(pmset -g batt | grep -Eo \"[0-9]+%\" | head -1 | tr -d %)\n[ -n \"$p\" ] || { echo \"No battery\"; exit; }\necho \"$p%\"\npmset -g batt | grep -q \"AC Power\" \u0026\u0026 echo \"Charging\" || echo \"On battery\"\necho \"@value $p\"\n[ \"$p\" -gt 15 ] || echo \"@state bad\"",
                 "every": 300
               }
             },
             {
               "id": "k_script_high",
-              "slot": 2,
+              "slot": 4,
               "w": 1,
               "h": 2,
               "label": "Free disk space",
@@ -1081,13 +1151,13 @@
               "hold": false,
               "action": {
                 "type": "widget.script",
-                "script": "df -H /System/Volumes/Data | awk 'NR == 2 { print $4 \"B\"; print \"free\"; sub(\"%\", \"\", $5); print \"@value \" $5; if ($5 > 90) print \"@state bad\" }'",
+                "script": "df -H /System/Volumes/Data | awk 'NR == 2 { print $4 \"B\"; print \"free\"; sub(\"%\", \"\", $5); print \"@value \" $5; if ($5 \u003e 90) print \"@state bad\" }'",
                 "every": 3600
               }
             },
             {
               "id": "k_script",
-              "slot": 3,
+              "slot": 5,
               "w": 1,
               "h": 1,
               "label": "Script",
@@ -1102,7 +1172,7 @@
             },
             {
               "id": "k_script_hold",
-              "slot": 7,
+              "slot": 11,
               "w": 1,
               "h": 1,
               "label": "Deploy",
@@ -1117,7 +1187,7 @@
             },
             {
               "id": "k_script_wide",
-              "slot": 8,
+              "slot": 12,
               "w": 2,
               "h": 1,
               "label": "Commits today",
@@ -1141,7 +1211,7 @@
           "keys": [
             {
               "id": "k_off_app",
-              "slot": 0,
+              "slot": 2,
               "w": 1,
               "h": 1,
               "label": "Safari",
@@ -1157,7 +1227,7 @@
             },
             {
               "id": "k_off_url",
-              "slot": 1,
+              "slot": 3,
               "w": 1,
               "h": 1,
               "label": "Docs",
@@ -1173,7 +1243,7 @@
             },
             {
               "id": "k_off_clip",
-              "slot": 2,
+              "slot": 4,
               "w": 1,
               "h": 1,
               "label": "Build",
@@ -1189,7 +1259,7 @@
             },
             {
               "id": "k_off_short",
-              "slot": 3,
+              "slot": 5,
               "w": 1,
               "h": 1,
               "label": "Focus",
@@ -1205,7 +1275,7 @@
             },
             {
               "id": "k_off_new",
-              "slot": 4,
+              "slot": 8,
               "w": 1,
               "h": 1,
               "label": "Pull requests",
@@ -1223,7 +1293,7 @@
             },
             {
               "id": "k_off_macro",
-              "slot": 5,
+              "slot": 9,
               "w": 1,
               "h": 1,
               "label": "Deploy",
@@ -1238,7 +1308,7 @@
             },
             {
               "id": "k_off_prompt",
-              "slot": 6,
+              "slot": 10,
               "w": 1,
               "h": 1,
               "label": "Release notes",
@@ -1253,7 +1323,7 @@
             },
             {
               "id": "k_off_script",
-              "slot": 7,
+              "slot": 11,
               "w": 1,
               "h": 1,
               "label": "Commits",
@@ -1268,54 +1338,6 @@
                 "every": 300
               },
               "off": true
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "meeting",
-      "name": "Meeting",
-      "apps": [
-        "us.zoom.xos"
-      ],
-      "pages": [
-        {
-          "id": "meet",
-          "name": "Meeting",
-          "kind": "keys",
-          "keys": [
-            {
-              "id": "k_m_mic",
-              "slot": 0,
-              "w": 1,
-              "h": 1,
-              "label": "Mic",
-              "icon": {
-                "type": "symbol",
-                "value": "mic"
-              },
-              "hold": false,
-              "action": {
-                "type": "system",
-                "op": "mic.mute"
-              }
-            },
-            {
-              "id": "k_m_lock",
-              "slot": 1,
-              "w": 1,
-              "h": 1,
-              "label": "Lock",
-              "icon": {
-                "type": "symbol",
-                "value": "lock"
-              },
-              "hold": false,
-              "action": {
-                "type": "system",
-                "op": "lock"
-              }
             }
           ]
         }
@@ -1338,8 +1360,8 @@
         },
         {
           "type": "path.open",
-          "path": "${project.path}",
-          "app": "com.todesktop.230313mzl4w4u92"
+          "app": "com.todesktop.230313mzl4w4u92",
+          "path": "${project.path}"
         },
         {
           "type": "shell",
@@ -1401,7 +1423,7 @@
       "steps": [
         {
           "type": "shell",
-          "script": "git add -A && git commit -m \"wip\" && git push",
+          "script": "git add -A \u0026\u0026 git commit -m \"wip\" \u0026\u0026 git push",
           "cwd": "${project.path}"
         }
       ]
@@ -1422,5 +1444,6 @@
       ],
       "off": true
     }
-  ]
+  ],
+  "styles": []
 }

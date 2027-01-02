@@ -104,13 +104,14 @@ func all(t *testing.T) model.Config {
 		model.Step{Type: model.StepSystem, Op: model.OpMicMute, Value: &yes},
 		model.Step{Type: model.StepPathOpen, Path: "/opt/x", App: "com.example.editor"},
 	)
-	sized := func(k model.Key, w, h int) model.Key { k.W, k.H = w, h; return k }
+	sized := func(k model.Key, slot, w, h int) model.Key { k.Slot, k.W, k.H = slot, w, h; return k }
 	chrome := key("a", 0, "Chrome", model.Action{Type: model.ActApp, App: "com.google.Chrome"})
 	chrome.Icon = model.Icon{Type: model.IconApp, Value: "com.example.iconed"}
 	held := key("b", 1, "Macro ⚙️", model.Action{Type: model.ActMacro, Macro: "m1"})
 	held.Hold = true
 	again := held
-	again.ID, again.Slot, again.Icon = "c", 2, model.Icon{Type: model.IconText, Value: "ab"}
+	again.ID, again.Slot, again.Icon = "c", free(2), model.Icon{Type: model.IconText, Value: "ab"}
+	again.Colour = "teal"
 	quiet := key("d", 3, "", model.Action{Type: model.ActMacro, Macro: "m2"})
 	quiet.Icon = model.Icon{Type: model.IconSymbol, Value: "mic"}
 
@@ -135,12 +136,14 @@ func all(t *testing.T) model.Config {
 			key("j", 9, "a", model.Action{Type: model.ActClaudeApprovals}),
 			key("k", 10, "new", model.Action{Type: model.ActClaudeNew, Project: "pj2", Mode: model.ModeBackground, Prompt: "go"}),
 			key("l", 11, "p", model.Action{Type: model.ActClaudePrompt, Prompt: "pr1"}),
-			sized(key("m", 12, "vol", model.Action{Type: model.ActSliderVolume}), 1, 2),
-			sized(key("n", 13, "sessions", model.Action{Type: model.ActWidgetSessions}), 2, 2),
-			sized(key("o", 15, "git", model.Action{Type: model.ActWidgetGit, Project: "pj1"}), 1, 2),
-			sized(key("p", 20, "clock", model.Action{Type: model.ActWidgetClock}), 2, 1),
-			key("q", 22, "use", model.Action{Type: model.ActWidgetUsage, Agent: model.SourceCodex}),
-			key("r", 23, "script", model.Action{Type: model.ActWidgetScript, Script: "date", Every: 3600, Project: "pj2"}),
+			key("q", 12, "use", model.Action{Type: model.ActWidgetUsage, Agent: model.SourceCodex}),
+			key("r", 13, "script", model.Action{Type: model.ActWidgetScript, Script: "date", Every: 3600, Project: "pj2"}),
+		}},
+		{ID: "wide", Name: "Wide", Kind: model.PageKeys, Keys: model.List[model.Key]{
+			sized(key("m", 0, "vol", model.Action{Type: model.ActSliderVolume}), 2, 1, 2),
+			sized(key("n", 0, "sessions", model.Action{Type: model.ActWidgetSessions}), 3, 2, 2),
+			sized(key("o", 0, "git", model.Action{Type: model.ActWidgetGit, Project: "pj1"}), 5, 1, 2),
+			sized(key("p", 0, "clock", model.Action{Type: model.ActWidgetClock}), 12, 2, 1),
 		}},
 		{ID: "two", Name: "Two", Kind: model.PageKeys, Keys: model.List[model.Key]{
 			key("s", 0, "back", model.Action{Type: model.ActPage, Page: "one"}),
@@ -157,8 +160,8 @@ func all(t *testing.T) model.Config {
 func TestExportAndImportAgain(t *testing.T) {
 	c := all(t)
 	// The pages come in the order of the profile, however they are chosen.
-	f := mustExport(t, c, "three", "one", "two")
-	if !strings.HasSuffix(f.Text, "}\n") || !strings.Contains(f.Text, "\n  \"kind\": \"deck-template\",\n  \"format\": 1,") {
+	f := mustExport(t, c, "three", "wide", "one", "two")
+	if !strings.HasSuffix(f.Text, "}\n") || !strings.Contains(f.Text, "\n  \"kind\": \"deck-template\",\n  \"format\": 2,") {
 		t.Errorf("not indented by two:\n%s", f.Text)
 	}
 	if !strings.Contains(f.Text, `echo '<a> & \"b\"'`) {
@@ -382,5 +385,18 @@ func TestExportRefuses(t *testing.T) {
 	f, err := Export(large, model.TemplateExport{Profile: "main", Pages: model.List[string]{"p"}, Name: "T"})
 	if err == nil || err.Error() != tooLarge || f.Text != "" {
 		t.Errorf("%v, %d bytes", err, len(f.Text))
+	}
+}
+
+// A key's colour goes into a file and comes back.
+func TestColourOutAndIn(t *testing.T) {
+	k := key("k1", 0, "Lock", model.Action{Type: model.ActSystem, Op: model.OpLock})
+	k.Colour = "pink"
+	f := mustExport(t, config(t, nil, keysPage("p", k)), "p")
+	if !strings.Contains(f.Text, `"colour": "pink"`) {
+		t.Errorf("the file:\n%s", f.Text)
+	}
+	if got := mustRead(t, f.Text).Pages[0].Keys[0].Colour; got != "pink" {
+		t.Errorf("colour %q", got)
 	}
 }

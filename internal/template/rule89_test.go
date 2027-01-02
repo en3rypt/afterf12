@@ -10,6 +10,7 @@ import (
 
 	"deck/internal/model"
 	"deck/internal/store"
+	"deck/internal/style"
 )
 
 // What of each type of the configuration goes into a template. A new field fails
@@ -26,14 +27,14 @@ var decided = []struct {
 		[]string{"Type", "Label", "TimeoutMs", "OnError", "App", "Wait", "Path", "URL", "Script", "Cwd", "Detach",
 			"UnlessPort", "Port", "Ms", "Text", "Name", "Op", "Value", "Project", "Prompt", "Mode"},
 		nil},
-	{model.Key{}, []string{"Slot", "W", "H", "Label", "Icon", "Hold", "Action"}, []string{"ID", "Off"}},
+	{model.Key{}, []string{"Slot", "W", "H", "Label", "Icon", "Colour", "Hold", "Action"}, []string{"ID", "Off", "Draft"}},
 	{model.Icon{}, []string{"Type", "Value"}, nil},
 	{model.Macro{}, []string{"Name", "Project", "Icon", "Steps"}, []string{"ID", "Off"}},
 	{model.Prompt{}, []string{"Name", "Text"}, []string{"ID", "Off"}},
 	{model.Page{}, []string{"Name", "Kind", "Keys"}, []string{"ID"}},
 	{model.Project{}, nil, []string{"ID", "Name", "Path"}},
 	{model.Profile{}, []string{"Pages"}, []string{"ID", "Name", "Apps"}},
-	{model.Config{}, []string{"Prompts", "Profiles", "Macros"}, []string{"Version", "Settings", "Projects", "Reasons"}},
+	{model.Config{}, []string{"Prompts", "Profiles", "Macros"}, []string{"Version", "Settings", "Projects", "Reasons", "Styles"}},
 }
 
 // marked sets every field of the struct at v that can hold something, each to a
@@ -161,6 +162,9 @@ func TestRule89(t *testing.T) {
 			{ID: "mark-pr2", Name: "MARK prompt", Text: "MARK unused prompt"},
 		}
 		c.Reasons = model.List[model.Reason]{{ID: "mark-rs", Text: "MARK reason"}}
+		mine := style.Looks()[0].Style // a style is no part of a template
+		mine.ID, mine.Name = "st_mark", "MARK style"
+		c.Styles, c.Settings.Look.Wear = model.List[model.DeckStyle]{mine}, mine.ID
 		c.Macros = model.List[model.Macro]{
 			{ID: "mark-m", Name: "Open", Project: "mark-pj", Icon: model.Icon{Type: model.IconAuto}, Off: true,
 				Steps: model.List[model.Step]{
@@ -190,6 +194,7 @@ func TestRule89(t *testing.T) {
 		}
 		// The pages have their IDs for names, which do go.
 		c.Profiles[0].Pages[0].Name = "Shown"
+		c.Profiles[0].Pages[0].Keys[0].Colour = "violet"
 		if err := store.Validate(c); err != nil {
 			t.Fatal(err)
 		}
@@ -204,7 +209,7 @@ func TestRule89(t *testing.T) {
 				t.Errorf("%q is in the file:\n%s", never, text)
 			}
 		}
-		for _, has := range []string{`"~/notes.txt"`, `"~/"`, `"cwd": "~/work"`, `"Project 1"`} {
+		for _, has := range []string{`"~/notes.txt"`, `"~/"`, `"cwd": "~/work"`, `"Project 1"`, `"colour": "violet"`} {
 			if !strings.Contains(text, has) {
 				t.Errorf("%s is not in the file:\n%s", has, text)
 			}
@@ -233,7 +238,7 @@ func TestRule89(t *testing.T) {
 		for _, p := range objects(doc["pages"]) {
 			only("a page", p, "id", "name", "kind", "keys")
 			for _, k := range objects(p["keys"]) {
-				only("a key", k, "slot", "w", "h", "label", "icon", "hold", "action")
+				only("a key", k, "slot", "w", "h", "label", "icon", "colour", "hold", "action")
 			}
 		}
 	})

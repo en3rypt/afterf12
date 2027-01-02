@@ -82,6 +82,7 @@ type setupInfo struct {
 	Tag   string `json:"tag"`
 	File  string `json:"file"`
 	Check string `json:"check"`
+	Left  int    `json:"left"`
 }
 
 func (d *deck) tlsHost() string { return "127.0.0.1:" + strconv.Itoa(d.tlsPort) }
@@ -152,12 +153,12 @@ func (d *deck) aboutAs(t *testing.T, system string) setupInfo {
 	return decode[setupInfo](t, data)
 }
 
-// wantAboutFields checks that "about" answers tag, file and check and no other
+// wantAboutFields checks that "about" answers tag, file, check and left and no other
 // field, so no fingerprint (rule 36).
 func wantAboutFields(t *testing.T, data []byte) {
 	t.Helper()
 	got := slices.Sorted(maps.Keys(decode[map[string]json.RawMessage](t, data)))
-	if want := []string{"check", "file", "tag"}; !slices.Equal(got, want) {
+	if want := []string{"check", "file", "left", "tag"}; !slices.Equal(got, want) {
 		t.Fatalf("about has the fields %v, want %v", got, want)
 	}
 }
@@ -370,8 +371,10 @@ func TestOwnPairAndPress(t *testing.T) {
 	if v := d.ownState(t); v.Setup == nil || v.Setup.File != info.File || v.Setup.Phone != "" {
 		t.Fatalf("before the system is named: %+v", v.Setup)
 	}
-	if named := d.aboutAs(t, "android"); named != info {
-		t.Fatalf("about for android: %+v, without a system %+v", named, info)
+	android := d.aboutAs(t, "android")
+	android.Left = info.Left // the seconds left go down between two questions
+	if android != info {
+		t.Fatalf("about for android: %+v, without a system %+v", android, info)
 	}
 	if v := d.ownState(t); v.Setup == nil || v.Setup.File != info.File || v.Setup.Phone != "android" {
 		t.Fatalf("after about for android: %+v", v.Setup)

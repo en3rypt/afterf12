@@ -1,8 +1,7 @@
-// Pairing, the stored device and the full-page messages.
+// The stored device, and the ways into a pairing.
 
 import { el } from '/s/shared/dom.js';
-import { utf8 } from '/s/shared/sha256.js';
-import { authHeader, b64uDecode, b64uEncode, deriveKey } from '/s/shared/sign.js';
+import { b64uDecode } from '/s/shared/sign.js';
 
 export const store = {
   get(key) {
@@ -27,13 +26,13 @@ export const TAILNET = /\.ts\.net$/.test(location.hostname);
 // be in full screen, which would hide it.
 export const INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-const NETWORK = `Can't reach the computer. Check that ${
+// Also said where the file with the pairing can't be had.
+export const NETWORK = `Can't reach the computer. Check that ${
   TAILNET ? 'Tailscale is on, on both.' : 'both are on the same Wi-Fi.'}`;
-const EXPIRED = 'This code has expired. Click New code on the computer and scan again.';
 
 let gate;
 
-// One sentence on a black page; no text takes it away.
+// One sentence on the ground, for when nothing could be loaded; no text takes it away.
 export function paint(text) {
   if (!text) {
     gate?.remove();
@@ -44,94 +43,67 @@ export function paint(text) {
   gate.textContent = text;
 }
 
-export const unpaired = () => paint(
-  `Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
+// Loads the page anew, and with it the deck of the pairing that is stored.
+export const again = () => history.go(0);
 
-const ping = async (origin, ms) => {
-  const res = await fetch(`${origin}/ping`, { cache: 'no-store', signal: AbortSignal.timeout(ms) });
-  if (!res.ok) throw new Error('ping');
-  return res.json();
-};
-
-const strip = () => history.replaceState(history.state, '', location.pathname + location.search);
-
-function save(device) {
-  store.set('deck.device', JSON.stringify(device));
+// The way in, for a phone that is not paired. how: 'new', 'removed' (the computer removed it), 'left' (after
+// "Disconnect") or 'again' ("Pair again": the pairing that is there stays until a new one succeeds). taken gets the
+// device that a typed code brings; where nobody waits for one, the page starts again. With 'again' the caller is told
+// if the page of the code can't be had: its own page is still there, and says so.
+export function openStart(how, taken = again) {
+  const opened = import('/s/extra/start.js').then((m) => m.start(how, taken));
+  if (how === 'again') return opened;
+  return opened.catch(() => {
+    paint(`Open ${document.documentElement.dataset.name} on your computer and choose Connect a phone.`);
+  });
 }
 
-function deviceName() {
-  const ua = navigator.userAgent;
-  if (/Android/.test(ua)) return 'Android phone';
-  if (/iPhone/.test(ua)) return 'iPhone';
-  return isIOS ? 'iPad' : 'Phone';
+export const strip = () => history.replaceState(history.state, '', location.pathname + location.search);
+
+// A code of the picture may come to a page that is open already, as in a tab that a camera uses again: only what follows
+// the # changes then. The page is loaded anew, which reads it and takes it out.
+addEventListener('hashchange', () => { if (location.hash.startsWith('#p=')) location.reload(); });
+
+const keep = (device) => store.set('deck.device', JSON.stringify(device));
+
+// Stores what a pairing brought, and notes for this visit that it is new: the deck shows the first minute.
+export function save(device) {
+  keep(device);
+  try { sessionStorage.setItem('deck.new', '1'); } catch { /* storage is blocked: no first minute */ }
 }
 
-// Returns the paired device, {id, key, inst, name}, or null when a message stays up.
+// Returns the paired device, {id, key, inst, name}, or null when a page of the way in stays up. On the unpaired page
+// it waits for a code to be typed.
 export async function loadDevice() {
-  const [, mode, id, secret] = /^#([dp])=([^.]+)\.(.+)$/.exec(location.hash) ?? [];
+  const { hash } = location;
+  const [, mode, id, secret] = /^#([dp])=([^.]+)\.(.+)$/.exec(hash) ?? [];
+  // What the address brought is a secret. It is taken out as soon as it is read, whatever becomes of it: the entry of
+  // the history is replaced, so that no Back or Forward brings it back.
+  if (mode) strip();
   if (mode === 'd') {
-    save({ id, key: secret });
-    strip();
+    // The icon of an iPhone opens with it every time. A pairing that was made since, in the app of the icon, is not
+    // undone by it.
+    if (!stored()) keep({ id, key: secret });
   } else if (mode === 'p') {
-    return pair(id, secret);
+    paint('Connecting to your computer');
+    return import('/s/extra/start.js').then((m) => m.pair(id, secret, hash), () => {
+      paint(NETWORK);
+      return null;
+    });
   }
-  const device = read();
+  const device = stored();
   try {
     if (device) return { ...device, key: b64uDecode(device.key) };
   } catch { /* a damaged key counts as unpaired */ }
-  unpaired();
-  return null;
+  return new Promise((resolve) => openStart('new', resolve));
 }
 
-function read() {
+// The pairing as it is stored, or null.
+export function stored() {
   try {
     const device = JSON.parse(store.get('deck.device'));
     return device?.id && device.key ? device : null;
   } catch {
-    return null;
-  }
-}
-
-async function pair(pairId, secret) {
-  paint('Connecting to your computer');
-  let failure = NETWORK;
-  try {
-    const first = await ping('', 10000);
-    const { local, inst } = first;
-    const offset = first.now - Date.now();
-    if (local) paint(`Connecting to ${local.replace(/\.local$/, '')}`);
-    if (local && location.hostname.toLowerCase() !== local.toLowerCase()) {
-      const origin = `${location.protocol}//${local}:${location.port}`;
-      try {
-        // The name must answer twice in a row, else stay on the IP.
-        if ((await ping(origin, 1500)).inst === inst && (await ping(origin, 1500)).inst === inst) {
-          location.replace(`${origin}/${location.hash}`);
-          return null;
-        }
-      } catch { /* no answer on the name */ }
-    }
-    const S = b64uDecode(secret);
-    const body = JSON.stringify({ pairId, name: deviceName() });
-    const res = await fetch('/api/pair', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Deck-Auth': authHeader({ id: pairId, key: S }, 'POST', '/api/pair', body, Date.now() + offset),
-      },
-      body: utf8(body),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (res.status < 500) failure = EXPIRED;
-    if (!res.ok) throw new Error('pair');
-    const made = await res.json();
-    const key = deriveKey(S, made.deviceId);
-    const device = { id: made.deviceId, key: b64uEncode(key), inst: made.inst, name: made.name };
-    save(device);
-    strip();
-    paint();
-    return { ...device, key };
-  } catch {
-    paint(failure);
     return null;
   }
 }

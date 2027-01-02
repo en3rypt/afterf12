@@ -12,8 +12,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,8 +39,18 @@ func testServer(t *testing.T) *httptest.Server {
 	return s
 }
 
+// The tests write "r", "r1" or "r2" as the ID of some request. The mock runs an
+// ID once, as the program does, so each gets a number of its own.
+var (
+	someRID = regexp.MustCompile(`"rid":"r[12]?"`)
+	rids    atomic.Int64
+)
+
 func request(t *testing.T, ctx context.Context, method, url, body string) *http.Response {
 	t.Helper()
+	body = someRID.ReplaceAllStringFunc(body, func(string) string {
+		return `"rid":"n` + strconv.FormatInt(rids.Add(1), 10) + `"`
+	})
 	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -314,9 +327,9 @@ func TestLook(t *testing.T) {
 	t.Cleanup(func() { cancel(); phone.Close(); admin.Close() })
 
 	for _, s := range []*httptest.Server{phone, admin} {
-		resp := request(t, ctx, "GET", s.URL+"/s/extra/look.css", "")
+		resp := request(t, ctx, "GET", s.URL+"/s/extra/mono.css", "")
 		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/css; charset=utf-8" {
-			t.Errorf("look.css: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+			t.Errorf("mono.css: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 		}
 	}
 
@@ -341,13 +354,14 @@ func TestLook(t *testing.T) {
 		return model.Layout{}
 	}
 	first := layout()
-	if want := (model.LookSettings{Style: model.StyleMatte, Theme: model.ThemeGraphite}); first.Look != want {
+	if want := (model.LookView{Theme: model.ThemeTide}); first.Look != want {
 		t.Errorf("first look = %+v, want %+v", first.Look, want)
 	}
 
 	config := clone(fx.config)
-	want := model.LookSettings{Style: model.StyleGlass, Theme: model.ThemeMoss}
+	want := model.LookSettings{Theme: model.ThemeMoss}
 	config.Settings.Look = want
+	// Moss has no files of its own, so it comes as made.
 	body, err := json.Marshal(model.ConfigEnvelope{Rev: 1, Config: config})
 	if err != nil {
 		t.Fatal(err)
@@ -366,8 +380,8 @@ func TestLook(t *testing.T) {
 		t.Fatalf("save: status %d", saved.StatusCode)
 	}
 	next := layout()
-	if next.Look != want || next.Rev == first.Rev {
-		t.Errorf("after the save: look %+v rev %d, want %+v and a new rev (was %d)", next.Look, next.Rev, want, first.Rev)
+	if next.Look.Theme != model.ThemeMade || next.Look.Sheet == "" || next.Rev == first.Rev {
+		t.Errorf("after the save: look %+v rev %d, want moss as made and a new rev (was %d)", next.Look, next.Rev, first.Rev)
 	}
 
 	if !m.trigger("0") {

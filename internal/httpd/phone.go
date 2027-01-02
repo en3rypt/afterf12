@@ -2,6 +2,7 @@ package httpd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -21,6 +22,7 @@ import (
 	"deck/internal/actions"
 	"deck/internal/auth"
 	"deck/internal/model"
+	"deck/internal/recent"
 )
 
 const (
@@ -43,15 +45,24 @@ type phone struct {
 	offers  *auth.Verifier // signed with a pairing secret
 	rate    rate
 	seen    dedupe
-	saves   saves // tells the streams that the configuration was saved
+	saves   saves  // tells the streams that the configuration was saved
+	sheet   sheet  // the file of the worn style
+	page    string // the mark of the page's files
+	start   int64  // when the program started, in ms
 
 	pairing sync.Mutex // one new name at a time
+	claims  unclaimed  // pairings whose phone has not opened its stream yet
 }
 
 // NewPhone returns the handler of the phone port.
 func NewPhone(d Deps) http.Handler {
 	log := logger(d)
+	started := d.Started
+	if started.IsZero() {
+		started = time.Now()
+	}
 	p := &phone{
+		start:   model.Ms(started),
 		d:       d,
 		log:     log,
 		hosts:   hosts{d: d, addrs: newAddrCache()},
@@ -60,10 +71,15 @@ func NewPhone(d Deps) http.Handler {
 		devices: auth.NewVerifier(d.Store.DeviceKey, nil),
 		offers:  auth.NewVerifier(d.Pairing.Secret, nil),
 	}
+	p.page = p.files.mark()
 	p.install = installFiles(p.files["/"])
 	// The stored reasons come with the requests, so a stream looks at them
 	// after each save.
 	d.Store.OnConfig(func(model.Config, int) { p.saves.saved() })
+	// When a phone was last connected is remembered for the editor's help.
+	if d.Hub != nil {
+		d.Hub.OnGone(d.Recent.Gone)
+	}
 	return p
 }
 
@@ -86,18 +102,18 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Tailscale marks what it passes on from the public internet.
 	if len(r.Header.Values(funnelHeader)) > 0 {
-		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		writeRefused(w, model.ErrForbidden, "This address isn't allowed", model.CauseAddress)
 		return
 	}
 	// While private, only what comes through this computer is answered. This is
 	// checked for each request, because a connection from the network may be
 	// older than the switch.
 	if !nearby(r) || private != "" && !loopbackEnds(r) {
-		writeError(w, model.ErrForbidden, "Only this network can connect")
+		writeRefused(w, model.ErrForbidden, "Only this network can connect", model.CauseNetwork)
 		return
 	}
 	if !p.addressed(r, private, own) {
-		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		writeRefused(w, model.ErrForbidden, "This address isn't allowed", model.CauseAddress)
 		return
 	}
 	if r.URL.Path != "/ping" && !ownOrigin(r, private) {
@@ -116,8 +132,13 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p.limiter.Blocked(ip) {
-		writeError(w, model.ErrLimited, "Too many attempts")
+		p.d.Recent.Arrived(recent.Arrival{What: recent.Blocked})
+		writeRefused(w, model.ErrLimited, "Too many attempts", model.CauseAttempts)
 		return
+	}
+	// GET /ping is not noted: the help guide asks that itself.
+	if r.URL.Path == "/" && r.Method == http.MethodGet {
+		p.d.Recent.Arrived(recent.Arrival{What: recent.Page})
 	}
 
 	switch path := r.URL.Path; {
@@ -129,6 +150,8 @@ func (p *phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.worker(w, r, encrypted(r, private))
 	case strings.HasPrefix(path, iconPrefix):
 		p.d.Icons.ServeHTTP(w, r)
+	case path == sheetPath:
+		p.styleSheet(w, r)
 	case path == ManifestPath && encrypted(r, private),
 		path == "/" && OffersInstall(r, encrypted(r, private)):
 		if !p.install.serve(w, r) {
@@ -234,6 +257,7 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 	}
 	device, err := p.devices.Verify(r, body)
 	if err != nil {
+		p.noteRefused(r, err)
 		p.refuse(w, ip, err)
 		return
 	}
@@ -253,12 +277,18 @@ func (p *phone) api(w http.ResponseWriter, r *http.Request, ip, was string, secr
 	switch {
 	case get && r.URL.Path == "/api/run":
 		p.run(w, r, by)
+	case get && r.URL.Path == "/api/request":
+		p.request(w, r, by)
 	case get && r.URL.Path == "/api/repo":
 		p.repo(w, r, by, secret)
 	case get && r.URL.Path == "/api/talk":
 		p.talk(w, r, by, secret)
 	case post && r.URL.Path == "/api/press":
 		p.act(w, r, by, body, strict(p.press))
+	case post && r.URL.Path == "/api/shown":
+		p.act(w, r, by, body, strict(p.shown))
+	case post && r.URL.Path == "/api/outcome":
+		p.act(w, r, by, body, strict(p.outcome(r.Context())))
 	case post && r.URL.Path == "/api/slide":
 		p.act(w, r, by, body, strict(p.slide))
 	case post && r.URL.Path == "/api/approval":
@@ -293,6 +323,43 @@ func (p *phone) refuse(w http.ResponseWriter, ip string, err error) {
 	}
 	p.limiter.Fail(ip)
 	writeError(w, model.ErrAuth, msgNotPaired)
+}
+
+// signer is who a request says it is signed by, or "". Nothing of it is proved.
+func signer(r *http.Request) string {
+	if parts := strings.Split(r.Header.Get("X-Deck-Auth"), " "); len(parts) == 5 && parts[0] == "v1" {
+		return parts[1]
+	}
+	return ""
+}
+
+// noteRefused notes for the editor why a phone's signature did not pass; the
+// phone is not told. A wrong clock is only found once the signature is right, so
+// the ID is a paired phone's. The ID of a removed phone is not known any more,
+// and what a request claims is not kept. A removed phone that asks to be
+// disconnected is no news: a phone that paired again asks that of its former
+// pairing, which may be gone already.
+func (p *phone) noteRefused(r *http.Request, err error) {
+	id := signer(r)
+	switch {
+	case errors.Is(err, auth.ErrClock):
+		p.d.Recent.Arrived(recent.Arrival{What: recent.Clock, Device: id})
+	case strings.HasPrefix(id, "d_") && r.URL.Path != "/api/unpair":
+		if _, known := p.d.Store.DeviceKey(id); !known {
+			p.d.Recent.Arrived(recent.Arrival{What: recent.Removed})
+		}
+	}
+}
+
+// noteOffer notes what happened to a pairing with the offer id: what, or why the
+// offer could not be used if what is "".
+func (p *phone) noteOffer(id, what, device string) {
+	why, made := p.d.Pairing.Why(id)
+	a := recent.Arrival{What: cmp.Or(what, why), Device: device}
+	if !made.IsZero() {
+		a.Made = model.Ms(made)
+	}
+	p.d.Recent.Arrived(a)
 }
 
 // caller is a phone whose signature passed, with the rights it had then.
@@ -337,31 +404,48 @@ func (p *phone) act(w http.ResponseWriter, r *http.Request, by caller, body []by
 		writeError(w, model.ErrInvalid, msgBadRequest)
 		return
 	}
-	entry, first := p.seen.begin(by.device, head.RID)
-	if !first {
-		select {
-		case <-entry.done:
-			writeBody(w, entry.status, entry.body)
-		case <-r.Context().Done():
-		}
-		return
-	}
-	// What a waiting duplicate gets if the request panics.
-	status, answer := encodeReply(p.log, nil, &apiError{model.ErrFailed, msgSomething})
-	defer func() { p.seen.finish(entry, status, answer) }()
 	// A phone that drops the connection sends the request again and gets this
 	// answer, so the work is not cut off with the connection.
-	v, err := run(context.WithoutCancel(r.Context()), by, body)
-	status, answer = encodeReply(p.log, v, err)
-	writeBody(w, status, answer)
+	status, answer, ok := p.seen.once(r.Context(), by.device, head.RID, func() (int, []byte) {
+		v, err := run(context.WithoutCancel(r.Context()), by, body)
+		return encodeReply(p.log, v, err)
+	})
+	if ok {
+		writeBody(w, status, answer)
+	}
 }
 
 func (p *phone) press(ctx context.Context, by caller, req model.PressRequest) (any, error) {
 	answer, err := p.d.Actions.Press(ctx, req.KeyID, req.Held, by.may)
 	if errors.Is(err, actions.ErrForbidden) && by.plain && p.d.Actions.Need(req.KeyID) == model.MayType {
-		return nil, &apiError{model.ErrForbidden, msgNotEncrypted}
+		err = &apiError{model.ErrForbidden, msgNotEncrypted}
 	}
-	return answer, err
+	p.d.Recent.Pressed(pressed(by.device, req, answer, err))
+	if err != nil {
+		return nil, err
+	}
+	return answer, nil
+}
+
+// shown takes what a phone says it shows. It needs no right, as it does nothing
+// but tell the editor's help what is on the phone.
+func (p *phone) shown(_ context.Context, by caller, req model.ShownRequest) (any, error) {
+	config, _ := p.d.Store.Config()
+	if !slices.ContainsFunc(config.Profiles, func(pr model.Profile) bool { return pr.ID == req.Profile }) {
+		return nil, errBadRequest
+	}
+	p.d.Recent.Showing(by.device, recent.Shown{Profile: req.Profile, Pinned: req.Pinned})
+	return done, nil
+}
+
+// outcome tells what became of an earlier request of the same phone. It needs no
+// right, as a phone learns only what it was once answered. It waits for a
+// request that is still running only as long as asked, the context of the
+// asking request, which the context of an action outlives.
+func (p *phone) outcome(asked context.Context) func(context.Context, caller, model.OutcomeRequest) (any, error) {
+	return func(_ context.Context, by caller, req model.OutcomeRequest) (any, error) {
+		return p.seen.outcome(asked, by.device, req.RID, req.Of)
+	}
 }
 
 func (p *phone) slide(ctx context.Context, by caller, req model.SlideRequest) (any, error) {
@@ -382,13 +466,15 @@ func (p *phone) approval(_ context.Context, by caller, req model.ApprovalRequest
 		}
 		req.Message = "Denied by the user: " + reasons[i].Text
 	}
-	if err := p.d.Broker.Decide(req.ID, req.Decision); err != nil {
+	if err := p.d.Broker.DecideBy(by.device, req.ID, req.Decision); err != nil {
 		return nil, err
 	}
 	return done, nil
 }
 
 func (p *phone) session(ctx context.Context, by caller, req model.SessionRequest) (any, error) {
+	// A stop denies what the session asks, and the broker keeps who did.
+	defer p.d.Broker.StopFrom(by.device, req.SessionID)()
 	return p.d.Actions.SessionWith(ctx, req, by.may, p.d.pulls())
 }
 
@@ -442,6 +528,11 @@ func (p *phone) run(w http.ResponseWriter, r *http.Request, by caller) {
 func (p *phone) pair(w http.ResponseWriter, r *http.Request, ip, was string, body []byte) {
 	offer, err := p.offers.Verify(r, body)
 	if err != nil {
+		what := ""
+		if errors.Is(err, auth.ErrClock) {
+			what = recent.Clock
+		}
+		p.noteOffer(signer(r), what, "")
 		p.refuse(w, ip, err)
 		return
 	}
@@ -451,6 +542,7 @@ func (p *phone) pair(w http.ResponseWriter, r *http.Request, ip, was string, bod
 		return
 	}
 	if req.PairID != offer {
+		p.noteOffer(req.PairID, recent.Unknown, "")
 		p.refuse(w, ip, auth.ErrAuth)
 		return
 	}
@@ -475,6 +567,7 @@ func (p *phone) complete(offer, name, was string) (model.PairResponse, error) {
 	// The rights are those the code was made with; the phone has no say.
 	key, may, err := p.d.Pairing.Complete(offer, id)
 	if err != nil {
+		p.noteOffer(offer, "", "")
 		return none, err
 	}
 	now := model.Ms(time.Now())
@@ -498,7 +591,9 @@ func (p *phone) complete(offer, name, was string) (model.PairResponse, error) {
 		}
 		return none, auth.ErrGone
 	}
+	p.noteOffer(offer, recent.Paired, id)
 	p.log.Info("phone paired", "device", id)
+	p.claims.add(id, func() { p.drop(id) })
 	return model.PairResponse{DeviceID: id, Name: name, Inst: p.d.Store.Inst()}, nil
 }
 

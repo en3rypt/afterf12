@@ -51,7 +51,9 @@ type Hub struct {
 
 	onPhones  func(n int)
 	counts    []int // phone counts not yet reported
-	reporting bool  // a goroutine is reporting counts
+	onGone    func(device string)
+	gone      []string // devices whose last stream closed, not yet reported
+	reporting bool     // a goroutine is reporting counts and devices
 }
 
 // Sub is one live stream of one device.
@@ -205,6 +207,14 @@ func (h *Hub) OnPhones(fn func(n int)) {
 	h.onPhones = fn
 }
 
+// OnGone sets the function told each device whose last stream has closed. Call
+// it once. fn is called as that of OnPhones is.
+func (h *Hub) OnGone(fn func(device string)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onGone = fn
+}
+
 // Kick closes every stream of a device.
 func (h *Hub) Kick(deviceID string) {
 	h.remove(func(s *Sub) bool { return s.device == deviceID })
@@ -296,10 +306,32 @@ func (h *Hub) flush() {
 func (h *Hub) remove(match func(*Sub) bool) {
 	h.mu.Lock()
 	before := len(h.subs)
-	h.drop(match)
+	var closed []string
+	h.drop(func(s *Sub) bool {
+		if !match(s) {
+			return false
+		}
+		closed = append(closed, s.device)
+		return true
+	})
 	h.count(before)
+	h.left(closed)
 	h.mu.Unlock()
 	h.report()
+}
+
+// left queues those of the devices that have no stream any more, each once. The
+// caller holds h.mu.
+func (h *Hub) left(devices []string) {
+	if h.onGone == nil {
+		return
+	}
+	slices.Sort(devices)
+	for _, id := range slices.Compact(devices) {
+		if !slices.ContainsFunc(h.subs, func(s *Sub) bool { return s.device == id }) {
+			h.gone = append(h.gone, id)
+		}
+	}
 }
 
 // drop closes and forgets the matching streams. The caller holds h.mu.
@@ -322,9 +354,9 @@ func (h *Hub) count(before int) {
 	}
 }
 
-// report delivers the queued counts outside the lock. Only one goroutine
-// delivers at a time, which keeps them in order and lets the callback use the
-// hub.
+// report delivers the queued counts and devices outside the lock. Only one
+// goroutine delivers at a time, which keeps them in order and lets the callbacks
+// use the hub.
 func (h *Hub) report() {
 	h.mu.Lock()
 	if h.reporting {
@@ -332,11 +364,19 @@ func (h *Hub) report() {
 		return
 	}
 	h.reporting = true
-	for len(h.counts) > 0 {
-		n, fn := h.counts[0], h.onPhones
-		h.counts = h.counts[1:]
+	for len(h.counts) > 0 || len(h.gone) > 0 {
+		var call func()
+		if len(h.counts) > 0 {
+			n, fn := h.counts[0], h.onPhones
+			h.counts = h.counts[1:]
+			call = func() { fn(n) }
+		} else {
+			id, fn := h.gone[0], h.onGone
+			h.gone = h.gone[1:]
+			call = func() { fn(id) }
+		}
 		h.mu.Unlock()
-		fn(n)
+		call()
 		h.mu.Lock()
 	}
 	h.reporting = false

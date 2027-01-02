@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"deck/internal/model"
+	"deck/internal/style"
 )
 
 // The messages of a ValidationError.
@@ -55,6 +56,7 @@ const (
 	msgNeedsModifier      = "A character needs cmd, alt or ctrl"
 	msgHidden             = "Holds hidden characters"
 	msgLineBreak          = "A line break presses Return. Turn on 'Press Return at the end' to allow it."
+	msgKept               = "This place is kept for requests"
 )
 
 const (
@@ -72,9 +74,9 @@ const (
 	maxTimeoutMs = 3600000
 	minPort      = 1024
 	maxPortNum   = 65535
-	// The upright grid of a page, which the slots count row by row.
-	columns = 4
-	rows    = model.SlotsPerPage / columns
+	// The grid of a page, which the slots count row by row.
+	columns = model.Columns
+	rows    = model.Rows
 )
 
 var (
@@ -96,6 +98,7 @@ type ids map[string]bool
 // validator holds what the references and the uniqueness rules need.
 type validator struct {
 	projects, prompts, profiles, macros ids
+	styles                              ids
 	keys                                ids // seen so far, across the configuration
 	scripts                             int // script keys seen so far
 }
@@ -105,7 +108,7 @@ func Validate(c model.Config) *ValidationError {
 	if c.Version != model.ConfigVersion {
 		return invalid("version", msgUnknownValue)
 	}
-	v := validator{projects: ids{}, prompts: ids{}, profiles: ids{}, macros: ids{}, keys: ids{}}
+	v := validator{projects: ids{}, prompts: ids{}, profiles: ids{}, macros: ids{}, styles: ids{}, keys: ids{}}
 	for _, p := range c.Projects {
 		v.projects[p.ID] = true
 	}
@@ -118,8 +121,11 @@ func Validate(c model.Config) *ValidationError {
 	for _, m := range c.Macros {
 		v.macros[m.ID] = true
 	}
+	for _, s := range c.Styles {
+		v.styles[s.ID] = true
+	}
 	for _, check := range []func(model.Config) *ValidationError{
-		v.settings, v.projectList, v.promptList, v.reasonList, v.profileList, v.macroList,
+		v.settings, v.projectList, v.promptList, v.reasonList, v.profileList, v.macroList, v.styleList,
 	} {
 		if err := check(c); err != nil {
 			return err
@@ -162,12 +168,79 @@ func (v *validator) settings(c model.Config) *ValidationError {
 	if s.Claude.Hold != model.HoldRace && s.Claude.Hold != model.HoldHandoff {
 		return invalid("settings.claude.hold", msgUnknownValue)
 	}
-	if err := at("settings.look.style", oneOf(s.Look.Style,
-		model.StyleMatte, model.StyleSoft, model.StyleGlass, model.StyleContrast)); err != nil {
+	if err := at("settings.look.theme", oneOf(s.Look.Theme, themes...)); err != nil {
 		return err
 	}
-	return at("settings.look.theme", oneOf(s.Look.Theme,
-		model.ThemeGraphite, model.ThemeMidnight, model.ThemeMoss, model.ThemePaper))
+	if s.Look.Wear != "" {
+		if err := at("settings.look.wear", refProblem(s.Look.Wear, v.styles)); err != nil {
+			return err
+		}
+	}
+	return at("settings.clock", oneOf(s.Clock, "", model.Clock12, model.Clock24))
+}
+
+// themes are the looks of the program.
+var themes = []string{
+	model.ThemeTide, model.ThemeMono, model.ThemeGraphite, model.ThemeMidnight, model.ThemeMoss, model.ThemePaper,
+}
+
+// styleList checks the words and the bounds of the styles. Whether one can be
+// drawn is never asked here: the settings load all the same, and the deck wears
+// Tide in its place.
+func (v *validator) styleList(c model.Config) *ValidationError {
+	if len(c.Styles) > model.MaxStyles {
+		return invalid("styles", msgTooMany)
+	}
+	seen := ids{}
+	for i, s := range c.Styles {
+		path := fmt.Sprintf("styles[%d]", i)
+		if !strings.HasPrefix(s.ID, "st_") {
+			return invalid(path+".id", msgBadID)
+		}
+		if err := checkID(path, s.ID, seen); err != nil {
+			return err
+		}
+		if err := styleName(path, s.Name); err != nil {
+			return err
+		}
+		if s.From != "" {
+			if err := at(path+".from", oneOf(s.From, themes...)); err != nil {
+				return err
+			}
+		}
+		if err := CheckStyleSettings(path, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func styleName(path, name string) *ValidationError {
+	if err := at(path+".name", nameProblem(name)); err != nil {
+		return err
+	}
+	if model.HasHidden(name) {
+		return invalid(path+".name", msgHidden)
+	}
+	return nil
+}
+
+// CheckStyleSettings says which of the twelve settings of the style at path has a
+// value that doesn't exist, or nil.
+func CheckStyleSettings(path string, s model.DeckStyle) *ValidationError {
+	if setting := style.Problem(s); setting != "" {
+		return invalid(path+"."+setting, msgUnknownValue)
+	}
+	return nil
+}
+
+// CheckStyleFile checks what goes into the file of a style: its name and its
+// settings.
+func CheckStyleFile(path string, s model.DeckStyle) *ValidationError {
+	if err := at(path+".name", nameProblem(s.Name)); err != nil {
+		return err
+	}
+	return CheckStyleSettings(path, s)
 }
 
 // validHost reports whether h is a host name or an IP address without a port.
@@ -494,8 +567,18 @@ func (v *validator) pageList(profile string, pages []model.Page) *ValidationErro
 			if err := checkIcon(key+".icon", k.Icon); err != nil {
 				return err
 			}
-			if err := v.action(key+".action", k.Action, targets); err != nil {
+			if k.Colour != "" {
+				if err := at(key+".colour", oneOf(k.Colour, model.Colours...)); err != nil {
+					return err
+				}
+			}
+			lacks, err := v.action(key+".action", k.Action, targets, k.Draft)
+			if err != nil {
 				return err
+			}
+			// A finished key can't be hidden as an unfinished one.
+			if k.Draft && !lacks {
+				return invalid(key+".draft", msgNotUsed)
 			}
 		}
 	}
@@ -514,6 +597,13 @@ func place(path string, k model.Key, taken map[int]bool) *ValidationError {
 		return invalid(path+".h", msgBadSize)
 	case k.Slot%columns+k.W > columns || k.Slot/columns+k.H > rows:
 		return invalid(path+".slot", msgNoFit)
+	}
+	for y := range k.H {
+		for x := range k.W {
+			if model.CardCovers(columns, k.Slot+y*columns+x) {
+				return invalid(path+".slot", msgKept)
+			}
+		}
 	}
 	for y := range k.H {
 		for x := range k.W {
@@ -629,14 +719,16 @@ func actionFields(typ string) (map[string]presence, bool) {
 	return nil, false
 }
 
-func (v *validator) action(path string, a model.Action, pages ids) *ValidationError {
+// action checks what a key does. A draft may lack what its type needs; what it
+// has is checked all the same. lacks says that a draft does lack something.
+func (v *validator) action(path string, a model.Action, pages ids, draft bool) (lacks bool, _ *ValidationError) {
 	takes, known := actionFields(a.Type)
 	if !known {
-		return invalid(path+".type", msgBadAction)
+		return false, invalid(path+".type", msgBadAction)
 	}
 	if a.Type == model.ActWidgetScript {
 		if v.scripts++; v.scripts > model.MaxScriptKeys {
-			return invalid(path+".type", msgTooManyScripts)
+			return false, invalid(path+".type", msgTooManyScripts)
 		}
 	}
 	needsPrompt := a.Type == model.ActClaudeNew && a.Mode == model.ModeBackground
@@ -644,7 +736,7 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 	if needsPrompt {
 		takes["prompt"], noPrompt = required, msgNoPrompt
 	}
-	return checkFields(path, []field{
+	fields := []field{
 		{"app", a.App != "", msgMissing, nil},
 		{"url", a.URL != "", msgNoAddress, func() string { return urlProblem(a.URL, false) }},
 		{"macro", a.Macro != "", msgMissing, func() string { return refProblem(a.Macro, v.macros) }},
@@ -676,7 +768,15 @@ func (v *validator) action(path string, a model.Action, pages ids) *ValidationEr
 		{"every", a.Every != 0, msgMissing, func() string { return everyProblem(a.Every) }},
 		{"keys", a.Keys != "", msgMissing, func() string { return keysProblem(a.Keys) }},
 		{"enter", a.Enter, msgMissing, nil},
-	}, takes)
+	}
+	if draft {
+		for _, f := range fields {
+			if takes[f.name] == required && !f.set {
+				takes[f.name], lacks = optional, true
+			}
+		}
+	}
+	return lacks, checkFields(path, fields, takes)
 }
 
 func (v *validator) macroList(c model.Config) *ValidationError {

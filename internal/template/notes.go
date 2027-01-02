@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"deck/internal/model"
@@ -41,9 +42,89 @@ var (
 	hostName      = regexp.MustCompile(`[A-Za-z0-9._-]+`)
 )
 
-// notes names the lines of text that hold something to look at. What is written
-// as an escape is looked at as what it stands for.
-func notes(text, user string) model.List[model.TemplateNote] {
+// notePlace is what a line of the file is part of: a macro, prompt, project,
+// page or key of the configuration, or the head of the file.
+type notePlace struct{ kind, id, name string }
+
+// An item of one of the lists of a file, and a key of a page.
+var itemPath = regexp.MustCompile(`^(macros|prompts|projects|pages)\[([0-9]+)\](?:\.keys\[([0-9]+)\])?`)
+
+// places says what each line of the finished file is part of.
+func (b *builder) places(text string) func(line int) notePlace {
+	paths := linePaths(text)
+	lists := map[string][]notePlace{
+		"macros": b.macroAt, "prompts": b.promptAt, "projects": b.projectAt, "pages": b.pageAt,
+	}
+	return func(line int) notePlace {
+		m := itemPath.FindStringSubmatch(paths[line])
+		if m == nil {
+			return notePlace{kind: "head"}
+		}
+		i, _ := strconv.Atoi(m[2]) // digits, as the pattern says
+		if m[3] == "" {
+			return lists[m[1]][i]
+		}
+		j, _ := strconv.Atoi(m[3])
+		return b.keyAt[i][j]
+	}
+}
+
+// linePaths reads a JSON text once and gives each line with a string on it the
+// path of that string, such as "macros[0].steps[1].script".
+func linePaths(text string) map[int]string {
+	dec := json.NewDecoder(strings.NewReader(text))
+	paths := map[int]string{}
+	line, counted := 1, 0
+	at := func(path string) { // the token that was just read is at path
+		end := int(dec.InputOffset())
+		line += strings.Count(text[counted:end], "\n")
+		counted = end
+		paths[line] = path
+	}
+	var value func(path string) bool
+	value = func(path string) bool {
+		token, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		switch token {
+		case json.Delim('{'):
+			for dec.More() {
+				name, err := dec.Token()
+				field, ok := name.(string)
+				if err != nil || !ok {
+					return false
+				}
+				if path != "" {
+					field = path + "." + field
+				}
+				at(field)
+				if !value(field) {
+					return false
+				}
+			}
+		case json.Delim('['):
+			for i := 0; dec.More(); i++ {
+				if !value(path + "[" + strconv.Itoa(i) + "]") {
+					return false
+				}
+			}
+		default:
+			if _, ok := token.(string); ok {
+				at(path)
+			}
+			return true
+		}
+		_, err = dec.Token() // the closing delimiter
+		return err == nil
+	}
+	value("")
+	return paths
+}
+
+// notes names the lines of text that hold something to look at, and what each is
+// part of. What is written as an escape is looked at as what it stands for.
+func notes(text, user string, place func(line int) notePlace) model.List[model.TemplateNote] {
 	var own *regexp.Regexp
 	if user != "" {
 		own = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])` + regexp.QuoteMeta(user) + `(?:$|[^\p{L}\p{N}])`)
@@ -80,7 +161,10 @@ func notes(text, user string) model.List[model.TemplateNote] {
 		for _, kind := range kinds {
 			for _, s := range values {
 				if kind.holds(s) {
-					out = append(out, model.TemplateNote{Line: i + 1, What: kind.what})
+					at := place(i + 1)
+					out = append(out, model.TemplateNote{
+						Line: i + 1, What: kind.what, Kind: at.kind, ID: at.id, Name: at.name,
+					})
 					break
 				}
 			}

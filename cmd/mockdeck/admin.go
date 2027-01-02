@@ -16,9 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/model"
 	"deck/internal/platform/fake"
+	"deck/internal/recent"
 )
 
 //go:embed static
@@ -27,10 +29,11 @@ var static embed.FS
 const (
 	maxAdminBody = 1 << 20
 	pairAfter    = 5 * time.Second
-	pairLife     = 2 * time.Minute
 
 	// The mock's name in a tailnet that does not exist.
 	privateAddress = "https://macbook.example-tailnet.ts.net:47802"
+	// The name of a computer that was renamed, with -cause renamed.
+	privateRenamed = "studio.example-tailnet.ts.net"
 	// How long a switch of the private connection takes.
 	switchTime = 2 * time.Second
 	// The program's message while it is off and its rule is still there.
@@ -108,6 +111,8 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("GET /admin/pair", m.pairStatus)
 	mux.HandleFunc("DELETE /admin/pair", m.endOffer)
 	mux.HandleFunc("GET /admin/devices", m.listDevices)
+	mux.HandleFunc("GET /admin/arrivals", m.arrivals)
+	mux.HandleFunc("GET /admin/help", m.getHelp)
 	mux.HandleFunc("PATCH /admin/devices/{id}", action(maxAdminBody, m.updateDevice))
 	mux.HandleFunc("DELETE /admin/devices/{id}", delayed(m.deleteDevice))
 	mux.HandleFunc("POST /admin/script/test", action(maxAdminBody, m.testScript))
@@ -116,6 +121,10 @@ func (m *mock) adminHandler() http.Handler {
 	mux.HandleFunc("GET /admin/macro/run", m.macroStatus)
 	mux.HandleFunc("POST /admin/template/export", action(maxAdminBody, m.templateExport))
 	mux.HandleFunc("POST /admin/template/read", action(maxTemplateBody, m.templateRead))
+	mux.HandleFunc("GET /admin/style", styleLooks)
+	mux.HandleFunc("POST /admin/style/resolve", action(maxAdminBody, styleResolve))
+	mux.HandleFunc("POST /admin/style/export", action(maxAdminBody, styleExport))
+	mux.HandleFunc("POST /admin/style/read", action(maxTemplateBody, styleRead))
 	mux.HandleFunc("GET /admin/claude", m.claudeStatus)
 	mux.HandleFunc("POST /admin/claude/plan", action(maxAdminBody, m.claudePlan))
 	mux.HandleFunc("POST /admin/claude/install", action(maxAdminBody, m.claudeInstall))
@@ -143,21 +152,17 @@ func (m *mock) adminHandler() http.Handler {
 	answer := delayed(func(http.ResponseWriter, *http.Request) reply { return done })
 	mux.HandleFunc("POST /admin/release", answer)
 	mux.HandleFunc("POST /admin/quit", answer)
-	return withHeaders(adminGate(mux))
-}
-
-// adminGate asks for a Bearer token. Any token will do.
-func adminGate(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/admin/") && r.URL.Path != "/admin/login" {
-			token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !bearer || token == "" {
-				write(w, fail(model.ErrAuth, "Open the editor from the menu bar icon"))
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
+	mux.HandleFunc("POST /admin/log/open", answer) // the mock opens nothing
+	mux.HandleFunc("GET /admin/history", m.getHistory)
+	mux.HandleFunc("GET /admin/history/page", m.historyPage)
+	mux.HandleFunc("POST /admin/history/back", action(maxAdminBody, m.historyBack))
+	mux.HandleFunc("DELETE /admin/history", delayed(m.forgetHistory))
+	mux.HandleFunc("GET /admin/backup", m.getBackup)
+	mux.HandleFunc("POST /admin/backup/read", action(maxTemplateBody, m.readBackup))
+	mux.HandleFunc("POST /admin/backup/restore", action(maxTemplateBody, m.restoreBackup))
+	mux.HandleFunc("POST /admin/reset", action(maxAdminBody, m.resetDeck))
+	mux.HandleFunc("POST /admin/choose", delayed(m.choose))
+	return withHeaders(m.adminGate(mux))
 }
 
 // delayed answers an action that needs no body.
@@ -233,13 +238,6 @@ func signCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (m *mock) loginCode(_ *http.Request, req model.LoginRequest) reply {
-	if req.Code == "" {
-		return fail(model.ErrAuth, "The code is missing")
-	}
-	return ok(model.LoginResponse{Token: "mock"})
-}
-
 func (m *mock) getConfig(w http.ResponseWriter, _ *http.Request) {
 	m.mu.Lock()
 	config := m.config // replaced as a whole on save, never changed in place
@@ -252,7 +250,10 @@ func invalidConfig(where, message string) reply {
 		model.ErrorResponse{Error: model.ErrInvalid, Message: message, Path: where}}
 }
 
-func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
+func (m *mock) putConfig(r *http.Request, req model.ConfigEnvelope) reply {
+	if no, failed := m.writeFails(r); failed {
+		return no
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if req.Rev != m.config.Rev {
@@ -262,6 +263,9 @@ func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
 		if profile.Name == "" {
 			return invalidConfig(fmt.Sprintf("profiles[%d].name", i), "Enter a name")
 		}
+	}
+	if no, bad := badKeys(req.Config); bad {
+		return no
 	}
 	for i, macro := range req.Config.Macros {
 		for j, step := range macro.Steps {
@@ -273,17 +277,10 @@ func (m *mock) putConfig(_ *http.Request, req model.ConfigEnvelope) reply {
 	if where, message := reasonProblem(req.Config.Reasons); message != "" {
 		return invalidConfig(where, message)
 	}
-	old, reasons := m.config.Config.Settings, m.config.Config.Reasons
-	m.config = model.ConfigEnvelope{Rev: req.Rev + 1, Config: req.Config}
-	m.relayout()
-	m.followSwitches(old)
-	if !slices.Equal(reasons, m.config.Config.Reasons) {
-		m.publish(false, true) // they come with the requests
+	if no, refused := m.refused(req.Config); refused {
+		return no
 	}
-	if m.config.Config.Settings.Git != old.Git {
-		m.publish(true, false) // the sessions change with it
-	}
-	return ok(model.RevResponse{Rev: m.config.Rev})
+	return ok(model.RevResponse{Rev: m.replace(req.Config, "")})
 }
 
 func apps(w http.ResponseWriter, _ *http.Request) {
@@ -311,37 +308,146 @@ func pathInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, model.PathInfo{Exists: err == nil, Dir: err == nil && info.IsDir()})
 }
 
-// newOffer takes what the phone may do as the body. An empty body means full
-// control.
+// noCode answers that there is no code for a phone, and why.
+func noCode(message, cause string) reply {
+	return reply{http.StatusUnprocessableEntity,
+		model.ErrorResponse{Error: model.ErrInvalid, Message: message, Cause: cause}}
+}
+
+// newOffer takes what the phone may do, and whether the code is to be typed, as
+// the body. An empty body means that the phone may do nothing beyond looking.
 func (m *mock) newOffer(w http.ResponseWriter, r *http.Request) reply {
-	may := model.FullControl()
 	var req model.PairOfferRequest
 	switch err := readBody(w, r, maxAdminBody, &req); {
 	case errors.Is(err, io.EOF):
+		req.May = model.List[string]{}
 	case err != nil || !model.ValidMay(req.May):
 		return fail(model.ErrInvalid, "The request body is not valid")
-	default:
-		may = req.May
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	switch m.pairStart {
+	case "nonetwork":
+		return noCode("Connect this computer to Wi-Fi first", "network")
+	case "port":
+		return noCode(fmt.Sprintf("Port %d is in use", m.config.Config.Settings.Port), "port")
+	}
 	base := fmt.Sprintf("http://192.168.0.10:%d", m.config.Config.Settings.Port)
 	switch m.own.state {
 	case "on":
 		base = ownAddress
 	case "moved", "ended", "broken":
-		return reply{http.StatusUnprocessableEntity,
-			model.ErrorResponse{Error: model.ErrInvalid, Message: ownNoCode[m.own.state]}}
+		return noCode(ownNoCode[m.own.state], "")
 	}
-	id := model.NewID("p")
-	url := fmt.Sprintf("%s/#p=%s.%s", base, id, model.NewToken(16))
+	life := auth.PairLife
+	if req.Typed {
+		if m.own.state == "setup" || m.setupOpen() {
+			return noCode("Scan the code while the certificate is being set up", "")
+		}
+		life = auth.TypedLife
+	}
+	// The ID of a code that is typed follows from its secret, as in the program,
+	// so that the mock's phone page can pair with it. A picture holds its ID, so
+	// there the mock keeps the form of its other IDs, which a recording of the
+	// editor's requests can tell apart.
+	id, secret, expires := model.NewID("p"), model.NewToken(16), m.now().Add(life)
+	if req.Typed {
+		id, secret, expires = auth.NewPairing(nil).New(req.May, life)
+	}
+	url := base + "/#p=" + id + "." + secret
 	matrix, err := fake.New().QRMatrix(url)
 	if err != nil {
 		return fail(model.ErrFailed, "The code could not be drawn")
 	}
-	now := time.Now()
-	m.offers[id] = &offer{created: now, may: may}
-	return ok(model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(now.Add(pairLife))})
+	m.offers[id] = &offer{created: m.now(), life: life, may: req.May, ended: m.pairStart == "expired"}
+	shown := model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)}
+	if req.Typed {
+		raw, _ := base64.RawURLEncoding.DecodeString(secret) // New has encoded it
+		shown.Code, shown.Address = auth.Spell(raw), strings.TrimPrefix(base, "http://")
+	}
+	return ok(shown)
+}
+
+// arrivals tells what phones did lately.
+func (m *mock) arrivals(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	list := m.arrivalList()
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, list)
+}
+
+// arrivalList is what -help says was seen, or else what -arrivals says a phone
+// did, a moment ago. The caller holds the lock.
+func (m *mock) arrivalList() model.List[recent.Arrival] {
+	list := model.List[recent.Arrival]{}
+	if m.helpSeen.arrivals != nil {
+		return append(list, m.helpSeen.arrivals...)
+	}
+	if m.arrivalsStart != "none" {
+		at := m.now().Add(-20 * time.Second)
+		a := recent.Arrival{At: model.Ms(at), What: m.arrivalsStart}
+		switch m.arrivalsStart {
+		case recent.Expired:
+			a.Made = model.Ms(at.Add(-3 * time.Minute))
+		case recent.Used:
+			a.Made = model.Ms(at.Add(-time.Minute))
+		}
+		list = append(list, a)
+	}
+	return list
+}
+
+// helpPage is what the check of the page for phones would find with the flags of
+// the connection. The caller holds the lock.
+func (m *mock) helpPage() model.HelpPage {
+	switch {
+	case m.pairStart == "nonetwork":
+		return model.HelpPage{Message: "Connect this computer to Wi-Fi first"}
+	case m.pairStart == "port":
+		return model.HelpPage{Message: "Port 47800 is in use", Cause: "port"}
+	case len(m.devices) == 0 && len(m.offers) == 0:
+		return model.HelpPage{Message: "The page opens when a code is shown", Cause: "closed"}
+	case m.private == "broken":
+		return model.HelpPage{Message: "The page didn't answer"}
+	case m.own.state == "ended":
+		return model.HelpPage{Message: "The certificate wasn't accepted"}
+	case m.own.state == "moved" || m.own.state == "broken":
+		return model.HelpPage{}
+	}
+	return model.HelpPage{OK: true}
+}
+
+// getHelp is GET /admin/help. The program makes it anew at most once a second;
+// the mock each time.
+func (m *mock) getHelp(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	view := model.HelpView{
+		Now:      model.Ms(m.now()),
+		Network:  model.HelpNetwork{OK: true, Address: "192.168.0.10"},
+		Page:     m.helpPage(),
+		Arrivals: m.arrivalList(),
+		Presses:  append(model.List[recent.Press](m.recent.Presses()), m.helpSeen.presses...),
+		Asked:    model.List[recent.Asked](m.helpSeen.asked),
+	}
+	if m.pairStart == "nonetwork" {
+		view.Network = model.HelpNetwork{}
+	}
+	for _, d := range m.devices {
+		phone := model.HelpPhone{Device: d.ID, Online: d.Online}
+		if d.Online {
+			shown, _ := m.recent.Phone(d.ID)
+			phone.Profile, phone.Pinned = shown.Profile, shown.Pinned
+		} else if d.ID == pairedPhone {
+			phone.Left = m.helpSeen.left
+		}
+		view.Phones = append(view.Phones, phone)
+	}
+	// A removed phone has no line.
+	gone := func(device string) bool { return device != "" && m.findDevice(device) < 0 }
+	view.Arrivals = slices.DeleteFunc(view.Arrivals, func(a recent.Arrival) bool { return gone(a.Device) })
+	view.Presses = slices.DeleteFunc(view.Presses, func(p recent.Press) bool { return gone(p.Device) })
+	m.mu.Unlock()
+	writeJSON(w, http.StatusOK, view)
 }
 
 // qrSVG draws black modules on a white square with a 4-module quiet zone.
@@ -370,12 +476,12 @@ func (m *mock) pairStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := model.PairStatus{Status: "waiting"}
-	switch age := time.Since(o.created); {
-	case o.ended || age >= pairLife:
+	switch age := m.now().Sub(o.created); {
+	case o.ended || age >= o.life:
 		status.Status = "expired"
 	case age >= pairAfter:
 		if o.device == nil {
-			now := model.Ms(time.Now())
+			now := model.Ms(m.now())
 			device := model.DeviceView{ID: model.NewID("d"), Name: "iPhone", CreatedAt: now, LastSeen: now, Online: true, May: o.may}
 			m.devices = append(m.devices, device)
 			o.device = &device
@@ -393,7 +499,7 @@ func (m *mock) endOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.mu.Lock()
-	if o := m.offers[r.URL.Query().Get("id")]; o != nil && o.device == nil && time.Since(o.created) < pairAfter {
+	if o := m.offers[r.URL.Query().Get("id")]; o != nil && o.device == nil && m.now().Sub(o.created) < pairAfter {
 		o.ended = true
 	}
 	m.mu.Unlock()
@@ -553,6 +659,28 @@ func (m *mock) putSystem(_ *http.Request, req model.SystemUpdate) reply {
 	return ok(m.systemInfo())
 }
 
+// choose answers as the window for choosing a folder would end, as -choose says.
+// The mock shows none.
+func (m *mock) choose(_ http.ResponseWriter, r *http.Request) reply {
+	if m.chooseStart == "busy" || !m.choosing.CompareAndSwap(false, true) {
+		return fail(model.ErrConflict, "A folder is being chosen already")
+	}
+	defer m.choosing.Store(false)
+	switch m.chooseStart {
+	case "unsupported":
+		return reply{http.StatusNotImplemented, model.ErrorResponse{
+			Error: model.ErrUnsupported, Message: "A folder can't be chosen on this computer"}}
+	case "gaveup":
+		return ok(model.ChosenFolder{})
+	case "slow":
+		select {
+		case <-time.After(m.safeStart.slow):
+		case <-r.Context().Done():
+		}
+	}
+	return ok(model.ChosenFolder{Path: "~/Work/web"})
+}
+
 // privateOn reports whether the private connection is on, reachable or not. The
 // caller holds the lock.
 func (m *mock) privateOn() bool { return m.private == "on" || m.private == "broken" }
@@ -576,6 +704,12 @@ func (m *mock) privateView() model.PrivateView {
 	}
 	if m.private == "left" {
 		view.State, view.Message, view.Left = "ready", msgRuleLeft, true
+	}
+	if view.State == "broken" {
+		view.Cause = m.causeStart
+		if view.Cause == "renamed" {
+			view.Name = privateRenamed
+		}
 	}
 	// The plan names the address before it is turned on.
 	if view.On || view.State == "ready" {

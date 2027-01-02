@@ -1,315 +1,176 @@
-/* Styles of the macro editor. */
+/* Styles of the macro editor: the list, the macro and the panel at the right. */
 
-.macros {
-  display: flex;
-  gap: var(--s4);
-  height: 100%;
+.m-editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* With room, the three stand side by side. In a narrow window the list is a drawer
+   and the panel goes under the macro. */
+@media (min-width: 1370px) {
+  .work.macros { grid-template: minmax(0, 1fr) / 272px minmax(0, 1fr) 344px; }
+  .work.macros.m-blank { grid-template-columns: 272px minmax(0, 1fr); }
+  .m-macros { border-right: 1px solid var(--e-line); }
+  .m-panel { border-left: 1px solid var(--e-line); }
 }
 
-/* The left column */
-.macros .m-side {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--s3);
-  width: 240px;
-  overflow: auto;
-  padding-right: var(--s3);
-  border-right: 1px solid var(--line);
+/* In a narrow window the button of the list says the name, in place of the title. */
+.m-editor > .bar > .m-pick { flex: 0 1 auto; min-width: 0; padding-left: var(--s1); }
+.m-pick > .tile { width: 24px; height: 24px; }
+.m-pick > span:not(.tile) { overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+@media (max-width: 1369.98px) {
+  .m-editor > .bar > h2,
+  .m-editor > .bar > .m-own,
+  .m-test > .m-wide { display: none; }
+}
+@media (max-width: 899.98px) {
+  .m-editor > .bar > .m-project { display: none; }
 }
 
-.macros :is(.m-side, .m-editor) > * {
-  flex: none;
+.m-name { unicode-bidi: plaintext; }
+/* The button of "Duplicate" and "Delete" is at the right of the bar. */
+.m-test .e-menu { right: 0; left: auto; }
+.m-letters { font: var(--e-t-tag); }
+
+/* The list of macros, and the form of a starter under it */
+.m-find { flex: none; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--e-line); }
+.m-list { padding: var(--s2); }
+.m-list:empty { display: none; }
+.m-list .m-state { display: flex; flex: none; align-items: center; gap: var(--s1); font: var(--e-t-s); color: var(--e-ink-2); }
+.m-list .m-state:empty { display: none; }
+.m-state.bad { color: var(--e-bad-ink); }
+.m-state.bad .dot { --d: var(--e-bad); }
+.m-state.ok .dot { --d: var(--e-ok); }
+.m-state.busy .dot { --d: var(--e-busy); }
+.m-macros .e-empty > b { max-width: 100%; overflow-wrap: anywhere; }
+/* In a low window the form is taller than what is left for it, so it scrolls. */
+.m-asks { min-height: 0; overflow: auto; border-top: 1px solid var(--e-line); border-bottom: 0; }
+.m-form { display: flex; flex-direction: column; gap: var(--s3); }
+.m-macros > .foot > .e-limit { flex-basis: 100%; }
+
+/* The macro */
+.m-editor > .bar > h2 { font: var(--e-t-l); }
+.m-editor > .bar > .m-project { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
+/* Why it was not deleted: under the bar, in sight however far the page is scrolled. */
+.m-held { flex: none; padding: var(--s3) var(--s5) 0; }
+.m-held:empty { display: none; }
+.m-held > .e-failed { max-width: 640px; margin: 0 auto; }
+/* A macro that is switched off has no "Test": no line stands before nothing. */
+.m-test > .sep:has(+ .m-start[hidden] + .m-stop[hidden]) { display: none; }
+.m-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--s5); }
+/* Room for what was just said, so that it lies over no step. */
+.m-flow { display: flex; flex-direction: column; gap: var(--s4); max-width: 640px; margin: 0 auto; padding-bottom: var(--s6); }
+
+/* What the last test did, and when the macro starts */
+.m-last, .m-starts { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--e-r); color: var(--e-ink-2); }
+.m-last { background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.m-last[data-state="failed"] { box-shadow: inset 0 0 0 1px var(--e-bad-line); }
+.m-mark { display: grid; flex: none; place-items: center; width: 16px; height: 16px; }
+.m-last[data-state="failed"] .m-mark > .ic { color: var(--e-bad); }
+.m-last[data-state="passed"] .m-mark > .ic { color: var(--e-ok); }
+.m-mark .dot { --d: var(--e-busy); }
+.m-last > div, .m-starts > div { flex: 1; min-width: 0; }
+.m-last b, .m-starts b { font-weight: 600; color: var(--e-ink); }
+.m-last p, .m-starts p { margin: 0; }
+.m-last p:empty { display: none; }
+.m-when { flex: none; font: var(--e-t-code); color: var(--e-ink-3); }
+.m-when:empty { display: none; }
+/* Said to a screen reader, and seen under the step that failed. */
+.m-last { position: relative; }
+.m-last .m-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.m-starts { box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.m-starts > .ic { color: var(--e-ink-3); }
+.m-starts small { display: block; font: var(--e-t-s); color: var(--e-ink-3); }
+.m-output { flex: none; }
+
+/* Steps. Each place in the list draws its own piece of the line that joins the numbers. */
+.m-steps { display: flex; flex-direction: column; gap: var(--s2); }
+.m-steps:empty { display: none; }
+.m-step { position: relative; }
+.m-step::before { content: ""; position: absolute; top: calc(var(--s2) * -1); bottom: 0; left: 49.5px; width: 1px; background: var(--e-line-2); }
+.m-step:first-child::before { top: 28px; }
+.m-step:last-child::before { bottom: auto; height: calc(28px + var(--s2)); }
+.m-step:only-child::before { display: none; }
+/* The row is not positioned, so the line lies over its fill and under its number. */
+.m-row { display: flex; align-items: center; gap: var(--s3); height: 56px; padding: 0 var(--s3); border-radius: var(--e-r); background: var(--e-panel); box-shadow: inset 0 0 0 1px var(--e-line); }
+.m-row:has(> .m-head[aria-current]) { box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
+.m-step[data-drop] .m-row { box-shadow: inset 0 0 0 2px var(--e-lit-ink); }
+.m-num { display: flex; flex: none; align-self: stretch; align-items: center; gap: var(--s3); cursor: grab; user-select: none; }
+.m-num .ic { color: var(--e-ink-3); }
+.m-num > span { position: relative; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font: var(--e-t-tag); color: var(--e-ink-2); background: var(--e-raise-2); }
+.m-head { display: flex; flex: 1; align-self: stretch; align-items: center; gap: var(--s3); min-width: 0; border-radius: var(--e-r-s); text-align: left; }
+.m-head:focus-visible { outline-offset: -2px; }
+.m-head > .glyph { width: 28px; height: 28px; border-radius: var(--e-r-s); }
+.m-head > .two { flex: 1; }
+.m-head .two > small { color: var(--e-ink-2); unicode-bidi: plaintext; }
+/* A step that the test did not reach: dimmer by colour, not by opacity. */
+.m-step[data-later] .m-head :is(b, small, .glyph) { color: var(--e-ink-3); }
+
+/* What a test run made of a step, as a picture and a word */
+.m-lamp { display: flex; flex: none; align-items: center; gap: 6px; font: var(--e-t-s); color: var(--e-ink-2); }
+.m-lamp:empty { display: none; }
+.m-step[data-lamp="ok"] .m-lamp .ic { color: var(--e-ok); }
+.m-step[data-lamp="bad"] .m-lamp { color: var(--e-bad-ink); }
+.m-step[data-lamp="bad"] .m-lamp .ic { color: var(--e-bad); }
+.m-lamp .dot { --d: var(--e-busy); }
+.m-step[data-later] .m-lamp { color: var(--e-ink-3); }
+.m-took { font: var(--e-t-code); font-variant-numeric: tabular-nums; }
+.m-took:empty { display: none; }
+.m-skip { display: flex; flex-direction: column; align-items: flex-end; }
+.m-skip > small { font: var(--e-t-s); color: var(--e-ink-3); }
+
+/* Under a failed step, clear of the line that joins the numbers */
+.m-why { margin: var(--s1) 0 0 112px; padding: var(--s3); border-radius: var(--e-r); background: var(--e-field); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+:where(.m-why) > p { margin: 0; font: var(--e-t-s); color: var(--e-ink-2); overflow-wrap: anywhere; }
+.m-why > .code { max-height: 180px; margin-top: var(--s1); padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--e-ink-2); }
+.m-why .m-err { color: var(--e-bad-ink); }
+@media (max-width: 899.98px) {
+  .m-why { margin-left: 64px; }
 }
 
-.macros .m-list button {
-  display: block;
-  position: relative;
-  width: 100%;
-  height: 32px;
-  overflow: hidden;
-  padding: 0 var(--s3);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.m-addstep { display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
+.m-plus { position: relative; width: 100%; height: 44px; border: 1px dashed var(--e-line-2); background: none; box-shadow: none; }
+.m-plus:is(:hover, [aria-disabled="true"]) { box-shadow: none; }
+.m-plus[aria-expanded="true"] { border-color: transparent; box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
+.m-plus > .tag { position: absolute; right: var(--s3); }
 
-.macros .m-list button[data-on]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: var(--lamp);
-  background: var(--text);
-}
+/* No macro yet */
+.m-first { display: flex; flex-direction: column; width: 100%; max-width: 560px; margin: 0 auto; padding-top: var(--s6); }
+.m-first h2 { margin: 0; font: var(--e-t-xl); }
+:where(.m-first) > p { margin: var(--s2) 0 0; color: var(--e-ink-2); text-wrap: pretty; }
+.m-first h3 { margin: var(--s6) 0 var(--s3); font: var(--e-t-s); color: var(--e-ink-3); }
+.m-first ul { display: flex; flex-direction: column; gap: var(--s2); }
+.m-starter { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 56px; padding: var(--s2) var(--s3); border-radius: var(--e-r); text-align: left; background: var(--e-panel); box-shadow: inset 0 0 0 1px var(--e-line); }
+.m-starter:not(:disabled):hover { background: var(--e-raise); }
+.m-starter > .two { flex: 1; }
+.m-starter .two > small { white-space: normal; color: var(--e-ink-2); }
+.m-starter > .ic { color: var(--e-ink-3); transform: rotate(-90deg); }
+.m-first > .note { margin-top: var(--s4); }
 
-.macros .m-new {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--s2);
-}
+/* The panel at the right */
+.m-panel > header .tag.lit { color: var(--e-on-lit); background: var(--e-lit); }
+.m-panel .field:not(:first-child) { margin-top: var(--s3); }
+/* What is brought into view takes the keyboard's line with it. */
+.m-panel .field { padding-bottom: var(--s1); }
+.m-panel .field > p { margin-top: 6px; }
+.m-label { display: block; margin-bottom: 6px; font: var(--e-t-s); color: var(--e-ink-2); }
+.m-aside { padding-left: var(--s2); }
+.m-unit { position: relative; }
+.m-unit > input { padding-right: 96px; }
+.m-unit > span { position: absolute; top: 7px; right: 28px; font: var(--e-t-s); color: var(--e-ink-3); pointer-events: none; }
+/* While the field is empty, its placeholder has the unit in it. */
+.m-unit > input:placeholder-shown + span { visibility: hidden; }
+.m-script { font: var(--e-t-code); }
+.m-word { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.m-word > .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-keys li { display: flex; align-items: center; gap: var(--s2); min-height: var(--e-row); }
+.m-keys li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.m-keys .ic { color: var(--e-ink-3); }
+.m-symbols { display: grid; grid-template-columns: repeat(auto-fill, 32px); gap: var(--s1); }
+.m-symbols button { display: grid; width: 32px; height: 32px; place-items: center; border-radius: var(--e-r); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-edge); }
+.m-symbols button[data-on] { background: var(--e-press); box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
+.m-panel > .foot > .m-delete { margin-left: auto; }
 
-.macros .m-tabs {
-  display: flex;
-  gap: var(--s1);
-  padding-top: var(--s3);
-  border-top: 1px solid var(--line);
-}
-
-/* Three tabs share the width of the column, also next to a scrollbar. */
-.macros .m-tabs button {
-  flex: auto;
-  padding: 0;
-}
-
-/* The lamp of the current tab and of the chosen symbol */
-.macros :is(.m-tabs, .m-symbols) button[data-on] {
-  position: relative;
-}
-
-.macros :is(.m-tabs, .m-symbols) button[data-on]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: var(--s2);
-  left: var(--s2);
-  height: var(--lamp);
-  background: var(--text);
-}
-
-.macros .m-items li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s3) 0;
-}
-
-.macros :is(.m-items, .m-body) textarea {
-  width: 100%;
-  resize: vertical;
-}
-
-/* The box of a reason grows with its text, where the browser can do that. */
-.macros .m-items textarea[rows="2"] {
-  min-height: 60px;
-  field-sizing: content;
-}
-
-.macros .m-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-}
-
-/* Lists that open from a button */
-.macros .m-add {
-  position: relative;
-  align-self: flex-start;
-}
-
-.macros .m-menu {
-  position: absolute;
-  top: 36px;
-  left: 0;
-  z-index: 1;
-  width: 200px;
-  padding: var(--s1) 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--key);
-}
-
-.macros .m-menu button {
-  display: block;
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--s3);
-  text-align: left;
-}
-
-.macros .m-menu button:active {
-  background: var(--down);
-}
-
-/* The editor */
-.macros .m-editor {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--s4);
-  min-width: 0;
-  overflow: auto;
-}
-
-.macros .m-editor > * {
-  width: 100%;
-  max-width: 640px;
-}
-
-.macros .m-editor > .m-add {
-  width: auto;
-}
-
-.macros .m-head-fields {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s3);
-}
-
-.macros .m-head-fields > * {
-  width: 160px;
-}
-
-.macros .m-head-fields > :first-child {
-  flex: 1;
-}
-
-.macros .m-symbols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 32px);
-  gap: var(--s1);
-}
-
-.macros .m-symbols button {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: var(--radius);
-  background: var(--key);
-}
-
-/* Steps */
-.macros .m-steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-}
-
-.macros .m-steps:empty {
-  display: none;
-}
-
-.macros .m-row {
-  display: flex;
-  position: relative;
-  height: 32px;
-  border-radius: var(--radius);
-  background: var(--key);
-}
-
-/* The lamp of a test run, on the left of its row */
-.macros .m-row::before {
-  content: "";
-  position: absolute;
-  top: var(--s2);
-  bottom: var(--s2);
-  left: 0;
-  width: var(--lamp);
-  transition: background-color var(--d-release);
-}
-
-.macros .m-step[data-lamp="busy"] .m-row::before {
-  background: var(--busy);
-}
-
-.macros .m-step[data-lamp="ok"] .m-row::before {
-  background: var(--ok);
-}
-
-.macros .m-step[data-lamp="bad"] .m-row::before {
-  background: var(--bad);
-}
-
-.macros .m-step[data-drop] .m-row {
-  outline: 2px solid var(--text);
-  outline-offset: -2px;
-}
-
-.macros .m-num {
-  display: grid;
-  flex: none;
-  width: 40px;
-  place-items: center;
-  color: var(--dim);
-  cursor: grab;
-  user-select: none;
-}
-
-.macros .m-head {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--s3);
-  min-width: 0;
-  padding-right: var(--s3);
-  border-radius: var(--radius);
-  text-align: left;
-}
-
-.macros .m-type {
-  flex: none;
-}
-
-.macros .m-summary {
-  overflow: hidden;
-  color: var(--dim);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.macros .m-body,
-.macros .m-more > .m-fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-}
-
-.macros .m-body {
-  padding: var(--s3) 0 var(--s3) 40px;
-}
-
-.macros .m-more summary {
-  color: var(--dim);
-  cursor: pointer;
-}
-
-.macros .m-more > .m-fields {
-  padding-top: var(--s3);
-}
-
-.macros .m-number {
-  width: 160px;
-}
-
-.macros .m-script {
-  font: var(--t-code);
-}
-
-.macros .hint code {
-  font-family: var(--mono);
-}
-
-/* The test run */
-.macros .m-test,
-.macros .m-delete {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--s2);
-}
-
-.macros .m-output {
-  align-self: stretch;
-  max-height: 320px;
-  margin: 0;
-  overflow: auto;
-  padding: var(--s3);
-  border-radius: var(--radius);
-  background: var(--well);
-  font: var(--t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
+/* The list "Add a step". Its groups are what the panel lays out. */
+.m-choose { display: contents; }
+.m-choose .item small { font: var(--e-t-s); }
+/* What Enter adds from the search */
+.m-panel:has(.m-find input:focus) .item[data-first] { background: var(--e-raise-2); }
+.m-nothing { padding: var(--s4); overflow-wrap: anywhere; }

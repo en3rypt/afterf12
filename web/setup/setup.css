@@ -1,105 +1,52 @@
-/* Setup page of the own-certificate mode. Colours, type and timings come from tokens.css. */
+/* The page of the certificate. Colours come from deck.css and the frame from frame.css. Here: what the deck's page has
+   from its own stylesheet, which this port does not serve, then the path and one step. */
+*, *::before, *::after { box-sizing: border-box; }
+* { touch-action: manipulation; }
+h1, h2, p, ol { margin: 0; }
+ol { padding: 0; list-style: none; }
+button { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; appearance: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+svg { display: block; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+h1:focus-visible { outline: none; }
 
-* {
-  touch-action: manipulation;
-}
+html { color-scheme: dark; -webkit-text-size-adjust: 100%; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0; display: flex; flex-direction: column; padding: var(--it) var(--ir) var(--ib) var(--il); background: var(--ground); color: var(--ink); font: var(--t-s); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+body::after { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--wall); pointer-events: none; }
+.nm { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.fr .bar .status { display: flex; align-items: center; gap: var(--s1); color: var(--ink-2); white-space: nowrap; }
 
-main {
-  max-width: 560px;
-  margin: 0 auto;
-  padding: var(--s5) var(--s4);
-  overflow-wrap: anywhere;
-}
+/* ---------- The path at the left, one step at the right ---------- */
+.fr .ph-trust { grid-template-columns: 216px minmax(0, 1fr); }
+.ph-left { font: var(--t-code); color: var(--ink); }
 
-h1 {
-  font: var(--t-title);
-}
+.fr .fr-steps.ph-path { margin: 0; }
+.fr .fr-steps.ph-path li { grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; min-height: 48px; }
+.fr .ph-path .ph-current > i { color: var(--ink); }
+.fr .ph-path .ph-later, .fr .ph-path .ph-later > i { color: var(--ink-3); }
+.ph-here { font: var(--t-s); color: var(--ink-2); }
 
-h2 {
-  font: var(--t-button);
-}
+/* Closer than other steps, so that the words to search for and the buttons stand on the same screen. */
+.fr .ph-do .fr-steps { margin-top: var(--s2); }
+.fr .ph-do .fr-steps li { padding: var(--s1) 0; }
+.ph-words { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s1); padding: 0 0 0 var(--s3); border: 1px solid var(--rule); border-radius: var(--r-in); background: var(--sunk-bg); }
+.ph-words code { flex: 1; min-width: 0; font: var(--t-code); user-select: all; -webkit-user-select: all; }
+.fr .ph-words .fr-in { flex: none; min-width: 72px; }
+/* Where a sentence about the numbers or about the danger stands with the steps, a phone sideways sets them closer. */
+.fr:where([data-form="side"] *) .ph-do .fr-read:has(> .fr-steps ~ .fr-note, > p ~ .fr-steps) > * { margin-top: var(--s1); }
+.fr:where([data-form="side"] *) .ph-do .fr-read:has(> .fr-steps ~ .fr-note, > p ~ .fr-steps) li { padding: 2px 0; }
+.fr .ph-get { margin-top: var(--s4); }
+.ph-file { font: var(--t-code); }
+.fr .ph-dot { margin: var(--s1) var(--s1) 0; }
+.ph-go { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap); margin-top: auto; padding-top: var(--s2); }
+.fr .ph-again { align-self: flex-end; width: 216px; }
 
-.intro {
-  margin-top: var(--s2);
-}
-
-/* The step numbers take the headings' type. */
-ol {
-  margin-top: var(--s5);
-  padding-left: var(--s5);
-  list-style: decimal;
-  font: var(--t-button);
-}
-
-li + li {
-  margin-top: var(--s5);
-}
-
-li p {
-  margin-top: var(--s2);
-  font: var(--t-body);
-}
-
-code {
-  font: var(--t-code);
-}
-
-.dim {
-  color: var(--dim);
-}
-
-.download {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 56px;
-  margin-top: var(--s3);
-  border-radius: var(--radius);
-  background: var(--brand);
-  color: var(--bg);
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-  transition: background-color var(--d-release) ease-out;
-}
-
-.download:active {
-  background: var(--down);
-  color: var(--text);
-  transition: none;
-}
-
-/* Until the file's name is known. */
-.download:not([href]) {
-  background: var(--well);
-  color: var(--faint);
-}
-
-/* The words to search for in Settings, and their button. */
-.words {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s3);
-}
-
-.words code {
-  -webkit-user-select: all;
-  user-select: all;
-}
-
-.words button {
-  min-height: 48px;
-  padding: 0 var(--s4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-.words button:active {
-  background: var(--down);
-}
-
-.status {
-  margin-top: var(--s5);
-  padding-top: var(--s4);
-  border-top: 1px solid var(--line);
-}
+/* On the smallest phone the path is narrower, so that a step, its words and its buttons stay whole. */
+.fr:where([data-low][data-form="side"] *) .ph-trust { grid-template-columns: 168px minmax(0, 1fr); }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .ph-trust > .sheet:first-child { flex: none; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .ph-trust > .sheet:last-child { flex: 1; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .ph-again { align-self: stretch; width: auto; }
+/* A low upright window: the steps of the path take less height. They are not pressed. */
+.fr:where([data-low][data-form="up"] *) .fr-steps.ph-path li { min-height: 32px; padding: 0; }

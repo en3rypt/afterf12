@@ -15,13 +15,13 @@ import (
 )
 
 // The values of -talk. "off" is with the switch off.
-var talkStates = []string{"off", "empty", "long", "hostile"}
+var talkStates = []string{"off", "empty", "long", "hostile", "fifty"}
 
 // withTalk sets -talk.
 func withTalk(talk string) func(*mock) error {
 	return func(m *mock) error {
 		if !slices.Contains(talkStates, talk) {
-			return fmt.Errorf("-talk must be off, empty, long or hostile, not %q", talk)
+			return fmt.Errorf("-talk must be off, empty, long, hostile or fifty, not %q", talk)
 		}
 		m.talkStart = talk
 		return nil
@@ -72,6 +72,17 @@ func longTalk() []agent.Said {
 	}
 }
 
+// fiftyTalk is more than is kept of a session, so that the oldest are gone and
+// as many as can be are there.
+func fiftyTalk() []agent.Said {
+	var said []agent.Said
+	for i := 1; i <= 30; i++ {
+		said = append(said, prompt(fmt.Sprintf("Check file %d.", i)),
+			answer(fmt.Sprintf("File %d is in order. Nothing was changed.", i)))
+	}
+	return said
+}
+
 // hostileTalk holds what a text could try on a page that shows it.
 func hostileTalk() []agent.Said {
 	long := strings.Repeat("A", 8192) // no space to break at
@@ -113,6 +124,8 @@ func (m *mock) resetTalk() {
 		said = longTalk()
 	case "hostile":
 		said = hostileTalk()
+	case "fifty":
+		said = fiftyTalk()
 	}
 	for _, s := range m.state.Sessions {
 		m.hear(s.ID, said...)

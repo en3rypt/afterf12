@@ -353,7 +353,7 @@ func TestUnknownOperations(t *testing.T) {
 	const one = "1 key needs a newer version and is left out."
 	// In a key.
 	parts := mustRead(t, file1(key1(0, `{"type":"system","op":"sleep"}`)+","+key1(1, `{"type":"system","op":"lock"}`), "", ""))
-	if keys := parts.Pages[0].Keys; len(keys) != 1 || keys[0].Slot != 1 || !slices.Equal(parts.LeftOut, []string{one}) {
+	if keys := parts.Pages[0].Keys; len(keys) != 1 || keys[0].Slot != free(1) || !slices.Equal(parts.LeftOut, []string{one}) {
 		t.Errorf("%+v", parts)
 	}
 	// In a step: the macro goes, and with it its keys.

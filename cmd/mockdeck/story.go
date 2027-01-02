@@ -43,9 +43,14 @@ func withStory(story bool) func(*mock) error {
 	}
 }
 
-// streamOpened lets the story begin. Without -story nothing waits for it.
+// streamOpened lets the story and the time of -end begin.
 func (m *mock) streamOpened() {
-	m.openedOnce.Do(func() { close(m.opened) })
+	m.openedOnce.Do(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		close(m.opened)
+		m.armEnd()
+	})
 }
 
 // tellStory plays the story from the moment the first stream has opened, over

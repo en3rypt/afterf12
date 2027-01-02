@@ -234,7 +234,9 @@ func signature(id string, key []byte, method, path, body string) string {
 // pairPhone scans a code, as a phone would.
 func pairPhone(t *testing.T, editor, token string) phone {
 	t.Helper()
-	status, data := call(t, http.MethodPost, editor+"/admin/pair", "", "Authorization", "Bearer "+token)
+	// Full control, which a code asked for without a body no longer gives.
+	status, data := call(t, http.MethodPost, editor+"/admin/pair",
+		mustJSON(t, model.PairOfferRequest{May: model.FullControl()}), "Authorization", "Bearer "+token)
 	var offer model.PairOffer
 	if status != http.StatusOK || json.Unmarshal(data, &offer) != nil {
 		t.Fatalf("pair offer: %d %s", status, data)

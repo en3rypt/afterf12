@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"deck/internal/model"
@@ -66,6 +67,30 @@ func TestPrivate(t *testing.T) {
 	openAt(t, dir)
 	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("mode after opening: %v, %v", info.Mode(), err)
+	}
+}
+
+// The phones go before the second file of a switch is written, so that a crash in
+// between never leaves the new connection with them.
+func TestSwitchOrder(t *testing.T) {
+	dir := t.TempDir()
+	s := openAt(t, dir)
+	for _, id := range []string{"d_1", "d_2"} {
+		if err := s.PutDevice(device(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	called := false
+	gone, err := s.withoutPhones(func() error {
+		called = true
+		on, err := parseDevices([]byte(read(t, dir, devicesName)))
+		if err != nil || len(on.Devices) != 0 {
+			t.Errorf("devices.json during the change: %d phones, %v", len(on.Devices), err)
+		}
+		return nil
+	})
+	if err != nil || !called || !slices.Equal(gone, []string{"d_1", "d_2"}) {
+		t.Errorf("gone %v, called %v, %v", gone, called, err)
 	}
 }
 

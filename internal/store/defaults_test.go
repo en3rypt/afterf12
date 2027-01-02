@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,17 +46,21 @@ func apps(n int) []platform.App {
 
 func TestDefaultLayout(t *testing.T) {
 	long := []platform.App{{ID: "com.example.long", Name: strings.Repeat("é", 50)}, {Name: "No ID"}}
+	free := []int{2, 3, 4, 5, 8, 9, 10, 11, 12, 13}
 	for _, tc := range []struct {
 		name      string
 		pinned    []platform.App
 		hasClaude bool
-		appKeys   int
+		first     int // app keys on the first page
+		second    int // and on "Apps 2"
 		pages     int
 	}{
-		{"17 Dock apps", apps(17), true, 17, 2},
-		{"more than 20", apps(25), true, 20, 2},
-		{"none, no Claude", nil, false, 0, 1},
-		{"long name and no ID", long, false, 1, 1},
+		{"10 Dock apps", apps(10), true, 10, 0, 2},
+		{"11 Dock apps", apps(11), true, 10, 1, 3},
+		{"17 Dock apps", apps(17), false, 10, 7, 2},
+		{"more than 20", apps(25), true, 10, 10, 3},
+		{"none, no Claude", nil, false, 0, 0, 1},
+		{"long name and no ID", long, false, 1, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := DefaultConfig(tc.pinned, tc.hasClaude)
@@ -67,17 +72,25 @@ func TestDefaultLayout(t *testing.T) {
 				t.Fatalf("%d pages", len(pages))
 			}
 			keys := pages[0].Keys
-			if len(keys) != tc.appKeys+4 {
+			if len(keys) != tc.first+4 {
 				t.Fatalf("%d keys", len(keys))
 			}
-			for i, k := range keys[:tc.appKeys] {
-				if k.ID != fmt.Sprintf("k_app%d", i) || k.Slot != i || k.Action.Type != model.ActApp {
+			appKeys := slices.Clone(keys[:tc.first])
+			if tc.second > 0 {
+				p := pages[1]
+				if p.ID != "apps_2" || p.Name != "Apps 2" || p.Kind != model.PageKeys || len(p.Keys) != tc.second {
+					t.Fatalf("second page: %+v", p)
+				}
+				appKeys = append(appKeys, p.Keys...)
+			}
+			for i, k := range appKeys {
+				if k.ID != fmt.Sprintf("k_app%d", i) || k.Slot != free[i%10] || k.Action.Type != model.ActApp {
 					t.Errorf("key %d: %+v", i, k)
 				}
 			}
 			for i, id := range []string{"k_mic", "k_voldn", "k_volup", "k_lock"} {
-				k := keys[tc.appKeys+i]
-				if k.ID != id || k.Slot != 20+i || k.Hold {
+				k := keys[tc.first+i]
+				if k.ID != id || k.Slot != 14+i || k.Hold {
 					t.Errorf("system key %d: %+v", i, k)
 				}
 			}

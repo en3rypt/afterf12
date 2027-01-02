@@ -149,6 +149,12 @@ func TestCodexSessionAndPatch(t *testing.T) {
 				a.Tier != model.TierHold || a.Always == nil || len(a.Always) != 0 {
 				t.Errorf("request: %+v", a)
 			}
+			// Titled by its files, as the program titles a patch, with a word for
+			// each line that names a path.
+			if a.Title != "Change 3 files" || a.Why != model.WhyCodex ||
+				len(a.Files) != strings.Count("\n"+a.Body, "\n@ ") {
+				t.Errorf("request: %q, why %q, files %v", a.Title, a.Why, a.Files)
+			}
 			if slices.ContainsFunc(state.Sessions, func(other model.Session) bool {
 				return other.ID != s.ID && other.Slot == s.Slot
 			}) {

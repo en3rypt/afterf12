@@ -1,0 +1,275 @@
+/* The frame of a page the deck opens: the bar, then one or two panels, and the parts these pages share. Every page is
+   div.fr.ask in a layer that is a .dk, and every selector starts at .fr. What depends on the window asks the layer's
+   attributes, as the deck does. Surfaces, colours and shadows come from deck.css. */
+
+/* ---------- 1. The frame ---------- */
+/* The content is at most 748 px wide, as on the deck, and never lies under a notch. */
+.fr { display: flex; flex: 1; flex-direction: column; width: min(748px, var(--W) - 2 * max(16px, var(--il), var(--ir))); min-height: 0; margin: 0 auto; padding-top: 10px; color: var(--ink); font: var(--t-s); text-wrap: pretty; overscroll-behavior: contain; }
+.fr .bar { display: flex; flex: none; align-items: center; gap: var(--s3); height: 44px; margin-bottom: var(--s2); }
+.fr .back { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; max-width: 40%; height: 44px; padding: 0 var(--s4) 0 var(--s3); border-radius: var(--r); font: var(--t-m); background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.fr .back svg { flex: none; width: 16px; height: 16px; }
+.fr .back[data-press] { background: var(--down-bg); box-shadow: var(--down-sh); }
+/* Title and second part, each on one line. The second part gives way first, then the title. */
+.fr .ctx { display: flex; flex: 1 1 0; align-items: baseline; gap: var(--s2); min-width: 0; font: var(--t-m); white-space: nowrap; }
+.fr .ctx > h1 { flex: 0 1 auto; font: inherit; }
+.fr .ctx > h1:focus-visible { outline: none; }
+.fr .ctx > span { flex: 0 4 auto; font: var(--t-s); color: var(--ink-2); }
+.fr .bar .status { flex: 0 1 auto; height: auto; min-width: 0; max-width: 32%; margin: 0 2px 0 auto; }
+.fr .btn.fr-waits { flex: none; gap: var(--s2); height: 44px; min-height: 44px; padding: 0 var(--s3); }   /* as high as the bar, though it is a .fr-b too */
+.fr .fr-waits svg { width: 16px; height: 16px; }
+
+.fr .fr-main { display: grid; flex: none; grid-template-rows: minmax(0, 1fr); gap: var(--gap); height: min(max(300px, var(--H) - 90px), var(--H) - var(--it) - 62px - max(12px, var(--ib)), 560px); }
+.fr .fr-main > * { min-width: 0; min-height: 0; }
+.fr .fr-one  { grid-template-columns: minmax(0, 1fr); }
+.fr .fr-two  { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.fr .fr-side { grid-template-columns: minmax(0, 1fr) 216px; }
+.fr .fr-col, .fr .answers { display: flex; flex-direction: column; gap: var(--gap); }
+.fr .fr-col > .btn, .fr .answers > .btn, .fr .answers > .pair, .fr .answers > .waits { flex-shrink: 0; }   /* a button never gives up its height. What is read gives way, and scrolls */
+.fr .fr-col > .pane { min-height: 0; overflow: hidden auto; }
+.fr .btn.go, .fr .fr-wait { flex: 1 0 auto; min-height: 56px; }
+.fr .fr-grow { flex: 1; }
+.fr .fr-end { justify-content: flex-end; }   /* a column with one button or two: at the lower edge, under the thumb */
+
+/* ---------- 2. Panels ---------- */
+.fr .sheet { display: flex; flex-direction: column; padding: var(--s4); border-radius: var(--r); background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.fr .sheet :is(h1, h2) { margin: 2px 0 0; font: var(--t-l); letter-spacing: -.03em; }
+.fr .sheet p { margin: var(--s1) 0 0; font: var(--t-m); font-weight: 500; color: var(--ink-2); }
+.fr .sheet p b { font-weight: 600; color: var(--ink); }
+.fr .pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: var(--pad); border-radius: var(--r); background: var(--sunk-bg); box-shadow: var(--sunk-sh); }
+.fr .cap { font: var(--t-s); color: var(--ink-3); }
+.fr .pane > .cap { margin-bottom: var(--s2); }
+.fr .val { font: var(--t-l); letter-spacing: -.03em; }
+.fr .codebox { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: var(--s3); padding: var(--s3); border-radius: var(--r-in); font: var(--t-read); background: var(--sunk-bg); box-shadow: var(--sunk-sh); }
+.fr .codebox .ln { display: grid; grid-template-columns: max(24px, calc(var(--digits, 1) * 1ch + 12px)) minmax(0, 1fr); }   /* as wide as the largest number: --digits */
+.fr .codebox .ln span:first-child { color: var(--ink-3); }
+.fr .codebox .end { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: var(--s2); font: var(--t-s); color: var(--ink-3); }
+.fr .codebox .end::before, .fr .codebox .end::after { content: ""; flex: 1; height: 1px; background: var(--track); }
+.fr .waits { display: flex; align-items: center; gap: 6px; min-height: 18px; padding: 0 2px; color: var(--ink-2); }
+.fr .waits time { font: var(--t-code); color: var(--ink); }
+
+/* ---------- 3. Buttons ---------- */
+.fr .btn { display: flex; align-items: center; justify-content: center; border-radius: var(--r); font: var(--t-m); text-align: center; background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.fr .btn[data-press] { transform: scale(.98); background: var(--down-bg); box-shadow: var(--down-sh); }
+@media (prefers-reduced-motion: reduce) {
+  .fr .btn[data-press] { transform: none; }
+}
+.fr .btn.go { flex: 1; flex-direction: column; gap: 2px; padding: 0 var(--s3); color: var(--on-need); font: var(--t-l); letter-spacing: -.03em; background: var(--need-bg); box-shadow: var(--need-sh); }
+.fr .btn.go small { font: var(--t-s); letter-spacing: 0; color: var(--on-need-2); }
+.fr .btn.go svg { width: 32px; height: 32px; margin-bottom: 6px; }
+.fr .btn.no { height: 52px; color: var(--bad-ink); }
+.fr .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.fr .btn.sm { height: 48px; padding: 0 6px; font: var(--t-s); font-weight: 600; line-height: 14px; color: var(--ink-2); }
+.fr .btn.fr-under { flex-direction: column; gap: 0; }   /* a button with a second line under its word */
+.fr .fr-under small { font: var(--t-s); color: var(--ink-2); }
+.fr .fr-b { min-height: 52px; padding: 0 var(--s3); gap: var(--s2); }      /* used with .btn */
+.fr .fr-b svg { flex: none; width: 20px; height: 20px; }
+.fr .fr-act { justify-content: flex-start; text-align: left; }             /* a button in a column of actions: icon, words */
+.fr .fr-act span { flex: 1; min-width: 0; }
+.fr .fr-act small { display: block; font: var(--t-s); color: var(--ink-2); }
+.fr .fr-in { display: inline-flex; align-items: center; justify-content: center; flex: 1; height: 44px; padding: 0 var(--s3); border-radius: var(--r-in); font: var(--t-m); background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.fr .fr-prime { color: var(--ground); background: var(--ink); box-shadow: none; }        /* the one main action of a page that is not a request */
+.fr .fr-need { color: var(--on-need); background: var(--need-fill); box-shadow: none; }       /* the way to a waiting request */
+.fr .fr-prime[data-press] { background: var(--ink-2); box-shadow: none; }
+.fr .fr-need[data-press] { background: var(--need-fill); box-shadow: none; }
+.fr .btn.go[data-press] { background: var(--need-bg); box-shadow: var(--need-sh); }
+.fr .fr-red { color: var(--bad-ink); }
+.fr .btn.go:focus-visible, .fr .fr-need:focus-visible { outline-color: var(--on-need); outline-offset: -4px; }
+/* The large answer button before it can be used. It stands in the place of .btn.go. */
+.fr .fr-wait { flex-direction: column; gap: 2px; padding: 0 var(--s3); font: var(--t-l); letter-spacing: -.03em; color: var(--ink-2); background: none; box-shadow: var(--hair-2); }
+.fr .fr-wait small { font: var(--t-s); letter-spacing: 0; color: var(--ink-2); }
+
+/* Needs a hold: an empty strip on the lower edge. It fills while the finger stays down. */
+.fr .fr-hold { position: relative; overflow: hidden; }
+.fr .fr-hold::before, .fr .fr-hold::after { content: ""; position: absolute; left: 0; bottom: 0; height: var(--edge); }
+.fr .fr-hold::after { right: 0; background: var(--lamp); }
+.fr .fr-hold::before { z-index: 1; width: 0; background: var(--ink); }
+.fr .fr-hold[data-press="hold"]::before { width: 100%; transition: width var(--hold) linear; }
+
+/* Can't be used now. */
+.fr .fr-dim, .fr .btn.fr-dim { color: var(--ink-3); background: none; box-shadow: var(--hair); }
+.fr .fr-dim small, .fr .fr-dim em { color: var(--ink-3); }
+.fr .fr-dim.fr-hold::before, .fr .fr-dim.fr-hold::after, .fr .fr-dim .sw { display: none; }
+
+/* From one request to the next, without answering */
+.fr .fr-turn { display: flex; flex: none; gap: var(--s2); }
+.fr .fr-turn .btn { gap: 6px; min-width: 44px; height: 44px; padding: 0 var(--s3); }
+.fr .fr-turn .btn svg { width: 16px; height: 16px; }
+.fr .fr-turn .btn:nth-child(2) svg { width: 12px; height: 12px; }   /* the sign of a list, as on the profile */
+.fr .fr-turn[hidden] { display: none; }
+
+/* Read out, not seen: what an action did. */
+.fr .fr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- 4. What is read, and rows ---------- */
+/* What is longer than its panel scrolls in .fr-read, and the bar under it says how much is left. A tap on the bar goes on
+   by one panel. It is there from the start or never, so nothing moves under a finger. */
+.fr .fr-part { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.fr .fr-read { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y pinch-zoom; }
+/* Zoomed in, one finger also moves sideways over the text, and what the part does not take moves the screen. */
+.fr .fr-read.fr-zoomed { overscroll-behavior: auto; touch-action: manipulation; }
+.fr:has(.fr-zoomed) { overscroll-behavior: auto; }   /* where the whole page scrolls */
+.fr .fr-read::-webkit-scrollbar { display: none; }
+.fr .fr-read > * { flex: none; }
+.fr .fr-read > .codebox { flex: 1 0 auto; }
+.fr .fr-stuck { position: sticky; top: 0; z-index: 1; background: var(--solid); }   /* a line that stays while its lines pass */
+.fr .fr-more { position: relative; overflow: hidden; display: flex; flex: none; align-items: center; justify-content: center; gap: var(--s2); width: 100%; min-height: 44px; margin-top: var(--s2); border-radius: var(--r-in); font: var(--t-m); background: var(--raised-bg); box-shadow: var(--raised-sh); }
+.fr .fr-more[data-press] { background: var(--down-bg); box-shadow: var(--down-sh); }
+.fr .fr-more svg { width: 16px; height: 16px; }
+.fr .fr-more .strip { position: absolute; left: 0; right: 0; bottom: 0; height: var(--edge); background: var(--track); }
+.fr .fr-more .strip i { display: block; width: var(--v); height: 100%; background: var(--ink); }
+
+/* A list of rows. .own is often .fr-main itself, whose size and columns it leaves alone. */
+.fr .own .cap { margin-bottom: var(--s1); }
+.fr .own .row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 48px; padding: 6px 0; text-align: left; border-top: 1px solid var(--rule); }
+.fr .own .cap + .row, .fr .own .fr-read > .row:first-child { border-top: 0; }
+.fr .own .row > svg { flex: none; width: 20px; height: 20px; color: var(--ink-2); }
+.fr .own .row > svg.fr-chev { width: 16px; height: 16px; color: var(--ink-3); }
+.fr .own .what { flex: 1; min-width: 0; font: var(--t-m); }
+.fr .own .what small { display: block; margin-top: 2px; font: var(--t-s); color: var(--ink-2); }
+.fr .own em { font: var(--t-s); font-style: normal; color: var(--ink-3); }
+.fr .own .row em.fr-val { color: var(--ink-2); }
+.fr .own .sw { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: var(--lamp); box-shadow: inset 0 0 0 1px var(--track); }
+.fr .own .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink-2); }
+.fr .own [aria-checked="true"] .sw { background: var(--lit); box-shadow: none; }
+.fr .own [aria-checked="true"] .sw::after { left: 21px; background: var(--ground); }
+.fr .own .fine { margin-top: auto; padding-top: var(--s2); font: var(--t-s); color: var(--ink-3); }
+.fr .own .row.fr-dim, .fr .own .row.fr-dim em, .fr .own .row.fr-dim small { color: var(--ink-3); }
+
+/* What an action could not do, in the control's small line. It stands out over the line's own tone. */
+.fr small[class].fr-failed { display: flex; align-items: flex-start; gap: var(--s1); font: var(--t-s); color: var(--bad-ink); }
+.fr small[class].fr-failed svg { flex: none; width: 12px; height: 12px; margin-top: 2px; }
+
+/* What a request asks for: the kind, and where. The folder is part of the decision, so it wraps and is never cut. */
+.fr .fr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); }
+.fr .fr-where { font: var(--t-code); font-weight: 500; color: var(--ink-2); }
+.fr .fr-read > .fr-ask + p { margin-top: 2px; }
+.fr .sheet :is(h1, h2).fr-ask-long { font: var(--t-m); font-size: 16px; line-height: 22px; letter-spacing: 0; }   /* a question of more than 40 characters */
+.fr .fr-none { margin: var(--s2) 0 0; font: var(--t-s); color: var(--ink-2); }   /* nothing on this side */
+.fr .fr-steps { margin: var(--s3) 0 0; padding: 0; list-style: none; }
+.fr .fr-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); padding: var(--s2) 0; font: var(--t-m); }
+.fr .fr-steps li > i { font: var(--t-code); font-style: normal; color: var(--ink-3); }
+.fr .fr-steps li > svg { width: 18px; height: 18px; }
+.fr .fr-steps small { display: block; margin-top: 2px; font: var(--t-s); color: var(--ink-2); }
+.fr .fr-note { display: flex; align-items: flex-start; gap: var(--s2); margin: var(--s2) 0 0; font: var(--t-s); color: var(--ink-2); }
+.fr .fr-note svg { flex: none; width: 16px; height: 16px; }
+.fr .fr-foot { margin-top: auto; }
+
+/* One thing said large: a result, an empty page, a failure. */
+.fr .fr-say { display: flex; flex: 1; flex-direction: column; justify-content: center; max-width: 460px; }
+.fr .fr-say > svg { width: 40px; height: 40px; margin-bottom: var(--s3); }
+
+/* Tones. Always beside a word. [class] makes them stronger than .sheet p and .own em */
+.fr [class].fr-ok { color: var(--ok); } .fr [class].fr-bad { color: var(--bad-ink); } .fr [class].fr-busy { color: var(--busy-ink); }
+.fr [class].fr-needs { color: var(--need-ink); } .fr [class].fr-lit { color: var(--lit); } .fr [class].fr-weak { color: var(--ink-3); }
+.fr .fr-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--d); }
+
+/* ---------- 5. What the phone starts: a stored prompt, a new session, a macro ---------- */
+.fr .ru-list { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.fr .ru-list .row { min-height: 56px; }
+.fr .ru-word { display: inline-flex; flex: none; align-items: center; gap: var(--s1); }
+.fr .ru-word svg { width: 16px; height: 16px; }
+.fr .ru-state svg { display: inline-block; width: 12px; height: 12px; margin-right: var(--s1); vertical-align: -1px; }
+.fr .ru-state .fr-dot { margin-right: var(--s1); vertical-align: 1px; }
+.fr .ru-sign { width: 32px; height: 32px; margin: 0 0 var(--s2) calc(-1 * var(--s2)); }   /* the cross, not its box, stands on the text's edge */
+.fr .ru-back { margin-top: auto; }
+.fr .ru-new { margin-top: var(--s4); }
+.fr .fr-read.ru-fit { flex-grow: 0; }   /* as high as its rows, so that the note stays under them */
+.fr .ru-out { font: var(--t-code); }   /* read, not approved: the smaller code size */
+.fr .ru-line { min-height: 1lh; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fr .ru-mark { display: grid; place-items: center; width: 18px; height: 18px; }
+.fr .ru-steps li.fr-weak small { color: var(--ink-3); }
+.fr .ru-foot { justify-content: flex-end; }
+.fr .ru-hold { flex: none; font: var(--t-s); font-style: normal; color: var(--ink-2); }
+.fr .ru-say { font: var(--t-m); font-weight: 500; }
+/* The steps that are done, folded into one row. A tap opens the whole list. */
+.fr .fr-steps li.ru-more { align-items: center; padding: 0; }
+.fr .ru-all { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); width: 100%; min-height: 44px; padding: 0; font: var(--t-m); }
+.fr .ru-all svg { flex: none; width: 16px; height: 16px; color: var(--ink-3); }
+
+/* ---------- 6. The smallest phone sideways, and a low phone ---------- */
+.fr:where([data-low][data-form="side"] *) .sheet { padding: var(--s3); }
+.fr:where([data-low][data-form="side"] *) .fr-steps { margin-top: var(--s2); }
+.fr:where([data-low][data-form="side"] *) .fr-steps li { padding: var(--s1) 0; }
+@media (orientation: landscape) and (max-height: 351px) {
+  .fr { padding-top: 4px; }
+  .fr .bar { margin-bottom: 4px; }
+  .fr .fr-main { height: calc(var(--H) - var(--it) - 52px - max(4px, var(--ib))); }
+  .fr .btn.go svg { display: none; }   /* the words say "Hold" too */
+}
+
+/* ---------- 7. Upright: one column, what is pressed stays at the lower edge ---------- */
+.fr:where([data-form="up"] *, [data-form="tall"] *) { width: 100%; max-width: 560px; padding: 10px 12px 12px; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .bar { flex-wrap: wrap; height: auto; min-height: 44px; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .ctx { flex-direction: column; align-items: stretch; gap: 0; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .ctx > * { flex: none; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .bar .status { max-width: 40%; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-waits { order: 3; width: 100%; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-turn { order: 3; width: 100%; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-turn .btn:nth-child(2) { flex: 1; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-main { display: flex; flex: 1; flex-direction: column; height: auto; min-height: 0; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-main > .sheet { flex: 0 1 auto; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) :is(.fr-side > .sheet:first-child, .req > .sheet:first-child, .fr-two > .sheet:last-child, .fr-one > .sheet) { flex: 1; }
+/* A panel with a list is as high as its list while there is room. Then the panels share the height, and each scrolls. */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-main > .sheet:has(> .fr-part) { flex: 0 1 auto; min-height: min(170px, 40%); }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-main > .sheet:last-child:has(> .fr-part) { flex: 1 1 auto; }
+/* Beside a column of answers: the answers keep their height, the panel takes the rest. */
+.fr:where([data-form="up"] *, [data-form="tall"] *) :is(.fr-side, .req) > .sheet:has(> .fr-part) { flex: 1 1 0; min-height: 0; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .btn.go, .fr:where([data-form="up"] *, [data-form="tall"] *) .fr-wait { flex: none; height: 104px; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .ru-list > .sheet:last-child { flex: 1; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .fr-two > .sheet:has(> .fr-say) { flex-shrink: 0; }   /* nothing in it scrolls, so a long list under it must not squeeze it */
+.fr:where([data-low][data-form="up"] *) .btn.go, .fr:where([data-low][data-form="up"] *) .fr-wait { height: 76px; }
+.fr:where([data-low][data-form="up"] *) .btn.go svg { display: none; }   /* the words say "Hold" too */
+.fr:where([data-low][data-form="up"] *) .bar { gap: var(--s2); }
+.fr:where([data-low][data-form="up"] *) .sheet { padding: var(--s3); }
+
+/* ---------- 8. A large window ---------- */
+.fr:where([data-form="wide"] *, [data-form="tall"] *) {
+  --gap: 12px; --edge: 4px; --pad: 16px; --r: 18px; --r-in: 13px; --r-s: 10px;
+  --t-tag: 500 13px/16px var(--mono); --t-s: 500 16px/20px var(--font); --t-m: var(--w-name) 19px/24px var(--font);
+  --t-l: 700 30px/34px var(--font); --t-code: 600 16px/22px var(--mono); --t-read: 500 18px/28px var(--mono);
+  justify-content: center; width: min(1040px, var(--W) - 96px); max-width: none; padding: 24px 0 32px;
+}
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .bar { height: 56px; margin-bottom: var(--s3); }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.back, .fr-turn .btn) { height: 56px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .fr-main { flex: 1 1 0; height: auto; min-height: 0; max-height: 520px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.fr-side, .req) { grid-template-columns: minmax(0, 1fr) 300px; max-height: none; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.go, .fr:where([data-form="wide"] *, [data-form="tall"] *) .fr-wait { flex: 0 1 200px; min-height: 96px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .btn.fr-waits { height: 56px; min-height: 56px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .sheet :is(h1, h2).fr-ask-long { font-size: 22px; line-height: 28px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.fr-side > .fr-col, .answers) { justify-content: flex-end; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.fr-b, .fr-more) { min-height: 64px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.btn.no, .btn.sm) { height: 64px; line-height: 20px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .own .row { min-height: 68px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .ru-list .row { min-height: 68px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) :is(.fr-b svg, .own .row > svg) { width: 24px; height: 24px; }
+/* A tablet upright: what is read has the whole width, and the answers stand under it in two columns, the large one left. */
+.fr:where([data-form="tall"] *) { --t-l: 700 26px/30px var(--font); width: min(760px, var(--W) - 64px); }
+.fr:where([data-form="tall"] *) .fr-main { max-height: 860px; }
+.fr:where([data-form="tall"] *) :is(.fr-side, .req) { max-height: none; }   /* with a column of buttons: the whole height */
+.fr:where([data-form="tall"] *) .bar { flex-wrap: nowrap; }
+.fr:where([data-form="tall"] *) :is(.fr-turn, .fr-waits) { order: 0; width: auto; }
+.fr:where([data-form="tall"] *) .fr-turn .btn:nth-child(2) { flex: none; }
+.fr:where([data-form="tall"] *) .answers { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+.fr:where([data-form="tall"] *) .answers > * { grid-column: 2; }
+.fr:where([data-form="tall"] *) .answers > .waits { grid-column: 1 / -1; }
+.fr:where([data-form="tall"] *) .answers > :is(.btn.go, .fr-wait, .fr-big) { grid-column: 1; grid-row: 2 / span 4; height: auto; min-height: 140px; }
+
+/* ---------- 9. Text made larger ---------- */
+/* The switch "Larger text" of this phone enlarges what is read here, as it does the names on the deck. */
+.fr:where([data-far]:not([data-form="wide"], [data-form="tall"]) *) {
+  --t-s: 500 15px/20px var(--font); --t-m: var(--w-name) 18px/24px var(--font); --t-l: 700 24px/30px var(--font);
+  --t-code: 600 16px/22px var(--mono); --t-read: 500 18px/27px var(--mono);
+}
+.fr:where([data-far]:not([data-form="wide"], [data-form="tall"]) *) .btn.sm { padding: 0 var(--s1); font-size: 14px; line-height: 16px; letter-spacing: -.01em; }
+.fr:where([data-far][data-form="wide"] *, [data-far][data-form="tall"] *) {
+  --t-s: 500 19px/24px var(--font); --t-m: var(--w-name) 22px/28px var(--font); --t-code: 600 19px/26px var(--mono); --t-read: 500 21px/32px var(--mono);
+}
+
+/* ---------- 10. A window too low for a bar, a panel and the buttons: text at 200%, a very small split ---------- */
+/* Nothing stands still any more. The page is one column that scrolls: first what is read, then the buttons. */
+.fr:where([data-flat] *) { overflow: hidden auto; padding-bottom: 12px; }
+.fr:where([data-flat] *) .bar { flex: none; flex-wrap: wrap; height: auto; }
+.fr:where([data-flat] *) .fr-main { display: flex; flex: none; flex-direction: column; height: auto; max-height: none; }
+.fr:where([data-flat] *) .fr-main > *, .fr:where([data-flat] *) .fr-main > .sheet:has(> .fr-part), .fr:where([data-flat] *) :is(.fr-part, .fr-read) { flex: none; min-height: 0; }
+.fr:where([data-flat] *) .fr-read { overflow: visible; }
+.fr:where([data-flat] *) .btn.go, .fr:where([data-flat] *) .fr-wait { flex: none; height: 76px; }

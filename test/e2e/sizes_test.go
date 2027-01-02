@@ -15,31 +15,12 @@ import (
 	"time"
 )
 
-// version4 is a config.json as a program before the sizes left it: its keys have
-// no "w" and no "h". They are not listed in the order of their slots.
-const version4 = `{
-  "version": 4,
-  "settings": {
-    "port": 50000, "adminPort": 50001, "followApp": true, "keepAwake": true, "extraHosts": [],
-    "claude": {"hold": "handoff", "claudePath": ""}, "codex": {"ask": true},
-    "look": {"style": "matte", "theme": "graphite"}, "git": {"show": true, "github": false}
-  },
-  "projects": [], "prompts": [], "macros": [],
-  "profiles": [{"id": "main", "name": "Main", "apps": [], "pages": [{"id": "apps", "name": "Apps", "kind": "keys", "keys": [
-    {"id": "k_one", "slot": 0, "label": "One", "icon": {"type": "auto"}, "hold": false, "action": {"type": "system", "op": "volume.down"}},
-    {"id": "k_two", "slot": 1, "label": "Two", "icon": {"type": "auto"}, "hold": false, "action": {"type": "system", "op": "volume.up"}},
-    {"id": "k_three", "slot": 4, "label": "Three", "icon": {"type": "auto"}, "hold": false, "action": {"type": "system", "op": "volume.mute"}},
-    {"id": "k_four", "slot": 2, "label": "Four", "icon": {"type": "auto"}, "hold": false, "action": {"type": "system", "op": "mic.mute"}}
-  ]}]}]
-}
-`
-
 // sizedKey is what a test of the sizes looks at in a key, stored or shown to a
-// phone. A stored key has no side.
+// phone. A stored key has no place upright.
 type sizedKey struct {
 	ID   string `json:"id"`
 	Slot int    `json:"slot"`
-	Side int    `json:"side"`
+	Up   int    `json:"up"`
 	W    int    `json:"w"`
 	H    int    `json:"h"`
 }
@@ -112,16 +93,21 @@ func nextLayout(t *testing.T, s *stream) sizedLayout {
 	}
 }
 
-// TestSizes: a stored version 4 opens with every key 1×1, a larger key saved in
-// the editor reaches an open stream, and a size or a place that isn't allowed is
-// refused and changes nothing.
+// TestSizes: keys of one cell saved in the editor reach a phone in the order of
+// their slots, a larger key saved there reaches an open stream, and a size or a
+// place that isn't allowed is refused and changes nothing.
 func TestSizes(t *testing.T) {
 	d := startDeck(t)
-	d.stop(t)
-	if err := os.WriteFile(filepath.Join(d.data, "config.json"), []byte(version4), 0o600); err != nil {
-		t.Fatal(err)
+	action := func(op string) map[string]any { return map[string]any{"type": "system", "op": op} }
+	// They are not listed in the order of their slots.
+	if status, data := d.saveFirstPage(t, []map[string]any{
+		sized("k_one", 2, 1, 1, action("volume.down")),
+		sized("k_two", 3, 1, 1, action("volume.up")),
+		sized("k_three", 5, 1, 1, action("volume.mute")),
+		sized("k_four", 4, 1, 1, action("mic.mute")),
+	}); status != http.StatusOK {
+		t.Fatalf("save four keys: %d %s", status, data)
 	}
-	d.restart(t)
 
 	stored := decode[struct {
 		Config struct {
@@ -129,46 +115,46 @@ func TestSizes(t *testing.T) {
 			Profiles sizedProfiles `json:"profiles"`
 		} `json:"config"`
 	}](t, d.admin(t, "GET", "/admin/config", nil))
-	if stored.Config.Version != 11 {
-		t.Fatalf("version %d, want 11", stored.Config.Version)
+	if stored.Config.Version != 15 {
+		t.Fatalf("version %d, want 15", stored.Config.Version)
 	}
 	want := []sizedKey{
-		{ID: "k_one", Slot: 0, W: 1, H: 1},
-		{ID: "k_two", Slot: 1, W: 1, H: 1},
-		{ID: "k_three", Slot: 4, W: 1, H: 1},
-		{ID: "k_four", Slot: 2, W: 1, H: 1},
+		{ID: "k_one", Slot: 2, W: 1, H: 1},
+		{ID: "k_two", Slot: 3, W: 1, H: 1},
+		{ID: "k_three", Slot: 5, W: 1, H: 1},
+		{ID: "k_four", Slot: 4, W: 1, H: 1},
 	}
 	if got := stored.Config.Profiles.firstPage(t); !slices.Equal(got, want) {
-		t.Fatalf("keys of the version 4 file:\n%+v\nwant\n%+v", got, want)
+		t.Fatalf("the four keys:\n%+v\nwant\n%+v", got, want)
 	}
 
-	// The phone gets them in the order of their slots, with their sideways cells.
+	// The phone gets them in the order of their slots, with their places upright.
 	p := d.pair(t)
 	s := p.open(t)
 	shown := []sizedKey{
-		{ID: "k_one", Slot: 0, Side: 0, W: 1, H: 1},
-		{ID: "k_two", Slot: 1, Side: 1, W: 1, H: 1},
-		{ID: "k_four", Slot: 2, Side: 2, W: 1, H: 1},
-		{ID: "k_three", Slot: 4, Side: 3, W: 1, H: 1},
+		{ID: "k_one", Slot: 2, Up: 2, W: 1, H: 1},
+		{ID: "k_two", Slot: 3, Up: 5, W: 1, H: 1},
+		{ID: "k_four", Slot: 4, Up: 6, W: 1, H: 1},
+		{ID: "k_three", Slot: 5, Up: 7, W: 1, H: 1},
 	}
 	if got := decode[sizedLayout](t, s.last["layout"]).Profiles.firstPage(t); !slices.Equal(got, shown) {
-		t.Fatalf("layout of the version 4 file:\n%+v\nwant\n%+v", got, shown)
+		t.Fatalf("layout of the four keys:\n%+v\nwant\n%+v", got, shown)
 	}
 
 	// A 2×2 key saved in the editor reaches the stream that is already open.
 	system := map[string]any{"type": "system", "op": "volume.mute"}
 	keys := []map[string]any{
-		sized("k_one", 0, 1, 1, system),
-		sized("k_two", 1, 1, 1, system),
-		sized("k_three", 4, 1, 1, system),
-		sized("k_four", 2, 1, 1, system),
+		sized("k_one", 2, 1, 1, system),
+		sized("k_two", 3, 1, 1, system),
+		sized("k_three", 5, 1, 1, system),
+		sized("k_four", 4, 1, 1, system),
 		sized("k_big", 8, 2, 2, system),
 	}
 	if status, data := d.saveFirstPage(t, keys); status != http.StatusOK {
 		t.Fatalf("save a 2×2 key: %d %s", status, data)
 	}
-	// In the sideways grid it lies beside the first row, not at its slot.
-	shown = append(shown, sizedKey{ID: "k_big", Slot: 8, Side: 4, W: 2, H: 2})
+	// Upright it lies below the single keys, in the fourth row.
+	shown = append(shown, sizedKey{ID: "k_big", Slot: 8, Up: 9, W: 2, H: 2})
 	if got := nextLayout(t, s).Profiles.firstPage(t); !slices.Equal(got, shown) {
 		t.Fatalf("layout after saving a 2×2 key:\n%+v\nwant\n%+v", got, shown)
 	}
@@ -179,8 +165,8 @@ func TestSizes(t *testing.T) {
 		key           map[string]any // added to keys, as the sixth
 		path, message string
 	}{
-		// Slot 13 is the lower right cell of k_big.
-		{"an overlap", sized("k_over", 13, 1, 1, system),
+		// Slot 15 is the lower right cell of k_big.
+		{"an overlap", sized("k_over", 15, 1, 1, system),
 			"profiles[0].pages[0].keys[5].slot", "Slot is taken"},
 		{"a slider one high", sized("k_low", 16, 1, 1, map[string]any{"type": "slider.volume"}),
 			"profiles[0].pages[0].keys[5].h", "A slider is two keys high"},
@@ -252,9 +238,9 @@ func wantRefusal(t *testing.T, status int, data []byte, wantStatus int, code, me
 func TestSlide(t *testing.T) {
 	d := startDeck(t)
 	d.addPage(t, []map[string]any{
-		key("k_mute", 0, false, map[string]any{"type": "system", "op": "volume.mute"}),
-		sized("k_slide", 1, 1, 2, map[string]any{"type": "slider.volume"}),
-		key("k_git", 2, false, map[string]any{"type": "widget.git"}),
+		key("k_mute", 2, false, map[string]any{"type": "system", "op": "volume.mute"}),
+		sized("k_slide", 3, 1, 2, map[string]any{"type": "slider.volume"}),
+		key("k_git", 4, false, map[string]any{"type": "widget.git"}),
 	}, nil)
 	p := d.pair(t)
 	s := p.open(t)

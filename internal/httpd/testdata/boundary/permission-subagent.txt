@@ -24,6 +24,7 @@ approvals sent: [
       }
     ],
     "agent": "Explore",
+    "why": "harmless",
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }
@@ -38,6 +39,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "approval",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": true
   }
@@ -58,6 +60,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "waiting",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -83,6 +86,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "idle",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -126,6 +130,8 @@ approvals sent: [
       }
     ],
     "agent": "Explore",
+    "both": true,
+    "why": "harmless",
     "createdAt": "NOW",
     "expiresAt": "NOW+580000ms"
   }

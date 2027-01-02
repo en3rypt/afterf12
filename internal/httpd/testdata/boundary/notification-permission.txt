@@ -13,6 +13,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "waiting",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -35,6 +36,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "busy",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": true
   }
@@ -67,6 +69,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "done",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -109,6 +112,7 @@ approvals sent: [
         "label": "npm test"
       }
     ],
+    "why": "harmless",
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }
@@ -123,6 +127,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "approval",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": true
   }
@@ -191,6 +196,7 @@ approvals sent: [
       }
     ],
     "agent": "Explore",
+    "why": "harmless",
     "createdAt": "NOW",
     "expiresAt": "NOW+45000ms"
   }
@@ -261,6 +267,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "busy",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": true,
     "canStop": true
   }
@@ -279,6 +286,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "waiting",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": true,
     "canStop": false
   }

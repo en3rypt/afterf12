@@ -1,0 +1,15 @@
+{
+  "inst": "i_mock",
+  "name": "AfterF12",
+  "host": "MacBook",
+  "os": "macos",
+  "version": "0.1.0",
+  "now": 1798000000000,
+  "start": 1797996400000,
+  "device": {
+    "id": "d_0123456789abcdef",
+    "name": "iPhone",
+    "may": ["keys", "macros", "approve", "sessions"]
+  },
+  "keepAwake": true
+}

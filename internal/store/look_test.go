@@ -4,51 +4,18 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"deck/internal/model"
 )
 
-var defaultLook = model.LookSettings{Style: "matte", Theme: "graphite"}
-
-// Versions 1 and 2 had no look. They get the default one and keep the rest.
-func TestConfigOlderGetsLook(t *testing.T) {
-	for _, from := range []int{1, 2} {
-		old := defaults(t)
-		old.Settings.KeepAwake = false
-		old.Settings.AdminPort = 50000
-		// Version 2 knew Codex, so its choice stays. Version 1 gets the default.
-		old.Settings.Codex.Ask = from == 1
-		content := withVersion(t, old, from)
-
-		dir := t.TempDir()
-		write(t, dir, configName, content)
-		s := open(t, dir)
-		c, _ := s.Config()
-		if c.Version != 11 || c.Settings.Look != defaultLook {
-			t.Fatalf("from %d: version %d, look %+v", from, c.Version, c.Settings.Look)
-		}
-		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-			t.Fatalf("from %d: something else changed, or the file was taken as broken", from)
-		}
-		if read(t, dir, configName) != content {
-			t.Fatalf("from %d: Open rewrote config.json", from)
-		}
-		save(t, s, c)
-		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 11 {
-			t.Fatalf("from %d: saved version %v, %v", from, version, err)
-		}
-		if read(t, dir, configName+bakSuffix) != content {
-			t.Fatalf("from %d: the backup is not the old file", from)
-		}
-	}
-}
+var defaultLook = model.LookSettings{Theme: "tide"}
 
 func TestDefaultLook(t *testing.T) {
 	for _, hasAgent := range []bool{false, true} {
 		c := DefaultConfig(nil, hasAgent)
-		if c.Version != 11 || c.Settings.Look != defaultLook {
+		if c.Version != model.ConfigVersion || c.Settings.Look != defaultLook {
 			t.Errorf("hasAgent %v: version %d, look %+v", hasAgent, c.Version, c.Settings.Look)
 		}
 	}
@@ -58,7 +25,7 @@ func TestSavedLookStays(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir)
 	c := defaults(t)
-	c.Settings.Look = model.LookSettings{Style: "glass", Theme: "moss"}
+	c.Settings.Look = model.LookSettings{Theme: "moss"}
 	save(t, s, c)
 
 	again := open(t, dir)
@@ -103,45 +70,32 @@ func withLook(t *testing.T, look any) string {
 
 // Rule 55: only the fixed words are accepted as a look.
 func TestRule55(t *testing.T) {
-	styles := []string{"matte", "soft", "glass", "contrast"}
-	themes := []string{"graphite", "midnight", "moss", "paper"}
+	themes := []string{"tide", "mono", "graphite", "midnight", "moss", "paper"}
 
 	t.Run("accepted", func(t *testing.T) {
-		for _, style := range styles {
-			for _, theme := range themes {
-				look := model.LookSettings{Style: style, Theme: theme}
-				c := defaults(t)
-				c.Settings.Look = look
-				dir := t.TempDir()
-				save(t, open(t, dir), c)
-				got, _ := open(t, dir).Config()
-				if got.Settings.Look != look || len(brokenFiles(t, dir, configName)) != 0 {
-					t.Errorf("%+v read back as %+v", look, got.Settings.Look)
-				}
+		for _, theme := range themes {
+			look := model.LookSettings{Theme: theme}
+			c := defaults(t)
+			c.Settings.Look = look
+			dir := t.TempDir()
+			save(t, open(t, dir), c)
+			got, _ := open(t, dir).Config()
+			if got.Settings.Look != look || len(brokenFiles(t, dir, configName)) != 0 {
+				t.Errorf("%+v read back as %+v", look, got.Settings.Look)
 			}
 		}
 	})
 
-	const (
-		stylePath = "settings.look.style"
-		themePath = "settings.look.theme"
-	)
+	const themePath = "settings.look.theme"
 	refused := []struct {
 		name  string
-		style string
 		theme string
-		path  string
 	}{
-		{"other style", "neon", "graphite", stylePath},
-		{"other theme", "matte", "sand", themePath},
-		{"style in capitals", "Matte", "graphite", stylePath},
-		{"theme in capitals", "matte", "PAPER", themePath},
-		{"style with a space", "glass ", "graphite", stylePath},
-		{"empty style", "", "graphite", stylePath},
-		{"empty theme", "matte", "", themePath},
-		{"theme as style", "moss", "moss", stylePath},
-		{"style as theme", "soft", "soft", themePath},
-		{"both wrong", "x", "y", stylePath},
+		{"other theme", "sand"},
+		{"theme in capitals", "PAPER"},
+		{"theme with a space", "tide "},
+		{"empty theme", ""},
+		{"a surface as theme", "soft"},
 	}
 
 	for _, tc := range refused {
@@ -152,11 +106,11 @@ func TestRule55(t *testing.T) {
 			before := read(t, dir, configName)
 
 			c, rev := s.Config()
-			c.Settings.Look = model.LookSettings{Style: tc.style, Theme: tc.theme}
+			c.Settings.Look = model.LookSettings{Theme: tc.theme}
 			_, err := s.SaveConfig(c, rev)
 			var verr *ValidationError
-			if !errors.As(err, &verr) || verr.Path != tc.path || verr.Message != "Unknown value" {
-				t.Fatalf("SaveConfig: %v, want %s: Unknown value", err, tc.path)
+			if !errors.As(err, &verr) || verr.Path != themePath || verr.Message != "Unknown value" {
+				t.Fatalf("SaveConfig: %v, want %s: Unknown value", err, themePath)
 			}
 			now, nowRev := s.Config()
 			if nowRev != rev || now.Settings.Look != defaultLook || read(t, dir, configName) != before {
@@ -172,17 +126,21 @@ func TestRule55(t *testing.T) {
 	}
 	var files []file
 	for _, tc := range refused {
-		look := map[string]any{"style": tc.style, "theme": tc.theme}
-		files = append(files, file{tc.name, withLook(t, look), tc.path})
+		files = append(files, file{tc.name, withLook(t, map[string]any{"theme": tc.theme}), themePath})
 	}
 	files = append(files,
-		file{"no look", withLook(t, nil), stylePath},
-		file{"empty look", withLook(t, map[string]any{}), stylePath},
-		file{"no style", withLook(t, map[string]any{"theme": "graphite"}), stylePath},
-		file{"no theme", withLook(t, map[string]any{"style": "matte"}), themePath},
-		file{"a number", withLook(t, map[string]any{"style": 1, "theme": "graphite"}), ""},
-		file{"a third word", withLook(t, map[string]any{"style": "matte", "theme": "graphite", "css": "x"}), ""},
+		file{"no look", withLook(t, nil), themePath},
+		file{"empty look", withLook(t, map[string]any{}), themePath},
+		file{"no theme", withLook(t, map[string]any{"wear": ""}), themePath},
+		file{"a number", withLook(t, map[string]any{"theme": 1}), ""},
+		file{"a further field", withLook(t, map[string]any{"theme": "graphite", "css": "x"}), ""},
 	)
+	// A surface is no word of a look: the field is one that isn't known.
+	withStyle := withLook(t, map[string]any{"style": "glass", "theme": "graphite"})
+	if _, err := parseConfig([]byte(withStyle)); err == nil || !strings.Contains(err.Error(), `unknown field "style"`) {
+		t.Errorf("a look with a style: %v", err)
+	}
+	files = append(files, file{"a style", withStyle, ""})
 
 	for _, f := range files {
 		t.Run("load "+f.name, func(t *testing.T) {

@@ -4,6 +4,8 @@ This is the frozen contract for the project: decisions, issue resolutions, archi
 
 Section numbers are stable and are referenced from task prompts.
 
+Where two sections disagree, the later one wins, and section 113 wins over every earlier section about an earlier version of the settings.
+
 ## 1. Decisions
 
 | # | Choice | Decision | Reason |
@@ -147,7 +149,7 @@ internal/platform/   interface, darwin.go (composes osx/*), windows.go, fake/
 internal/osx/apps/   cgo: apps, icons, running, front, open
 internal/osx/audio/  cgo: volume, mute, mic
 internal/osx/shell/  cgo: main loop, menu, clipboard, lock, QR, activity
-internal/store/      config, devices, migration, atomic writes, defaults
+internal/store/      config, devices, atomic writes, defaults
 internal/auth/       pairing, signatures, nonces, limits, admin sessions
 internal/hub/        state holder and SSE fan-out
 internal/macro/      macro engine
@@ -341,7 +343,7 @@ Page at `/`. Auth is `Authorization: Bearer <token>`. The menu opens `http://127
 ### 3.7 Config (`config.json`, 0600)
 
 ```json
-{"version":1,
+{"version":15,
  "settings":{"port":47800,"adminPort":47801,"followApp":true,"keepAwake":true,"extraHosts":[],
              "claude":{"hold":"handoff","claudePath":""}},
  "projects":[{"id":"web","name":"Web","path":"/Users/me/Work/web"}],
@@ -356,7 +358,7 @@ Page at `/`. Auth is `Authorization: Bearer <token>`. The menu opens `http://127
 
 IDs match `^[a-z0-9_-]{1,32}$` and are unique per list. At most 8 profiles, 10 pages per profile, 64 macros, 30 steps.
 
-**Files:** `config.json`, `devices.json` (keys, 0600), `hook.hdr` (0600, one line `X-Deck-Hook: <token>`), `control.token` (0600), `logs/`. Write to a temp file in the same folder, `fsync`, rename; keep the previous copy as `.bak`. `version` drives `migrate(n→n+1)`; a newer version than known refuses to start with a clear message.
+**Files:** `config.json`, `devices.json` (keys, 0600), `hook.hdr` (0600, one line `X-Deck-Hook: <token>`), `control.token` (0600), `logs/`. Write to a temp file in the same folder, `fsync`, rename; keep the previous copy as `.bak`. A file of a newer version is refused with a clear message. Any other that can't be used is kept beside it under another name, and the program goes on with the copy, or else with its defaults (113).
 
 **First run:** page "Apps" with up to 20 Dock apps in slots 0–19, then mic mute, volume down, volume up, lock in 20–23. Page "Claude" if `claude` is found.
 
@@ -593,10 +595,10 @@ phone    M7 2h10v20H7z M11 18h2
 adjust   M4 7h10 M18 7h2 M16 4v6 M4 17h2 M10 17h10 M8 14v6
 ```
 
-### 4.10 Desktop editor (same tokens, minimum width 960)
+### 4.10 Desktop editor (see 98, minimum width 960)
 
-- **Left rail, 200 px:** Layout, Macros, Phones, Claude, Settings. Text only; the current item has a 3 px lamp on its left edge.
-- **Layout:** centre is the phone page at real proportions (4×6), pages as tabs above, profiles in a dropdown. Right panel, 320 px: the selected key's fields, or the library when nothing is selected (Apps with search, Actions, Macros, Starters).
+- **Left rail:** Layout, Macros, Phones, Claude, Settings. See 98.
+- **Layout:** centre is the phone page at real proportions (4×6), pages as tabs above, profiles in a dropdown. Right panel, 320 px: the selected key's fields, or the library when nothing is selected (Apps with search, Actions, Macros, Starters). Under 1,370 px; from there on both, see 98.
 - **Drag:** library to slot places; key to key **swaps**; key out of the grid removes. Drop target shows a 2 px `--text` outline. Keyboard: arrows move selection, Alt+arrows move the key, Delete removes.
 - **Saving:** automatic, 400 ms after the last change; "Saved" in the header. Undo with Cmd+Z, 50 steps in memory. Conflict: "Changed in another window. Reload."
 - **Macros:** list on the left; steps as numbered rows, one line each, expanding on click to their fields; drag to reorder; "Add step" menu; "Test" shows progress on each row's left lamp and the output below.
@@ -635,7 +637,7 @@ adjust   M4 7h10 M18 7h2 M16 4v6 M4 17h2 M10 17h10 M8 14v6
 - *Owns:* `go.mod`, `Makefile`, `.gitignore`, `internal/brand`, `internal/model`, `internal/platform/platform.go`, `internal/platform/windows.go`, `internal/platform/fake`, `web/embed.go`, `web/shared` (`tokens.css`, `symbols.js`, `sha256.js`, `sign.js`, `dom.js`), `cmd/mockdeck`, placeholder `index.html` files.
 - *Contracts:* 3.1–3.7, 4.1, 4.9. Fixtures in `model/testdata`: one JSON file per event and per approval kind.
 - *mockdeck:* serves `web/` from disk on `127.0.0.1:47900` (phone at `/`, editor at `/admin/`), accepts any signature, replays fixtures, answers actions after 300 ms; keys `1`–`5` in its terminal inject an approval, question, disconnect, macro run and failure.
-- *Make targets:* `build`, `test`, `check` (vet, test, Windows build, banned-pattern grep, size check), `app`, `mock`.
+- *Make targets:* `build`, `test`, `check` (vet, test, Windows build, banned-pattern grep, size check), `app`, `mock`. Since 98, `lint-web` names the two files that may hold colours and `size-web` counts `web/admin`.
 - *Accept:* `make check` passes; the vectors in 3.4 pass in Go, and in JS at `/admin/vectors.html` under mockdeck.
 
 **Integration gate 1:** coordinator reviews F1 and commits. Contracts are frozen.
@@ -706,7 +708,7 @@ The UI can be tried against fake data before M1 with `make mock`.
 - **Claude, no session:** `fakehook` replays fixtures through the exact curl command.
 - **Claude, real:** the S1 sandbox against the finished agent, `-dev`, project-level settings only: approve, deny, always, question, plan, stop, agent killed mid-hold. Then one Cursor check by the user.
 - **Phone UI:** Chrome at the four sizes plus the real phone: rotation, lock and unlock, Wi-Fi off and on, home-screen icon, keep-awake for 10 minutes, double-tap zoom, pull-to-refresh, VoiceOver labels.
-- **Budgets:** binary under 10 MB (`-trimpath -ldflags "-s -w"`); phone page files under 50 KB in total before compression, excluding app icons; idle CPU under 0.1% over 5 minutes with no phone and under 1% with one connected; memory under 60 MB.
+- **Budgets:** binary under 10 MB (`-trimpath -ldflags "-s -w"`), a figure to watch and not a limit (10,496,786 bytes with section 102); phone page files under 50 KB in total before compression, excluding app icons; idle CPU under 0.1% over 5 minutes with no phone and under 1% with one connected; memory under 60 MB.
 - **Security review** of `auth`, `httpd`, `claude`, `claudecli` before M4.
 
 
@@ -1472,6 +1474,7 @@ Injected approvals get a fresh ID, `createdAt` now and `expiresAt` now+45 s; on 
 
 ```make
 BIN       := bin/afterf12
+# A figure to watch, not a limit: the build says when the program is above it.
 MAX_BIN   := 10485760
 MAX_PHONE := 51200
 SRC       := cmd internal web test
@@ -1481,7 +1484,8 @@ SRC       := cmd internal web test
 build:
 	mkdir -p bin
 	go build -trimpath -ldflags "-s -w" -o $(BIN) ./cmd/deck
-	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; test $$n -le $(MAX_BIN)
+	@n=$$(wc -c < $(BIN)); echo "$(BIN): $$n bytes"; \
+	test $$n -le $(MAX_BIN) || echo "$(BIN): above the figure to watch, $(MAX_BIN) bytes"
 
 test:
 	go test -race ./...
@@ -1755,7 +1759,7 @@ func (l *Limiter) Blocked(ip string) bool
 
 ### 11.6 A2 Store
 
-**Files:** `store.go`, `files.go`, `validate.go`, `defaults.go`, `migrate.go`, tests alongside.
+**Files:** `store.go`, `files.go`, `validate.go`, `defaults.go`, tests alongside.
 
 ```go
 var ErrConflict = errors.New("changed in another window")
@@ -1782,12 +1786,11 @@ func DefaultConfig(pinned []platform.App, hasClaude bool) model.Config
 func Validate(c model.Config) *ValidationError
 ```
 
-- Directory 0700, files 0600. `devices.json` is `{"version":1,"inst":"i_…","devices":[]}`. Tokens are 32 random bytes, created once. `hook.hdr` is `X-Deck-Hook: <token>\n`.
+- Directory 0700, files 0600. `devices.json` is `{"version":2,"inst":"i_…","devices":[]}`. Tokens are 32 random bytes, created once. `hook.hdr` is `X-Deck-Hook: <token>\n`.
 - Returned configs are deep copies (marshal and unmarshal).
 - **Revision** is in memory and starts at 1. Order in `SaveConfig`: validate, compare revision, write, increment, notify.
 - **Atomic write:** temp file `.<name>.tmp-<random>` in the same folder, write, `Sync`, close; copy the current file to `<name>.bak` the same way; rename; sync the folder. On open, delete leftover temp files.
-- **Loading:** read `version` leniently first. Higher → `ErrNewer`. Lower → `migrate`. Then `DecodeStrict` and `Validate`. If that fails: move the file to `config.json.broken-<unix seconds>`, try `.bak`; if that fails too, behave as fresh and log a warning. `devices.json` broken → same, ending with no devices.
-- `migrations` is a `map[int]func(map[string]any) error`, empty now.
+- **Loading:** read `version` leniently first. Higher → `ErrNewer`. Lower → `errOtherVersion`. Then `DecodeStrict` and `Validate`. If the file fails, other than as newer, try `.bak`. If that can be used: move the file to `config.json.broken-<unix seconds>` and write the copy as `config.json`. If there is no copy that can be used: keep the copy, if there is one, as `config.json.bak.broken-<unix seconds>`, then the file as `config.json.broken-<unix seconds>`, behave as fresh and log a warning. With no `config.json`, a usable `.bak` becomes it, and an unusable one is kept the same way. A newer `.bak` that would be read gives `ErrNewer`, and nothing is moved. A name that exists is never taken: the next second is tried. `devices.json` broken → moved aside the same way, ending with no devices.
 - **DefaultConfig:** settings of 3.7; empty projects, prompts, macros; profile `main` "Main"; page `apps` "Apps" with `k_app0…` (label = app name, icon auto, up to 20); then slot 20 `k_mic` "Mic", 21 `k_voldn` "Quieter", 22 `k_volup` "Louder", 23 `k_lock` "Lock", icons `symbol` `mic`, `vol-down`, `vol-up`, `lock`, no hold; page `claude` "Claude" when found. If F1's `config/default.json` differs, report it; do not edit it.
 
 **Validation**, first error wins, walking in file order:
@@ -2072,7 +2075,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost })
 - 401 `auth` → `onAuthLost()`.
 
 **`pair.js`** `export async function loadDevice()` → device or `null`, painting its own screen while busy.
-1. `#d=<id>.<key>`: store, strip the fragment.
+1. `#d=<id>.<key>`: store it only where nothing is stored, strip the fragment (117.1).
 2. `#p=<pairId>.<secret>`: GET `/ping`; if `local` is set and the page is not already on it, test `http://<local>:<port>/ping` twice (1.5 s each); if both return the same `inst`, `location.replace` there with the fragment. Else pair, derive the key, store, strip.
 3. Else read `localStorage['deck.device']` = `{id, key, inst, name}`.
 
@@ -2135,7 +2138,7 @@ export function createDeck(root, { press, cancel, openApproval, openSession, ope
 - Alert strip: "1 waiting for you" / "2 waiting for you", whole strip is the button.
 
 **`panels.js`:** `mountProfiles`, `mountChooser`, `mountOutput`, `mountHelp`, `mountHome`, each `(root, opts) → {destroy()}`.
-- Profiles: rows "Follow the front app", each profile, then "Vibration" on/off (only if supported), "Full screen" (if supported), "Add to home screen", "Disconnect this phone" (hold). The current choice shows `check`.
+- Profiles: rows "Follow the app in front", each profile, then "Vibration" on/off (only if supported), "Full screen" (if supported), "Add to home screen", "Disconnect this phone" (hold). The current choice shows `check`.
 - Output: macro name, "Exit code 1", the lines in `--well`, buttons "Run again" (hold if the key needs it) and "Close".
 - Help: "Check that the computer is awake, AfterF12 is running, and both are on the same Wi-Fi." with "Try again". If the page is on an IP: "If your network changed, scan a new code."
 - Home, Android: "1. Open the Chrome menu. 2. Tap Add to home screen." iOS: "1. Tap Share. 2. Tap Add to Home Screen." with `#d=` in the URL only while open. The tip line of 4.6 appears on iOS only.
@@ -2208,7 +2211,7 @@ export function createDeck(root, { press, cancel, openApproval, openSession, ope
 
 Controls: scope "All projects" or "One project" with a path field; "Show what will be added" → path, events and the JSON in a scrolling code area, with "Copy", "Cancel", "Turn on". After success: "Added. A backup is at <path>. Restart open Claude sessions if they don't appear." "Turn off" removes. Hold policy, two radio rows: "Phone first: the phone has 45 seconds, then the computer asks" (`handoff`), "Both at once: the first answer counts" (`race`).
 
-**Settings:** "Start at login", "Follow the front app", "Keep the phone awake", addresses (read only), version. Port fields are not shown.
+**Settings:** "Start at login", "Follow the app in front", "Keep the phone awake", addresses (read only), version. Port fields are not shown.
 **Accept:** `make lint-web`; under mockdeck: all flows above, session end by deleting the token, 409 through a second window.
 
 ### 11.15 U4 Layout editor
@@ -2776,7 +2779,7 @@ This section wins over sections 1–14. The planner read `internal/store/`; the 
 
 ### Gaps
 
-**1. `version`: change.** `Validate` checks it first: if `c.Version != model.ConfigVersion`, return path `version`, "Unknown value". `SaveConfig` therefore never writes another version. Loading is unchanged, because `migrate` has already brought the file to the current version.
+**1. `version`: change.** `Validate` checks it first: if `c.Version != model.ConfigVersion`, return path `version`, "Unknown value". `SaveConfig` therefore never writes another version. Loading sets a file of an older version aside (113).
 
 **2. Backups with keys: change.** Only `config.json` keeps a `.bak`. For the other files a backup could bring back a removed phone or an old token, and pairing again takes seconds.
 - `writeAtomic` gets a parameter `keep bool`; `true` only for `config.json`. `writeJSON` passes it on.
@@ -4292,6 +4295,8 @@ This section wins over sections 1–27. The planner read the documentation and T
 
 ### 29.1 What the user sees
 
+*The editor shows this as section 102 says: the card "Connection" with three kinds side by side, and Tailscale as steps. "Make it private…" is gone.*
+
 On the **Phones** page, above "Show code", a block "Connection". Nothing is contacted until "Make it private…" is clicked.
 
 | State | Text | Buttons |
@@ -4556,7 +4561,7 @@ func (p *privateConn) cleanup(ctx context.Context, ts tailscaleCLI) bool
 
 ### 4. Device file not writable: change the order
 
-Old keys must not come back after a restart. So the phones are removed **on disk first**, and the switch happens only if that worked.
+Old keys must not come back after a restart. So the phones are removed **on disk first**, and the switch happens only if that worked (section 101: they come back only if the switch itself couldn't be stored).
 - `DeleteAllDevices` writes first and changes memory only after success.
 - `turnOn` and `turnOff`: remove the phones and kick their streams, then `SetPrivate`, then the rest. If removing fails: stop with "Something went wrong", stay in the present state (when turning on: `cleanup`), and phones keep working as before.
 - A renamed Mac in `repair` follows the same order.
@@ -5038,7 +5043,7 @@ Order: C0; then C1, C3 and C5 together; then C2; then C4; then C6.
 - C3: `make lint-web size-web`, with the new setup limits in `size-web`; the page is usable at 360 px width.
 - C4: rules 22, 23 and 26–30 pass; all Tailscale tests pass, changed only where a constructor changed.
 - C5: every state of 32.5 checked in Chrome against the mock, light on text wrapping at 900 px; no card, gradient or toast.
-- C6 and the whole: `make check && make e2e && make app`; binary below its 10 MiB limit (8.79 MB today).
+- C6 and the whole: `make check && make e2e && make app`; binary below 10 MiB (8.79 MB then; a figure to watch and not a limit, see section 102).
 
 ### 32.11 Deferred, and decisions for the user
 
@@ -6054,6 +6059,8 @@ type DeviceUpdate struct { // exactly one is given
 
 ### 41.2 The editor (Phones page)
 
+*Replaced, for the choice before the code, by section 102: three levels beside the code, chosen for the person by whether a phone is paired.*
+
 **Before the code,** above "Show code": label "A new phone gets", a choice with "Full control" (preset) and "View only".
 - Changing it while a code is on screen takes the code back.
 - The code shown by itself after a certificate switch uses the present choice.
@@ -6100,7 +6107,7 @@ Rules 1–37 are unchanged.
 | **40** | A change of rights ends the phone's streams within 1 s, and the next request follows the new rights | `TestRule40`, `internal/httpd` |
 | **41** | A phone can't choose or change its rights. They come from the code made on the Mac, or from the editor | `TestRule41`, `internal/httpd`: `PairRequest` has only `name` and `pairId`; an added `may` gives 400; a "View only" code gives a phone without rights |
 | **42** | Claude is held only while a phone that may answer is connected | `TestRule42`, `cmd/deck`: view-only alone, both, then the other leaves, then the right is taken away |
-| **43** | A missing or unknown right in the file grants nothing. A version 1 file gives each phone full control | `TestRule43`, `internal/store` |
+| **43** | A missing or unknown right in the file grants nothing | `TestRule43`, `internal/store` |
 
 ### 41.5 Sizes, estimated before building
 
@@ -7132,7 +7139,7 @@ New entry "Look" after "Layout" (`web/admin/look.js`, `web/admin/look.css`). It 
 
 - **Left:** the preview, a box of 360 px with 12 real keys (4 across, 92 px high, gap and padding as on the phone). Class `deck wall`, with the chosen `data-style` and `data-theme`; its text colour is `var(--text)`.
 - **Right:** two groups of four choices, "Style" and "Theme". Each choice is a radio button drawn as one real key in a small box of 112×104 px, with its name and a dim line below. Style choices show the present theme; theme choices show the present style.
-- **Chosen:** a 2 px outline in `var(--text)`, 2 px outside the box. Keyboard focus shows the usual outline on the same box.
+- **Chosen:** a line in the editor's own colour, see 98. Keyboard focus shows the usual outline on the same box.
 - A click saves like every other setting, and all phones change at once.
 
 | Style | Line | Theme | Line |
@@ -7171,9 +7178,9 @@ Rules 1–50 are unchanged. The test of rule 37 now expects `admin`, `extra`, `p
 |---|---|---|
 | **51** | The first load consists of `web/phone` and `web/shared` only. Nothing there names a file in `web/extra` outside a dynamic `import()` or the look's link | `TestRule51` |
 | **52** | In every theme and style, all text reaches 4.5:1 against the worst point behind it | `TestRule52`: calculates it from `tokens.css` and `look.css`, with the pairs below |
-| **53** | Gradients, shadows and blur are only in `look.css`, and colour values only there and in `tokens.css`. `look.css` has no `url(`, `@import` or address | `TestRule53`; `make lint-web` as well |
+| **53** | Gradients, shadows and blur are only in `look.css`, and colour values only there and in `tokens.css`. `look.css` has no `url(`, `@import` or address. For `web/admin` see rule 114 | `TestRule53`; `make lint-web` as well |
 | **54** | A look can't hide or fake anything. `look.css` uses only custom properties and these: `color-scheme`, `background`, `background-image`, `box-shadow`, `border-top`, `border-radius`, `backdrop-filter` with its prefix, `font-weight`, `transform`. It never names a class of the approval screen (`.ap…`, `.opt`, `.ln`) | `TestRule54` |
-| **55** | Only the fixed words are accepted as a look. The phone treats anything else as the default look | `TestRule55`, `internal/store`; the phone's part in Chrome |
+| **55** | As a look only the fixed words are accepted, and as the worn style only a stored one. The phone treats anything else as the default look | `TestRule55`, `internal/store`; the phone's part in Chrome |
 
 **Pairs for rule 52**
 - *Solid:* text, dim, accent, ok, bad, busy on `key`; text, dim, faint, accent, bad on `bg`; dim, faint, ok, bad on `well`; text on `down`; `bg` on `accent` and on `text`.
@@ -12295,7 +12302,7 @@ Name: `<name>.deck.json`. JSON with two blanks of indentation. IDs are given ane
 ```json
 {
   "kind": "deck-template",
-  "format": 1,
+  "format": 2,
   "name": "Web work",
   "note": "Start, test and look after a web project.",
   "apps": {
@@ -12766,6 +12773,8 @@ self.addEventListener('notificationclick', (event) => {
 - `app.js` gets only this wiring; everything else is in `push.js`.
 
 ### 74.7 The editor
+
+*The texts below are those of the first editor. Section 102.2 gives what "Notifications" says now.*
 
 **Phones page,** new part "Notifications"
 
@@ -17247,3 +17256,991 @@ Rules that were allowed earlier with `*` hold only for their session. Whoever wa
 - **Misses:** the binary is 10,116,322 bytes, 144 over the line of 97.9 and under the limit of 10,485,760.
 - **The coder's notes, accepted as they are:** the rule 48 recording holds no network request, so nothing in it changed; the list of rules for rule 109 is the coder's own, from 97.2 and the old list of commands; rule 112 asks for the answer at exactly 10 s and the close half a second later, as Go's server does it; one suggestion that holds the same rule twice shows its label twice.
 - **Still open:** the hand check of 97.10, and the two stores named in 97.7 as left for later.
+
+## 98. The editor's new look
+
+The editor was designed anew in 125 pictures (`docs/design-handoff/looks/editor/`). This section brings the look into the product and changes nothing that the editor does. **No Go code changes, and the phone's files stay as they are, byte for byte.** What the pictures show beyond today's product waits for decisions of its own.
+
+### 98.1 Decisions in short
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **The editor never wears the deck's look.** Its colours have names of their own, `--e-…`, all in `web/admin/theme.css` | A deck that is hard to read can't make the editor hard to read. The keys that the editor draws keep the colours of `tokens.css` and `look.css` |
+| 2 | **Dark or light, as the computer is set.** No switch | One setting less |
+| 3 | A rail with a picture and a word for each of today's seven pages. **Names and addresses stay** | The names of the design are not decided |
+| 4 | **From 1,370 px the library stays in sight** at the left of the grid. Below that, one panel shows the library or what is chosen, as before | The library used to go away with every click on a key |
+| 5 | Under 960 px the one sentence stays | The narrow form needs parts that the editor doesn't have |
+| 6 | Lines are drawn with shadows, so rule 53 no longer holds for `web/admin`. Rule 114 takes its place there | The phone's limits on effects are for the phone |
+| 7 | One line shows where the keyboard is, and nothing else looks like it | |
+| 8 | Texts stay word for word. The new ones are in 98.4 | |
+
+### 98.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 4.10, "same tokens", the rail of 200 px, "text only" | "See 98" |
+| 4.10, "Right panel: the selected key's fields, or the library" | "Under 1,370 px. From there on both, see 98" |
+| 46.5, the outline of the chosen look | "A line in the editor's own colour, see 98" |
+| Rule 53 | "… For `web/admin` see rule 114" |
+| Make targets | `lint-web` names the two files that may hold colours; `size-web` counts `web/admin` |
+
+### 98.3 The files
+
+| File | Holds |
+|---|---|
+| `theme.css` | Every colour, for both versions. Three groups: what changes with the version, what is the same in both, the light values |
+| `editor.css` | Type, distances, the shell and the parts of every page |
+| `layout.css`, `templates.css`, `macros.css`, `look.css`, `phones.css`, `agents.css`, `settings.css` | What only that page has |
+| `icons.js` | The pictures of the editor, as strokes in a 24 × 24 box. The symbols of keys stay in `shared/symbols.js` |
+| `parts.js` | A button with only a picture, a card, a section, a note, a switch, a setting |
+
+- `data-theme` is never set on the page itself: `look.css` would answer to it.
+- A value that is worked out may be set with `style.setProperty`. A fixed one is a class. No `style` attribute, as before.
+- A switch is a checkbox with `role="switch"`.
+
+### 98.4 New texts
+
+| Where | Text |
+|---|---|
+| Layout | "Add a key"; "Drag onto the deck, or press Enter to add it to the first free place."; "What it does"; "How it is pressed"; "Where it sits"; "page"; "profile"; "starter"; "Undo"; "Redo"; "Close" |
+| Macros | "No macros yet", "A macro runs several steps from one key."; "off"; "Passed", "Failed", "Running" |
+| Look | "Style and theme" |
+| Phones | "Add a phone"; "Paired phones" |
+| Claude, Settings | "Claude Code"; "This computer" |
+| Top line | "run on this computer, with all your rights"; "who may control this computer"; "how AfterF12 behaves on this computer" |
+
+### 98.5 Behaviour that is new, and all of it
+
+| | |
+|---|---|
+| The library beside the chosen key | Decision 4. With nothing chosen, the right panel shows the page. Escape, Delete, the arrows and dropping work as before |
+| Undo and Redo as buttons | They do what ⌘Z and ⇧⌘Z do |
+| A close button on the right panel | It does what Escape does |
+| Enter on an empty place | Goes to the search field of the library, as before; it is now in the other panel |
+| Errors of Settings | In the card whose control caused them; for the first card at the top of the page |
+| The refusal to delete a macro | Under the bar, so it is seen wherever the page is scrolled |
+
+### 98.6 Rules
+
+| Rule | Statement | Test (package `web`) |
+|---|---|---|
+| **114** | The editor's colours are only in `theme.css`, with the same names in both versions, and never orange. No other stylesheet of the editor names a colour, or a colour of the deck but for a key that it draws. No blur. Every colour and every picture is used | `TestRule114`, `TestRule53`; `make lint-web` |
+| **115** | In both versions all text reaches 4.5:1 on every surface it stands on. Red that doesn't is used for marks only, at 3:1 | `TestRule115`: calculated from `theme.css` |
+| **116** | The editor has exactly its nine pages, Overview first. Its page has one script and links each stylesheet of the editor once, with `tokens.css` and `deck.css` of `web/shared`; every script of the editor is imported | `TestRule116` |
+| **117** | A button with only a picture has a name | `TestRule117` |
+| **118** | Where the keyboard is, one line shows it. Nothing takes the line away and nothing else looks like it | `TestRule118` |
+| **119** | The editor asks the program for nothing that it didn't ask for before | `TestRule119`: the list of addresses, and that only `api.js` sends |
+
+A browser checks what a text search can't: the same clicks in the old and the new editor give the same requests and the same saved configuration.
+
+### 98.7 Sizes
+
+| | Before | Measured | Line |
+|---|---|---|---|
+| `web/admin`, packed | 89,558 | 103,760 after T8, 103,781 after T9 | 114,688 (`MAX_ADMIN`, new) |
+| Binary | 10,116,322 | 10,132,946 | 10,149,090 |
+| First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
+
+### 98.8 Left out, and why
+
+The table "Where the design goes beyond today's product" in the design's README. None of its rows is built here. Also: Overview, Shared and Agents as pages, and the narrow form.
+
+### 98.9 Hand check by the user
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open the editor from the menu bar icon | The new rail at the left. Dark if your Mac is dark, light if it is light. Your keys as before |
+| 2 | System Settings, Appearance: change between Dark and Light with the editor open | The editor follows at once. The keys in the grid keep their colours |
+| 3 | Make the window full size on Layout, click a key | The things to add stay at the left, the key's settings open at the right |
+| 4 | Drag an app onto an empty place, drag it to another page's tab, drag it off the phone, then click Undo three times | Each step as before. "Release to remove" shows under the phone. Your page is as it was |
+| 5 | Choose a key and press the arrows, ⌥ with an arrow, then Escape | The line moves, the key moves, nothing is chosen. **Note it if you lose sight of where you are** |
+| 6 | Make the window about 1,200 px wide, then under 960 px | One panel at the right, as you know it. Then the sentence "Make this window wider to edit." |
+| 7 | Macros: open a step, run "Test" on a harmless macro | A word at each step: Running, then Passed or Failed |
+| 8 | Look: choose another theme with the phone in view, then the old one again | The preview and the phone change, the editor doesn't |
+| 9 | Phones: "Show code", scan it with a phone, in the light and in the dark version | The phone connects both times. **This is the row that matters most** |
+| 10 | Phones: "Change…" on that phone, one tick, "Save" | The line under its name changes |
+| 11 | Claude and Codex: only look. Don't turn anything on or off | The same sentences as before, in cards |
+| 12 | Settings: switch "Keep the phone awake" off and on | "Saved" at the top each time |
+| 13 | Press only Tab for a while on any page | One clear line always shows where you are |
+| 14 | Quit this build and start your usual copy | Your deck as you left it |
+
+## 99. The editor's new map
+
+Phase 2 of the new editor. No Go code changes. The owner took the decisions on 31 December 2026.
+
+### 99.1 Decisions in short
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **Eight pages:** Overview; Deck, Style, Macros, Shared; Phones, Agents; Settings | Ordered by what a person is doing. Layout is now Deck, Look is Style, Claude and Codex are Agents. Projects, prompts and reasons have a page |
+| 2 | **Overview is the first page.** A first run still opens Phones | It answers "does everything work" |
+| 4 | **From 720 px.** Under 1,370 px a list is a drawer and a panel is a sheet. Deck keeps its panel at the right from 960 px until the new deck is there | Half a laptop screen |
+| 5 | **A phone's rights act at once,** one request for each change | A list with "Save" could be left half done. What the program refuses goes back |
+| 6 | **A switch that changes an agent's file only opens the change.** It turns when the program says so | Rules 49, 73 and 82 |
+| 7 | What isn't known is called "Not known" | Never a fault that wasn't seen |
+
+### 99.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 41, the box of rights with "Save" | "Each switch sends the whole list. See 99" |
+| 43, 55, 65: the pages "Claude" and "Codex" | "The page Agents, see 99" |
+| 55, "Keep conversations" and 4.10, "Answer at the computer" | "Under Agents" |
+| 98.1, decision 5 | "Under 720 px" |
+| 98.7, `MAX_ADMIN` | Gone. The editor is opened on the computer only, so its size is measured and reported, and no line fails the check |
+
+### 99.3 The parts
+
+`open.js` (from one page to a thing on another), `facts.js` (what the program is asked for Overview and for a key's needs; no timer), `rights.js` (rights, levels, which right a key needs), `drawer` in `parts.js`. `layout.js` is split: `library.js`, `keypanel.js`, `pages.js`, `kinds.js`.
+
+### 99.4 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **120** | The address that the menu opens is one of the editor's pages | `TestRule120`, `web` |
+| **121** | A drawer or sheet over the page keeps the focus inside, makes the rest unreachable, and gives the focus back. Escape closes it | `TestRule121`, `web`; the behaviour in Chrome |
+| **122** | Overview and a key's needs only read. What couldn't be read is "Not known" | `TestRule122`, `web`: `facts.js` and `overview.js` write nothing, and `facts.js` holds no timer. What a key needs comes with 100 |
+| **123** | A right is shown as given only after the program has said so | `TestRule123`, `web`; a refused request in Chrome |
+| **124** | A click on a switch that stands for a change to an agent's file writes nothing | `TestRule124`, `web`: `install` is named only where "Turn on" calls it; in Chrome the click sends only the plan |
+
+### 99.5 Sizes and hand check
+
+| | After phase 1 | Measured | Line |
+|---|---|---|---|
+| `web/admin`, packed | 103,781 | 135,312 | none: measured and reported |
+| Binary | 10,132,946 | 10,165,842 | 10,485,760 |
+| First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
+
+No file of `web/shared`, `web/phone`, `web/extra` or `internal` changed.
+
+**Hand check by the user.** You start and stop the program yourself. Quit your running copy first. Your settings can be opened by your old copy afterwards.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open the editor from the menu bar | Overview: is it ready, what needs a look. **Note anything it says that isn't true** |
+| 2 | Press a button in "Worth a look" | The page and the thing it names |
+| 3 | Menu bar, "Connect a phone…" | Phones, as before |
+| 4 | Make the window half as wide as the screen, on each page | Everything can still be reached. On Deck "Add a key" opens a drawer; Escape closes it |
+| 5 | Phones: choose your phone, switch one right off and on | The key on the phone turns unusable and back, within a second |
+| 6 | Shared: open a project | What uses it, and "Found." beside the folder |
+| 7 | Agents: press the first switch of Codex, or of Claude, and then "Cancel" | The change to the file at the right. **The switch has not moved** |
+| 8 | Zoom the page to 200% | One column that scrolls. Nothing is lost |
+
+## 100. The editor says what it does
+
+Phase 3 of the new editor. No Go code changes.
+
+### 100.1 Decisions in short
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **What Undo brings back is done and said. What nothing brings back is asked first** | Two clicks on one button said neither what is lost nor how to stop |
+| 2 | **A new key that runs a command asks for a hold,** also a script key and a starter's. Existing keys stay as they are | A key that runs a command must not start by a touch in a pocket |
+| 3 | **A marked line of a template must be decided** before the file can be saved or copied | It was only a hint |
+| 4 | **Turning on has two more places,** the preview of a template and the key's own panel, both with the condition of 82.6 | Whoever has read it need not look for the list |
+| 5 | A shortcut can be recorded. The buttons stay | A browser never hands over some of them |
+| 6 | Search leaves out stored texts and prompts | They would show on the screen |
+| 7 | The steps of a macro have their settings at the right, and can be deleted | |
+
+### 100.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 68, hold of a new script key | "On" |
+| 72.5, "a marked line doesn't block saving" | "It must be decided first, see 100" |
+| 82.6, "turned on in the list only" | "In the list, in the preview and in the key's panel, each only after its whole text has been in view" |
+| 29, 32: "acts on the second click" | "Asks first, see 100" |
+| Rule 122 | `needs.js` is there now and is held to it like `facts.js` |
+
+The editor's size has no line any more (`MAX_ADMIN` is gone from the `Makefile`): it is opened on the computer only, so it is measured and reported.
+
+### 100.3 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **125** | A question names what is lost, has the way out first, and puts the focus there | `TestRule125`, `web` |
+| **126** | What was done is announced and stays until the next change | `TestRule126`, `web` |
+| **127** | Every new key that runs a command starts with a hold | `TestRule127`, `web`: `autoHold` has the cases, and every way to make a key calls it; in Chrome each starter and each kind |
+| **128** | Removing a phone, going back to Wi-Fi, switching over, turning an agent off and quitting are asked | `TestRule128`, `web`: each of these requests is sent only from an `onGo` |
+| **129** | Nothing that arrived switched off is turned on before its whole text has been in view, wherever that is done | `TestRule129`, `web`: `delete item.off` stands in one function, which only `gate` calls; in Chrome at three sizes |
+| **130** | A copy of something that is off is off | `TestRule130Deck` and `TestRule130Macros`, `web` |
+
+### 100.4 Sizes and hand check
+
+| | After phase 2 | Measured | Line |
+|---|---|---|---|
+| `web/admin`, packed | 135,312 | 187,221 | none: measured and reported |
+| Binary | 10,165,842 | 10,215,506 | 10,485,760 |
+| First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
+
+No file of `web/shared`, `web/phone`, `web/extra` or `internal` changed.
+
+**Hand check by the user.** You start and stop the program yourself. Quit your running copy first.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Remove a key, then press "Undo" in the message | It is back in its place |
+| 2 | Phones: "Remove", then "Keep it" | It said what would be lost. Nothing happened |
+| 3 | Deck: press "/", type part of a key's name, Enter | The key is chosen, on its page |
+| 4 | Drag a clock onto a key and hold it there | A sentence says what would be replaced |
+| 5 | Add a script key | "Hold" is chosen. Your older keys are as they were |
+| 6 | Shortcut key: "Record", press ⌥⌘S | The three keys show. Then try ⌘W: **the browser may close the tab.** That is why the buttons stay |
+| 7 | Macros: choose a step, delete it, "Undo" | Its settings were at the right; it is back |
+| 8 | Choose three keys with ⌘ and click, set "Hold" | All three |
+| 9 | "New from a template…" with a file of your own | What each key does before anything is added. "Turn on" says "Show the rest" until you have seen it all |
+| 10 | Settings: "Quit", then "Keep it running" | It still runs |
+
+### 100.5 Known, for phase 4
+
+Both are in the program, not in the editor, and are older than this phase.
+
+| Where | What happens |
+|---|---|
+| `repair` in `cmd/deck/private.go` | "Repair" after a Tailscale rename removes every phone without asking |
+| `switchOn` in `cmd/deck/own.go` | The phones are removed before the certificate is saved |
+
+## 101. The editor: work is safe
+
+Phase 4 of the new editor. **Goal:** nothing a person made is lost by a mistake, a full disk, a second window or a failed switch.
+
+### 101.1 What it does
+
+1. **A switch of the connection** removes the phones and stores the new connection in one step of the store. The phones go first on disk, so a crash never leaves the new connection with old phones. If the second write fails, they are written back, and nobody has seen them gone. This replaces the sentence of 38 to 74 that a failed switch leaves no phones.
+2. **Drafts.** A key may be `draft`: it lacks something it needs, is saved, shown as unusable and does nothing. The settings have version 12.
+3. **History.** `history.json` holds the pages as they were before each change, for 30 days, at most 200 changes and 2 MB, on this computer only. Changes to one thing within a minute are one. One page can be restored; the last change can be taken back as a whole.
+4. **Backup.** One file with the deck, macros, styles and settings, as they are written, with commands and texts. Phones, keys, tokens and certificates are never in it. A mark made with this computer's control token shows that the file is its own and unchanged. Any other file is treated as someone else's: everything that can start something arrives switched off, and only style, "follow the front app" and "keep awake" are taken from its settings.
+5. **Start again** gives the deck of the first start, removes every phone, the history and the copy of the settings. The connection and the agents' own files stay.
+6. **Saving.** A refused field keeps the rest from being held up. "Not saved" says why, and it is tried again. Another window's version is replaced only when the person says so.
+7. **Settings of a newer version** open the editor with one page that says so. No other port is opened, and nothing is written.
+8. **Macros** show the time of each step and, when a wait fails, the last lines of the step before it that was left running. Phones don't get them.
+9. **Templates** name what was left out and what was checked. **A folder** can be chosen with the system's own window.
+
+### 101.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 38 to 74, a switch that can't be stored leaves no phones | "The phones are as before, see 101" |
+| 18 and 26, "an unfinished key is never in the configuration" | It is saved, marked `draft`, see 101 |
+| 100.5, `switchOn` removes the phones before the certificate is saved | Solved by this section |
+| Rule 119 | The editor also asks for the history, a backup, starting again and choosing a folder |
+
+### 101.3 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **131** | If a switch of the connection can't be stored, phones, their keys, rights, registrations and streams are as before; if they can't be put back, the person is told | `TestRule131`, `internal/store` and `cmd/deck` |
+| **132** | The history is on this computer only. No phone gets any of it, and its sentences hold no command, address, text or folder | `TestRule132`, `internal/store` and `internal/httpd` |
+| **133** | A backup holds no phone, key, token, certificate or registration | `TestRule133`, `internal/store` |
+| **134** | Of a backup without this computer's own mark, everything that can start something arrives switched off, and no setting that names a program, a port or a permission is taken | `TestRule134`, `internal/store` |
+| **135** | "Start again" leaves no phone paired, and the deck it replaces is in no history and no copy of the settings. A file that the program kept beside them, as `config.json.broken-…` (113), stays where it is | `TestRule135`, `cmd/deck` |
+| **136** | With settings of a newer version nothing is written and no port for phones is opened | `TestRule136`, `cmd/deck` |
+| **137** | A key that isn't finished does nothing, however it is pressed | `TestRule137`, `internal/actions` and `internal/store` |
+| **138** | A value that was refused is never saved, and the person is told which it was | `TestRule138`, `web`; each kind of refused field in Chrome |
+| **139** | A newer version from another window is overwritten only after a question | `TestRule139`, `web` |
+| **140** | The lines of a step that was left running go to the editor only | `TestRule140`, `internal/httpd` and `internal/macro` |
+| **141** | The window for choosing a folder is opened only by a click in the editor, one at a time | `TestRule141`, `internal/httpd` |
+
+### 101.4 Sizes and hand check
+
+| | After phase 3 | Measured | Line |
+|---|---|---|---|
+| `web/admin`, packed | 187,221 | 214,093 | none: measured and reported |
+| Binary | 10,215,506 | 10,447,202 | 10,485,760 |
+| First load, `web/extra`, setup page | 29,830 / 36,035 / 2,952 | the same | the same |
+
+No file of `web/shared`, `web/phone` or `web/extra` changed.
+
+**Hand check by the user.** Use a build under another name with a data folder of its own. Your running copy isn't touched.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Change a key's name, turn on a hold, delete another key. Deck, "History" | Three lines. A line shows the page as it was; "Restore this page" brings it back, and "Undo" takes that back |
+| 2 | Overview, "Recent changes", "Restore" | Deck shows that page as it was |
+| 3 | Make a key without its address and go to another page | It is still there, as a draft. On the phone it can't be used |
+| 4 | Settings: save a backup, change something, restore it. Then change one letter in the file with a text editor and restore again | The second time it says that the file wasn't made here, and commands arrive switched off |
+| 5 | Open two windows of the editor and change something in both | The second asks which version to keep |
+| 6 | Shared: type `abc` as a project's folder, then rename a key | "1 thing to fix". The new name is on the phone |
+| 7 | Quit the program and look at the open editor. Start it again | It says that the program isn't running, then that it was started again |
+| 8 | Run a macro that waits for a port that never opens | The time of each step, and the last lines of the step that was left running |
+| 9 | Shared: "Choose" for a folder. **No test has seen this window** | The Mac's window for folders. The path is put in; "Cancel" changes nothing |
+| 10 | "Choose" again, and quit the program while the window is open | The program ends. **Note how long it takes** |
+| 11 | Last: Settings, "Reset" | The deck of the first start. No phone is paired |
+
+### 101.5 Known, open
+
+| Where | What happens |
+|---|---|
+| The program's size, against its line of 10,485,760 bytes | 10,447,202 after phase 4. The sizes are figures to watch, not limits, as the owner ruled; since section 102 `make build` says when the program is above this line and goes on |
+| `repair` in `cmd/deck/private.go` | "Repair" after a Tailscale rename removes every phone without asking (100.5) |
+| The window for choosing a folder | Only a stand-in was tested. Quitting while it is open may wait for the shutdown limit |
+
+---
+
+## 102. The editor: phones and connection
+
+Phase 5 of the new editor.
+
+### 102.1 What it does
+
+1. **A code can be typed.** It is the secret of the picture in 26 letters and digits, valid for five minutes and one phone. There is no shorter code, since a short one could be found by trying. While a certificate is being set up only the picture works (38.1). A typed code that ran out says that a code works for five minutes, where the picture's code says two.
+2. **The first phone** starts with "Press keys", each later one with "View only". A code asked for without rights gives none.
+3. **Refused pairings.** The computer remembers why, for an hour, in memory. The phone gets the same answer for each reason.
+4. **Causes.** A taken port, no network, and six reasons why Tailscale doesn't work are told apart.
+5. **The certificate and Tailscale** are shown as steps. The states, the actions and the checks of sections 29 to 74 are unchanged.
+6. **Notifications** show their state for each phone.
+
+While no phone is paired and the first start has not been skipped, Overview shows a welcome page with the code, its levels and what is good to know first. Phones has three addresses, `#phones`, `#phones/certificate` and `#phones/tailscale`.
+
+### 102.2 What changes in earlier sections
+
+| Section | Now reads |
+|---|---|
+| 29.1 and 38 to 74, "Make it private…" on the Phones page | The card "Connection" shows Plain Wi-Fi, Own certificate and Tailscale side by side. "Set it up" leads to the steps, "Manage" back to them |
+| 41.2, "A new phone gets" above "Show code", preset "Full control" | Three levels beside the code, "A new phone starts as", preset as in 102.1. A choice makes a new code at once |
+| 74.7 and 87.4, the texts of "Notifications" | A switch, "What is sent, and to whom", and a line for each paired phone: "Signed up. The last one was sent at 16:38.", "Not signed up yet", or the problem as the program words it. Without an encrypted connection the switch is off and says "Needs an encrypted connection" with "Make the connection private" |
+| Rule 119 | The editor also asks what phones did lately |
+
+### 102.3 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **142** | A typed code is as strong as the picture: 128 random bits, one phone, one live code. It isn't given while a certificate is being set up | `TestRule142`, `internal/auth` and `internal/httpd` |
+| **143** | Why a pairing was refused is shown on the computer only, and is kept without the network address, in memory, for an hour | `TestRule143`, `internal/httpd` |
+| **144** | A new phone gets the rights that are shown beside the code. The editor never asks for a code without them | `TestRule144`, `web` |
+| **145** | "All four rows are the same" can be chosen only after each row was ticked, and the ticks are never stored | `TestRule145`, `web` |
+
+### 102.4 Sizes and hand check
+
+| | After phase 4 | Measured | Figure |
+|---|---|---|---|
+| `web/admin`, packed | 214,093 | 242,378 | none: measured and reported |
+| Program | 10,447,202 | 10,496,786 | 10,485,760, watched: `make build` says when it is above |
+| First load | 29,830 | 30,284 | 32,768 |
+| `web/extra` | 36,035 | 37,624 | 40,960 |
+| Setup page | 2,952 | 2,952 | 6,144 |
+
+**Hand check by the user,** with an Android phone and an iPhone. Use a build under another name with a data folder of its own. Your running copy isn't touched.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Remove all phones, then open the editor on Overview | The welcome page. Pair a phone with its code: it may press keys, and Overview takes the page's place |
+| 2 | Pair a second phone by typing the code. **Note how long it takes** | It is paired, as View only |
+| 3 | Let a code run out, then scan it | "This code ran out" and "A phone tried an old code just now." |
+| 4 | Turn off Wi-Fi on the computer and show a code. Turn it on, "Check again" | "This computer is on no network", then a code |
+| 5 | The certificate from the first step to the switch, with both phones. **Compare the four rows for real** | The steps follow what each phone does. After the switch both pair again |
+| 6 | If you use Tailscale: quit Tailscale, look at Phones, start it again | The cause, then the private connection again. Phones stay paired |
+| 7 | Notifications with one phone signed up and one not, then "Send a test" | A line for each phone; the test says when it was sent |
+| 8 | Go through the certificate's steps with the keyboard alone, and with VoiceOver | Every button is reached, the place is never lost, and each change is said |
+| 9 | Scan a typed code's address into the phone's browser with the certificate in use | The page moves to the computer's name before "Type a code" is offered |
+
+### 102.5 Known, open
+
+| Where | What happens |
+|---|---|
+| Tailscale's steps | The page doesn't check by itself. "Make private" and "Cancel" stand as before |
+| "Go back to Wi-Fi", "Repair" | The mock and no test show how a real Tailscale answers |
+
+---
+
+## 104. The editor: help
+
+Phase 7 of the new editor.
+
+### 104.1 What it does
+
+Help is the ninth view of the editor. Its five questions, each with an address of its own, are what a person sees. Each shows what the program checked, one cause and one step. A cause is called "The cause" only if the program knows it; else it says "Most likely". A line that could not be checked says "Not checked". The checks run on the computer and send nothing.
+
+| Question | Address | What is checked |
+|---|---|---|
+| The phone can't connect | `#help/connect` | The network, the page for phones, whether a phone reached the computer, the code |
+| A key does nothing | `#help/key` | The last presses that reached the computer |
+| A request doesn't arrive | `#help/request` | A connected agent, the switch, a phone that may answer, an open deck, the last request |
+| No notification arrives | `#help/notify` | An encrypted connection, the switch, each phone's sign-up, the last message |
+| The phone shows an old deck | `#help/old` | Saved changes, a connected phone, the profile it shows and whether it is pinned |
+
+**Ways to it.** "Help" on Overview; the card "If something does not work" there, with the first three questions; "More help" on the welcome page, to the first question; "How" under Phones, Notifications, beside a phone that has not signed up, to the fourth.
+
+**A code asked for elsewhere.** "Show a new code" and "Type a code instead" in the guide, and "No camera?" on the welcome page, open Phones and show the code at once, with the keyboard on it. While a certificate is being set up the picture is shown, as only that works.
+
+**What is remembered**, in memory only, by ID. It holds no name of a key, command, text, question or network address, is gone when the program ends, and "Start again" empties it. Removing a phone removes its lines.
+
+| | Kept | At most |
+|---|---|---|
+| Tries to pair, and what came of them (102) | 1 hour | 50 |
+| Presses | 1 hour | 30 |
+| Requests of agents | 1 hour | 20 |
+| What a phone shows | until it disconnects | one for each phone |
+| When a phone was last connected | until quit | one for each phone |
+
+**Routes.** `GET /admin/help` gives the editor the network, the page for phones (tried from the computer itself, with the usual check of its certificate, answered anew at most once a second), what is remembered and each phone's state. `POST /admin/log/open` opens the folder of the log. `POST /api/shown`, signed as every request of a phone, says which profile the phone shows and whether it is pinned.
+
+**Not built:** keys on every page, folders and linked keys (Next 8), the monitor's tiles and "Health only" (Now 3).
+
+### 104.2 What changes in earlier sections
+
+| Where | Now reads |
+|---|---|
+| 99.1, "A first run still opens Phones", and the earlier sections that say so | The editor opens on Overview while no phone is paired, so that the welcome page is seen. With a phone paired it opens on Phones, as before. "Connect a phone…" opens Phones, as before |
+| The welcome page | "on the same Wi-Fi" is said on plain Wi-Fi and with the own certificate. With Tailscale it says "with Tailscale on the phone", and while the connection is being switched it says neither |
+| Overview with one paired phone | "Your phone is online." or "Your phone isn't connected." |
+| Settings, "Backup" | A restore, a step back, deleting the history and starting again each say that they were done, also to a screen reader |
+
+### 104.3 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **146** | What is remembered for the help guide is never written to a file or a log, never sent to a phone or another computer, and gone when the program ends | `TestRule146`, `internal/httpd` |
+| **147** | What a phone says it shows changes nothing but that line | `TestRule147`, `internal/httpd` |
+| **148** | The help guide calls something "The cause" only if the program knows it | `TestRule148`, `web` |
+
+### 104.4 Sizes and hand check
+
+| | After phase 5 | Measured | Figure |
+|---|---|---|---|
+| `web/admin`, packed | 242,378 | 260,778 | none: measured and reported |
+| Program | 10,496,786 | 10,579,458 | 10,485,760, watched: `make build` says when it is above |
+| First load | 30,284 | 30,623 | 32,768 |
+| `web/extra` | 37,624 | 37,624 | 40,960 |
+| Setup page | 2,952 | 2,952 | 6,144 |
+
+**Hand check by the user,** with a phone. Use a build under another name with a data folder of its own. Your running copy isn't touched.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Start it with an empty data folder | The welcome page, with a code |
+| 2 | Open each of the five questions while everything works | No cause, or one that is true for you |
+| 3 | Put the phone on mobile data, then open "The phone can't connect" | After ten minutes without a sign of the phone: "Most likely" and that it is on another network |
+| 4 | Pin a profile on the phone, change another one here, open "The phone shows an old deck" | Which profile the phone shows, and how to follow |
+| 5 | Close the deck on the phone and let an agent ask, then open "A request doesn't arrive" | That no phone was open |
+| 6 | Tap a key that needs a hold, then hold it | The tap is not in the list; the hold is, as done |
+| 7 | "Open the log" | The folder of the log |
+| 8 | With VoiceOver: go through the five questions, then restore a backup in Settings | Each answer is read once, and the restore says that it was done |
+
+### 104.5 Known, open
+
+| Where | What happens |
+|---|---|
+| The welcome page and a skipped start | The program can't know that the browser keeps "skipped". A first launch with an empty data folder in such a browser opens the overview without the welcome |
+| "A key does nothing" | A tap that the phone stops itself, and a key that is greyed out on the phone, send nothing, so the guide can't name them |
+| "The phone can't connect" | Another network and a firewall that refuses look the same from here, so it says "Most likely" |
+| The page for phones | It is tried from the computer itself, which shows that it is served, not that a phone gets through |
+| "The page on the phone" | Its age can't be told |
+
+
+## 110. The phone's new look: the deck
+
+**Goal:** the deck of the design of 30 December in four windows, in one stylesheet.
+
+### 110.1 Decisions in short
+
+1. The phone draws Tide, Graphite and Mono. Solid keys and stronger greys come when the phone asks for them.
+2. The window decides the form, never the device: `side`, `up`, `wide`, `tall`. Large from 880 × 640 sideways and 740 × 900 upright.
+3. The place of two by two at the top left of every page is the card's. It shows, in this order: a request, the connection, a request this phone may not answer, news, a session that waits at the computer, "Nothing waits". While nothing waits it is called "Requests".
+4. Nothing opens and no page turns by itself. "Go to sessions when needed" is gone.
+5. A key's number counts the keys of its profile from F13, the card first on each page.
+6. A key says what became of a press: Sent, Done, Not sent, Not sure, Failed. A failed or doubtful one opens a page that says why.
+7. An arrow behind a word says that a tap opens something. Without an arrow a tap presses. While a key carries the arrow after "Failed", "Not sure" or "At the computer", no gesture presses it: a tap, a hold and an early end all open the reason, and a gesture that began on the arrow presses nothing. It presses again once the word has gone, and from its page (`TestArrowNoPress`). A script tile whose press got no answer is a key in this: it says "Not sure" with the arrow until it is known (`TestScriptNotSure`). A script tile that failed says why on itself, and a tap runs it again.
+8. A key keeps 86 px where the width allows it. In a low or split window the keys scroll, and the pages and the line of status stay.
+9. A request wears the first look, whatever look the deck has.
+10. A "Not sure" page that is open follows the outcome. Nothing arrived: "Not sent", with "Press again". It was answered: what happened, without a control. Still being asked: no control (`TestNotSureFollows`). It can't be learned any more, because 100 seconds have passed, the program was started anew or answers were forgotten: "… may or may not have run. Look at … to see." with "Got it", which sends nothing and puts the key back at rest (`TestNotSureForGood`).
+
+### 110.2 What changes in earlier sections
+
+| Section | Now |
+|---|---|
+| 46 (looks), rules 52 to 54 | They hold for the files that the editor's preview still uses. The phone has rules 161, 168 and 171 |
+| 51 (sizes) and every size of an earlier section | A figure to watch: `make size-web` and `make build` report it and go on |
+| 54, rules 69 and 70 | "Going to the sessions page" is gone. Rules 163 and 166 |
+| 93 (a message on the key) | One word on the key, the sentence on its page |
+| 104, "A key that needs a hold says “Hold to run”" | The phone says "Let go too early" |
+| 20 and 102 (pairing in `pair.js`) | The pairing and "Type a code" are in `web/extra/start.js`, loaded when they are needed. Nothing else changed |
+
+### 110.3 What became of a press
+
+The program keeps the answer to each request ID for two minutes. `POST /api/outcome` tells it. An ID that isn't known is closed in the same step, so that a request that arrives late is refused and does nothing. If answers were dropped before their time, it says so, and nothing is concluded. The phone asks only after a lost answer, and never when the program was started anew since then or more than 100 seconds have passed. A press is never sent twice by itself.
+
+### 110.4 Rules
+
+| Rule | Statement | Test |
+|---|---|---|
+| **160** | A phone never loads a file that is only for the editor's preview | `TestRule160`, `web` |
+| **161** | On a phone, colours and gradients are written only in the token blocks of `deck.css` and of the old sheets, and in `mono.css`. No blur, no address. `frame.css` has the design's shadows, made of tokens | `TestRule161`, `web`; `make lint-web` |
+| **163** | What lies under a finger is deaf for 0.4 s after any change that the finger didn't make | `TestRule163`, `web` |
+| **165** | The card shows a command only if it is one line and a tap may answer it. Else it says how much there is to read | `TestRule165`, `web` |
+| **166** | No request, session or page opens without a touch | `TestRule166`, `web` |
+| **167** | A press runs at most once. Asking what became of it never runs it, and closes it if it isn't known. Only for the phone's own requests | `TestRule167`, `internal/httpd` |
+| **168** | In every look all text reaches 4.5 : 1 and every mark 3 : 1 against the brightest point behind it | `TestRule168`, `TestMonoContrast`, `web` |
+| **171** | The quieter look changes only surfaces, colours and weights. It hides and moves no part of a request | `TestRule171`, `web` |
+
+### 110.5 Sizes
+
+Figures to watch, not limits. Measured on 1 January 2027, in bytes:
+
+| | Before the phase | Measured | Figure |
+|---|---|---|---|
+| First load, download | 30,623 | 51,640 | 32,768 |
+| First load, source | 76,451 | 150,870 | 83,968 |
+| `web/extra`, download | 37,624 | 62,393 | 61,440 |
+| `tiles.js`, download | – | 13,633 | 8,192 for one file |
+| Loaded ahead, download | not counted | 29,808 | 28,672 |
+| Setup page, download | 2,952 | 2,952 | 6,144 |
+| `web/admin`, packed | 260,778 | 261,753 | none |
+| Program | 10,579,458 | 10,678,562 | 10,485,760 |
+
+`web/extra` has a higher figure than before (40,960): it is the sum of files that are never all loaded together. Before the phase it counted the files that only the editor loads too, and now it doesn't. What a phone fetches by itself after the first load is counted for the first time, as "loaded ahead".
+
+## 111. Eighteen places
+
+1. A page has 18 places, counted row by row in six columns. Places 0, 1, 6 and 7 are kept for the card, so 14 are free.
+2. Upright the program works out the places in three columns: in the order of the slots the first place where a key fits, or the large keys first if that takes fewer rows. A page has 6 to 9 rows.
+3. A profile has at most 10 pages.
+4. A key may have a colour: blue, sky, violet, teal, pink, slate. Without one it has the colour of what it does.
+5. Template files have format 2.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **64** (new wording) | Upright, every key of every valid page has a place, inside three columns, without overlap, in at most nine rows | `TestRule64`, `internal/actions` |
+| **162** | No key ever stands on the place of the card, and the card is on every page | `TestKeptPlace`, `internal/store`; `TestRule162`, `web` |
+
+## 112. The editor: the deck as the phone shows it, and styles
+
+**Goal:** what a person sees in the editor is what the phone draws, and a look can be made without writing CSS.
+
+1. **The Deck view** draws the page with the phone's own files, in a phone held sideways, a phone held upright or a tablet. It shows keys at rest and no reading it doesn't have. Places are set sideways; upright the program works them out (111).
+2. **Keys have numbers and colours** in the editor as on the phone (110, 111). A colour can be given to several chosen keys in one step.
+3. **A style** is a name and twelve settings. The program works out every colour, makes it lighter or darker until all text has 4.6 to 1, and says when it did. One style is worn by all phones. There are at most 12.
+4. **Six looks** come with the program. Tide, Graphite and Mono are drawn; Midnight, Moss and Paper are worked out from twelve settings like a person's own. A look is always named beside its two dots.
+5. **Phones get a style** as one file, `/style.css`, with colours and measures only. They change when a control is let go.
+6. **A request looks the same in every style,** in one dark and one light version.
+7. **A style can be saved as a file** and added from one. An added style is not worn until the person chooses it.
+8. **The clock** of the deck follows the phone, or has 12 or 24 hours.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **149** | No way of the editor puts a key on the place that is kept for requests | `TestRule149`, `web` |
+| **150** | The editor draws a key with the phone's own drawing, and no reading that it doesn't have | `TestRule150`, `web` |
+| **151** | The page of a request takes no value of a style | `TestRule151`, `web` |
+| **152** | In every style that can be made all text has at least 4.5 to 1 against everything behind it, every mark 3 to 1, and no surface comes near orange. A held key has sunk: there text and marks have at least 3 to 1 | `TestRule152`, `internal/style` |
+| **153** | The file of a style holds two rules with listed names, nothing that a person typed, and at most 1,024 bytes packed | `TestRule153`, `internal/httpd` |
+| **154** | A style that can't be drawn is not worn, and nothing is lost by it | `TestRule154`, `internal/httpd` |
+| **155** | A style from a file is added and not worn. A wrong file changes nothing | `TestRule155`, `internal/httpd` and `web` |
+| **156** | A key has the same number in the editor and on the phone | `TestRule156`, `web` |
+
+Number 157 stays free.
+
+**What changes in earlier sections:** 46 and rule 53: colour values also stand in the file of a style. Rule 55: as a look the fixed words or the mark of a stored style are accepted. "No custom CSS, no pictures" stays, with "or a style made from fixed settings (112)". 99, decision 4: from 720 to 1,369 px the library is a drawer and the panel stands under the phone. 101, point 4, and rule 134: of a backup from elsewhere the styles come with the deck, and the clock is taken with the other three settings. Rule 119: the editor also asks for the looks, a preview of a style, and a style as a file. `shared/keys.css`, `extra/widgets.js`, `extra/widgets.css` and `extra/look.css` are gone, and every sentence about them is void: rule 52 holds for `shared/tokens.css` alone, rule 53 for the files that are left, and what rule 54 held is held by rules 151, 153 and 171.
+
+**Not built:** switches for the board of a tablet, a look for each phone or profile, a style in a template, free CSS, pictures and fonts.
+
+### 112.1 Sizes and hand check
+
+Figures to watch, not limits. Measured on 1 January 2027, in bytes:
+
+| | Before the phase | Measured | Figure |
+|---|---|---|---|
+| `web/admin`, packed | 261,753 | 296,221 | none |
+| Program | 10,678,562 | 10,810,786 | 10,485,760 |
+| First load, download | 51,640 | 53,017 | 32,768 |
+| First load, source | 150,870 | 154,646 | 83,968 |
+| `web/extra`, download | 62,393 | 63,736 | 61,440 |
+| `tiles.js`, download | 13,633 | 13,761 | 8,192 for one file |
+| Loaded ahead, download | 29,808 | 30,049 | 28,672 |
+| Setup page, download | 2,952 | 2,952 | 6,144 |
+| `/style.css`, the largest of 18,432 styles, packed | – | 609 | 1,024 |
+
+**Hand check by the user,** with a phone. Use a build under another name with a data folder of its own. Your running copy isn't touched.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open Deck and hold the phone beside it, page by page | The same keys, colours and numbers. The editor shows no readings |
+| 2 | Drag a key, make one larger, drag something onto the place at the top left | It says that the place is kept for requests |
+| 3 | Choose "Phone, upright" and "Tablet" | Each looks like the real one |
+| 4 | Choose three keys and give them a colour, one of them an app with its own picture | It says how many changed and that one can't have a colour |
+| 5 | Style: choose each of the six looks with the phone in your hand. Paper in a bright room, Mono at night | The phone changes at once |
+| 6 | Change the colour of a style slowly | The preview follows, the phone changes when you let go |
+| 7 | Make a style as hard to read as you can: pools of two loud colours, light, gentle | Everything can still be read |
+| 8 | Let an agent ask while a light style is worn | The request is light and plain, its button orange |
+| 9 | Save a style, remove it, add it from the file. Change a letter of the file and add it again | It is added and not worn. A wrong file changes nothing |
+| 10 | Hold a key with each hold signal: Ring, Bottom line, Whole key | Which tells you best that it is still filling |
+| 11 | Settings: the clock of the deck, 12-hour | The phone's clock has 12 hours |
+| 12 | Corners 18 on your smallest phone | No name is cut |
+| 13 | Deck and Style with the keyboard alone, then with VoiceOver | Everything can be reached and is named |
+
+### 112.2 Known, open
+
+| Where | What happens |
+|---|---|
+| An installed iPhone app over a light look | The text of the status bar is white |
+| The editor's picture of a tile or the slider | It shows what the tile is for, never a reading |
+| The looks that are worked out | The arithmetic proves only that they can be read. Nobody has judged them on a phone |
+
+## 113. One format of everything
+
+The owner's decision of 2 January 2027: AfterF12 is a fresh app. A feature improves or replaces what was there, and nothing of an earlier version is read, until the owner says otherwise.
+
+1. The settings have version 15. The number only goes up. A file of a higher number is refused, one of a lower number isn't converted. `devices.json` has version 2.
+2. Settings that can't be used, because they are older, can't be read or break a rule, are never converted. The file is kept in the same folder as `config.json.broken-<seconds>`, where `<seconds>` counts from 1970. The paired phones are in another file and stay.
+   - If the copy `config.json.bak` can be used, the program goes on with it. The editor says nothing.
+   - If there is no copy that can be used, the program starts with its defaults. A copy that is there is then set aside too, as `config.json.bak.broken-<seconds>`, before the file.
+   - A copy with no `config.json` beside it becomes the settings if it can be used: it is written as `config.json`, the copy stays, and only the log says so, in one warning line. If it can't be used, it is kept as `config.json.bak.broken-<seconds>`, and the program starts with its defaults.
+   - A kept file is never replaced: if a name is taken, the next second is tried. "Start again" leaves it where it is.
+   - A file of a newer version refuses the folder, and nothing is written (101). So does a newer copy, where the file is missing or can't be used.
+3. The editor says it once, with the first sign-in after that start (`LoginResponse.kept`), in a bar that stays until "Got it": "The settings could not be read, so AfterF12 started with new ones and kept the file in its data folder as `config.json.broken-1767312000`." The name is that of the file, or of a copy that stood alone.
+4. A backup of another version is refused. So is a template of another format.
+5. A look is one word, `settings.look.theme`, or a style of one's own, `wear`.
+
+**What changes in earlier sections:** every sentence in sections 41 to 103 about a step from one version of a file to the next, and every test named there for one (`TestOldDevices`, `TestConfigVersion…`), is void. In 46 and 49 the key styles of a look (`settings.look.style`, "Strong outlines") are gone; Matte, Soft, Glass and Contrast are surfaces of a made style. Rule 164 is gone and its number isn't used again.
+
+| Rule | Statement | Test |
+|---|---|---|
+| **175** | Settings that this version can't use are never converted, overwritten or deleted. A file that is older, can't be read or breaks a rule is kept in its folder under another name, and so is a copy that can't be used. Where nothing usable is left, the program starts with its defaults, and the editor says so once | `TestRule175`, `internal/store`, `cmd/deck` and `web` |
+
+## 114. The request on the phone
+
+**Goal:** a person reads the whole of a request before they can allow it, and always knows what became of it.
+
+### 114.1 What it does
+
+1. A request is one text: who asks, what for, the folder, the agent's reason, the content, the end mark. Nothing that is part of the decision stands anywhere else or is cut with dots. A home folder at the start of the folder is written `~`.
+2. Approve can be used once its end has come to rest on the screen for 0.4 s and everything above it has been on the screen. Passing by is enough for a line. A jump over unseen lines keeps Approve shut: it says "Some lines went by unseen", and the bar says "Back to what you missed" and leads there. Until the end is read it says "Read to the end first". What was read, chosen and scrolled to is kept while the request is in the list.
+3. If a part had to be cut, there is no button to approve, and the page names the part: "The command is too long to show in full, so it can't be approved here." Hidden characters are written out and outlined, and a file whose name holds one needs a hold.
+4. Requests can be looked through without answering, with "Previous request" and "Next request", or from the list. After an answer the page says what happened and waits for a touch. No request opens by itself.
+5. An answer is sent once. One that got no answer is "Not sure": every control is flat, the phone asks what became of it, and nothing is sent again.
+6. The computer remembers in memory how each request ended, for ten minutes, and what the last one was. Only phones that may answer are told.
+7. The card shows a command only if it is harmless and one line. Else it says how much there is to read. So does the list of all that waits.
+
+### 114.2 What the computer sends
+
+Each field is left out when it says nothing.
+
+| Field of a request | What it says |
+|---|---|
+| `cut` | The parts that were cut: `title body reason folder session question agent rule`. There is one whenever `truncated` is set |
+| `both` | The computer shows its own prompt at the same time. The request has no time on the phone |
+| `why` | Why it needs a tap or a hold. A question and a cut request have none |
+| `raw` | The request is shown as it arrived, because a part of it is not known or no view can say it. The page says "AfterF12 doesn't know a part of this request. You see it as it arrived." |
+| `files` | One word for each line of a change that names a file: `""`, `new`, `deleted`, `moved`, `replaced`. The words a line ends with can be part of a name |
+| `hidden` | For `body`, `reason` and `folder`: where each written-out character starts, in UTF-16 units of the text as sent, at most 200 for each part. In a path, line breaks and tabs are marked too |
+
+| Event of the list, for phones that may answer | Holds |
+|---|---|
+| `last` | `at`, `title` (one of the program's own, without what was asked), `by`: `here`, `phone`, `computer`; `choice`: `approved`, `denied`, `answered`, `handed` |
+| `allowed` | `session` (the session's ID) and `label`, newest last: the rules that phones have allowed in sessions that have not ended |
+
+`GET /api/request?id=<approval ID>`, signed, gives `{state, choice?}`. `state` is `waits`, `phone`, `other`, `computer`, `handed`, `time`, `left`, `ended` or `gone`. `choice` is there only with `phone`: `allow`, `always`, `deny`, `stop`, `reason` or `answer`. A phone without the right gets 403. A request that is not known gets 404, "No such request".
+
+**Nothing that an approval passes on is unseen.** Approving sends the tool's input back unchanged, so every field of it is in the text that the phone shows, or the whole input is shown as it came (`raw`). `TestNothingUnseen` holds this.
+
+| Request | What the text holds besides |
+|---|---|
+| A plan | "Allowed with this plan:" and a line `<tool>: <prompt>` for each entry, and "Plan file: <path>" |
+| A fetch of a web page | "Asks: <prompt>" |
+| A web search | "Only from: a, b" and "Not from: a, b" |
+| Reading a file | "Lines 3 to 12" or "From line 40"; "Pages 2-4" |
+| A notebook cell | "Cell: code" or "Cell: markdown" |
+| A question with a field the program does not know, or any tool with one | `raw`: the whole input |
+
+A change shows all its unchanged lines. A file or a side that ends without a line break is followed by the line "No line break at the end", which is no line of the file; it is left out when both sides of an edit end alike. A title names what changes the meaning of a command, such as "Run a command outside the sandbox, in the background". A patch of Codex is "Change a file" or "Change N files".
+
+| `why` | Tap or hold | The line under the button |
+|---|---|---|
+| `harmless` | tap | A harmless command |
+| `listed` | hold | Not on the list of harmless commands |
+| `inside` | tap | Inside this session's folder |
+| `outside` | hold | Outside this session's folder |
+| `dotfile` | hold | A hidden file or folder |
+| `link` | hold | A link that leads out of this session's folder |
+| `unchecked` | hold | A path that could not be checked |
+| `secret` | hold | A search that can read hidden files |
+| `simple` | hold | Outside the list of simple changes |
+| `hidden` | hold | Look at the name first |
+| `sandbox` | hold | Runs without the sandbox's limits |
+| `network`, `codex` | hold | Codex always needs a hold |
+| `web` | hold | Sends a request to <host> |
+| `search` | hold | Sends these words to a search service |
+| `service` | hold | A connected service can do more than it says |
+| `plan` | tap | Claude then starts to work |
+| `grants` | hold | This plan also allows commands |
+| `unknown` | hold | Not a request AfterF12 knows |
+
+`outside` is said only when the path, followed through its links, lies outside the session's folder.
+
+### 114.3 Answering
+
+| Button | When |
+|---|---|
+| "Approve", "Approve plan" | The end was read, and a tap may answer |
+| "Hold to approve" | The end was read, and a hold is needed. Let go early: "You let go too early. Nothing was sent." |
+| "Sending" | The answer is on its way |
+| "Not connected" | The link is down. "Nothing can be sent now" |
+| "Not sure" | The answer left and none came back. "Look at the computer" |
+| "Answer at the computer" | A part was cut. No button that approves is made |
+
+Under it: "Always allow in this session" where there are rules, "Deny" ("Keep planning" for a plan), "Deny, with a reason" and "Answer at the computer". "Deny and stop Claude" is a hold, on the page of reasons.
+
+| Page | What it does |
+|---|---|
+| Reasons | The stored reasons, read like any content. A tap denies with that reason. With none: "No reasons yet" |
+| Always allow | The rule, whole, and "Hold to allow". With several, one hold each, usable only while the rule is whole on the screen |
+| A question | One question at a time. The end of each is read before "Next" or "Send answer". The answers go once, at the end, by that button. "Skip", and "Stop Claude" by a hold |
+| After an answer | "Approved", "Denied", "Denied, with your reason", "Denied and stopped", "Sent back", "Answer sent", "Skipped", "Sent to the computer", "Answered at the computer", "Answered on another phone", "The time is up", "The session ended", "This phone may not answer any more" or "No longer waiting". It offers "Read the next one" and "Back to the deck", and stays until a touch |
+| All that waits | "Answer on this phone", "At the computer", "Went wrong". Opened by "1 of 2" on a request, and by an Approvals key. A row never moves while the page is open |
+
+A request of Codex says "Codex" where these say "Claude". With two or more waiting, the bar of a request turns from one to the next.
+
+**Not sure.** Once the link is on again the phone asks `POST /api/outcome`, and `GET /api/request` if the request is gone. The buttons come back only if the answer never arrived ("Your answer did not arrive. Nothing was decided.") or the request still waits. When the computer can't tell, the page stays "Not sure".
+
+**The card** says "Nothing waits". Under it, on a phone that may answer: "Last request at 16:20", "Last request yesterday, 16:20" or "Last request on 28 December", and one line of the kind and what became of it, such as "Run a command, approved on this phone", "…, approved on another phone", "…, denied at the computer" or "…, went to the computer". A phone that may not answer is told "This phone may not read or answer requests."
+
+**A long line wraps** and hangs under its text: nothing of a request runs out to the side. Only under two fingers that have zoomed in does a person move sideways; the end mark must still have been whole on the screen.
+
+### 114.4 Rules
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **169** | A request of which any part was cut can't be allowed from a phone, and the page names the part | `TestRule169`, `internal/agent`, `internal/claude`, `internal/codex`, `web` |
+| **170** | No button that allows can be used before the end mark was whole on the visible screen and rested there for 0.4 s, and nothing above it was jumped over | `TestRule170`, `web`; `read.mjs`, every window and zoomed |
+| **172** | How a request ended is told without its content, only to phones that may answer, for ten minutes, and is never written down. Which other phone answered is not told | `TestRule172`, `internal/agent`, `internal/httpd` |
+| **173** | An answer, a prompt and a new session are sent only from a touch or a finished hold, while connected, for a request or a session that is still there, once. One whose outcome is not known is not offered again before it is known | `TestRule173`, `web`; scenes `answers`, `prompts`, `starts` |
+| **174** | What an agent, a repository or a person wrote gets into a page as text and nothing else | `TestRule174`, `web`; rule 77 for the conversation |
+
+A request with 2,000 lines is in the page about 0.2 s after the tap on the card, on a processor slowed 4 times (2 January 2027: 179 to 226 ms in five openings at 390 x 844, in a browser on the computer).
+
+### 114.5 What changes in earlier sections
+
+| Where | Now |
+|---|---|
+| 4.5 and 11.13, the approval screen and sheets | This section |
+| 11.9, "Building the approval" | A change shows all its unchanged lines, and 114.2 holds for what the text says |
+| 43, `apply_patch` "Change files", and 97.4 | "Change a file" or "Change N files" |
+| Rule 151 | The page of a request takes no value of a style. It follows dark or light, and the person's larger text |
+| Rule 165 | It holds for the list of all that waits as well as for the card |
+| Rule 166 | No request, session or page opens without a touch; `TestRule166` holds the list of the calls that may open one |
+
+### 114.6 Hand check
+
+A build under another name with a data folder of its own; your running copy isn't touched. An Android phone, and a tablet and an iPhone if there is one. The rows ask what only a device can show.
+
+| # | Do this | The question |
+|---|---|---|
+| 1 | A command of one line, one of 40, a change of three files, a plan, a question with four answers | Is it clear why Approve is shut and when it opens? Do 0.4 s under your finger feel like "it opens when I arrive", or like a wait? |
+| 2 | In the 40 lines: fling to the end with one hard stroke, ten times | Does "Some lines went by unseen" ever show though you saw them pass? How often? |
+| 3 | Zoom with two fingers and read a long line by moving sideways | Does it move as you expect? Does Approve open once you have seen the end? |
+| 4 | Hold Approve and turn the phone; put a second finger down; let the screen lock; let a call come | Is nothing sent? |
+| 5 | Hold Approve and switch Wi-Fi off at the moment the hold ends | Does it say "Not sure", and what when Wi-Fi is back? Was it done once? |
+| 6 | Two requests: look at both, answer the second | Does anything move by itself? |
+| 7 | Let one run out, answer one at the computer, end a session | Does the page say what happened? |
+| 8 | The whole of it in sunlight, with a light style on the deck | Can the green and red lines be told apart and read? |
+| 9 | A change of 30 files, with "Phone first" | Is 45 seconds enough to read it before it goes to the computer? |
+
+## 115. Sessions and work
+
+**Goal:** everything about a session and a macro on a page of its own, and a deck that goes quiet when nobody touches it.
+
+### 115.1 What it does
+
+1. **One session** shows its state and its facts: Git branch and files, pull request, checks, the last test run, usage. A fact that is missing says why, such as "Not read. GitHub is off on the computer." Its buttons: "Read the request", "Conversation", "Send a prompt", "Bring to the front", "Pull request", "Stop the session" by a hold. A failure stands in the button. A Codex session can be stopped only at the computer. A session that is gone says "This session is no longer listed".
+2. The rules that a phone has allowed in a session are listed there, until it ends: "To take it back, end the session at the computer."
+3. **The conversation** opens at its end and shows the last 10 entries; "Show N earlier" puts the rest above them, and the line that was at the top stays there. With 50 entries and all shown it says "Older entries are gone. 50 are kept." Text between lines of three backticks is set in the code face; nothing else is interpreted. A failed tool says so.
+4. **Send a prompt** by a hold to a session that waits for one; else a tap copies it, to paste there. While one is on its way the others are flat. A session is chosen from those that wait and those that can take a copy.
+5. **New session** by a hold on a row of the keys that were prepared on the computer. A row says the project, the agent, and whether it starts in a window or in the background. A phone has no field to type a prompt.
+6. **A macro's page** shows its steps with their times and what it printed. With more than six steps the done ones fold into one line. It stays after "Run again" and "Stop", and never shows a command.
+7. **The sessions page** has a key "New session" in the last free place, where sessions are prepared. On a tablet its board shows "Needs you" in the middle: requests, what waits at the computer and what failed.
+8. **After 2 minutes without a touch** every page goes back to the deck, and the deck goes quiet: the keys dim and stay where they are, and work at the first touch. On a light look they become outlines on the light ground. A request that waits, an answer that is not known and a question of the browser stay, and the deck does not go quiet while a request waits for this phone.
+
+### 115.2 What the computer sends
+
+| What | Holds | Left out |
+|---|---|---|
+| `session.missing` | `git`: `off` (Git status is off), `none` (no repository), `many` (too many folders are open), `wait` (not read yet); `pull`, only with a Git status: `off`, `tool`, `signedout`, `failed`, `elsewhere`, `wait`, `none` | When nothing is missing |
+| `layout.starts` | For each "New session" key that is neither off nor a draft: `key`, `name`, `project`, `mode` (`terminal` or `background`), `prompt` (whether it has one). Two with the same project, mode and prompt are one. Never a prompt's text or a folder | When there are none |
+| `GET /api/run` | `ms`, and `steps` for a macro with more than one: `label`, `status` (`""`, `running`, `ok`, `failed`, `skipped`), `ms`, `error`. Never a step's command or address | `steps` of a macro with one step |
+
+The rules that a phone has allowed in a session are forgotten when the session ends, and when it leaves the table of sessions for any other cause.
+
+### 115.3 Rules
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **176** | What a phone is told about prepared sessions, the steps of a macro and missing facts holds no command, path, address or text of a prompt | `TestRule176`, `internal/httpd` |
+| **177** | After two minutes without a touch every page goes back to the deck. A request that waits, an answer that is not known and a question of the browser stay. Nothing else closes or opens a page by itself | `TestRule177`, `web`; scene `idle` |
+
+### 115.4 What changes in earlier sections
+
+| Where | Now |
+|---|---|
+| 11.13, the sheets of a session, prompts and new sessions | This section |
+| 111, the places of a page | On the last page of sessions, a free last place holds the key "New session" |
+
+### 115.5 Hand check
+
+| # | Do this | The question |
+|---|---|---|
+| 10 | Put the phone down for 2 minutes with a conversation open | Is the deck back, quiet, and does the first touch press the right key? |
+| 11 | The quiet deck in a dark room, in daylight, and with Paper | Too dark, too bright? |
+| 12 | A session from the phone: bring to the front, a prompt, stop | Does each do what it says? |
+| 13 | A macro of four steps that fails at the third | Does the page say enough to mend it? |
+
+## 116. This phone
+
+**Goal:** what belongs to one phone is set on that phone, on pages of their own.
+
+### 116.1 What it does
+
+The name of the profile, at the start of the list of pages, opens **Profiles**. **Settings**, at its end, opens **Settings**. Each page has its way back.
+
+| Page | What it holds |
+|---|---|
+| Settings | "Alerts and rest screen", "Notify when locked", "Add to the home screen", "Full screen", "Larger text"; the computer and its connection; this phone and what it may do; the program's version; "Disconnect this phone" by a hold |
+| Profiles | Each profile, "Now" on the one on the screen. A tap shows it and stays on it. "Follow the app in front" |
+| Alerts and rest screen | "Vibration" (where the phone can), "Sound", "Alert when done", "Rest screen after 20 minutes" |
+| Notify when locked | Its state, what the locked phone shows, and the button for that state |
+| Add to the home screen | The steps of this browser |
+
+**What a phone may do,** in words: "Full control"; else what it has and what it lacks of keys, macros, sessions and requests, such as "Keys and sessions, no macros or requests"; "May only look" for none of the four.
+
+**Rest screen,** off at first. After 20 minutes without a touch, with the screen kept on, the keys give way to a large clock, the date and three counts of sessions, and "Mic live". No name of a session, project, branch or command is shown. Without the computer it says so, with the two times. Each minute the group moves by a pixel or two. A touch brings the keys back and presses nothing. With it on, the phone lets go of its screen after 30 minutes without the computer or 2 hours without a touch.
+
+**Larger text,** on this phone only and off at first, enlarges names on keys and everything that is read, requests too. "Full screen" shows what is true now.
+
+**Notify when locked** needs a private connection. The phone's browser asks for the permission in the tap on "Turn on". The page says: off, on, on without finished ones, asking, blocked by the browser, stopped, not possible without a private connection, and on an iPhone "First add the deck to the home screen". A failure says which company's server did not answer, and that nothing was changed.
+
+**The home screen.** On Android over a private connection the browser installs an app; on Wi-Fi it makes a shortcut. On an iPhone the address carries the pairing while the page is open, and no longer: "This page's address opens your deck. Send it to nobody."
+
+### 116.2 Rules
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **178** | The rest screen and larger text are off until the person switches them on, on that phone. At rest no name is shown, and the touch that wakes the deck presses nothing | `TestRule178`, `web`; scene `idle` |
+
+### 116.3 What changes in earlier sections
+
+| Where | Now |
+|---|---|
+| 11.13, the profiles sheet | Profiles and Settings, this section |
+| 74.5, "Profile sheet" | "Notify when locked" is a page of Settings. "On each phone: tap Settings, then Notify when locked" |
+| 96.5 and 96.6, the row and the help sheet of the home screen | The page "Add to the home screen" |
+
+### 116.4 Hand check
+
+These rows are for what only a device shows: notifications, the home screen, an iPhone's menus, a screen that goes dark.
+
+| # | Do this | The question |
+|---|---|---|
+| 14 | Notifications over HTTPS: on, a test, the phone locked for an hour, then a real request | Does it come, and how late? Does a tap open the deck with the card on it? |
+| 15 | iPhone: "Add to the home screen". Read every word of the page against the phone's menus | Which words differ? Is the icon paired? Does the address show the pairing only while the page is open? |
+| 16 | Rest screen on, from 22:00 to the morning, on the charger | Does the screen go dark after 2 hours? Does the first touch in the morning press nothing? Anything burnt in or banded? |
+| 17 | Rest, seen from your chair | Can the counts be read at 60 cm? |
+| 18 | Larger text, phone on a stand | Does everything still fit? |
+| 19 | The phone's own largest text size in its settings | Is anything cut? |
+
+## 117. The way in, and the connection
+
+**Goal:** an unpaired phone says what to do, a failed step says why as far as the computer may tell, and a lost connection says what is wrong.
+
+### 117.1 Pairing
+
+An unpaired phone says "This phone is not paired yet", or "This phone was removed on the computer", or "This phone is disconnected". It names the steps: click the AfterF12 icon near the clock, choose Connect a phone, point the camera at the code. Beside it, "Type the code": 26 letters and digits (rule 142). While it pairs it shows "Find the computer", "Check the code" and "Open your deck", ticked as each is done, and "Stop". After 5 s it says that this takes longer than usual.
+
+| The computer | The page |
+|---|---|
+| Nothing answered | "Can't reach the computer", with the address the page was opened at; with Tailscale it says to turn Tailscale on |
+| 403 | "The computer refused this phone"; for an address that is not allowed "It doesn't answer at this address." |
+| 429 | "Too many tries" |
+| 401, 410, another answer under 500 | "This code doesn't work any more": "A code works for a few minutes and for one phone." |
+| 5xx | "The computer couldn't pair this phone" |
+| Any of these, on a phone that is paired | "Open the deck": the old pairing stays |
+
+The page never says whether a code ran out or was used (rule 143). "Pair again" keeps the old pairing until a new one succeeds. A phone that pairs again ends its former pairing with that computer. The computer then lists it once.
+
+"Stop" sends nothing more that pairs. If the code had already left, the phone waits for the computer's answer, for at most 10 seconds, and then asks the computer to remove the phone it made. If that can't be done, the page says "The computer may still list this phone. Remove it there, under Phones."
+
+A phone that has not opened the deck within two minutes of its pairing is removed: its answer may never have arrived. The computer keeps these two minutes in memory only, so after a restart such a phone stays listed.
+
+The icon that an iPhone saves brings its pairing in its address (`#d=<id>.<key>`). It is stored only where no pairing is stored, so a pairing made since is kept. The address is cleared as soon as it is read.
+
+**The first minute,** once after a pairing: "Tap Quieter", "Some keys need a hold", "Requests show here" and "Make it yours" ("Turn on Sound" on an iPhone). A phone that may not answer has no third step, and a phone that may only look is told so instead. The key to tap has an outline, and the tap is a real press. "Skip" and "Got it" end it.
+
+### 117.2 The card says what is wrong
+
+The first that applies: a request; the connection (trying, lost, "Too many decks are open", "On another network", connecting); "Connected again"; "This page is out of date"; the first minute; "This phone may only look", once; "Permissions changed", once; "Encrypt this connection"; "Encryption ends on 5 March"; "A request waits", for a phone that may not answer; what waits at the computer; news of a session; "Nothing waits".
+
+- **A refused stream** says why. The deck keeps trying by itself, and "Try now" tries at once.
+- **"Help"** on the card opens what to check: "Is the computer awake?", "Is AfterF12 running?", "Are both on the same Wi-Fi?", with an own certificate "Has the certificate ended?", with Tailscale two questions of its own. It names when the phone was last connected. It offers "Try now" and "Pair again". When the link is back the title says "Connected again"; nothing closes by itself.
+- **An out-of-date page** is loaded again by a touch on "Load it again", never by itself. While a request has the card the line of status says "This page is out of date".
+- **A certificate that ends** is said from 30 days before, and once more 7 days before.
+
+### 117.3 The certificate, step by step
+
+The page of the setup port wears the deck's colours and shows one step at a time: download, install, trust (an iPhone only), compare, connect. It says how long it stays open, and keeps the step while the person is in the phone's settings. It moves on by itself once the certificate is trusted. Only the person compares the numbers. "They differ" leads to removing the certificate. Its last step: "Click All four rows are the same on the computer. It then shows a new code." It has no field to type a code: the page is not encrypted. The names of an iPhone's menus on it were never checked by anybody; they stand in one table at the top of `setup.js`.
+
+### 117.4 What the program gives
+
+| What | Holds |
+|---|---|
+| `cause` in a refusal | `network`, `address`, `attempts` or `full` beside the sentence. Only where a reason was said before: a code or a signature that does not fit gets the same answer as ever |
+| `data-page` in the page, `hello.page` | A mark made from the page's files as this program sends them. They are compared with each connection |
+| `hello.ends` | When the own certificate ends, in ms, only over that certificate and in its last 30 days |
+| The setup port | The shared files, its own, and `frame.js` and `frame.css`. Nothing else of `extra` |
+| `/about` | `tag`, `file`, `check` and `left`, the whole seconds until the page closes |
+
+### 117.5 Rules
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **179** | A refusal says its reason only where it said so before. Every code and every signature that does not fit gets the same answer as before | `TestRule179`, `internal/httpd` |
+| **180** | The setup port serves the shared files, its own, and two of the frame | `TestRule180`, `internal/httpd` |
+| **182** | A refused or failed pairing never ends the pairing a phone has | scene `way`; `TestPairAgainKeeps`, `web` |
+
+### 117.6 What changes in earlier sections
+
+| Where | Now |
+|---|---|
+| 4.4 and 4.6, the strip, the connection and pairing on the phone | This section |
+| Rule 36 | The fields of `/about` are `tag`, `file`, `check` and `left` |
+| Rule 143 | Unchanged. The phone says what helps, never which of the causes it was |
+| 110.1, point 3 | The order of the card is that of 117.2 |
+| 96.6 and 38, the sheets and pages of the certificate | The pages of this section |
+
+### 117.7 Hand check
+
+| # | Do this | The question |
+|---|---|---|
+| 20 | A phone that was never paired: scan, then the first minute | Without help, in one go? Did it lock your computer? |
+| 21 | No camera: type the code | Is it clear and quick enough? |
+| 22 | Each wrong way: an old code, a used one, another Wi-Fi, mobile data, the computer asleep | Does the page say the one thing that helps? |
+| 23 | The certificate on Android and on an iPhone, with a pencil | Which menu names differ from the page? Nobody has checked an iPhone's |
+| 24 | On the certificate page, "‹ Back" in each browser you have | Does it lead back to the deck? |
+| 25 | Update the program while a deck is open | "This page is out of date", and after the tap the new one? |
+
+## 118. What the phone loads
+
+**Goal:** the deck appears fast, and a request does not wait for a file.
+
+The first load, what comes after it by itself and what comes when it is opened are measured apart. Comments are not sent: of a `.js` file the lines whose first sign is `//`, of a stylesheet what stands between `/*` and `*/`. The ends of lines stay, so that a line has the same number in the browser as in the source. The files in the repository and in the program are as they were written.
+
+| What | Measured | Figure to watch |
+|---|---|---|
+| First load, download | 48,605 bytes | 32,768 |
+| First load, as stored | 60,695 bytes | none |
+| Loaded ahead, download (with everything a request needs) | 62,662 bytes | 28,672 |
+| `web/extra` together, download | 115,857 bytes | 61,440 |
+| The largest file of `web/extra`, download | 12,247 bytes (`tiles.js`) | 8,192 |
+| Setup page, download | 5,154 bytes | 6,144 |
+| `web/admin`, packed | 247,184 bytes | none |
+| Program | 10,976,034 bytes | 10,485,760 |
+
+| Rule | Statement | Held by |
+|---|---|---|
+| **181** | A page's file is sent without its comments and otherwise as it is | `TestRule181`, `internal/httpd`; `TestNoFalseComments`, `web` |
+
+**What changes in earlier sections:** every size of an earlier section is superseded by this table. Rule 52 no longer measures the setup page's text against `shared/tokens.css`: the page's colours are held by rule 168.
+
+**Hand check by the user,** at the end:
+
+| # | Do this | The question |
+|---|---|---|
+| 26 | TalkBack, then VoiceOver: from the deck to an answer, with your eyes shut | Can you say what you approved? |
+| 27 | One working day with it | What did you reach for that wasn't there? |
+
+**Not built:** the keys of last time before the first answer (the page itself comes from the computer), a code of six digits with a keypad (rule 142), readings of processor, memory, battery and disk, a name for the phone at pairing, and holds on a question's rows.

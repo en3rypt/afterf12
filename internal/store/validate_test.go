@@ -38,8 +38,11 @@ type testCase struct {
 	message string
 }
 
+// The page of macros of the first profile of config/full.json.
+const macrosPage = 3
+
 // Shorthands for parts of config/full.json.
-func key(c *model.Config, i int) *model.Key    { return &c.Profiles[0].Pages[2].Keys[i] }
+func key(c *model.Config, i int) *model.Key    { return &c.Profiles[0].Pages[macrosPage].Keys[i] }
 func act(c *model.Config, i int) *model.Action { return &key(c, i).Action }
 func step(c *model.Config, i int) *model.Step  { return &c.Macros[0].Steps[i] }
 
@@ -69,9 +72,11 @@ const (
 )
 
 func actPath(i int, f string) string {
-	return fmt.Sprintf("profiles[0].pages[2].keys[%d].action.%s", i, f)
+	return fmt.Sprintf("profiles[0].pages[%d].keys[%d].action.%s", macrosPage, i, f)
 }
-func keyPath(i int, f string) string  { return fmt.Sprintf("profiles[0].pages[2].keys[%d].%s", i, f) }
+func keyPath(i int, f string) string {
+	return fmt.Sprintf("profiles[0].pages[%d].keys[%d].%s", macrosPage, i, f)
+}
 func stepPath(i int, f string) string { return fmt.Sprintf("macros[0].steps[%d].%s", i, f) }
 
 func a(n int) string { return strings.Repeat("a", n) }
@@ -158,8 +163,12 @@ func TestValidateTable(t *testing.T) {
 		{"version 8", func(c *model.Config) { c.Version = 8 }, "version", unknown},
 		{"version 9", func(c *model.Config) { c.Version = 9 }, "version", unknown},
 		{"version 10", func(c *model.Config) { c.Version = 10 }, "version", unknown},
+		{"version 11", func(c *model.Config) { c.Version = 11 }, "version", unknown},
 		{"version 12", func(c *model.Config) { c.Version = 12 }, "version", unknown},
-		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 12, 1 }, "version", unknown},
+		{"version 13", func(c *model.Config) { c.Version = 13 }, "version", unknown},
+		{"version 14", func(c *model.Config) { c.Version = 14 }, "version", unknown},
+		{"version 16", func(c *model.Config) { c.Version = 16 }, "version", unknown},
+		{"version comes first", func(c *model.Config) { c.Version, c.Settings.Port = 16, 1 }, "version", unknown},
 
 		// any id
 		{"bad id", func(c *model.Config) { c.Projects[0].ID = "Web" }, "projects[0].id", "Not a valid ID"},
@@ -261,12 +270,12 @@ func TestValidateTable(t *testing.T) {
 		{"31 steps", steps(31), "macros[0].steps", "Too many"},
 
 		// slots
-		{"slot taken", func(c *model.Config) { key(c, kTest).Slot = 0 }, keyPath(kTest, "slot"), "Slot is taken"},
-		{"slot 24", func(c *model.Config) { key(c, kTest).Slot = 24 }, keyPath(kTest, "slot"), "Not a valid slot"},
+		{"slot taken", func(c *model.Config) { key(c, kTest).Slot = 2 }, keyPath(kTest, "slot"), "Slot is taken"},
+		{"slot 18", func(c *model.Config) { key(c, kTest).Slot = 18 }, keyPath(kTest, "slot"), "Not a valid slot"},
 		{"slot -1", func(c *model.Config) { key(c, kTest).Slot = -1 }, keyPath(kTest, "slot"), "Not a valid slot"},
 		{"key on sessions page", func(c *model.Config) {
-			c.Profiles[0].Pages[1].Keys = model.List[model.Key]{{ID: "k_x"}}
-		}, "profiles[0].pages[1].keys[0].slot", "This page fills itself"},
+			c.Profiles[0].Pages[2].Keys = model.List[model.Key]{{ID: "k_x"}}
+		}, "profiles[0].pages[2].keys[0].slot", "This page fills itself"},
 		{"page kind", func(c *model.Config) { c.Profiles[0].Pages[0].Kind = "grid" }, "profiles[0].pages[0].kind", unknown},
 
 		// labels

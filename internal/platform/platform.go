@@ -83,6 +83,9 @@ type Platform interface {
 	QRMatrix(text string) ([][]bool, error)
 	Hostname() string // "name.local" or ""
 	KeepResponsive(on bool)
+	// ChooseFolder shows the system's own window for choosing a folder and returns
+	// its path, "" if the user gave up. It waits until then or until ctx ends.
+	ChooseFolder(ctx context.Context) (string, error)
 	LoginItem() bool
 	SetLoginItem(on bool) error
 	// CanInput reports whether this program may send keys. It asks nobody.

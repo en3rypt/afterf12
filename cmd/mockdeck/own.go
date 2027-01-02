@@ -55,7 +55,7 @@ type ownMock struct {
 // resetOwn returns to the state of -own. The caller holds the lock or is the
 // only user of m.
 func (m *mock) resetOwn() {
-	now := time.Now()
+	now := m.now()
 	m.own = ownMock{state: m.ownStart, tag: ownTag, ends: now.Add(ownValidity)}
 	switch m.ownStart {
 	case "off":
@@ -80,7 +80,7 @@ func (m *mock) resetOwn() {
 // openWindow opens the setup page for its time, and tells the phones when that
 // is over. A new window starts with no phone.
 func (m *mock) openWindow() {
-	m.own.until, m.own.phone = time.Now().Add(ownWindow), ""
+	m.own.until, m.own.phone = m.now().Add(ownWindow), ""
 	time.AfterFunc(ownWindow, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -91,7 +91,7 @@ func (m *mock) openWindow() {
 // openSetup opens the setup page. A phone is seen a moment later.
 func (m *mock) openSetup() {
 	m.openWindow()
-	m.own.seenAt = time.Now().Add(m.seenAfter)
+	m.own.seenAt = m.now().Add(m.seenAfter)
 }
 
 // setupPort is what the phones' state says: the port of the setup page while a
@@ -103,10 +103,10 @@ func (m *mock) setupPort() int {
 	return 0
 }
 
-func (m *mock) setupOpen() bool { return time.Now().Before(m.own.until) }
+func (m *mock) setupOpen() bool { return m.now().Before(m.own.until) }
 
 func (m *mock) setupSeen() bool {
-	return !m.own.seenAt.IsZero() && !time.Now().Before(m.own.seenAt)
+	return !m.own.seenAt.IsZero() && !m.now().Before(m.own.seenAt)
 }
 
 // ownKnown is what the system info says. The caller holds the lock.
@@ -150,7 +150,7 @@ func (m *mock) doOwn(do string) bool {
 	state := m.own.state
 	switch {
 	case do == "prepare" && state == "off":
-		m.own = ownMock{state: "setup", tag: ownTag, ends: time.Now().Add(ownValidity)}
+		m.own = ownMock{state: "setup", tag: ownTag, ends: m.now().Add(ownValidity)}
 		m.openSetup()
 	case do == "open" && (state == "setup" || state == "on"):
 		m.openSetup()

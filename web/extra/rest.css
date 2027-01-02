@@ -1,0 +1,130 @@
+/* A deck that nobody touches: quiet after two minutes, and at rest where that is switched on. rest.js sets
+   body[data-rest] and makes the rest view. Colours are written only in the token blocks. */
+
+/* ---------- 1. Quiet: tokens ---------- */
+/* The same keys in the same places. On a dark look the ground goes black and the keys keep an outline. .dk twice: the
+   file of a made look, which may come after this one, must not win. */
+.dk.dk[data-rest="quiet"] {
+  --wall: rgb(0 0 0);
+  --raised-bg: rgb(var(--w) / .03);
+  --raised-sh: inset 0 0 0 1px rgb(var(--w) / .05);
+  --sunk-bg: none;
+  --sunk-sh: inset 0 0 0 1px rgb(var(--w) / .05);
+  --chip-sh: 0 0 transparent;
+  --lit-sh: inset 0 0 0 1px rgb(202 250 71 / .3);
+  --lit-lamp: 0 0 transparent;
+  --dot-sh: 0 0 transparent;
+  --fill-bg: rgb(var(--w) / .06);
+  --fill-sh: inset 0 1px 0 rgb(var(--w) / .22);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .dk.dk[data-rest="quiet"] { --raised-sh: inset 0 0 0 1px rgb(var(--w) / .34); --sunk-sh: inset 0 0 0 1px rgb(var(--w) / .24); }
+}
+/* A light look keeps its ground: a deck of paper that turned black in a bright room would look broken. */
+.dk.dk[data-light][data-rest="quiet"] {
+  --wall: var(--ground);
+  --raised-bg: none;
+  --raised-sh: inset 0 0 0 1px rgb(var(--w) / .14);
+  --sunk-sh: inset 0 0 0 1px rgb(var(--w) / .11);
+  --lit-sh: inset 0 0 0 1px var(--lit);
+}
+
+/* ---------- 2. Quiet: words a step weaker, marks without colour ---------- */
+.dk.dk[data-rest="quiet"] .deck :where(.key .name, .key .val, .key strong, .key h2, .key .clock, .key .se-name, .key .rows .r b, .key .use .line b, .status b, .status > time) { color: var(--ink-2); }
+.dk.dk[data-rest="quiet"] .deck .rail :where(button[aria-current], .profile) { color: var(--ink-2); }
+.dk.dk[data-rest="quiet"] .deck :where(.key .state, .key .sub, .key .se-beside, .key .rows .r span, .key .day, .key .use .line, .status) { color: var(--ink-3); }
+/* Something that failed, something that waits and something that is on are states. They keep their colour. */
+.dk.dk[data-rest="quiet"] .deck .key :is(.fr-bad, .bad) { color: var(--bad-ink); }
+.dk.dk[data-rest="quiet"] .deck .key .fr-ok { color: var(--ok); }
+.dk.dk[data-rest="quiet"] .deck .key :is(.fr-needs, .ti-waits, .rows .r.wait b, .rows .r.wait span) { color: var(--need-ink); }
+.dk.dk[data-rest="quiet"] .deck .key.ti-high :is(.val, .sub),
+.dk.dk[data-rest="quiet"] .deck .key .use.ti-near :is(.line, .line b),
+.dk.dk[data-rest="quiet"] .deck .key .use.ti-over :is(.line, .line b),
+.dk.dk[data-rest="quiet"] .deck .key .gauges .ti-near .val { color: var(--bad-ink); }
+.dk.dk[data-rest="quiet"] .deck .status.fr-lost b { color: var(--bad-ink); }
+
+.dk.dk[data-rest="quiet"] .deck .key .chip { color: var(--ink-3); background: none; }
+.dk.dk[data-rest="quiet"] .deck .key .chip img { filter: grayscale(1); opacity: .6; }
+.dk.dk[data-rest="quiet"] .deck .key.on .state { color: var(--lit); }
+.dk.dk[data-rest="quiet"] .deck .key.on .chip { color: var(--lit); }
+.dk.dk[data-rest="quiet"] .deck .key.failed .chip { color: var(--bad-ink); }
+.dk.dk[data-rest="quiet"] .deck .key.hold .chip::after { border-color: var(--track); }
+.dk.dk[data-rest="quiet"] .deck .key.slide > svg { color: var(--ink-3); }
+.dk.dk[data-rest="quiet"] .deck .key.slide .fill::before { background: var(--lamp); }
+.dk.dk[data-rest="quiet"] .deck .key .strip { background: var(--rule); }
+.dk.dk[data-rest="quiet"] .deck .key :is(.strip i, .bar-line i) { background: var(--ink-3); }
+.dk.dk[data-rest="quiet"] .deck .key.ti-high .strip i,
+.dk.dk[data-rest="quiet"] .deck .key .use.ti-near .bar-line i,
+.dk.dk[data-rest="quiet"] .deck .key .use.ti-over .bar-line i,
+.dk.dk[data-rest="quiet"] .deck .key .gauges .ti-near .bar-line i { background: var(--bad); }
+/* The dots step back too, and still keep 3:1: on a light ground any step back would take that from them. */
+.dk.dk[data-rest="quiet"] .deck :is(.state, .sub, .rows .r, .se-word) i { opacity: .65; }
+.dk.dk[data-light][data-rest="quiet"] .deck :is(.state, .sub, .rows .r, .se-word) i { opacity: 1; }
+/* The rail is words only; the page in use keeps its outline. */
+.dk.dk[data-rest="quiet"] .deck .rail { --sunk-sh: 0 0 transparent; }
+.dk.dk[data-rest="quiet"] .deck .status b i { background: var(--ink-3); }
+/* A lost connection is a state too: its ring stays a ring. */
+.dk.dk[data-rest="quiet"] .deck .status:is(.fr-lost, .fr-try) b i { background: none; }
+
+/* ---------- 3. Rest: tokens ---------- */
+/* Two greys of its own, the same in every look: about 7.9 and 5.7 to 1 on black. Then the sizes: the time, a count, its
+   word, and the date. */
+.restview {
+  --r-bg: rgb(0 0 0);
+  --r-1: rgb(160 160 158);
+  --r-2: rgb(133 133 132);
+  --r-t: min(36dvh, 17vw);
+  --r-n: clamp(52px, 7.6vw, 64px);
+  --r-w: clamp(24px, 3.8vw, 32px);
+  --r-d: clamp(18px, 2.85vw, 24px);
+}
+@media (orientation: portrait) {
+  .restview { --r-t: min(18dvh, 30vw); }
+}
+@media (orientation: portrait) and (max-width: 739.98px), (orientation: portrait) and (max-height: 899.98px) {
+  .restview { --r-n: min(64px, 11dvh); --r-w: 30px; --r-d: 22px; }
+}
+@media (orientation: landscape) and (min-width: 880px) and (min-height: 640px), (orientation: portrait) and (min-width: 740px) and (min-height: 900px) {
+  .restview { --r-t: min(30dvh, 21vw, 260px); --r-n: 112px; --r-w: 40px; --r-d: 32px; }
+}
+@media (orientation: portrait) and (min-width: 740px) and (min-height: 900px) {
+  .restview { --r-t: min(18dvh, 30vw, 260px); --r-w: min(40px, 5vw); }
+}
+
+/* ---------- 4. Rest: the view ---------- */
+/* It lies over the deck, which is not seen and not read, and takes every touch. */
+.dk.dk[data-rest="rest"] .deck, .dk.dk[data-rest="away"] .deck { visibility: hidden; }
+.dk.restview { position: fixed; z-index: 3; inset: 0; box-sizing: border-box; display: grid; place-content: center; overflow: hidden; padding: max(24px, var(--it)) max(32px, var(--ir)) max(24px, var(--ib)) max(32px, var(--il)); background: var(--r-bg); color: var(--r-2); font-variant-numeric: tabular-nums; touch-action: none; }
+.restview:focus-visible { outline: none; }
+.restview .r-body { display: grid; row-gap: clamp(8px, 5dvh, 48px); transform: translate(var(--sx, 0), var(--sy, 0)); }
+.restview .r-counts { display: grid; grid-template-columns: repeat(3, calc(var(--r-w) * 5.6)); }
+.restview .r-c b { display: block; font: 400 var(--r-n)/1 var(--font); letter-spacing: -.03em; color: var(--r-1); }
+.restview .r-c span { display: block; margin-top: .25em; font: 500 var(--r-w)/1.2 var(--font); }
+.restview svg { display: inline-block; width: .74em; height: .74em; margin-right: .3em; vertical-align: -.07em; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.restview .r-ring { display: inline-block; box-sizing: border-box; width: .54em; height: .54em; margin: 0 .4em 0 .1em; border: .08em solid; border-radius: 50%; }
+.restview .r-c.zero b { color: var(--r-2); }
+.restview .r-c.bad, .restview .r-c.bad b { color: var(--bad-ink); }
+.restview .r-when { display: flex; align-items: baseline; }
+.restview .clock { margin-left: -.04em; font: 200 var(--r-t)/.92 var(--font); letter-spacing: -.05em; white-space: nowrap; }
+.restview .clock small { margin-left: .1em; font-size: .2em; font-weight: 500; letter-spacing: 0; }
+.restview .day { margin-left: calc(var(--r-d) * .75); font: 500 var(--r-d)/1.2 var(--font); }
+.restview .r-on { margin-left: auto; padding-left: 1.6em; white-space: nowrap; font: 600 var(--r-d)/1.2 var(--font); color: var(--lit); }
+/* A session that waits at the computer is the one thing here that needs the person, so it is the one thing in orange. */
+.restview .r-need { font: 600 var(--r-d)/1.2 var(--font); color: var(--need-ink); }
+.restview .r-lost, .restview .r-none { overflow-wrap: anywhere; min-width: calc(var(--r-w) * 16.8); font: 500 var(--r-w)/1.2 var(--font); }
+.restview .r-lost b { display: block; font-weight: 500; color: var(--r-1); }
+.restview .r-lost > span { display: block; margin-top: .45em; font: 500 var(--r-d)/1.3 var(--font); }
+@media (orientation: portrait) {
+  .restview .r-when { flex-wrap: wrap; row-gap: 8px; }
+  .restview .day, .restview .r-on { flex-basis: 100%; margin-left: 0; padding-left: 0; }
+}
+@media (orientation: portrait) and (max-width: 739.98px), (orientation: portrait) and (max-height: 899.98px) {
+  .restview .r-counts { grid-template-columns: auto; row-gap: 14px; }
+  .restview .r-c { display: flex; align-items: baseline; gap: 16px; }
+  .restview .r-c b { min-width: 1.2em; }
+  .restview .r-c span { margin-top: 0; }
+  .restview .r-lost, .restview .r-none { min-width: 0; max-width: 10.5em; }
+}
+@media (orientation: landscape) and (min-width: 880px) and (min-height: 640px), (orientation: portrait) and (min-width: 740px) and (min-height: 900px) {
+  .dk.restview { padding: 40px; }
+}

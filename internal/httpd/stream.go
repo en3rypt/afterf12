@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"deck/internal/brand"
+	"deck/internal/hub"
 	"deck/internal/model"
 )
 
@@ -26,10 +27,15 @@ func frame(event string, data []byte) []byte {
 
 // events keeps a phone's live stream open. secret says that it is encrypted.
 func (p *phone) events(w http.ResponseWriter, r *http.Request, device string, secret bool) {
+	// The phone holds its key, also if no stream can be given to it now.
+	p.claims.claim(device)
 	sub, err := p.d.Hub.Subscribe(device)
 	if err != nil {
-		status, body := encodeReply(p.log, nil, err)
-		writeBody(w, status, body)
+		if code, message := explain(p.log, err); errors.Is(err, hub.ErrFull) {
+			writeRefused(w, code, message, model.CauseFull)
+		} else {
+			writeError(w, code, message)
+		}
 		return
 	}
 	defer sub.Close()
@@ -65,6 +71,7 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string, se
 	var key string // the Push of the latest hello
 	greet := func(d model.Device) bool {
 		hello := p.hello(d, secret)
+		hello.Ends = p.d.endsSoon(r)
 		key = hello.Push
 		data, err := json.Marshal(hello)
 		return err == nil && send(frame(model.EvHello, data))
@@ -77,15 +84,16 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string, se
 	}
 	var list []byte                      // the hub's latest list of requests
 	var reasons model.List[model.Reason] // those that were sent with it
+	var allowed model.List[model.AllowedRule]
 	mayApprove := func() bool { return model.Allows(p.d.Store.May(device), model.MayApprove) }
-	// sendList sends list: with the stored reasons to a phone that may answer
-	// requests now, else empty. The rights are read each time.
+	// sendList sends list: with what only a phone that may answer requests is
+	// told, if it may now, else empty. The rights are read each time.
 	sendList := func() bool {
 		var data []byte
 		var err error
 		if mayApprove() {
-			reasons = p.reasons()
-			data, err = withReasons(list, reasons)
+			reasons, allowed = p.reasons(), p.d.Broker.Allowed()
+			data, err = withMore(list, model.Approvals{Reasons: reasons, Last: p.d.Broker.Last(device), Allowed: allowed})
 		} else {
 			data, err = withoutItems(list)
 		}
@@ -112,6 +120,11 @@ func (p *phone) events(w http.ResponseWriter, r *http.Request, device string, se
 			if list != nil && mayApprove() && !slices.Equal(reasons, p.reasons()) && !sendList() {
 				return
 			}
+		}
+		// A session that ends takes its rules with it, though no request may
+		// change.
+		if len(allowed) > 0 && gone(allowed, p.d.Broker.Allowed()) && mayApprove() && !sendList() {
+			return
 		}
 		ctx, cancel := context.WithDeadline(r.Context(), beat)
 		stop := context.AfterFunc(saved, cancel) // a save ends the waiting
@@ -175,21 +188,28 @@ func withoutWidgets(data []byte) ([]byte, error) {
 	return json.Marshal(model.Widgets{Rev: head.Rev, Items: map[string]model.WidgetView{}})
 }
 
-// withReasons is an approvals event with the stored reasons added. The requests
-// stay byte for byte.
-func withReasons(data []byte, reasons model.List[model.Reason]) ([]byte, error) {
-	if len(reasons) == 0 {
+// gone reports whether a rule that was sent is no longer allowed.
+func gone(sent, now []model.AllowedRule) bool {
+	return slices.ContainsFunc(sent, func(r model.AllowedRule) bool { return !slices.Contains(now, r) })
+}
+
+// withMore is an approvals event with the reasons, the last request and the
+// allowed rules of more added. The requests stay byte for byte.
+func withMore(data []byte, more model.Approvals) ([]byte, error) {
+	if len(more.Reasons) == 0 && more.Last == nil && len(more.Allowed) == 0 {
 		return data, nil
 	}
 	var list struct {
-		Rev     int                      `json:"rev"`
-		Items   json.RawMessage          `json:"items"`
-		Reasons model.List[model.Reason] `json:"reasons"`
+		Rev     int                           `json:"rev"`
+		Items   json.RawMessage               `json:"items"`
+		Reasons model.List[model.Reason]      `json:"reasons,omitempty"`
+		Last    *model.LastRequest            `json:"last,omitempty"`
+		Allowed model.List[model.AllowedRule] `json:"allowed,omitempty"`
 	}
 	if err := json.Unmarshal(data, &list); err != nil {
 		return nil, err
 	}
-	list.Reasons = reasons
+	list.Reasons, list.Last, list.Allowed = more.Reasons, more.Last, more.Allowed
 	return json.Marshal(list)
 }
 
@@ -246,9 +266,11 @@ func (p *phone) hello(device model.Device, secret bool) model.Hello {
 		OS:        p.d.Platform.OS(),
 		Version:   brand.Version,
 		Now:       model.Ms(time.Now()),
+		Start:     p.start,
 		Device:    model.HelloDevice{ID: device.ID, Name: device.Name, May: may},
 		KeepAwake: config.Settings.KeepAwake,
 		Push:      key,
 		Pushed:    key != "" && p.d.signedUp(device.ID),
+		Page:      p.page,
 	}
 }

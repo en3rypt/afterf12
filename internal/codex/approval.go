@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -84,7 +85,17 @@ func newRequest(in hookInput) (agent.Request, bool) {
 	}
 
 	var title, body, bodyKind string
+	// written are the places in body where a hidden character is written out
+	// already, and files the words of its lines that name a file.
+	var written []int
+	var files []string
+	raw, why := false, model.WhyCodex
 	whole := func() { body, bodyKind = indentJSON(in.ToolInput), model.BodyJSON }
+	// unread shows the whole input because a part of it is not known.
+	unread := func() {
+		whole()
+		raw = true
+	}
 	reasonField := "description"
 
 	switch in.ToolName {
@@ -94,26 +105,32 @@ func newRequest(in hookInput) (agent.Request, bool) {
 		sandbox, asked := fields.str("sandbox_permissions")
 		escalated := sandbox == "require_escalated"
 		if escalated {
-			title = "Run a command outside the sandbox"
+			title, why = "Run a command outside the sandbox", model.WhySandbox
 		} else if strings.HasPrefix(description, "network-access ") {
-			title = "Run a command with network access"
+			title, why = "Run a command with network access", model.WhyNetwork
 		}
 		command, ok := fields.str("command")
 		// Any other sandbox_permissions asks for something no title names.
 		if !ok || !fields.only("command", "description", "sandbox_permissions") || asked && !escalated {
-			whole()
+			unread()
 			break
 		}
 		body, bodyKind = command, model.BodyCommand
 	case toolPatch:
 		title = "Change files"
 		patch, ok := fields.str("command")
-		diff, whollyRead := patchDiff(patch)
+		read, whollyRead := patchDiff(patch)
 		if !ok || !whollyRead || !fields.only("command", "description") {
-			whole()
+			unread()
 			break
 		}
-		body, bodyKind = diff, model.BodyDiff
+		body, bodyKind, written, files = read.diff, model.BodyDiff, read.written, read.words
+		switch {
+		case read.files == 1:
+			title = "Change a file"
+		case read.files > 1:
+			title = fmt.Sprintf("Change %d files", read.files)
+		}
 	case toolPermissions:
 		title, reasonField = "Give more permissions", "reason"
 		whole()
@@ -129,21 +146,32 @@ func newRequest(in hookInput) (agent.Request, bool) {
 		}
 		whole()
 	}
+	// Only the last of two fields of one name was read above.
+	if agent.Repeats(in.ToolInput) {
+		unread()
+		written, files = nil, nil
+	}
 	reason, _ := fields.str(reasonField)
 
 	var s agent.Shower
 	a := model.Approval{
 		Kind:     model.KindTool,
-		Tool:     s.ShowLine(in.ToolName),
-		Cwd:      s.ShowLine(in.Cwd),
-		Agent:    s.ShowLine(in.AgentType),
-		Title:    s.ShowLine(title),
-		Body:     s.ShowBody(body),
+		Tool:     s.At(model.PartTitle).ShowLine(in.ToolName),
+		Cwd:      s.At(model.PartFolder).ShowLine(in.Cwd),
+		Agent:    s.At(model.PartAgent).ShowLine(in.AgentType),
+		Title:    s.At(model.PartTitle).ShowLine(title),
+		Body:     s.At(model.PartBody).ShowBody(body, written...),
 		BodyKind: bodyKind,
-		Reason:   s.Show(reason),
+		Reason:   s.At(model.PartReason).Show(reason),
 		Tier:     model.TierHold,
+		Raw:      raw,
 	}
-	a.Truncated = s.Cut
+	a.Truncated, a.Cut, a.Hidden = s.Cut, s.Parts, s.Hidden
+	// A line that was cut off takes its word with it.
+	a.Files = files[:min(len(files), strings.Count("\n"+a.Body, "\n@ "))]
+	if !a.Truncated {
+		a.Why = why
+	}
 
 	return agent.Request{
 		Approval: a,

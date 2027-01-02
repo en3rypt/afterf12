@@ -17,7 +17,8 @@ export const choices = {
   buzz: choice('deck.buzz', true),
   sound: choice('deck.sound', false),
   done: choice('deck.done', true),
-  visit: choice('deck.visit', false),
+  rest: choice('deck.rest', false), // the rest screen
+  far: choice('deck.far', false), // larger text
 };
 
 export function buzz(kind) {

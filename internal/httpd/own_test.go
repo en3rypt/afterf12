@@ -28,6 +28,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/cert"
 	"deck/internal/claudecli"
@@ -47,6 +48,10 @@ const (
 	phoneAddr  = "192.168.0.20:50000"
 	aPressBody = `{"rid":"r1","keyId":"k_app1","held":false}`
 )
+
+// fakeLeft is how long the fake's setup page stays open: not a whole number of
+// seconds, which /about rounds down.
+const fakeLeft = 14*time.Minute + 2*time.Second + 900*time.Millisecond
 
 // fakeOwn stands in for the own certificate mode.
 type fakeOwn struct {
@@ -116,13 +121,22 @@ func (f *fakeOwn) Do(do string) (model.OwnView, error) {
 	return f.view, f.refuse
 }
 
-func (f *fakeOwn) Setup() (string, []byte, string, int, bool) {
+func (f *fakeOwn) Setup() (string, []byte, string, int, time.Duration, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.open {
-		return "", nil, "", 0, false
+		return "", nil, "", 0, 0, false
 	}
-	return ownTag, f.made.Authority, windowID, 47803, true
+	return ownTag, f.made.Authority, windowID, 47803, fakeLeft, true
+}
+
+func (f *fakeOwn) Ends() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.current == "" {
+		return time.Time{}
+	}
+	return f.made.Ends
 }
 
 func (f *fakeOwn) Seen(id string) {
@@ -672,6 +686,7 @@ func TestRule27(t *testing.T) {
 	}
 	// Every file of the two folders, and no other, is a path of the page.
 	want := []string{"/"}
+	want = append(want, "/s/extra/frame.css", "/s/extra/frame.js")
 	for _, dir := range []string{"setup", "shared"} {
 		entries, err := fs.ReadDir(web.FS, dir)
 		if err != nil {
@@ -709,7 +724,9 @@ func TestRule27(t *testing.T) {
 	if got1.Body.String() != string(own.made.Authority) || got1.Header().Values("Content-Disposition") != nil {
 		t.Errorf("certificate: %d bytes, %v", got1.Body.Len(), got1.Header())
 	}
-	info := model.SetupInfo{Tag: ownTag, File: certFile, Check: "https://" + ownHost + "/ping?setup=" + windowID}
+	// Four fields: the certificate's tag and file, where to check it, and the
+	// whole seconds the page has left.
+	info := model.SetupInfo{Tag: ownTag, File: certFile, Check: "https://" + ownHost + "/ping?setup=" + windowID, Left: 842}
 	if got := decode[model.SetupInfo](t, ask("GET", "/about")); got != info {
 		t.Errorf("about = %+v", got)
 	}
@@ -1304,7 +1321,18 @@ func rule33(t *testing.T, current string) {
 		open = ports[1]
 	}
 
-	absent := secretForms(secret)
+	// No GET gives out the code that is typed either.
+	spelledCode := auth.Spell(secret)
+	absent := append(secretForms(secret), spelledCode, strings.ReplaceAll(spelledCode, "-", ""))
+	for _, path := range []string{"/admin/pair?id=" + id, "/admin/devices", "/admin/arrivals", "/admin/own"} {
+		w := r.editor("GET", path, "")
+		wantOK(t, w)
+		for _, form := range absent {
+			if strings.Contains(w.Body.String(), form) || strings.Contains(w.Body.String(), `"code"`) {
+				t.Fatalf("GET %s gives out the code", path)
+			}
+		}
+	}
 	asked := 0
 	for _, port := range ports {
 		for _, path := range paths {

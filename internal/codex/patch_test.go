@@ -25,17 +25,17 @@ func TestPatchLines(t *testing.T) {
 		"@@ \t\r":                   " @@",
 		"*** End of File":           " *** End of File",
 	} {
-		if got, ok := patchDiff(wrap(line)); !ok || got != want {
-			t.Errorf("%q: %q, %v, want %q", line, got, ok, want)
+		if got, ok := patchDiff(wrap(line)); !ok || got.diff != want {
+			t.Errorf("%q: %q, %v, want %q", line, got.diff, ok, want)
 		}
 	}
 	// The whole patch ends with a newline or not.
 	got, ok := patchDiff(wrap("*** Add File: a\n+1\n+2") + "\n")
-	if want := "@ a (new)\n+1\n+2"; !ok || got != want {
-		t.Errorf("%q, %v", got, ok)
+	if want := "@ a (new)\n+1\n+2"; !ok || got.diff != want {
+		t.Errorf("%q, %v", got.diff, ok)
 	}
-	if got, ok := patchDiff("*** Begin Patch\n*** End Patch"); !ok || got != "" {
-		t.Errorf("empty patch: %q, %v", got, ok)
+	if got, ok := patchDiff("*** Begin Patch\n*** End Patch"); !ok || got.diff != "" {
+		t.Errorf("empty patch: %q, %v", got.diff, ok)
 	}
 }
 
@@ -55,8 +55,8 @@ func TestPatchBarePartsAndEmptyLines(t *testing.T) {
 			"@ a (new)\n+1\n@ b\n @@\n \n+2",
 		},
 	} {
-		if got, ok := patchDiff(wrap(tc.lines)); !ok || got != tc.want {
-			t.Errorf("%s: %v\n got %q\nwant %q", name, ok, got, tc.want)
+		if got, ok := patchDiff(wrap(tc.lines)); !ok || got.diff != tc.want {
+			t.Errorf("%s: %v\n got %q\nwant %q", name, ok, got.diff, tc.want)
 		}
 	}
 }
@@ -90,8 +90,8 @@ func TestBrokenPatches(t *testing.T) {
 		"a longer end of file":   wrap("*** End of File now"),
 		"a tab":                  wrap("\t+1"),
 	} {
-		if got, ok := patchDiff(patch); ok || got != "" {
-			t.Errorf("%s: read as %q", name, got)
+		if got, ok := patchDiff(patch); ok || got.diff != "" {
+			t.Errorf("%s: read as %q", name, got.diff)
 		}
 	}
 }

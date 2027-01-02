@@ -1,113 +1,33 @@
-// The Layout page: profiles, pages, the grid of keys and the panel beside it.
+// The Deck view (address deck): profiles, pages, the keys of the page and the
+// panel beside it. The two views of templates (templates.js) stand in its place while
+// they are open. library.js holds what can be added, keypanel.js the panel of a key,
+// pages.js the rest of the panels and what is done to pages, profiles and
+// several keys, stage.js the phone in the middle, drag.js what is dragged,
+// history.js what was changed lately, kinds.js the kinds of keys, and colours.js
+// their colours.
 
 import { el, clear, clamp, newId } from '/s/shared/dom.js';
-import { symbol, SYMBOLS } from '/s/shared/symbols.js';
-import { STARTERS } from './starters.js';
-import { scriptTest } from './script.js';
-import { isOff, offCount, offText, offBlock, offList, templatesView, takeWanted } from './templates.js';
+import { icon } from './icons.js';
+import { iconButton, drawer, menu, said } from './parts.js';
+import { takeAsked } from './open.js';
+import { isOff, offCount, offText, offList, templatesView } from './templates.js';
 import { STEP_TYPES, CONTROLS } from './macros.js';
-import { MODIFIERS, NAMED, namedKey, parseKeys, joinKeys, shortcutPicture, sendsKeys } from './typing.js';
+import { TYPES, RUNS, TOO_MANY, short, autoHold, missing, putKey } from './kinds.js';
+import { createLibrary } from './library.js';
+import { createKeyPanel, artOf, drawArt } from './keypanel.js';
+import { createPages, moveKey, pageLimit } from './pages.js';
+import { createDrag } from './drag.js';
+import { createStage, numberOf } from './stage.js';
+import { createHistory } from './history.js';
+import { COLUMNS, ROWS, FREE, covered } from './places.js';
+import { ranges, span } from './face.js';
 
-const COLUMNS = 4;
-const ROWS = 6;
-const SLOTS = COLUMNS * ROWS;
-const GAP = 6; // px between cells, as in layout.css
 const MAX_PROFILES = 8;
 const MAX_PAGES = 10;
 const MAX_MACROS = 64;
 const MAX_SCRIPTS = 16; // script keys, across the configuration
-const TOO_MANY = 'Too many script keys';
 const MAX_UNDO = 50;
-const HOVER = 600; // ms a dragged key stays over a tab before its page shows
 const SAVED_AFTER = 600; // ms after a change before asking whether it was saved
-const PASSWORDS = "Don't store passwords here: the text is in your configuration. In a terminal, Return runs "
-  + 'what was typed.';
-const NOT_USABLE = "Not usable yet. See Settings, 'Keyboard'.";
-
-// operation: name, automatic symbol
-const SYSTEM = {
-  'mic.mute': ['Mic mute', 'mic'],
-  'volume.down': ['Quieter', 'vol-down'],
-  'volume.up': ['Louder', 'vol-up'],
-  'volume.mute': ['Mute sound', 'vol-mute'],
-  lock: ['Lock', 'lock'],
-  'media.play': ['Play or pause', 'play'],
-  'media.next': ['Next track', 'track-next'],
-  'media.back': ['Previous track', 'track-back'],
-};
-
-// action type: name, automatic symbol (app, macro and system work it out)
-const TYPES = {
-  app: ['App'],
-  url: ['Open address', 'link'],
-  macro: ['Macro'],
-  system: ['System'],
-  'input.keys': ['Shortcut', 'keyboard'],
-  'input.text': ['Type text', 'keyboard'],
-  clipboard: ['Copy text', 'clip'],
-  shortcut: ['Run shortcut', 'run'],
-  page: ['Go to page', 'grid'],
-  profile: ['Switch profile', 'adjust'],
-  'claude.approvals': ['Approvals', 'ask'],
-  'claude.new': ['New Claude session', 'plus'],
-  'claude.prompt': ['Send prompt', 'terminal'],
-  'slider.volume': ['Volume slider', 'volume'],
-  'widget.sessions': ['Sessions', 'terminal'],
-  'widget.git': ['Git status', 'branch'],
-  'widget.clock': ['Clock', 'clock'],
-  'widget.usage': ['Usage limits', 'adjust'],
-  'widget.script': ['Script', 'terminal'],
-};
-
-// The widgets, and the label of a new one.
-const WIDGETS = {
-  'slider.volume': 'Volume',
-  'widget.sessions': 'Sessions',
-  'widget.git': 'Git status',
-  'widget.clock': 'Clock',
-  'widget.usage': 'Claude limits', // a new one shows Claude's
-  'widget.script': 'Script',
-};
-const isWidget = (type) => Object.hasOwn(WIDGETS, type);
-
-// The actions of the library, in order.
-const ACTIONS = [
-  ...Object.entries(SYSTEM).map(([op, [name]]) => ({ kind: 'action', type: 'system', op, name })),
-  ...['input.keys', 'input.text', 'url', 'clipboard', 'shortcut', 'page', 'profile',
-    'claude.approvals', 'claude.new', 'claude.prompt']
-    .map((type) => ({ kind: 'action', type, name: TYPES[type][0] })),
-];
-const WIDGET_ITEMS = Object.keys(WIDGETS).map((type) => ({ kind: 'action', type, name: TYPES[type][0] }));
-
-// The agents whose usage limits a widget can show.
-const AGENTS = [['claude', 'Claude'], ['codex', 'Codex']];
-
-// How often a script key runs by itself, in seconds; '' only on a tap.
-const RUNS = [
-  ['', 'Only when tapped'], ['30', 'Every 30 seconds'], ['60', 'Every minute'],
-  ['300', 'Every 5 minutes'], ['900', 'Every 15 minutes'], ['3600', 'Every hour'],
-];
-
-const PRINTS = "What it prints is shown on the key. A line '@value 42' draws a bar, "
-  + "'@state ok' or '@state bad' gives it a colour. It may take up to 30 seconds.";
-const WHEN = 'Runs only while a phone is connected that may run macros. Such phones see what it prints.';
-
-// The sizes of a key, as width x height.
-const SIZES = [['1x1', 'Normal'], ['2x1', '2 wide'], ['1x2', '2 high'], ['2x2', '2 wide, 2 high']];
-
-// The fields an action cannot be saved without, where the editor may have none to
-// give. A shortcut needs a key in its "keys", which lacks() looks at.
-const NEEDS = {
-  app: 'app',
-  url: 'url',
-  macro: 'macro',
-  clipboard: 'text',
-  'input.text': ['text', 'app'],
-  shortcut: 'name',
-  'claude.new': 'project',
-  'claude.prompt': 'prompt',
-  'widget.script': 'script',
-};
 
 const ARROWS = {
   ArrowLeft: [-1, 0],
@@ -115,8 +35,6 @@ const ARROWS = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
-
-const short = (text, n) => Array.from(text).slice(0, n).join('');
 
 // True when a validation path is the field or lies inside it.
 const covers = (name, path) => path === name
@@ -127,18 +45,20 @@ const ONE = { w: 1, h: 1 };
 const column = (slot) => slot % COLUMNS;
 const row = (slot) => Math.floor(slot / COLUMNS);
 const areaOf = (slot, { w, h }) => ({ x: column(slot), y: row(slot), w, h });
-const gridArea = ({ x, y, w, h }) => `${y + 1} / ${x + 1} / span ${h} / span ${w}`;
 const inside = ({ x, y, w, h }) => x >= 0 && y >= 0 && x + w <= COLUMNS && y + h <= ROWS;
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const touched = (keys, area) => keys.filter((k) => meets(area, areaOf(k.slot, k)));
 
-// What a new key of a library item is large.
-const sizeOf = (item) => ({ w: 1, h: item.type === 'slider.volume' ? 2 : 1 });
+// The place of the request is at the top left of every page, sideways and upright: an area reaches it if its first
+// cell does. No key stands on it.
+const kept = ({ x, y }, columns = COLUMNS) => covered(columns, Math.max(y, 0) * columns + Math.max(x, 0));
+const KEPT_SAYS = 'This place is kept for requests';
+const SIDEWAYS_SAYS = 'Places are set on the sideways phone.';
 
 // What a drop on the area would do on the page: null where it is not allowed,
 // else the slot and the key that is there. moved is the dragged key, if any.
 function landing(on, area, moved) {
-  if (!inside(area)) return null;
+  if (!inside(area) || kept(area)) return null;
   const slot = area.y * COLUMNS + area.x;
   const met = touched(on.keys.filter((k) => k !== moved), area);
   const [there] = met;
@@ -149,19 +69,10 @@ function landing(on, area, moved) {
   return { slot, there };
 }
 
-// The cell beyond a key in the direction, or the key's own at the grid's edge.
-function beyond(slot, { w, h }, [dx, dy]) {
-  const x = column(slot) + (dx > 0 ? w : dx);
-  const y = row(slot) + (dy > 0 ? h : dy);
-  return x >= 0 && x < COLUMNS && y >= 0 && y < ROWS ? y * COLUMNS + x : slot;
-}
-
 // The profile and page shown last, so that the next mount opens on them.
 let last = {};
-// Whether macOS let keys be sent when it was last asked about; undefined at first.
-let allowed;
 
-export function mount(root, { api, config: given, save, whenSaved }) {
+export function mount(root, { api, config: given, save, whenSaved, tools, facts }) {
   let config = given;
   let alive = true;
   let apps = null; // null until /admin/apps has answered
@@ -170,125 +81,270 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   let pageId = last.page;
   // null shows the library. Else {type: 'key'|'page'|'profile', id}, or
   // {type: 'project', starter, slot, name, path} while a starter asks for one,
-  // or {type: 'templates', view}, or {type: 'off'}: the list of what is off.
+  // {type: 'off'}: the list of what is off, or {type: 'history'}: that of the page.
   let selection = null;
+  let templates = null; // the view of templates that stands in place of the deck
   let past = [];
   let future = [];
   let typing = null; // the field whose typing is the newest undo step
-  let lost = null; // the step that fell out when the present edit began
-  let draft = null; // {key, page}: a key that lacks its value, kept out of config
   let invalid = null; // {type, id, field, message} of the last refused save
   let newest = 0; // counts the changes
   let waiting = 0; // the timer that asks whether the newest change was saved
-  let removing = false; // a dragged key is where a drop removes it
-  let query = '';
   let notice = ''; // why nothing was placed
   let inUse = ''; // why nothing was deleted
-  let drag = null; // {type: 'item', item} or {type: 'key', id, from: page ID, grab}
   let grabbed = { x: 0, y: 0 }; // the cell of a key where the pointer went down
   let sizing = null; // {pointer, key, w, h} while a key's corner is dragged
-  let hover = null; // {id, timer} of the tab under a dragged key
   let fields = []; // {name, error} of the panel on screen
   let other = null; // where a message without a field goes
   let shown = ''; // which panel is on screen
-  let options = ''; // what the profile list was built from
   let inView = ''; // the page whose tab was last scrolled into view
-  let tester = null; // the test of the script key in the panel
-  let usableLine = null; // "Not usable yet", in the panel of a key that sends keys
-  let looked = false; // whether the permission was read for the panel on screen
+  let saidOn = ''; // the page on which what was done was last said
 
-  const picker = el('select', { class: 'l-profile', 'aria-label': 'Profile' });
-  const pick = el('span', { class: 'l-pick' }, picker); // carries the list's red lamp
-  const newProfile = el('button', { type: 'button', class: 'btn', onClick: addProfile }, 'New profile');
-  const templates = el('button', { type: 'button', class: 'btn', onClick: openTemplates }, 'Templates');
-  const tabs = el('div', { class: 'l-tabs' });
-  const newPage = el('button', { type: 'button', class: 'btn', 'aria-label': 'New page', onClick: addPage }, '+');
-  const cells = Array.from({ length: SLOTS }, (_, slot) => makeCell(slot));
-  const frame = el('div', { class: 'l-drop', hidden: true }); // where a key would be
+  // The profile shown, and the button of the menu of profiles.
+  const profileName = el('span');
+  const profileButton = el('button', { type: 'button', class: 'btn l-profile' }, profileName, icon('chev'));
+  const pick = el('span', { class: 'l-pick' }, profileButton); // carries the red lamp
+  const follows = el('span', { class: 'about faint', hidden: true });
+  const tabs = el('div', { class: 'tabs l-tabs' });
+  const newPage = iconButton('plus', 'New page', () => pages.addPage());
+  const limitPages = pageLimit(newPage, MAX_PAGES);
+  const undo = iconButton('undo', 'Undo', () => travel(past, future), { 'data-after-undo': true });
+  const redo = iconButton('redo', 'Redo', () => travel(future, past));
   const corner = makeCorner(); // of the selected key
-  const grid = el('div', { class: 'l-grid' }, cells, frame, corner);
-  grid.addEventListener('dragover', onGridDragover);
-  grid.addEventListener('dragleave', (e) => {
-    if (!grid.contains(e.relatedTarget)) showFrame(null);
-  });
-  grid.addEventListener('drop', dropOnGrid);
-  const sessions = el('p', { class: 'empty', hidden: true }, 'This page fills itself with your sessions.');
-  const board = el('div', { class: 'l-board' }, grid, sessions);
+  let tabIds = 0;
   const full = el('p', { class: 'error l-say', role: 'alert' });
+  // Under the phone while the page has a key that is not finished, and the count
+  // of them in the whole deck, in the top line.
+  const draftLine = el('p', { class: 'hint l-drafts', hidden: true },
+    'A key that is not finished stays on your deck as a draft. Phones show it as not usable.');
+  const unfinished = el('span', { class: 'pill warn', hidden: true }, icon('warn'), el('span'));
+  const restSaved = el('span', { class: 'l-rest', hidden: true }, 'Everything else is saved');
+  const message = said(); // what was done, with the way back
+  const tally = el('span', { class: 'l-tally', role: 'status' }); // how many keys are chosen
   const offCounted = el('span', { role: 'status' });
   const offLine = el('div', { class: 'l-off', hidden: true }, offCounted,
     el('button', { type: 'button', class: 'btn', onClick: () => showOff() }, 'Look at them'));
-  const panel = el('aside', { class: 'panel' });
+  // The panel at the right: what is chosen, or else the page.
+  const kind = el('span', { class: 'tag' });
+  const heading = el('h2');
+  // As Escape does: the focus goes to the key that was open, else to the page's tab.
+  const close = iconButton('close', 'Close', () => {
+    const key = selectedKey() ?? chosenKeys()[0];
+    const was = selection?.type;
+    select(null);
+    if (was === 'history') historyButton.focus();
+    else if (was === 'board') stage.focusBoard();
+    else (stage.cells[key?.slot] ?? tabs.querySelector('[aria-current]'))?.focus();
+  });
+  const inner = el('div', { class: 'scroll', 'data-scroll': true });
+  const foot = el('div', { class: 'foot' });
+  const panel = el('aside', { class: 'panel l-side p-side' },
+    el('header', {}, kind, heading, el('div', { class: 'right' }, close)), inner, foot);
   let gates = []; // each looks whether what is above its "Turn on" has been in view
   const lookAtGates = () => gates.forEach((look) => look());
-  panel.addEventListener('scroll', lookAtGates, { passive: true });
+  inner.addEventListener('scroll', lookAtGates, { passive: true });
   const panelSize = new ResizeObserver(lookAtGates);
-  panelSize.observe(panel);
-  // A file can be dropped on the panel "Templates".
-  const takesFile = (e) => selection?.type === 'templates' && !drag && e.dataTransfer.types.includes('Files');
-  panel.addEventListener('dragover', (e) => {
-    if (!takesFile(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-  });
-  panel.addEventListener('drop', (e) => {
-    if (!takesFile(e)) return;
-    e.preventDefault();
-    selection.view.takeFile(e.dataTransfer.files[0]);
-  });
+  panelSize.observe(inner);
   // The preview of a test follows what is typed or chosen.
-  for (const type of ['input', 'change']) panel.addEventListener(type, () => tester?.paint());
-  const box = el('div', { class: 'layout' },
-    el('div', { class: 'l-main' },
-      el('div', { class: 'l-bar' }, pick, newProfile, templates),
-      el('div', { class: 'l-bar' }, tabs, newPage),
-      board,
-      full,
-      offLine),
+  for (const type of ['input', 'change']) panel.addEventListener(type, () => keys.paintTest());
+  // What the parts of the view share. No other file reads or writes its state.
+  const ed = {
+    api,
+    facts,
+    get alive() { return alive; },
+    get config() { return config; },
+    get apps() { return apps; },
+    get appsError() { return appsError; },
+    get profile() { return profile(); },
+    get page() { return page(); },
+    get selection() { return selection; },
+    get chosen() { return chosen(); },
+    get upright() { return stage.upright; },
+    get look() { return stage.look; },
+    numberOf: (key) => numberOf(config, key),
+    // The numbers of a page of the profile, from that of its card.
+    rangeOf: (on) => ranges(profile().pages)[profile().pages.indexOf(on)],
+    selectedKey: () => selectedKey(),
+    change,
+    endTyping: () => { typing = null; },
+    render,
+    renderBar,
+    renderGrid,
+    select,
+    place: add,
+    startDrag: (e, payload) => {
+      // What is dragged in lands on the page as it is. Drawn once the browser has
+      // taken its picture.
+      if (timeline.keys()) setTimeout(() => alive && timeline.back());
+      return drags.start(e, payload);
+    },
+    addStarter,
+    // library.js: chooses a key that is about to be put on the page.
+    openDraft: (id) => { selection = { type: 'key', id }; },
+    focusPanel: () => panel.querySelector('input, select')?.focus(),
+    sayReplaced: (old, key) => sayReplaced(old, key),
+    // What pages.js needs while something is dragged.
+    landing: (on, area, moved) => landing(on, area, moved),
+    keptSays: (area, up) => (kept(area, up ? 3 : COLUMNS) ? KEPT_SAYS : ''),
+    sayPlaces: () => say(SIDEWAYS_SAYS),
+    under: (e) => stage.under(e),
+    showFrame: (area, fits) => stage.showFrame(area, fits),
+    uprightArea: (slot, size) => stage.uprightArea(slot, size),
+    mark: (dragging) => box.toggleAttribute('data-dragging', dragging),
+    get drawerOpen() { return addDrawer.isOpen; },
+    get box() { return box; },
+    get board() { return stage.node; },
+    get grid() { return stage.grid; },
+    // stage.js: the card and the board of the picture, and another device.
+    clickKept: () => {
+      if (!timeline.keys()) select(null);
+    },
+    clickBoard: () => {
+      if (!timeline.keys()) select({ type: 'board' });
+    },
+    shownOnChanged: () => {
+      endSizing();
+      notice = '';
+      if (selection?.type === 'board' && !stage.tablet) selection = null;
+      render();
+    },
+    field,
+    errorLine,
+    textField,
+    selectField,
+    button,
+    clearInvalid,
+    say,
+    unfit,
+    keyName: (key) => keyName(key),
+    noScript: (but) => noScript(but),
+    showOff,
+    openKey,
+    removeKey: (id) => pages.removeKeys(page(), [id]),
+    remove: (key) => pages.removeKeys(page(), [key.id]),
+    duplicate: (key) => pages.duplicateKeys([key]),
+    moveTo: (key, id) => pages.moveKeys([key.id], id),
+    done,
+    closeLibrary: () => addDrawer.close(),
+    // False where the library stands in the page, or the deck is not on screen.
+    openLibrary: () => {
+      if (!adder.checkVisibility()) return false;
+      openLibrary();
+      return true;
+    },
+    // What pages.js reads and does.
+    limits: {
+      profiles: MAX_PROFILES, pages: MAX_PAGES, columns: COLUMNS, slots: FREE, scripts: MAX_SCRIPTS,
+    },
+    get chosenKeys() { return chosenKeys(); },
+    get chosenIds() { return chosenIds(); },
+    keyAt: (slot) => keyAt(slot),
+    keyOver: (slot) => keyOver(slot),
+    beyond: (slot, by) => stage.beyond(slot, by),
+    freeSlot,
+    scriptRoom: (copied) => scriptRoom(copied),
+    holdsFocus: () => stage.grid.contains(document.activeElement) || panel.contains(document.activeElement),
+    focusCell: (slot) => stage.focusCell(slot),
+    focusTab: () => tabs.querySelector('[aria-current]').focus(),
+    focusMenu: () => profileButton.focus(),
+    turnTo,
+    showPage,
+    showTab: () => { inView = null; },
+    chooseProfile,
+    openTemplates,
+    refuse,
+    undoLast: () => undoLast(),
+    undoTo,
+    // What history.js reads and does.
+    whenSaved,
+    done,
+    deletedPages: (fresh) => timeline.deletedSection(profile().id, fresh),
+    historyRead: () => { if (selection?.type === 'history') renderPanel(); },
+    showEarlier: () => { renderGrid(); renderPanel(); },
+    focusHistory: () => historyButton.focus(),
+  };
+  const timeline = createHistory(ed);
+  const historyButton = el('button', {
+    type: 'button', class: 'btn', title: 'History', 'aria-pressed': 'false', 'data-focus': 'history',
+    onClick: () => timeline.toggle(),
+  }, icon('history'), el('span', { class: 'l-word' }, 'History'));
+  const stage = createStage(ed, { cell: makeCell, corner });
+  const library = createLibrary(ed);
+  const keys = createKeyPanel(ed);
+  const pages = createPages(ed);
+  const profileMenu = menu(profileButton, () => pages.profileItems(), 'Profiles');
+  const drags = createDrag(ed, pages);
+  // Under the phone. Its room is always there, so that nothing jumps.
+  const below = el('div', { class: 'l-under' }, drags.note, limitPages.node, full);
+  const bar = el('div', { class: 'end l-undo' },
+    stage.seg, el('span', { class: 'sep' }), undo, redo, el('span', { class: 'sep' }), historyButton);
+
+  // In a narrow window the library is a drawer, opened from the bar.
+  const adder = el('button', { type: 'button', class: 'btn for-narrow', onClick: openLibrary }, icon('plus'), 'Add a key');
+  const addDrawer = drawer(library.node, { name: 'Add a key', opener: adder, kind: 'list' });
+
+  const box = el('div', { class: 'work layout' },
+    library.node,
+    el('section', { class: 'stage', 'aria-label': 'Page' },
+      el('div', { class: 'bar l-bar' }, adder, el('span', { class: 'sep for-narrow' }), tabs, newPage, bar),
+      el('div', { class: 'canvas' },
+        timeline.banner,
+        stage.sizeLine,
+        stage.holder,
+        timeline.keeps,
+        stage.hints,
+        draftLine,
+        offLine,
+        below),
+      message.node,
+      tally),
     panel);
 
   // --- The configuration ---
 
   const profile = () => config.profiles.find((p) => p.id === profileId) ?? config.profiles[0];
   const page = () => profile().pages.find((p) => p.id === pageId) ?? profile().pages[0];
-  // The keys of the page on screen. A draft is drawn in its place, over what
-  // the configuration has there.
-  const shownKeys = () => {
-    const on = page();
-    const keys = on.kind === 'keys' ? on.keys : [];
-    if (draft?.page !== on.id) return keys;
-    return [...keys.filter((k) => k.slot !== draft.key.slot), draft.key];
-  };
+  // The keys on screen: those of the page, or of an earlier state of it.
+  const shownKeys = () => timeline.keys() ?? (page().kind === 'keys' ? page().keys : []);
   // The key that starts at a slot, and the one that covers it.
   const keyAt = (slot) => shownKeys().find((k) => k.slot === slot);
   const keyOver = (slot) => touched(shownKeys(), areaOf(slot, ONE))[0];
-  const selectedKey = () => {
-    if (selection?.type !== 'key') return undefined;
-    if (draft?.key.id === selection.id) return draft.key;
-    return page().keys.find((k) => k.id === selection.id);
-  };
-  const appById = (id) => apps?.find((a) => a.id === id);
-  const macroById = (id) => config.macros.find((m) => m.id === id);
+  const selectedKey = () => (selection?.type === 'key' ? page().keys.find((k) => k.id === selection.id) : undefined);
   const keyName = (key) => key.label || TYPES[key.action.type]?.[0] || key.action.type;
+  // What the right panel shows. With nothing chosen that is the page, and
+  // selection stays null, so that Escape, Delete and the arrows do as before.
+  const chosen = () => selection ?? { type: 'page', id: page().id };
+  const chosenIds = () => {
+    if (selection?.type === 'keys') return selection.ids;
+    return selection?.type === 'key' ? [selection.id] : [];
+  };
+  // The chosen keys of the page, as they stand on it.
+  const chosenKeys = () => shownKeys().filter((k) => chosenIds().includes(k.id)).sort((a, b) => a.slot - b.slot);
 
   // True where there is no room for one more script key. but is a key that
   // would go or change.
-  const noScript = (but) => config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys)
-    .filter((k) => k !== but && k.action.type === 'widget.script').length >= MAX_SCRIPTS;
+  const scripts = (list) => list.filter((k) => k.action.type === 'widget.script').length;
+  const allKeys = () => config.profiles.flatMap((p) => p.pages).flatMap((p) => p.keys);
+  const noScript = (but) => scripts(allKeys().filter((k) => k !== but)) >= MAX_SCRIPTS;
+  // True where copies of the keys would not be too many script keys.
+  const scriptRoom = (copied) => !scripts(copied) || scripts(allKeys()) + scripts(copied) <= MAX_SCRIPTS;
 
   function freeSlot(on, size) {
     if (on.kind !== 'keys') return null;
-    const slot = cells.findIndex((_, i) => {
-      const area = areaOf(i, size);
-      return inside(area) && !touched(on.keys, area).length;
-    });
-    return slot < 0 ? null : slot;
+    for (let slot = 0; slot < COLUMNS * ROWS; slot++) {
+      const area = areaOf(slot, size);
+      if (inside(area) && !kept(area) && !touched(on.keys, area).length) return slot;
+    }
+    return null;
   }
 
   // Why a key cannot have this size where it is, or ''.
   function unfit(key, w, h) {
+    // Upright the program places the keys: nothing is made larger there.
+    if (stage.upright && (w > key.w || h > key.h)) return SIDEWAYS_SAYS;
     const area = areaOf(key.slot, { w, h });
     if (!inside(area)) return 'The key would leave the page';
+    if (kept(area)) return KEPT_SAYS;
     if (touched(shownKeys().filter((k) => k !== key), area).length) return 'Another key is in the way';
     if (key.action.type === 'slider.volume' && h < 2) return 'A slider is two keys high';
     return '';
@@ -302,109 +358,110 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     ...(projects && { projects: config.projects }),
   });
 
-  const lacks = ({ action }) => (action.type === 'input.keys' ? !parseKeys(action.keys).key
-    : [NEEDS[action.type]].flat().some((name) => name && !action[name]));
+  const lacks = (key) => missing(key.action).length > 0;
 
-  function dropDraft(keepId) {
-    if (!draft || draft.key.id === keepId) return;
-    draft = null;
-    typing = null;
+  // A key that lacks its value is a draft: it is saved, and phones show it as
+  // not usable.
+  function judge(key) {
+    if (lacks(key)) key.draft = true;
+    else delete key.draft;
   }
 
-  // Returns the step that fell out of a full history.
   function remember(projects) {
     past.push(snapshot(projects));
     future = [];
-    return past.length > MAX_UNDO ? past.shift() : null;
+    if (past.length > MAX_UNDO) past.shift();
+  }
+
+  // Not disabled, so that the focus of the keyboard stays.
+  function paintHistory() {
+    for (const [node, none] of [[undo, !past.length], [redo, !future.length]]) {
+      if (none) node.setAttribute('aria-disabled', 'true');
+      else node.removeAttribute('aria-disabled');
+    }
   }
 
   function commit() {
+    paintHistory();
     notice = '';
     inUse = '';
     clearTimeout(waiting);
     const mine = ++newest;
+    timeline.changed();
     save(config);
     // A save that succeeds takes the red lamp away. whenSaved sends at once,
     // so the autosave goes first.
     waiting = setTimeout(() => whenSaved().then(() => {
-      if (mine === newest) clearMark();
+      if (mine !== newest) return;
+      clearMark();
+      timeline.saved();
     }, () => {}), SAVED_AFTER);
+  }
+
+  // What was done stays said until the next change, or until another page shows.
+  function done(text, undoIt) {
+    saidOn = page().id;
+    message.say(text, undoIt);
+  }
+
+  function hush() {
+    saidOn = '';
+    message.hush();
+  }
+
+  const undoLast = () => travel(past, future);
+
+  // Takes a deletion back and shows what came back.
+  function undoTo(profileShown, pageShown) {
+    travel(past, future);
+    turnTo(profileShown, pageShown);
+    select(null);
+  }
+
+  function sayReplaced(old, key) {
+    if (old) done(`${keyName(old)} was replaced by ${keyName(key)}.`, undoLast);
   }
 
   // Every change goes through here. Typing in one field is one step until blur.
   function change(apply, field = null) {
-    notice = '';
-    inUse = '';
-    if (draft) {
-      apply(); // it edits the draft, which is not in config
-      typing = field;
-      if (lacks(draft.key)) return;
-      const { key, page: id } = draft;
-      draft = null;
-      lost = remember();
-      put(profile().pages.find((p) => p.id === id), key);
-      commit();
-      return;
-    }
-    const redo = future;
-    const first = !field || field !== typing;
-    if (first) lost = remember();
+    hush();
+    if (!field || field !== typing) remember();
     typing = field;
     apply();
     const key = selectedKey();
-    if (key && lacks(key)) {
-      // Config goes back to before this edit; the key waits outside it.
-      draft = { key, page: pageId };
-      Object.assign(config, past.pop());
-      if (lost) past.unshift(lost);
-      lost = null;
-      future = redo;
-      if (!first) save(config); // earlier letters of this edit may have been saved
-      return;
-    }
+    if (key) judge(key);
     commit();
   }
 
   function travel(from, to) {
-    if (draft) {
-      draft = null;
-      typing = null;
-      // The first undo closes the draft. A redo with nothing to redo shows that it is gone.
-      if (from === past || !from.length) {
-        render();
-        return;
-      }
-    }
+    hush();
     if (!from.length) return;
     to.push(snapshot('projects' in from.at(-1)));
     Object.assign(config, from.pop());
     typing = null;
     invalid = null;
-    notice = '';
-    inUse = '';
-    save(config);
+    commit();
     render();
   }
 
   // --- Templates and what is switched off ---
 
   // Turning on is the usual save without "off" on the thing itself, as one step.
-  function turnOn(items) {
-    change(() => {
-      for (const item of items) delete item.off;
-    });
+  // apply takes it away: templates.js alone does that.
+  function turnOn(apply) {
+    change(apply);
     render();
   }
 
   // In the list. No button gets the focus, so that a key held down turns on
   // nothing more, and a row whose start was passed is shown from its start.
-  function turnOnListed(items, row) {
-    const rows = () => [...panel.querySelectorAll('.off-item')];
+  function turnOnListed(apply, row) {
+    const rows = () => [...inner.querySelectorAll('.off-item')];
     const at = rows().indexOf(row);
-    const passed = row.getBoundingClientRect().top < panel.getBoundingClientRect().top;
-    turnOn(items);
+    const passed = row.getBoundingClientRect().top < inner.getBoundingClientRect().top;
+    turnOn(apply);
     if (selection?.type !== 'off') {
-      templates.focus();
+      profileButton.focus();
       return;
     }
     const next = rows()[Math.min(at, rows().length - 1)];
@@ -414,10 +471,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   // One step that may add projects, pages, macros and prompts. apply() does it
-  // and returns the profile and page to show.
-  function addTemplate(apply) {
-    dropDraft();
-    lost = remember(true);
+  // and returns the profile and page to show; text says what was done.
+  function addTemplate(apply, text) {
+    closeTemplates();
+    remember(true);
     typing = null;
     const shownNext = apply();
     commit();
@@ -425,31 +482,59 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     pageId = shownNext.page;
     inView = null;
     render();
+    done(text, undoLast);
   }
 
-  function openTemplates() {
-    if (selection?.type === 'templates') return;
-    const next = { type: 'templates' };
-    next.view = templatesView({
-      api,
+  // what is 'make' or 'use'. The view stands in place of the deck until it is
+  // left, and its way out is in the top line.
+  function openTemplates(what) {
+    addDrawer.close();
+    select(null);
+    hush();
+    const view = templatesView({
+      what, api, profile, keyName, whenSaved, stepTypes: STEP_TYPES, controls: CONTROLS,
       config: () => config,
-      profile,
       apps: () => (appsError ? null : apps),
-      whenSaved,
+      art: (key, macros) => drawArt(artOf({ apps, config: { macros } }, key)),
       limits: { profiles: MAX_PROFILES, pages: MAX_PAGES, macros: MAX_MACROS, scripts: MAX_SCRIPTS },
-      current: () => alive && selection === next,
+      current: () => alive && templates === view,
       add: addTemplate,
-      showOff: () => showOff(),
+      close: closeTemplates,
     });
-    select(next);
+    templates = view;
+    box.hidden = true;
+    pick.remove();
+    follows.remove();
+    unfinished.remove();
+    restSaved.remove();
+    tools.append(...view.top);
+    root.append(view.node);
+    view.refresh();
+    view.focus();
+  }
+
+  // Back to the deck, with the focus on the button that leads to the view. wish
+  // names a key that the view asks to be opened.
+  function closeTemplates(wish) {
+    if (!templates) return;
+    const view = templates;
+    templates = null;
+    view.destroy();
+    for (const node of [view.node, ...view.top]) node.remove();
+    tools.append(pick, follows, unfinished, restSaved);
+    box.hidden = false;
+    inView = null;
+    render();
+    profileButton.focus();
+    if (wish?.key) openKey(wish.key);
   }
 
   function showOff(id) {
     select({ type: 'off' });
-    panel.scrollTop = 0;
-    const row = id && panel.querySelector(`[data-focus="${CSS.escape(`off:${id}`)}"]`);
+    inner.scrollTop = 0;
+    const row = id && inner.querySelector(`[data-focus="${CSS.escape(`off:${id}`)}"]`);
     row?.scrollIntoView({ block: 'start' });
-    (row || panel.querySelector('.off-item'))?.focus({ preventScroll: true });
+    (row || inner.querySelector('.off-item'))?.focus({ preventScroll: true });
   }
 
   const offPanel = () => offList({
@@ -465,113 +550,22 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   // --- Keys ---
 
-  function newAction(type, op = 'mic.mute') {
-    const another = (list, mine) => (list.find((item) => item !== mine) ?? mine).id;
-    switch (type) {
-      case 'app': return { type, app: apps?.[0]?.id ?? '' };
-      case 'url': return { type, url: '' };
-      case 'macro': return { type, macro: config.macros[0]?.id ?? '' };
-      case 'system': return { type, op };
-      case 'clipboard': return { type, text: '' };
-      case 'input.keys': return { type, keys: '' };
-      case 'input.text': return { type, text: '' };
-      case 'shortcut': return { type, name: '' };
-      case 'page': return { type, page: another(profile().pages, page()) };
-      case 'profile': return { type, profile: another(config.profiles, profile()) };
-      case 'claude.new': {
-        const project = config.projects[0]?.id;
-        return { type, ...(project && { project }), mode: 'terminal' };
-      }
-      case 'claude.prompt': return { type, prompt: config.prompts[0]?.id ?? '' };
-      case 'widget.usage': return { type, agent: 'claude' };
-      case 'widget.script': return { type, script: '' };
-      default: return { type };
+  // A click on a library entry. Out of the drawer, the new key gets the focus.
+  function add(item, slot) {
+    if (!addDrawer.isOpen) {
+      library.place(item, slot);
+      return;
     }
+    const before = new Set(shownKeys().map((k) => k.id));
+    addDrawer.close();
+    library.place(item, slot);
+    const made = shownKeys().find((k) => !before.has(k.id));
+    if (made) stage.focusCell(made.slot);
   }
 
-  // Hold turns on by itself for a macro that runs a script and for a text that
-  // presses Return.
-  function autoHold(key) {
-    const { type, macro, enter } = key.action;
-    if (type === 'input.text' && enter) key.hold = true;
-    if (type === 'macro' && macroById(macro)?.steps.some((s) => s.type === 'shell')) key.hold = true;
-  }
-
-  function newKey(item, slot) {
-    let label = item.name;
-    let action;
-    if (item.kind === 'app') {
-      label = appById(item.id)?.name ?? item.id;
-      action = { type: 'app', app: item.id };
-    } else if (item.kind === 'macro') {
-      label = macroById(item.id).name;
-      action = { type: 'macro', macro: item.id };
-    } else {
-      action = newAction(item.type, item.op);
-    }
-    if (isWidget(item.type)) label = WIDGETS[item.type];
-    const key = {
-      id: newId('k'), slot, ...sizeOf(item), label: short(label, 40), icon: { type: 'auto' }, hold: false, action,
-    };
-    autoHold(key);
-    return key;
-  }
-
-  function put(on, key) {
-    on.keys = [...on.keys.filter((k) => k.slot !== key.slot), key];
-  }
-
-  // Puts a library item into a slot, or into the first free one.
-  function place(item, slot) {
-    dropDraft();
-    const on = page();
-    const size = sizeOf(item);
-    const target = slot ?? freeSlot(on, size);
-    if (target === null) {
-      notice = size.w * size.h > 1 ? 'No room for this size' : 'This page is full';
-      render();
-      return;
-    }
-    const spot = slot !== null ? landing(on, areaOf(slot, size)) : undefined;
-    if (spot === null) {
-      notice = "It doesn't fit there";
-      render();
-      return;
-    }
-    if (item.type === 'widget.script' && noScript(spot?.there)) {
-      notice = TOO_MANY;
-      render();
-      return;
-    }
-    if (item.kind === 'starter') {
-      placeStarter(item.id, slot);
-      return;
-    }
-    const key = newKey(item, target);
-    // These two have nothing that could be typed into the panel.
-    if (lacks(key) && (key.action.type === 'claude.new' || key.action.type === 'claude.prompt')) {
-      notice = key.action.type === 'claude.new'
-        ? 'Add a project on the Macros page first' : 'Add a prompt on the Macros page first';
-      render();
-      return;
-    }
-    // A key that cannot be saved yet opens, so that its field can be filled.
-    if (lacks(key)) selection = { type: 'key', id: key.id };
-    change(() => put(on, key));
-    render();
-  }
-
-  function placeStarter(id, slot) {
-    dropDraft();
-    const starter = STARTERS.find((s) => s.id === id);
-    if (starter.needsProject && config.projects.length !== 1) {
-      select({
-        type: 'project', starter: id, slot, name: '', path: '', project: config.projects[0]?.id,
-      });
-      panel.querySelector('input, select')?.focus();
-      return;
-    }
-    addStarter(starter, slot, starter.needsProject ? config.projects[0].id : undefined);
+  function openLibrary() {
+    addDrawer.open(); // nothing where the library stands in the page
+    library.focusSearch();
   }
 
   function addStarter(starter, slot, projectId, project) {
@@ -592,28 +586,21 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       renderGrid();
       return;
     }
+    const key = {
+      id: newId('k'), slot: target, ...ONE, label: made.label, icon: { type: 'auto' }, hold: made.hold,
+      action: made.action,
+    };
     change(() => {
+      judge(key);
       if (project) config.projects.push(project);
       if (made.macro) config.macros.push(made.macro);
       if (made.prompt) config.prompts.push(made.prompt);
-      put(on, {
-        id: newId('k'), slot: target, ...ONE, label: made.label, icon: { type: 'auto' }, hold: made.hold,
-        action: made.action,
-      });
+      autoHold(key, config); // it looks into the macro, so after that is in
+      putKey(on, key);
     });
     selection = null;
     render();
-  }
-
-  function moveKey(from, key, to, slot) {
-    const there = to.keys.find((k) => k.slot === slot && k !== key);
-    if (from !== to) {
-      from.keys = from.keys.filter((k) => k !== key);
-      to.keys = [...to.keys.filter((k) => k !== there), key];
-      if (there) from.keys.push(there);
-    }
-    if (there) there.slot = key.slot;
-    key.slot = slot;
+    sayReplaced(spot?.there, key);
   }
 
   // Gives the selected key another size, as one step.
@@ -622,51 +609,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     const why = unfit(key, w, h);
     if (why) {
       notice = why;
-      say();
+      paintSay();
       return;
     }
     change(() => Object.assign(key, { w, h }));
     render();
   }
 
-  function removeKey(on, id) {
-    // A draft is closed first. The key it was made from is still in the configuration.
-    if (draft?.key.id === id) dropDraft();
-    if (on.keys.some((k) => k.id === id)) change(() => { on.keys = on.keys.filter((k) => k.id !== id); });
-    if (selection?.id === id) selection = null;
-    render();
-  }
-
   // --- Pages and profiles ---
-
-  const emptyPage = () => ({ id: newId('pg'), name: 'New page', kind: 'keys', keys: [] });
-
-  function addPage() {
-    dropDraft();
-    const owner = profile();
-    if (owner.pages.length >= MAX_PAGES) return;
-    const added = emptyPage();
-    change(() => owner.pages.push(added));
-    showPage(added.id);
-  }
-
-  function addProfile() {
-    dropDraft();
-    if (config.profiles.length >= MAX_PROFILES) return;
-    const added = { id: newId('pf'), name: 'New profile', apps: [], pages: [emptyPage()] };
-    change(() => config.profiles.push(added));
-    profileId = added.id;
-    pageId = null;
-    select({ type: 'profile', id: added.id });
-  }
-
-  function movePage(by) {
-    const { pages } = profile();
-    const at = pages.indexOf(page());
-    change(() => pages.splice(at + by, 0, ...pages.splice(at, 1)));
-    inView = null;
-    render();
-  }
 
   // A page or profile that a key leads to stays until the key is gone.
   function refuse(user) {
@@ -676,34 +626,10 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     return true;
   }
 
-  function deletePage() {
-    const { pages } = profile();
-    const doomed = page();
-    const user = pages.filter((p) => p !== doomed).flatMap((p) => p.keys)
-      .find((k) => k.action.type === 'page' && k.action.page === doomed.id);
-    if (pages.length === 1 || refuse(user)) return;
-    const at = pages.indexOf(doomed);
-    change(() => pages.splice(at, 1));
-    pageId = pages[Math.min(at, pages.length - 1)].id;
-    select(null);
-  }
-
-  function deleteProfile() {
-    const doomed = profile();
-    const user = config.profiles.filter((p) => p !== doomed).flatMap((p) => p.pages)
-      .flatMap((p) => p.keys)
-      .find((k) => k.action.type === 'profile' && k.action.profile === doomed.id);
-    if (config.profiles.length === 1 || refuse(user)) return;
-    change(() => config.profiles.splice(config.profiles.indexOf(doomed), 1));
-    profileId = null;
-    pageId = null;
-    select(null);
-  }
-
   // --- Selection ---
 
   function select(next) {
-    dropDraft(next?.id);
+    if (next?.type !== 'history') timeline.leave();
     selection = next;
     typing = null;
     notice = '';
@@ -711,7 +637,39 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     render();
   }
 
+  // Chooses a key, on whichever page and profile it is.
+  function openKey(id) {
+    for (const owner of config.profiles) {
+      const on = owner.pages.find((p) => p.keys.some((k) => k.id === id));
+      if (!on) continue;
+      profileId = owner.id;
+      pageId = on.id;
+      select({ type: 'key', id });
+      stage.focusCell(selectedKey().slot);
+      return;
+    }
+  }
+
+  // Chooses what is on screen, without drawing it.
+  function turnTo(profileShown, pageShown = null) {
+    profileId = profileShown;
+    pageId = pageShown;
+  }
+
+  // The panel of a profile. The one that is shown keeps its page.
+  function chooseProfile(id) {
+    if (id !== profile().id) turnTo(id);
+    select({ type: 'profile', id });
+  }
+
+  function openProfile(id) {
+    if (!config.profiles.some((p) => p.id === id)) return;
+    chooseProfile(id);
+    profileButton.focus();
+  }
+
   function showPage(id) {
+    hush();
     pageId = id;
     select({ type: 'page', id });
   }
@@ -722,13 +680,20 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     pageId = page().id;
     last = { profile: profileId, page: pageId };
     if (!selection) return;
-    const { type, id } = selection;
-    const there = (type === 'key' && (page().keys.some((k) => k.id === id)
-      || (draft?.key.id === id && draft.page === pageId)))
+    const { type, id, ids } = selection;
+    if (type === 'keys') {
+      const left = ids.filter((other) => page().keys.some((k) => k.id === other));
+      if (left.length === ids.length) return;
+      if (left.length > 1) selection = { type: 'keys', ids: left };
+      else selection = left.length ? { type: 'key', id: left[0] } : null;
+      return;
+    }
+    const there = (type === 'key' && page().keys.some((k) => k.id === id))
+      || type === 'history'
       || (type === 'page' && id === pageId)
       || (type === 'profile' && id === profileId)
+      || (type === 'board' && stage.tablet)
       || type === 'project'
-      || type === 'templates'
       || (type === 'off' && offCount(config) > 0);
     if (!there) selection = null;
   }
@@ -736,49 +701,69 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   // --- The toolbar and the grid ---
 
   function makeTab() {
-    const tab = el('button', { type: 'button', class: 'btn l-tab' });
+    // The numbers are read out as what the tab is about, not as part of its name.
+    const numbers = el('small', { id: `l-tab-${++tabIds}`, 'aria-hidden': 'true' });
+    const tab = el('button', { type: 'button', class: 'l-tab', 'aria-describedby': numbers.id }, el('span'), numbers);
     tab.addEventListener('click', () => showPage(tab.dataset.id));
-    tab.addEventListener('dragover', () => enterTab(tab.dataset.id));
+    // The browser leaves a tab that is partly in view where it is, and the
+    // keyboard's line would be cut. Not for a click, which would miss the tab.
+    tab.addEventListener('focus', () => {
+      if (tab.matches(':focus-visible')) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    tab.addEventListener('dragover', () => drags.enterTab(tab.dataset.id));
     tab.addEventListener('dragleave', (e) => {
-      if (!tab.contains(e.relatedTarget)) leaveTab();
+      if (!tab.contains(e.relatedTarget)) drags.leaveTab();
     });
     return tab;
   }
 
   function renderBar() {
-    const list = config.profiles.map((p) => [p.id, p.name]);
-    const mark = JSON.stringify(list);
-    if (mark !== options) {
-      options = mark;
-      clear(picker).append(...list.map(([value, name]) => el('option', { value }, name)));
-    }
-    picker.value = profile().id;
-    newProfile.disabled = config.profiles.length >= MAX_PROFILES;
-    const { pages } = profile();
+    const { name, pages: tabbed } = profile();
+    if (profileName.textContent !== name) profileName.textContent = name;
+    profileButton.setAttribute('aria-label', `Profile: ${name}`);
+    profileButton.title = `Profile: ${name}`;
+    pages.paintFollows(follows);
+    if (saidOn && page().id !== saidOn) hush();
     // Tabs are reused, so that one under a dragged key stays in place.
-    while (tabs.children.length > pages.length) tabs.lastChild.remove();
-    while (tabs.children.length < pages.length) tabs.append(makeTab());
+    while (tabs.children.length > tabbed.length) tabs.lastChild.remove();
+    while (tabs.children.length < tabbed.length) tabs.append(makeTab());
     const current = page().id;
-    pages.forEach((p, i) => {
+    const numbered = ranges(tabbed);
+    tabbed.forEach((p, i) => {
       const tab = tabs.children[i];
       tab.dataset.id = p.id;
-      if (tab.textContent !== p.name) tab.textContent = p.name;
-      tab.toggleAttribute('data-on', p.id === current);
+      const small = span(numbered[i]);
+      if (tab.lastChild.textContent !== small) tab.lastChild.textContent = small;
+      if (tab.firstChild.textContent !== p.name) tab.firstChild.textContent = p.name;
+      if (tab.title !== p.name) tab.title = p.name;
       if (p.id === current) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
-    newPage.disabled = pages.length >= MAX_PAGES;
+    limitPages.paint(tabbed.length);
+    paintHistory();
+    historyButton.setAttribute('aria-pressed', String(selection?.type === 'history'));
+    writeHeading();
     markLamps();
-    if (current !== inView && !drag) {
+    if (current !== inView && !drags.going) {
       inView = current;
-      tabs.querySelector('[data-on]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      tabs.querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
+  }
+
+  // The title of the panel on screen follows what is typed into it.
+  function writeHeading() {
+    const { type, id } = chosen();
+    if (shown !== `${type} ${id}`) return;
+    const key = type === 'key' && selectedKey();
+    if (key) heading.textContent = keyName(key);
+    else if (type === 'page') heading.textContent = page().name;
+    else if (type === 'profile') heading.textContent = profile().name;
   }
 
   // The red lamps: where a refused field is, also when it is off screen.
   function markLamps() {
     const key = invalid?.type === 'key' ? invalid.id : null;
-    cells.forEach((cell, slot) => {
+    stage.cells.forEach((cell, slot) => {
       cell.toggleAttribute('data-bad', key !== null && keyAt(slot)?.id === key);
     });
     for (const tab of tabs.children) {
@@ -792,88 +777,33 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     pick.toggleAttribute('data-bad', !!owner && (invalid.type === 'profile' || owner !== profile()));
   }
 
+  // Says under the grid why something was not done, until the next change.
+  function say(text) {
+    notice = text;
+    paintSay();
+  }
+
   // The lines under the grid.
   // A save refused for the number of script keys stays said until one is saved.
-  function say() {
-    const text = removing ? 'Release to remove' : notice || (invalid?.message === TOO_MANY ? TOO_MANY : '');
-    if (full.textContent !== text) full.textContent = text;
-  }
-
-  // The art of a key, as the phone gets it.
-  function artOf(key) {
-    const letters = () => ({ text: short(key.label, 2) });
-    const app = (id) => {
-      if (appById(id)) return { img: appById(id).icon };
-      return apps ? letters() : {};
-    };
-    const of = (icon, auto) => {
-      if (icon.type === 'symbol') return { symbol: icon.value };
-      if (icon.type === 'text') return { text: icon.value };
-      if (icon.type === 'app') return app(icon.value);
-      return auto();
-    };
-    return of(key.icon, () => {
-      const { action } = key;
-      if (action.type === 'app') return app(action.app);
-      if (action.type === 'system') return { symbol: SYSTEM[action.op]?.[1] };
-      if (action.type === 'macro') {
-        const macro = macroById(action.macro);
-        const run = () => ({ symbol: 'run' });
-        return macro ? of(macro.icon, run) : run();
-      }
-      if (action.type === 'input.keys') {
-        const signs = shortcutPicture(action.keys);
-        if (signs) return { text: signs };
-      }
-      return { symbol: TYPES[action.type]?.[1] };
-    });
-  }
-
-  function drawArt(art) {
-    if (art.img) return el('img', { src: art.img, alt: '', draggable: 'false' });
-    if (art.symbol) return symbol(art.symbol);
-    return el('b', {}, art.text);
-  }
-
-  // The cell under the pointer, also when that is a gap between cells.
-  function under(e) {
-    const rect = grid.getBoundingClientRect();
-    return {
-      x: clamp(Math.floor((e.clientX - rect.left) / ((rect.width + GAP) / COLUMNS)), 0, COLUMNS - 1),
-      y: clamp(Math.floor((e.clientY - rect.top) / ((rect.height + GAP) / ROWS)), 0, ROWS - 1),
-    };
-  }
-
-  // Shows where a dragged or resized key would be, or nothing.
-  function showFrame(area, fits) {
-    frame.hidden = !area;
-    if (!area) return;
-    // What lies outside the grid is not drawn.
-    const x = Math.max(area.x, 0);
-    const y = Math.max(area.y, 0);
-    frame.style.gridArea = gridArea({
-      x, y, w: Math.min(area.x + area.w, COLUMNS) - x, h: Math.min(area.y + area.h, ROWS) - y,
-    });
-    frame.toggleAttribute('data-bad', !fits);
+  function paintSay() {
+    const text = drags.removing ? 'Release to remove' : notice || (invalid?.message === TOO_MANY ? TOO_MANY : '');
+    if (full.textContent === text) return;
+    full.textContent = text;
+    if (text) hush(); // what was not done is not to be covered
   }
 
   // --- Resizing with the pointer ---
 
   // The size for where the pointer is: it snaps to the nearest corner.
   function measure(e) {
-    const rect = grid.getBoundingClientRect();
-    const width = (rect.width - (COLUMNS - 1) * GAP) / COLUMNS;
-    const height = (rect.height - (ROWS - 1) * GAP) / ROWS;
-    const at = cells[sizing.key.slot].getBoundingClientRect();
-    sizing.w = e.clientX - at.left > 1.5 * width ? 2 : 1;
-    sizing.h = e.clientY - at.top > 1.5 * height ? 2 : 1;
-    showFrame(areaOf(sizing.key.slot, sizing), !unfit(sizing.key, sizing.w, sizing.h));
+    Object.assign(sizing, stage.sizeAt(e, sizing.key.slot));
+    stage.showFrame(areaOf(sizing.key.slot, sizing), !unfit(sizing.key, sizing.w, sizing.h));
   }
 
   function endSizing() {
     if (!sizing) return;
     sizing = null;
-    showFrame(null);
+    stage.showFrame(null);
     box.removeAttribute('data-dragging');
   }
 
@@ -885,10 +815,14 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       const key = selectedKey();
       if (sizing || !key || e.button !== 0) return;
       e.preventDefault(); // the focus stays where it is
+      if (stage.upright) {
+        say(SIDEWAYS_SAYS);
+        return;
+      }
       node.setPointerCapture(e.pointerId);
       sizing = { pointer: e.pointerId, key, w: key.w, h: key.h };
       box.setAttribute('data-dragging', '');
-      showFrame(areaOf(key.slot, key), true);
+      stage.showFrame(areaOf(key.slot, key), true);
     });
     node.addEventListener('pointermove', (e) => {
       if (e.pointerId === sizing?.pointer) measure(e);
@@ -909,20 +843,33 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function makeCell(slot) {
-    const cell = el('button', { type: 'button', class: 'cell', 'data-slot': slot, draggable: 'true' });
+    const cell = el('button', { type: 'button', class: 'cell l-cell', 'data-slot': slot, draggable: 'true' });
     cell.addEventListener('pointerdown', (e) => {
-      const { x, y } = under(e);
+      if (stage.upright) return; // nothing is moved there
+      const { x, y } = stage.under(e);
       grabbed = { x: x - column(slot), y: y - row(slot) };
     });
-    cell.addEventListener('click', () => {
+    cell.addEventListener('click', (e) => {
       const key = keyAt(slot);
-      select(key ? { type: 'key', id: key.id } : null);
+      if (timeline.keys()) return; // an earlier state is only looked at
+      if (e.metaKey || e.ctrlKey || e.shiftKey) {
+        if (key) pages.toggleChosen(key.id);
+      } else select(key ? { type: 'key', id: key.id } : null);
     });
     cell.addEventListener('dragstart', (e) => {
       const key = keyAt(slot);
-      // A draft cannot be moved.
-      if (key && key !== draft?.key) {
-        startDrag(e, { type: 'key', id: key.id, from: page().id, grab: grabbed });
+      if (key && !timeline.keys()) {
+        const started = drags.start(e, { type: 'key', id: key.id, from: page().id, grab: grabbed });
+        // Only this one is dragged, which ends a choice of several.
+        if (started && selection?.type === 'keys' && selection.ids.includes(key.id)) {
+          selection = { type: 'key', id: key.id };
+          // Not while the browser is still taking the picture of the key.
+          setTimeout(() => {
+            if (!alive) return;
+            renderGrid();
+            renderPanel();
+          });
+        }
       } else e.preventDefault();
     });
     return cell;
@@ -930,53 +877,40 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function renderGrid() {
     const keys = page().kind === 'keys';
-    grid.hidden = !keys;
-    sessions.hidden = keys;
-    say();
-    cells.forEach((cell, slot) => {
-      const key = keyAt(slot);
-      cell.hidden = !key && !!keyOver(slot); // a larger key covers it
-      cell.style.gridArea = gridArea(areaOf(slot, key ?? ONE));
-      if (key) Object.assign(cell.dataset, { w: key.w, h: key.h });
-      else {
-        delete cell.dataset.w;
-        delete cell.dataset.h;
-      }
-      const selected = !!key && selection?.type === 'key' && selection.id === key.id;
-      cell.toggleAttribute('data-key', !!key);
-      cell.toggleAttribute('data-off', !!key && isOff(config, key));
-      cell.toggleAttribute('data-selected', selected);
-      if (selected) cell.setAttribute('aria-current', 'true');
-      else cell.removeAttribute('aria-current');
-      cell.setAttribute('aria-label', key ? key.label || TYPES[key.action.type]?.[0] : `Empty slot ${slot + 1}`);
-      const view = key ? { art: artOf(key), label: key.label } : null;
-      const mark = JSON.stringify(view);
-      if (cell.dataset.view === mark) return;
-      cell.dataset.view = mark;
-      clear(cell);
-      if (view) {
-        cell.append(el('span', { class: 'art' }, drawArt(view.art)), el('span', { class: 'label' }, view.label));
-      }
-    });
+    paintSay();
+    const earlier = !!timeline.keys();
+    stage.draw({ keys: shownKeys(), earlier, marked: timeline.marks() });
+    const several = selection?.type === 'keys' ? `${selection.ids.length} keys chosen` : '';
+    if (tally.textContent !== several) tally.textContent = several;
     const off = offCount(config);
     offLine.hidden = !off;
     const counted = off ? offText(off) : '';
     if (offCounted.textContent !== counted) offCounted.textContent = counted;
-    const held = selectedKey();
-    corner.hidden = !held || held === draft?.key;
-    if (!corner.hidden) corner.style.gridArea = gridArea(areaOf(held.slot, held));
+    draftLine.hidden = earlier || !(keys && page().keys.some((k) => k.draft));
+    const drafts = allKeys().filter((k) => k.draft).length;
+    unfinished.hidden = !drafts;
+    restSaved.hidden = !drafts;
+    const counts = drafts ? `${drafts} key${drafts === 1 ? '' : 's'} not finished` : '';
+    if (unfinished.lastChild.textContent !== counts) unfinished.lastChild.textContent = counts;
+    timeline.paint();
     markLamps();
+    stage.fit();
   }
 
   // --- Panel controls ---
+
+  // Where the message of a refused save of name stands.
+  function errorLine(name) {
+    const error = el('p', { class: 'error', role: 'alert' });
+    fields.push({ name, error });
+    return error;
+  }
 
   // A labelled control with room for the message of a refused save.
   function field(name, label, control) {
     control.id = `l-${name.replace('.', '-')}`;
     control.dataset.focus = name;
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name, error });
-    return el('div', { class: 'field' }, el('label', { for: control.id }, label), control, error);
+    return el('div', { class: 'field' }, el('label', { for: control.id }, label), control, errorLine(name));
   }
 
   function textField(name, label, value, apply, { multiline = false, max, chars } = {}) {
@@ -984,7 +918,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       ? el('textarea', { rows: 4, maxlength: max })
       : el('input', { type: 'text', maxlength: max, autocomplete: 'off' });
     input.value = value;
-    const step = `${selection.id} ${name}`;
+    const step = `${chosen().id} ${name}`;
     input.addEventListener('input', () => {
       if (chars && Array.from(input.value).length > chars) input.value = short(input.value, chars);
       change(() => apply(input.value), step);
@@ -1009,7 +943,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       if (refused) {
         control.value = value ?? '';
         notice = refused;
-        say();
+        paintSay();
         return;
       }
       change(() => apply(control.value));
@@ -1029,11 +963,19 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function markInvalid() {
     markLamps();
-    say();
+    paintSay();
     for (const { error } of fields) error.textContent = '';
     if (other) other.textContent = inUse;
+    sayRefused();
+    if (other) other.parentElement.hidden = !other.textContent; // its section
+  }
+
+  // What the server refused, under its field in the panel.
+  function sayRefused() {
     if (!invalid || invalid.message === TOO_MANY) return; // that one stands under the grid
-    if (invalid.type !== selection?.type || invalid.id !== selection.id) return;
+    if (invalid.type !== chosen().type || invalid.id !== chosen().id) return;
+    // A shortcut of modifiers alone: the panel says it in words under the field.
+    if (invalid.field === 'action.keys' && lacks(selectedKey())) return;
     const match = fields.find((f) => f.name === invalid.field)
       ?? fields.find((f) => covers(f.name, invalid.field) || covers(invalid.field, f.name));
     const node = match?.error ?? other;
@@ -1041,7 +983,7 @@ export function mount(root, { api, config: given, save, whenSaved }) {
   }
 
   function clearInvalid(name) {
-    if (invalid && invalid.type === selection?.type && invalid.id === selection.id
+    if (invalid && invalid.type === chosen().type && invalid.id === chosen().id
       && (covers(name, invalid.field) || covers(invalid.field, name))) invalid = null;
     markInvalid();
   }
@@ -1052,542 +994,44 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     markInvalid();
   }
 
-  // --- The panel of a key ---
-
-  function newIcon(type, key) {
-    const art = artOf(key);
-    switch (type) {
-      case 'app': return { type, value: key.action.app || apps?.[0]?.id || '' };
-      case 'symbol': return { type, value: art.symbol ?? Object.keys(SYMBOLS)[0] };
-      case 'text': return { type, value: short(key.label, 2) };
-      default: return { type };
-    }
-  }
-
-  const appList = () => (apps ?? []).map((a) => [a.id, a.name]);
-  const named = (list) => list.map((item) => [item.id, item.name]);
-
-  function symbolGrid(key) {
-    const buttons = Object.keys(SYMBOLS).map((name) => el('button', {
-      type: 'button',
-      'aria-label': name,
-      'aria-pressed': String(key.icon.value === name),
-      'data-on': key.icon.value === name,
-      'data-focus': `symbol:${name}`,
-      onClick: () => {
-        if (key.icon.value === name) return;
-        change(() => { key.icon = { type: 'symbol', value: name }; });
-        clearInvalid('icon');
-        render();
-      },
-    }, symbol(name, 24)));
-    return field('icon.value', 'Symbol', el('div', { class: 'l-symbols' }, buttons));
-  }
-
-  function iconFields(key) {
-    const { icon } = key;
-    const kind = selectField('icon', 'Icon', icon.type,
-      [['auto', 'Automatic'], ['app', 'App'], ['symbol', 'Symbol'], ['text', 'Text']],
-      (type) => { key.icon = newIcon(type, key); }, { rebuild: true });
-    if (icon.type === 'app') {
-      return [kind, selectField('icon.value', 'App', icon.value, appList(),
-        (value) => { key.icon = { type: 'app', value }; })];
-    }
-    if (icon.type === 'symbol') return [kind, symbolGrid(key)];
-    if (icon.type === 'text') {
-      return [kind, textField('icon.value', 'Text', icon.value,
-        (value) => { key.icon = { type: 'text', value }; }, { chars: 3 })];
-    }
-    return [kind];
-  }
-
-  // Says under a key that sends keys that it can't yet: the switch is off, or
-  // macOS doesn't allow it. The second is read once for each panel.
-  function paintUsable() {
-    if (!usableLine) return;
-    const key = selectedKey();
-    const sends = !!key && sendsKeys(key.action);
-    const { on } = config.settings.input;
-    usableLine.hidden = !(sends && (!on || allowed === false));
-    if (sends && on && !looked) {
-      looked = true;
-      lookUp();
-    }
-  }
-
-  async function lookUp() {
-    try {
-      ({ allowed } = await api.get('/admin/input'));
-    } catch {
-      return; // nothing is said of what isn't known
-    }
-    if (alive) paintUsable();
-  }
-
-  function usable() {
-    usableLine = el('p', { class: 'dim', hidden: true }, NOT_USABLE);
-    return usableLine;
-  }
-
-  // A shortcut is chosen with four buttons and a field or a list, not recorded.
-  function shortcutFields(key) {
-    const { action } = key;
-    const now = () => parseKeys(action.keys);
-    const shown = () => {
-      clearInvalid('action.keys');
-      renderBar();
-      renderGrid();
-    };
-    const buttons = MODIFIERS.map(([name, sign, spoken]) => {
-      const held = now().mods.includes(name);
-      const node = el('button', {
-        type: 'button', 'aria-label': spoken, 'aria-pressed': String(held), 'data-on': held, 'data-focus': `mod:${name}`,
-      }, sign);
-      node.addEventListener('click', () => {
-        const { mods, key: one } = now();
-        const on = !mods.includes(name);
-        change(() => { action.keys = joinKeys(on ? [...mods, name] : mods.filter((m) => m !== name), one); });
-        node.toggleAttribute('data-on', on);
-        node.setAttribute('aria-pressed', String(on));
-        shown();
-      });
-      return node;
-    });
-    const start = now().key;
-    const input = el('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
-    input.value = namedKey(start) ? '' : start;
-    const list = el('select', { 'data-focus': 'action.keys.named' },
-      el('option', { value: '' }), NAMED.map(([v, text]) => el('option', { value: v }, text)));
-    list.value = namedKey(start) ? start : '';
-    const step = `${selection.id} action.keys`;
-    input.addEventListener('input', () => {
-      // One character, in lower case as it is stored.
-      const first = short(input.value, 1);
-      const low = first.toLowerCase();
-      const one = Array.from(low).length === 1 ? low : first;
-      if (input.value !== one) input.value = one;
-      const next = joinKeys(now().mods, one);
-      if (next === action.keys) return;
-      change(() => { action.keys = next; }, step);
-      list.value = '';
-      shown();
-    });
-    input.addEventListener('blur', () => { typing = null; });
-    list.addEventListener('change', () => {
-      change(() => { action.keys = joinKeys(now().mods, list.value); });
-      input.value = '';
-      shown();
-    });
-    const chosen = field('action.keys', 'Key', input);
-    chosen.firstChild.id = 'l-key-label';
-    list.setAttribute('aria-labelledby', 'l-key-label');
-    const both = el('div', { class: 'l-key' });
-    input.replaceWith(both);
-    both.append(input, list);
-    return [el('div', { class: 'l-symbols', role: 'group' }, buttons), chosen];
-  }
-
-  function enterField(key) {
-    const input = el('input', { type: 'checkbox', checked: !!key.action.enter, 'data-focus': 'action.enter' });
-    input.addEventListener('change', () => {
-      change(() => {
-        if (input.checked) key.action.enter = true;
-        else delete key.action.enter;
-        autoHold(key);
-      });
-      clearInvalid('action.enter');
-      clearInvalid('action.text'); // a line break may be allowed now
-      render(); // "Hold to run" may have turned on
-    });
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name: 'action.enter', error });
-    return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, 'Press Return at the end')), error);
-  }
-
-  function actionFields(key) {
-    const { action } = key;
-    const set = (name) => (value) => { action[name] = value; };
-    // An optional field that is empty is left out.
-    const setOptional = (name) => (value) => {
-      if (value) action[name] = value;
-      else delete action[name];
-    };
-    switch (action.type) {
-      case 'app':
-        return [selectField('action.app', 'App', action.app, appList(), set('app'))];
-      case 'url':
-        return [textField('action.url', 'Address', action.url ?? '', set('url'))];
-      case 'macro':
-        return [selectField('action.macro', 'Macro', action.macro, named(config.macros), (value) => {
-          action.macro = value;
-          autoHold(key);
-        }, { rebuild: true })];
-      case 'system':
-        return [selectField('action.op', 'Control', action.op,
-          Object.entries(SYSTEM).map(([op, [name]]) => [op, name]), (value) => {
-            action.op = value;
-            paintUsable(); // only a media key needs the permission
-          }), usable()];
-      case 'input.keys':
-        return [
-          ...shortcutFields(key),
-          selectField('action.app', 'Only in', action.app === '*' ? '' : action.app ?? '',
-            [['', 'Any app'], ...appList()], setOptional('app')),
-          usable(),
-        ];
-      case 'input.text': {
-        const text = textField('action.text', 'Text', action.text ?? '', set('text'), { multiline: true });
-        text.append(el('p', { class: 'dim' }, PASSWORDS));
-        return [
-          text,
-          enterField(key),
-          selectField('action.app', 'Only in', action.app ?? '',
-            [['', 'Choose where it may type'], ['*', 'Any app'], ...appList()], setOptional('app')),
-          usable(),
-        ];
-      }
-      case 'clipboard':
-        return [textField('action.text', 'Text', action.text ?? '', set('text'), { multiline: true })];
-      case 'shortcut':
-        return [textField('action.name', 'Shortcut name', action.name ?? '', set('name'))];
-      case 'page':
-        return [selectField('action.page', 'Page', action.page, named(profile().pages), set('page'))];
-      case 'profile':
-        return [selectField('action.profile', 'Profile', action.profile, named(config.profiles), set('profile'))];
-      case 'claude.new':
-        return [
-          selectField('action.project', 'Project', action.project, named(config.projects), setOptional('project')),
-          textField('action.prompt', 'Prompt', action.prompt ?? '', setOptional('prompt'),
-            { multiline: true, max: 5000 }),
-          selectField('action.mode', 'Open in', action.mode ?? 'terminal',
-            [['terminal', 'Terminal'], ['background', 'Background']], set('mode')),
-        ];
-      case 'claude.prompt':
-        return [selectField('action.prompt', 'Prompt', action.prompt, named(config.prompts), set('prompt'))];
-      case 'widget.git':
-        return [selectField('action.project', 'Project', action.project ?? '',
-          [['', 'Whichever needs you first'], ...named(config.projects)], setOptional('project'))];
-      case 'widget.usage':
-        return [selectField('action.agent', 'Agent', action.agent, AGENTS, (value) => {
-          action.agent = value;
-          key.label = `${new Map(AGENTS).get(value)} limits`;
-        })];
-      case 'widget.script':
-        return scriptFields(key);
-      default:
-        return [];
-    }
-  }
-
-  // The command of a script key, where and how often it runs, and its test.
-  function scriptFields(key) {
-    const { action } = key;
-    const input = el('textarea', {
-      rows: 6, maxlength: 10000, class: 'l-command', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off',
-    });
-    input.value = action.script ?? '';
-    const step = `${selection.id} action.script`;
-    input.addEventListener('input', () => {
-      change(() => { action.script = input.value; }, step);
-      clearInvalid('action.script');
-      renderGrid();
-    });
-    input.addEventListener('blur', () => { typing = null; });
-    const command = field('action.script', 'Command', input);
-    command.append(el('p', { class: 'dim' }, PRINTS));
-    const folder = selectField('action.project', 'Folder', action.project ?? '',
-      [['', 'Home folder'], ...named(config.projects)], (value) => {
-        if (value) action.project = value;
-        else delete action.project;
-      });
-    const runs = selectField('action.every', 'Runs', String(action.every ?? ''), RUNS, (value) => {
-      if (value) action.every = Number(value);
-      else delete action.every;
-    });
-    runs.append(el('p', { class: 'dim' }, WHEN));
-    // What is switched off is not tried.
-    if (key.off) return [command, folder, runs];
-    if (tester?.id !== key.id) {
-      tester?.destroy();
-      tester = scriptTest({ api, key: selectedKey, look: () => config.settings.look });
-    }
-    return [command, folder, runs, tester.node];
-  }
-
-  // What stands above the fields of a key that is switched off, by its own
-  // switch, by its macro's or prompt's, or both.
-  function offBlocks(key) {
-    const { type, macro, prompt } = key.action;
-    let its = null;
-    if (type === 'macro' && macroById(macro)?.off) its = ['macro', macro];
-    else if (type === 'claude.prompt' && config.prompts.find((p) => p.id === prompt)?.off) its = ['prompt', prompt];
-    return [
-      key.off && offBlock('Switched off', 'look', () => showOff(key.id)),
-      its && offBlock(`Its ${its[0]} is switched off`, 'look-its', () => showOff(its[1])),
-    ].filter(Boolean);
-  }
-
-  function holdField(key) {
-    const input = el('input', { type: 'checkbox', checked: key.hold, 'data-focus': 'hold' });
-    input.addEventListener('change', () => {
-      change(() => { key.hold = input.checked; });
-      clearInvalid('hold');
-    });
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name: 'hold', error });
-    return el('div', {}, el('label', { class: 'row' }, input, el('span', {}, 'Hold to run')), error);
-  }
-
-  function sizeField(key) {
-    const list = key.action.type === 'slider.volume' ? SIZES.filter(([v]) => v.endsWith('2')) : SIZES;
-    const control = el('select', {}, list.map(([v, text]) => el('option', { value: v }, text)));
-    control.value = `${key.w}x${key.h}`;
-    const node = field('size', 'Size', control);
-    const { error } = fields.at(-1);
-    control.addEventListener('change', () => {
-      const [w, h] = control.value.split('x').map(Number);
-      const why = unfit(key, w, h);
-      if (why) {
-        control.value = `${key.w}x${key.h}`;
-        error.textContent = why;
-        return;
-      }
-      change(() => Object.assign(key, { w, h }));
-      clearInvalid('size');
-      render();
-    });
-    return node;
-  }
-
-  // False for an action that has nothing to choose from yet.
-  function hasChoice(type, key) {
-    // A slider is offered where the key is two high or could be.
-    if (type === 'slider.volume') return key.h === 2 || !unfit(key, key.w, 2);
-    if (type === 'macro') return config.macros.length > 0;
-    if (type === 'claude.new') return config.projects.length > 0;
-    if (type === 'claude.prompt') return config.prompts.length > 0;
-    return true;
-  }
-
-  function keyPanel(key) {
-    const widget = isWidget(key.action.type); // it has no icon to choose and nothing to hold
-    const labelled = !['widget.git', 'widget.clock', 'widget.usage'].includes(key.action.type);
-    return [
-      ...offBlocks(key),
-      ...(labelled ? [textField('label', 'Label', key.label, (value) => { key.label = value; }, { max: 40 })] : []),
-      ...(widget ? [] : iconFields(key)),
-      selectField('action.type', 'Action', key.action.type,
-        Object.entries(TYPES).filter(([type]) => type === key.action.type || hasChoice(type, key))
-          .map(([type, [name]]) => [type, name]),
-        (type) => {
-          key.action = newAction(type);
-          if (isWidget(type)) {
-            Object.assign(key, { label: WIDGETS[type], icon: { type: 'auto' }, hold: false });
-            if (type === 'slider.volume') key.h = 2;
-          }
-          autoHold(key);
-        }, {
-          rebuild: true,
-          cleared: 'action',
-          refuse: (type) => type === 'widget.script' && noScript(key) && TOO_MANY,
-        }),
-      ...actionFields(key),
-      sizeField(key),
-      // A tap on a script key runs a command, so it can ask for a hold.
-      ...(widget && key.action.type !== 'widget.script' ? [] : [holdField(key)]),
-      button('remove', 'Remove key', () => removeKey(page(), key.id), { 'data-danger': true }),
-    ];
-  }
-
-  // --- The panels of a page and of a profile ---
-
-  function pagePanel() {
-    const { pages } = profile();
-    const current = page();
-    const at = pages.indexOf(current);
-    return [
-      textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 }),
-      el('div', { class: 'row' },
-        button('left', 'Move left', () => movePage(-1), { disabled: at === 0 }),
-        button('right', 'Move right', () => movePage(1), { disabled: at === pages.length - 1 })),
-      button('delete', 'Delete page', deletePage, { 'data-danger': true, disabled: pages.length === 1 }),
-    ];
-  }
-
-  function profilePanel() {
-    const current = profile();
-    const listed = [
-      ...appList(),
-      ...current.apps.filter((id) => !appById(id)).map((id) => [id, id]),
-    ];
-    const rows = listed.map(([id, name]) => {
-      const input = el('input', { type: 'checkbox', checked: current.apps.includes(id), 'data-focus': `app:${id}` });
-      input.addEventListener('change', () => {
-        change(() => {
-          current.apps = input.checked ? [...current.apps, id] : current.apps.filter((a) => a !== id);
-        });
-        clearInvalid('apps');
-      });
-      return el('li', {}, el('label', { class: 'row' }, input, el('span', {}, name)));
-    });
-    const error = el('p', { class: 'error', role: 'alert' });
-    fields.push({ name: 'apps', error });
-    return [
-      textField('name', 'Name', current.name, (value) => { current.name = value; }, { max: 40 }),
-      el('div', { class: 'field' },
-        el('label', {}, 'When these apps are in front'),
-        el('ul', { class: 'list l-apps' }, rows),
-        el('p', { class: 'error', role: 'alert' }, appsError),
-        error),
-      button('delete', 'Delete profile', deleteProfile,
-        { 'data-danger': true, disabled: config.profiles.length === 1 }),
-    ];
-  }
-
-  // --- The library ---
-
-  function entry(item, name, { icon, note } = {}) {
-    return el('li', {}, el('button', {
-      type: 'button',
-      class: 'l-item',
-      draggable: 'true',
-      title: note || undefined,
-      'data-app': !!icon,
-      'data-focus': `${item.kind}:${item.id ?? item.name}`,
-      onClick: () => place(item, null),
-      onDragstart: (e) => startDrag(e, { type: 'item', item }),
-    }, icon ? [el('img', { src: icon, alt: '', draggable: 'false' }), el('span', {}, name)] : name));
-  }
-
-  const group = (title, ...rest) => el('section', {}, el('h2', {}, title), ...rest);
-
-  function library() {
-    const search = el('input', {
-      type: 'search', placeholder: 'Search apps', 'aria-label': 'Search apps', 'data-focus': 'search', 'data-local': true,
-    });
-    search.value = query;
-    const found = el('ul', { class: 'list' });
-    const fill = () => {
-      const wanted = query.trim().toLowerCase();
-      clear(found).append(...(apps ?? [])
-        .filter((a) => a.name.toLowerCase().includes(wanted))
-        .map((a) => entry({ kind: 'app', id: a.id }, a.name, { icon: a.icon })));
-    };
-    search.addEventListener('input', () => {
-      query = search.value;
-      fill();
-    });
-    fill();
-    return [
-      search,
-      group('Apps', found, el('p', { class: 'error', role: 'alert' }, appsError)),
-      group('Actions', el('ul', { class: 'list' }, ACTIONS.map((item) => entry(item, item.name)))),
-      group('Widgets', el('ul', { class: 'list' }, WIDGET_ITEMS.map((item) => entry(item, item.name)))),
-      group('Macros', el('ul', { class: 'list' },
-        config.macros.map((m) => entry({ kind: 'macro', id: m.id }, m.name)))),
-      group('Starters', el('ul', { class: 'list' },
-        STARTERS.map((s) => entry({ kind: 'starter', id: s.id }, s.name, { note: s.note })))),
-    ];
-  }
-
-  // Asks which project a starter works in, or for the folder of the first one.
-  function projectForm() {
-    const asked = selection;
-    const starter = STARTERS.find((s) => s.id === asked.starter);
-    const add = el('button', { type: 'submit', class: 'btn', 'data-main': true, 'data-focus': 'add' }, 'Add');
-    const buttons = el('div', { class: 'row' }, add, button('cancel', 'Cancel', () => select(null)));
-    const formOf = (...kids) => el('form', { class: 'l-form', novalidate: true }, ...kids, buttons);
-    if (config.projects.length) {
-      const list = el('select', { 'data-local': true },
-        config.projects.map((p) => el('option', { value: p.id }, p.name)));
-      list.value = asked.project;
-      list.addEventListener('change', () => { asked.project = list.value; });
-      const form = formOf(field('project', 'Project', list));
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        addStarter(starter, asked.slot, asked.project);
-      });
-      return [form];
-    }
-    const input = (name) => {
-      const node = el('input', { type: 'text', autocomplete: 'off', 'data-local': true });
-      node.value = asked[name];
-      node.addEventListener('input', () => { asked[name] = node.value; });
-      return node;
-    };
-    const name = input('name');
-    name.setAttribute('maxlength', 40);
-    const folder = input('path');
-    const nameField = field('project.name', 'Name', name);
-    const folderField = field('project.path', 'Folder', folder);
-    const [nameError, folderError] = fields.slice(-2).map((f) => f.error);
-    const form = formOf(nameField, folderField);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const project = { id: newId('pj'), name: asked.name.trim(), path: asked.path.trim() };
-      nameError.textContent = project.name ? '' : 'Enter a name';
-      folderError.textContent = '';
-      if (!project.name) return;
-      if (!/^~?\//.test(project.path)) {
-        folderError.textContent = 'Enter a full path';
-        return;
-      }
-      add.disabled = true;
-      let info;
-      try {
-        info = await api.get(`/admin/path?p=${encodeURIComponent(project.path)}`);
-      } catch (err) {
-        folderError.textContent = err.message;
-        add.disabled = false;
-        return;
-      }
-      if (!alive || selection !== asked) return;
-      add.disabled = false;
-      if (!info.exists || !info.dir) {
-        folderError.textContent = 'Folder not found';
-        return;
-      }
-      addStarter(starter, asked.slot, project.id, project);
-    });
-    return [form];
-  }
-
-  // The test of a key that is left goes, and a run under way with it.
-  function dropTest() {
-    const key = selectedKey();
-    if (key?.id === tester?.id && key?.action.type === 'widget.script' && !key.off) return;
-    tester?.destroy();
-    tester = null;
-  }
-
   function renderPanel() {
     normalize();
-    dropTest();
-    const view = selection ? `${selection.type} ${selection.id ?? selection.starter}` : 'library';
-    const scroll = view === shown ? [panel.scrollTop, panel.querySelector('.l-apps')?.scrollTop ?? 0] : [0, 0];
-    const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+    keys.dropTest();
+    const { type, id, starter } = chosen();
+    const view = `${type} ${id ?? starter}`;
+    const same = view === shown;
+    const scroll = same ? [inner.scrollTop, inner.querySelector('.l-apps')?.scrollTop ?? 0] : [0, 0];
+    // Only within one panel: after "Delete page" the button of the next page
+    // must not have the focus.
+    const focused = same && panel.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     fields = [];
     gates = [];
-    usableLine = null;
-    if (view !== shown) looked = false;
     other = el('p', { class: 'error', role: 'alert' });
     const build = {
-      key: () => keyPanel(selectedKey()),
-      page: pagePanel,
-      profile: profilePanel,
-      project: projectForm,
-      templates: () => {
-        selection.view.refresh();
-        return [selection.view.node];
-      },
-      off: offPanel,
+      key: () => keys.build(selectedKey()),
+      keys: pages.keysPanel,
+      board: stage.boardPanel,
+      page: pages.pagePanel,
+      profile: () => pages.profilePanel(!same),
+      project: pages.projectForm,
+      off: () => ({ title: 'Switched off', body: offPanel() }),
+      history: timeline.panel,
     };
-    panel.replaceChildren(...(selection ? build[selection.type]() : library()), other);
+    const made = build[type]();
+    heading.textContent = made.title;
+    kind.textContent = made.kind ?? '';
+    kind.hidden = !made.kind;
+    close.hidden = !selection;
+    // Lists that are read from top to bottom are not put side by side (editor.css).
+    inner.toggleAttribute('data-long', type === 'off' || type === 'history');
+    inner.replaceChildren(...made.body.filter(Boolean), el('div', { class: 'sect' }, other));
+    foot.replaceChildren(...made.foot ?? []);
+    foot.hidden = !made.foot;
     shown = view;
-    tester?.paint();
-    paintUsable();
-    panel.scrollTop = scroll[0];
-    const list = panel.querySelector('.l-apps');
+    keys.paintTest();
+    keys.paintUsable(!same);
+    inner.scrollTop = scroll[0];
+    const list = inner.querySelector('.l-apps');
     if (list) list.scrollTop = scroll[1];
     const node = focused && panel.querySelector(`[data-focus="${CSS.escape(focused)}"]`);
     if (node) {
@@ -1603,155 +1047,28 @@ export function mount(root, { api, config: given, save, whenSaved }) {
 
   function render() {
     normalize();
-    const onGrid = cells.includes(document.activeElement);
+    const onGrid = stage.cells.includes(document.activeElement);
     renderBar();
     renderGrid();
+    library.render();
     renderPanel();
+    templates?.refresh();
     // The focus ring follows the selected key.
     const key = selectedKey();
-    if (key && onGrid) cells[key.slot].focus();
-  }
-
-  // --- Drag and drop ---
-
-  function startDrag(e, payload) {
-    drag = payload;
-    // Some browsers start no drag without data. The payload stays in `drag`.
-    e.dataTransfer.setData('text/plain', '');
-    e.dataTransfer.effectAllowed = payload.type === 'key' ? 'move' : 'copy';
-    box.setAttribute('data-dragging', '');
-  }
-
-  function enterTab(id) {
-    if (drag?.type !== 'key' || hover?.id === id) return;
-    leaveTab();
-    hover = {
-      id,
-      timer: setTimeout(() => {
-        dropDraft();
-        pageId = id;
-        renderBar();
-        renderGrid();
-      }, HOVER),
-    };
-  }
-
-  function leaveTab() {
-    clearTimeout(hover?.timer);
-    hover = null;
-  }
-
-  function endDrag() {
-    drag = null;
-    removing = false;
-    inView = null; // the next render brings the current tab into view
-    say();
-    leaveTab();
-    showFrame(null);
-    box.removeAttribute('data-dragging');
-  }
-
-  // Where a drag points now: the area on the page, what a drop there would do,
-  // and the dragged key, if it is one.
-  function aim(e) {
-    const key = drag.type === 'key'
-      ? profile().pages.find((p) => p.id === drag.from)?.keys.find((k) => k.id === drag.id) : undefined;
-    const cell = under(e);
-    const grab = drag.grab ?? { x: 0, y: 0 };
-    const { w, h } = key ?? (drag.type === 'item' ? sizeOf(drag.item) : ONE);
-    const area = { x: cell.x - grab.x, y: cell.y - grab.y, w, h };
-    return { area, key, spot: landing(page(), area, key) };
-  }
-
-  function onGridDragover(e) {
-    if (!drag) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = drag.type === 'key' ? 'move' : 'copy';
-    const { area, spot } = aim(e);
-    showFrame(area, !!spot);
-  }
-
-  function dropOnGrid(e) {
-    if (!drag) return;
-    e.preventDefault();
-    const dropped = drag;
-    const { area, key, spot } = aim(e);
-    endDrag();
-    dropDraft();
-    if (dropped.type === 'item') {
-      // An item is grabbed at its first cell, so the area starts in the grid.
-      place(dropped.item, area.y * COLUMNS + area.x);
-      return;
-    }
-    const from = profile().pages.find((p) => p.id === dropped.from);
-    const to = page();
-    const moves = key && spot && (from !== to || key.slot !== spot.slot);
-    if (moves) change(() => moveKey(from, key, to, spot.slot));
-    else if (key && !spot) notice = "It doesn't fit there";
-    render();
-  }
-
-  // A dragged key moves to a tab's page, or is removed on the panel and in the
-  // free space around the grid. The grid handles its own drops.
-  const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
-  const tabAt = (node) => elementOf(node)?.closest('.l-tab');
-  const removes = (node) => box.contains(node) && !board.contains(node)
-    && !elementOf(node).closest('.l-bar');
-
-  function onDragover(e) {
-    if (drag?.type !== 'key') return;
-    const tab = tabAt(e.target);
-    if (!tab) leaveTab();
-    removing = removes(e.target);
-    say();
-    if (!tab && !removing) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-  }
-
-  // The drag has left the window.
-  function onDragleave(e) {
-    if (e.relatedTarget) return;
-    removing = false;
-    say();
-  }
-
-  function onDrop(e) {
-    if (drag?.type !== 'key') return;
-    e.preventDefault();
-    const tab = tabAt(e.target);
-    if (!tab && !removes(e.target)) return;
-    const { id, from } = drag;
-    endDrag();
-    dropDraft();
-    const source = profile().pages.find((p) => p.id === from);
-    const key = source?.keys.find((k) => k.id === id);
-    if (key && !tab) {
-      removeKey(source, id);
-      return;
-    }
-    const to = profile().pages.find((p) => p.id === tab?.dataset.id);
-    if (key && to && to !== source) {
-      const slot = freeSlot(to, key);
-      if (to.kind !== 'keys') notice = 'That page fills itself';
-      else if (slot === null) {
-        notice = key.w * key.h > 1 ? 'No room for this size on that page' : 'That page is full';
-      } else change(() => moveKey(source, key, to, slot));
-    }
-    render();
-  }
-
-  // A drag that was given up.
-  function onDragend() {
-    if (!drag) return;
-    endDrag();
-    render();
+    if (key && onGrid) stage.focusCell(key.slot);
   }
 
   // --- Keyboard ---
 
   function onKeydown(e) {
     if (e.isComposing) return;
+    // In a view of templates the keyboard of the grid does nothing.
+    if (templates) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      closeTemplates();
+      return;
+    }
     // While a corner is dragged, Escape drops it and other keys do nothing.
     if (sizing) {
       if (e.key === 'Escape') {
@@ -1770,63 +1087,93 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       else travel(past, future);
       return;
     }
-    if (command) return;
+    // Behind the open drawer no key of the deck is moved or removed.
+    if (command || addDrawer.isOpen) return;
+    // Nothing of an earlier state is moved or removed; Escape ends looking at it.
+    if (timeline.keys() && !control) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        timeline.back();
+        historyButton.focus();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (control?.type === 'search' && control.value) return;
-      const key = selectedKey();
       const inPanel = panel.contains(document.activeElement);
-      select(null);
-      if (key && inPanel) cells[key.slot].focus();
+      let key = selectedKey();
+      if (selection?.type === 'keys') {
+        // First the choice of several ends: the key with the keyboard stays chosen.
+        const at = e.target.closest?.('.cell');
+        const held = at && keyAt(Number(at.dataset.slot));
+        key = chosenKeys().find((k) => k === held) ?? chosenKeys()[0];
+        pages.choose([key.id]);
+      } else {
+        const onBoard = selection?.type === 'board';
+        select(null);
+        if (onBoard && inPanel) stage.focusBoard();
+      }
+      if (key && inPanel) stage.focusCell(key.slot);
       return;
     }
     const cell = e.target.closest?.('.cell');
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selection?.type === 'keys'
+      && !control && (cell || e.target === document.body)) {
+      e.preventDefault();
+      pages.removeKeys(page(), selection.ids);
+      return;
+    }
     if (control || (!cell && e.target !== document.body) || page().kind !== 'keys') return;
     const at = cell ? Number(cell.dataset.slot) : selectedKey()?.slot;
     if (at === undefined) return;
     const key = keyAt(at);
     const by = ARROWS[e.key];
-    if (by && e.shiftKey && e.altKey) {
+    if (by && e.altKey && stage.upright) {
+      e.preventDefault();
+      say(SIDEWAYS_SAYS);
+    } else if (by && e.shiftKey && e.altKey) {
       e.preventDefault();
       if (!key || key !== selectedKey()) return;
       // Right: two wide, Left: one wide, Down: two high, Up: one high.
       const [dx, dy] = by;
       resize(key, dx ? (dx > 0 ? 2 : 1) : key.w, dy ? (dy > 0 ? 2 : 1) : key.h);
+    } else if (by && e.shiftKey) {
+      e.preventDefault();
+      pages.extend(at, by);
     } else if (by && !e.altKey) {
       e.preventDefault();
-      const next = beyond(at, key ?? ONE, by);
-      // A draft that is left goes, and what it lay over shows again.
-      dropDraft(keyOver(next)?.id);
-      renderGrid();
-      const there = keyOver(next);
-      cells[there?.slot ?? next].focus();
+      const next = stage.beyond(at, by);
+      const there = keyAt(next);
+      stage.focusCell(next);
       select(there ? { type: 'key', id: there.id } : null);
     } else if (by) {
       e.preventDefault();
       const x = column(at) + by[0];
       const y = row(at) + by[1];
       // By one cell; a key at the grid's edge stays.
-      if (!key || key === draft?.key || x < 0 || x >= COLUMNS || y < 0 || y >= ROWS) return;
-      dropDraft();
+      if (!key || x < 0 || x >= COLUMNS || y < 0 || y >= ROWS) return;
       const on = page();
       const moved = keyAt(at);
-      const spot = landing(on, { x, y, w: moved.w, h: moved.h }, moved);
+      const area = { x, y, w: moved.w, h: moved.h };
+      const spot = landing(on, area, moved);
       if (!spot) {
-        notice = "It doesn't fit there";
+        notice = kept(area) ? KEPT_SAYS : "It doesn't fit there";
         render();
         return;
       }
       change(() => moveKey(on, moved, on, spot.slot));
       selection = { type: 'key', id: moved.id };
       render();
-      cells[spot.slot].focus();
+      stage.focusCell(spot.slot);
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && key) {
       e.preventDefault();
-      if (key !== draft?.key) dropDraft();
-      removeKey(page(), key.id);
+      pages.removeKeys(page(), [key.id]);
     } else if (e.key === 'Enter' && cell) {
       e.preventDefault();
       select(key ? { type: 'key', id: key.id } : null);
-      panel.querySelector('input, select, textarea')?.focus();
+      // Into the key's first field; from an empty place to what can be added.
+      if (key) inner.querySelector('input, select, textarea')?.focus();
+      else openLibrary();
     }
   }
 
@@ -1843,32 +1190,25 @@ export function mount(root, { api, config: given, save, whenSaved }) {
     markInvalid();
   }
 
-  picker.addEventListener('change', () => {
-    profileId = picker.value;
-    pageId = null;
-    select({ type: 'profile', id: profileId });
-  });
-  // Clicking the profile's name shows its panel.
-  const nameClicked = () => select({ type: 'profile', id: profile().id });
-  picker.addEventListener('mousedown', nameClicked);
-  picker.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') nameClicked();
-  });
-
   const listeners = {
     keydown: onKeydown,
-    dragover: onDragover,
-    dragleave: onDragleave,
-    drop: onDrop,
-    dragend: onDragend,
+    ...drags.onDocument,
     'deck:invalid': onInvalid,
   };
   for (const [type, fn] of Object.entries(listeners)) document.addEventListener(type, fn);
 
+  tools.append(pick, follows, unfinished, restSaved);
+  // In a very low window the whole view scrolls, not the panel.
+  box.addEventListener('scroll', lookAtGates, { passive: true });
   root.append(box);
   render();
-  const asked = takeWanted();
-  if (asked) showOff(asked);
+  // What another view asked to be shown. asked is the ID of a switched-off thing.
+  const wish = takeAsked('deck');
+  const asked = typeof wish?.off === 'string' ? wish.off : null;
+  if (wish?.off) showOff(asked);
+  else if (wish?.key) openKey(wish.key);
+  else if (wish?.profile) openProfile(wish.profile);
+  else if (wish?.history) timeline.show(wish.history);
 
   // The names of the apps make the rows higher, so the one asked for is shown
   // again, unless the user has gone on meanwhile.
@@ -1894,18 +1234,25 @@ export function mount(root, { api, config: given, save, whenSaved }) {
       past = [];
       future = [];
       typing = null;
-      draft = null;
+      timeline.changed();
       invalid = null;
+      hush();
       endSizing();
       render();
     },
     destroy() {
-      dropDraft();
       alive = false;
       panelSize.disconnect();
-      tester?.destroy();
+      keys.destroy();
+      pages.destroy();
+      stage.destroy();
+      templates?.destroy();
+      templates?.node.remove();
+      addDrawer.destroy();
+      profileMenu.close();
       clearTimeout(waiting);
-      leaveTab();
+      drags.leaveTab();
+      library.destroy();
       for (const [type, fn] of Object.entries(listeners)) document.removeEventListener(type, fn);
       box.remove();
     },

@@ -8,46 +8,6 @@ import (
 	"deck/internal/model"
 )
 
-// Versions 1 to 5 knew neither conversations nor usage limits. Both become off
-// and the rest is kept.
-func TestConfigOlderGetsTalkAndUsage(t *testing.T) {
-	for from := 1; from <= 5; from++ {
-		old := defaults(t)
-		old.Settings.KeepAwake = false
-		content := withVersion(t, old, from)
-
-		// The step writes both settings out, with their words.
-		data, err := migrate([]byte(content), from)
-		if err != nil {
-			t.Fatalf("from %d: %v", from, err)
-		}
-		settings := generic(t, data).(map[string]any)["settings"].(map[string]any)
-		if !reflect.DeepEqual(settings["talk"], map[string]any{"keep": false}) ||
-			!reflect.DeepEqual(settings["usage"], map[string]any{"codex": false}) {
-			t.Fatalf("from %d: talk %v, usage %v", from, settings["talk"], settings["usage"])
-		}
-
-		dir := t.TempDir()
-		write(t, dir, configName, content)
-		s := open(t, dir)
-		c, _ := s.Config()
-		if c.Version != 11 || c.Settings.Talk.Keep || c.Settings.Usage.Codex {
-			t.Fatalf("from %d: version %d, talk %+v, usage %+v", from, c.Version, c.Settings.Talk, c.Settings.Usage)
-		}
-		if s.Fresh() || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-			t.Fatalf("from %d: something else changed, or the file was taken as broken", from)
-		}
-		if read(t, dir, configName) != content {
-			t.Fatalf("from %d: Open rewrote config.json", from)
-		}
-		save(t, s, c)
-		version, err := readVersion([]byte(read(t, dir, configName)))
-		if err != nil || version != 11 || read(t, dir, configName+bakSuffix) != content {
-			t.Fatalf("from %d: saved as %v, %v", from, version, err)
-		}
-	}
-}
-
 func TestSavedTalkAndUsageStay(t *testing.T) {
 	if c := defaults(t); c.Settings.Talk.Keep || c.Settings.Usage.Codex {
 		t.Error("a first run has a switch on")
@@ -88,7 +48,7 @@ func TestUsageWidgetAction(t *testing.T) {
 	for _, agent := range []string{model.SourceClaude, model.SourceCodex} {
 		for w := 1; w <= 2; w++ {
 			for h := 1; h <= 2; h++ {
-				k := sized("k_usage", 0, w, h)
+				k := sized("k_usage", 2, w, h)
 				k.Action = usage(agent)
 				c := onePage(t, k)
 				dir := t.TempDir()
@@ -107,7 +67,7 @@ func TestUsageWidgetAction(t *testing.T) {
 		{"claude ", "Unknown value"},
 		{"gemini", "Unknown value"},
 	} {
-		k := sized("k_usage", 0, 1, 1)
+		k := sized("k_usage", 2, 1, 1)
 		k.Action = usage(c.agent)
 		if err := Validate(onePage(t, k)); err == nil || err.Path != path || err.Message != c.message {
 			t.Errorf("agent %q: %v, want %s", c.agent, err, c.message)
@@ -117,7 +77,7 @@ func TestUsageWidgetAction(t *testing.T) {
 	// Every key of the test data, and the kinds it lacks, given an agent.
 	config := full(t)
 	var others []model.Action
-	for _, k := range config.Profiles[0].Pages[2].Keys {
+	for _, k := range config.Profiles[0].Pages[macrosPage].Keys {
 		others = append(others, k.Action)
 	}
 	others = append(others, model.Action{Type: model.ActApp, App: "com.apple.Notes"})
@@ -131,14 +91,14 @@ func TestUsageWidgetAction(t *testing.T) {
 		c := full(t)
 		k := *key(&c, 0)
 		k.Action, k.H = action, 2 // two high, which every kind may be
-		c.Profiles[0].Pages[2].Keys = model.List[model.Key]{k}
+		c.Profiles[0].Pages[macrosPage].Keys = model.List[model.Key]{k}
 		if err := Validate(c); err != nil {
 			t.Errorf("%s without an agent: %v", action.Type, err)
 			continue
 		}
 		for _, agent := range []string{model.SourceClaude, "x"} {
-			c.Profiles[0].Pages[2].Keys[0].Action.Agent = agent
-			want := "profiles[0].pages[2].keys[0].action.agent"
+			c.Profiles[0].Pages[macrosPage].Keys[0].Action.Agent = agent
+			want := actPath(0, "agent")
 			if err := Validate(c); err == nil || err.Path != want || err.Message != "Not used here" {
 				t.Errorf("%s with agent %q: %v, want Not used here", action.Type, agent, err)
 			}

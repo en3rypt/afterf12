@@ -276,7 +276,7 @@ func TestPermissionFixtures(t *testing.T) {
 		testRule := model.List[model.AlwaysChoice]{{Index: 0, Label: "npm test"}}
 		bash := model.Approval{
 			Kind: "tool", Tool: "Bash", Title: "Run a command", Body: "npm test", BodyKind: "command",
-			Reason: "Run test suite", Tier: "tap", Always: testRule,
+			Reason: "Run test suite", Tier: "tap", Always: testRule, Why: "harmless",
 		}
 		subagent := bash
 		subagent.Agent = "Explore"
@@ -294,22 +294,23 @@ func TestPermissionFixtures(t *testing.T) {
 			"permission-bash": bash,
 			"permission-bash-danger": {
 				Kind: "tool", Tool: "Bash", Title: "Run a command", Body: "rm -rf node_modules",
-				BodyKind: "command", Reason: "Remove node_modules", Tier: "hold",
+				BodyKind: "command", Reason: "Remove node_modules", Tier: "hold", Why: "listed",
 			},
 			"permission-edit": {
 				Kind: "tool", Tool: "Edit", Title: "Edit a file",
 				Body:     "@ src/server.ts\n-const port = 3000;\n+const port = Number(process.env.PORT ?? 3000);",
-				BodyKind: "diff", Tier: "tap",
+				BodyKind: "diff", Tier: "tap", Why: "inside", Files: model.List[string]{""},
 				Always: model.List[model.AlwaysChoice]{{Index: 0, Label: "file edits, and commands such as mv and cp"}},
 			},
 			"permission-write": {
 				Kind: "tool", Tool: "Write", Title: "Create a file",
 				Body: "@ notes.txt\n+Remember to update the changelog.", BodyKind: "diff", Tier: "tap",
+				Why: "inside", Files: model.List[string]{"new"},
 			},
 			"permission-mcp": {
 				Kind: "tool", Tool: "mcp__github__create_issue", Title: "Use github: create_issue",
 				Body:     "{\n  \"title\": \"Login fails after the token expires\",\n  \"body\": \"Steps to reproduce:\\n1. Sign in\\n2. Wait for the token to expire\\n3. Reload the page\"\n}",
-				BodyKind: "json", Tier: "hold",
+				BodyKind: "json", Tier: "hold", Why: "service",
 			},
 			"permission-question": {
 				Kind: "question", Tool: "AskUserQuestion", Title: "Question", BodyKind: "text", Tier: "tap",
@@ -324,7 +325,8 @@ func TestPermissionFixtures(t *testing.T) {
 			},
 			"permission-plan": {
 				Kind: "plan", Tool: "ExitPlanMode", Title: "Approve this plan",
-				Body: plan.ToolInput.Plan, BodyKind: "text", Tier: "tap",
+				// Every field of the input is read: the plan's file too.
+				Body: plan.ToolInput.Plan + "\nPlan file: /tmp/plan.md", BodyKind: "text", Tier: "tap", Why: "plan",
 			},
 			"permission-subagent": subagent,
 		}
@@ -753,8 +755,11 @@ func TestBodyLineLimit(t *testing.T) {
 		{"command of 2000 lines", command(numbered(agents.MaxLines)), false, "hold"},
 		{"command of 2001 lines", command(numbered(agents.MaxLines + 1)), true, "hold"},
 		{"command of 2000 lines and a final newline", command(numbered(agents.MaxLines) + "\n"), true, "hold"},
-		{"diff of 2000 lines", write(numbered(agents.MaxLines - 1)), false, "tap"},
-		{"diff of 2001 lines", write(numbered(agents.MaxLines)), true, "hold"},
+		{"diff of 2000 lines", write(numbered(agents.MaxLines-1) + "\n"), false, "tap"},
+		{"diff of 2001 lines", write(numbered(agents.MaxLines) + "\n"), true, "hold"},
+		// Without a last line break one line more says so, and it counts.
+		{"diff of 1999 lines that says one more", write(numbered(agents.MaxLines - 2)), false, "tap"},
+		{"diff of 2000 lines that says one more", write(numbered(agents.MaxLines - 1)), true, "hold"},
 	}
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)

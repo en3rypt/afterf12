@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"io"
 	"io/fs"
@@ -15,8 +16,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"deck/internal/actions"
+	"deck/internal/auth"
 	"deck/internal/brand"
 	"deck/internal/claude"
 	"deck/internal/claudecli"
@@ -24,6 +27,7 @@ import (
 	"deck/internal/hookfile"
 	"deck/internal/macro"
 	"deck/internal/model"
+	"deck/internal/recent"
 	"deck/internal/store"
 )
 
@@ -56,6 +60,8 @@ type admin struct {
 
 	// policy reads the managed settings of this computer.
 	policy func(ctx context.Context, settingsPath string) string
+	// now names the file of a backup.
+	now func() time.Time
 
 	// codexSeen says that a hook of Codex's has called since the start.
 	codexSeen atomic.Bool
@@ -64,6 +70,14 @@ type admin struct {
 	// inputAsked says that the permission to send keys was asked for since the
 	// start.
 	inputAsked atomic.Bool
+	// choosing says that the window for choosing a folder is open.
+	choosing atomic.Bool
+
+	// helpMu guards the latest answer of the help guide, and keeps one check at a
+	// time.
+	helpMu   sync.Mutex
+	helpAt   time.Time
+	helpBody []byte // nil if there is none to give again
 
 	mu        sync.Mutex // guards what follows
 	plans     []plan     // oldest first
@@ -80,6 +94,18 @@ func NewAdmin(d Deps) http.Handler {
 		hosts:  hosts{d: d, addrs: newAddrCache()},
 		files:  loadStatic(d.Static, "admin", log, "shared", "admin", "extra"),
 		policy: claudecli.Policy,
+		now:    time.Now,
+	}
+	// Starting again forgets what is remembered of the phones too.
+	if reset := d.Reset; reset != nil {
+		a.d.Reset = func(rev int) (int, string, error) {
+			rev, message, err := reset(rev)
+			if err == nil {
+				d.Recent.Clear()
+				a.forgetHelp()
+			}
+			return rev, message, err
+		}
 	}
 	a.routes = map[string]http.HandlerFunc{
 		"GET /admin/config":            a.getConfig,
@@ -90,12 +116,17 @@ func NewAdmin(d Deps) http.Handler {
 		"GET /admin/pair":              a.pairStatus,
 		"DELETE /admin/pair":           a.endOffer,
 		"GET /admin/devices":           a.listDevices,
+		"GET /admin/arrivals":          a.arrivals,
 		"POST /admin/script/test":      a.scriptTest,
 		"POST /admin/macro/run":        a.macroRun,
 		"POST /admin/macro/cancel":     a.macroCancel,
 		"GET /admin/macro/run":         a.macroStatus,
 		"POST /admin/template/export":  a.templateExport,
 		"POST /admin/template/read":    a.templateRead,
+		"GET /admin/style":             a.styleLooks,
+		"POST /admin/style/resolve":    a.styleResolve,
+		"POST /admin/style/export":     a.styleExport,
+		"POST /admin/style/read":       a.styleRead,
 		"GET /admin/claude":            a.claudeStatus,
 		"POST /admin/claude/plan":      a.claudePlan,
 		"POST /admin/claude/install":   a.claudeInstall,
@@ -121,35 +152,54 @@ func NewAdmin(d Deps) http.Handler {
 		"POST /admin/push/test":        a.testPush,
 		"GET /admin/input":             a.getInput,
 		"POST /admin/input/ask":        a.askInput,
+		"GET /admin/history":           a.getHistory,
+		"GET /admin/history/page":      a.historyPage,
+		"POST /admin/history/back":     a.historyBack,
+		"DELETE /admin/history":        a.forgetHistory,
+		"GET /admin/backup":            a.getBackup,
+		"POST /admin/backup/read":      a.readBackup,
+		"POST /admin/backup/restore":   a.restoreBackup,
+		"POST /admin/reset":            a.reset,
+		"POST /admin/choose":           a.choose,
+		"GET /admin/help":              a.getHelp,
+		"POST /admin/log/open":         a.openLog,
 	}
 	return a
 }
 
-// ServeHTTP checks the addresses of the connection, the Host, the Origin and
-// Sec-Fetch-Site of every request, and refuses whatever came through a proxy.
-// Being on this computer is never enough on its own: each route below the pages
-// asks for its own token.
-func (a *admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// fromThisComputer makes the checks that come before anything else on the
+// editor's port, and sets the headers of every answer there. It checks the
+// addresses of the connection, the Host, the Origin and Sec-Fetch-Site, and
+// refuses whatever came through a proxy. It answers itself if it reports false.
+func fromThisComputer(w http.ResponseWriter, r *http.Request) bool {
 	secure(w.Header(), "")
 	if proxied(r) || !loopbackEnds(r) || !thisComputer(r) {
 		writeError(w, model.ErrForbidden, "This address isn't allowed")
+		return false
+	}
+	// Only a browser sends an Origin, and no browser has a reason to call a hook.
+	hook := strings.HasPrefix(r.URL.Path, "/hook/")
+	if !ownOrigin(r, "") || hook && len(r.Header.Values("Origin")) > 0 || !ownSite(r) {
+		writeError(w, model.ErrForbidden, "This page isn't allowed")
+		return false
+	}
+	return true
+}
+
+// ServeHTTP makes the checks of fromThisComputer first. Being on this computer is
+// never enough on its own: each route below the pages asks for its own token.
+func (a *admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !fromThisComputer(w, r) {
 		return
 	}
 	path := r.URL.Path
-	hook := strings.HasPrefix(path, "/hook/")
-	// Only a browser sends an Origin, and no browser has a reason to call a hook.
-	if !ownOrigin(r, "") || hook && len(r.Header.Values("Origin")) > 0 || !ownSite(r) {
-		writeError(w, model.ErrForbidden, "This page isn't allowed")
-		return
-	}
-
 	switch post := r.Method == http.MethodPost; {
-	case hook:
+	case strings.HasPrefix(path, "/hook/"):
 		a.hook(w, r)
 	case path == "/admin/login" && post:
-		a.login(w, r)
+		signIn(w, r, a.d.Admin, a.d.Store.TakeKept)
 	case path == "/admin/open" && post:
-		a.open(w, r)
+		showEditor(w, r, a.d.Store.ControlToken(), a.d.OpenEditor)
 	case path == "/admin" || strings.HasPrefix(path, "/admin/"):
 		a.api(w, r)
 	case strings.HasPrefix(path, iconPrefix):
@@ -211,35 +261,51 @@ func (a *admin) hook(w http.ResponseWriter, r *http.Request) {
 	a.d.Broker.HandleHook(w, r, source, event)
 }
 
-func (a *admin) login(w http.ResponseWriter, r *http.Request) {
+// signIn exchanges the code of the editor's address for a token. kept, which the
+// editor of newer settings has not, is asked only once a code was accepted.
+func signIn(w http.ResponseWriter, r *http.Request, tokens *auth.Admin, kept ...func() string) {
 	var req model.LoginRequest
-	if !a.read(w, r, &req) {
+	if !readInto(w, r, &req, msgTooLarge) {
 		return
 	}
-	token, ok := a.d.Admin.Login(req.Code)
+	token, ok := tokens.Login(req.Code)
 	if !ok {
 		writeError(w, model.ErrAuth, msgOpenFromMenu)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.LoginResponse{Token: token})
+	answer := model.LoginResponse{Token: token, Start: tokens.Start()}
+	for _, name := range kept {
+		answer.Kept = name()
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
-// open shows the editor for a second launch.
-func (a *admin) open(w http.ResponseWriter, r *http.Request) {
-	if !same(r.Header.Get(ControlHeader), a.d.Store.ControlToken()) {
+// showEditor shows the editor for a second launch, which has the control token.
+func showEditor(w http.ResponseWriter, r *http.Request, control string, open func()) {
+	if !same(r.Header.Get(ControlHeader), control) {
 		writeError(w, model.ErrAuth, msgOpenFromMenu)
 		return
 	}
-	if a.d.OpenEditor != nil {
-		a.d.OpenEditor()
+	if open != nil {
+		open()
 	}
 	writeJSON(w, http.StatusOK, done)
 }
 
-func (a *admin) api(w http.ResponseWriter, r *http.Request) {
+// signedIn reports whether r has a token of the editor, and answers if not. Only
+// this answer says which start this is.
+func signedIn(w http.ResponseWriter, r *http.Request, tokens *auth.Admin) bool {
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !bearer || !a.d.Admin.Check(token) {
-		writeError(w, model.ErrAuth, msgOpenFromMenu)
+	if bearer && tokens.Check(token) {
+		return true
+	}
+	writeJSON(w, statusOf(model.ErrAuth),
+		model.ErrorResponse{Error: model.ErrAuth, Message: msgOpenFromMenu, Start: tokens.Start()})
+	return false
+}
+
+func (a *admin) api(w http.ResponseWriter, r *http.Request) {
+	if !signedIn(w, r, a.d.Admin) {
 		return
 	}
 	if handle, ok := a.routes[r.Method+" "+r.URL.Path]; ok {
@@ -262,14 +328,19 @@ func (a *admin) api(w http.ResponseWriter, r *http.Request) {
 // read decodes the body into v, refusing unknown fields, and answers if it
 // cannot.
 func (a *admin) read(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readInto(w, r, v, msgTooLarge)
+}
+
+// readInto is read, with what to say of a body that is too large.
+func readInto(w http.ResponseWriter, r *http.Request, v any, tooLarge string) bool {
 	err := model.DecodeStrict(http.MaxBytesReader(w, r.Body, maxAdminBody), v)
 	if err == nil {
 		return true
 	}
 	message := msgBadRequest
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		message = msgTooLarge
+	var large *http.MaxBytesError
+	if errors.As(err, &large) {
+		message = tooLarge
 	}
 	writeError(w, model.ErrInvalid, message)
 	return false
@@ -292,6 +363,11 @@ func (a *admin) putConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rev, err := a.d.Store.SaveConfig(req.Config, req.Rev)
+	a.saved(w, rev, err)
+}
+
+// saved answers a save: with the new revision, or with what is wrong.
+func (a *admin) saved(w http.ResponseWriter, rev int, err error) {
 	var invalid *store.ValidationError
 	if errors.As(err, &invalid) {
 		writeInvalid(w, invalid)
@@ -348,29 +424,57 @@ func (a *admin) path(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-// offered reads what the phone of a new code may do: everything without a body,
-// else what the body says. It answers itself if it cannot.
-func (a *admin) offered(w http.ResponseWriter, r *http.Request) (model.List[string], bool) {
+// offered reads what a new code is asked for: what its phone may do, and whether
+// it is to be typed. Without a body the phone may do nothing beyond looking. It
+// answers itself if it cannot.
+func (a *admin) offered(w http.ResponseWriter, r *http.Request) (model.PairOfferRequest, bool) {
+	var req model.PairOfferRequest
 	body := bufio.NewReader(r.Body)
 	if _, err := body.Peek(1); errors.Is(err, io.EOF) {
-		return model.FullControl(), true
+		req.May = model.List[string]{}
+		return req, true
 	}
 	r.Body = io.NopCloser(body)
-	var req model.PairOfferRequest
 	if !a.read(w, r, &req) {
-		return nil, false
+		return req, false
 	}
 	if !model.ValidMay(req.May) {
 		writeError(w, model.ErrInvalid, msgBadRequest)
-		return nil, false
+		return req, false
 	}
-	return req.May, true
+	return req, true
+}
+
+// Why there is no code, where the editor says what helps.
+const (
+	causeNetwork = "network"
+	causePort    = "port"
+)
+
+const msgScanCode = "Scan the code while the certificate is being set up"
+
+// noCodeFor answers that no code can be made now, and why.
+func noCodeFor(w http.ResponseWriter, message, cause string) {
+	writeJSON(w, http.StatusUnprocessableEntity,
+		model.ErrorResponse{Error: model.ErrInvalid, Message: message, Cause: cause})
+}
+
+// settingUp reports whether the own certificate is being set up, or its setup
+// page is open. That page is not encrypted, so someone on the network could show
+// a false one and collect what is typed (spec 38.1). The picture opens the
+// encrypted address itself.
+func (a *admin) settingUp() bool {
+	if a.d.Own == nil {
+		return false
+	}
+	view := a.d.Own.View()
+	return view.State == "setup" || view.Setup != nil
 }
 
 // newOffer makes a pairing code. Its address holds the secret and is never
 // logged.
 func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
-	may, ok := a.offered(w, r)
+	req, ok := a.offered(w, r)
 	if !ok {
 		return
 	}
@@ -378,16 +482,21 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 	if message == "" {
 		message = a.noOwnCode()
 	}
+	if message == "" && req.Typed && a.settingUp() {
+		message = msgScanCode
+	}
 	if message != "" {
-		writeJSON(w, http.StatusUnprocessableEntity,
-			model.ErrorResponse{Error: model.ErrInvalid, Message: message})
+		noCodeFor(w, message, "")
 		return
 	}
 	base, err := a.d.PhoneURL()
+	var taken *PortError
 	switch {
 	case errors.Is(err, ErrNoNetwork):
-		writeJSON(w, http.StatusUnprocessableEntity,
-			model.ErrorResponse{Error: model.ErrInvalid, Message: "Connect this computer to Wi-Fi first"})
+		noCodeFor(w, "Connect this computer to Wi-Fi first", causeNetwork)
+		return
+	case errors.As(err, &taken): // the port's owner has logged it
+		noCodeFor(w, taken.Message, causePort)
 		return
 	case err != nil:
 		var detail []any
@@ -399,7 +508,18 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.ErrFailed, "Can't listen on the network")
 		return
 	}
-	id, secret, expires := a.d.Pairing.New(may)
+	life := auth.PairLife
+	if req.Typed {
+		life = auth.TypedLife
+	}
+	id, secret, expires := a.d.Pairing.New(req.May, life)
+	// A setup may have begun since the first look. With the call in setOwn,
+	// whichever of the two comes last ends the code.
+	if req.Typed && a.settingUp() {
+		a.d.Pairing.EndTyped()
+		noCodeFor(w, msgScanCode, "")
+		return
+	}
 	url := base + "/#p=" + id + "." + secret
 	matrix, err := a.d.Platform.QRMatrix(url)
 	if err != nil {
@@ -408,7 +528,20 @@ func (a *admin) newOffer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.ErrFailed, msgNotDrawn)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)})
+	offer := model.PairOffer{PairID: id, URL: url, QR: qrSVG(matrix), ExpiresAt: model.Ms(expires)}
+	if req.Typed {
+		raw, _ := base64.RawURLEncoding.DecodeString(secret) // New has encoded it
+		offer.Code = auth.Spell(raw)
+		// A phone takes an address without a scheme as not encrypted.
+		offer.Address = strings.TrimPrefix(base, "http://")
+	}
+	writeJSON(w, http.StatusOK, offer)
+}
+
+// arrivals tells the editor what phones did lately.
+func (a *admin) arrivals(w http.ResponseWriter, _ *http.Request) {
+	a.prune()
+	writeJSON(w, http.StatusOK, model.List[recent.Arrival](a.d.Recent.Arrivals()))
 }
 
 // noCode says why no code can be shown now because of the private connection,
@@ -535,6 +668,7 @@ func (a *admin) revoke(id string) error {
 	}
 	a.d.Hub.Kick(id)
 	a.d.pushChanged() // its registration went with it
+	a.forgetHelp()    // an answer given again would still have its lines
 	a.log.Info("phone removed", "device", id)
 	return nil
 }
@@ -574,15 +708,12 @@ func (a *admin) macroCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *admin) macroStatus(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	runs := a.d.Macros.Runs()
-	i := slices.IndexFunc(runs, func(run model.Run) bool { return run.ID == id })
-	detail, found := a.d.Macros.Tail(id)
-	if i < 0 || !found {
+	view, found := a.d.Macros.Detail(r.URL.Query().Get("id"))
+	if !found {
 		writeError(w, model.ErrNotFound, msgNoRun)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.MacroRunView{Run: runs[i], Detail: detail})
+	writeJSON(w, http.StatusOK, view)
 }
 
 // settingsPath answers 409 itself if there is no settings file for the scope.

@@ -243,7 +243,7 @@ func TestMayOfAnOffer(t *testing.T) {
 		}
 	}
 	for body, want := range map[string]model.List[string]{
-		``: model.FullControl(), `{"may":[]}`: {}, `{"may":["keys","approve"]}`: {"keys", "approve"},
+		``: {}, `{"may":[]}`: {}, `{"may":["keys","approve"]}`: {"keys", "approve"},
 	} {
 		var offer model.PairOffer
 		if status := adminRequest(t, "POST", admin.URL+"/admin/pair", body, &offer); status != http.StatusOK {

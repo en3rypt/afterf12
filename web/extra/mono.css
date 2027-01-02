@@ -1,0 +1,114 @@
+/* The quieter look: black ground, flat keys, no glow, one weight lighter. Colour is left for what needs you, what is on, and the
+   tint of a key's mark. Loaded only when chosen, or by a made look with a plain mark or a hold that is no ring. Every selector
+   starts at .dk, so that the editor's picture can use it too.
+   First the look's tokens, then its own rules, then what hangs on the mark and the hold, whatever the look. */
+
+/* ---------- 1. Tokens ---------- */
+/* Under :where(), so that solid keys and stronger greys still win over these. */
+.dk:where([data-look="mono"]) {
+  --ground: #000; --wall: var(--ground); --solid: #101010;
+  --ink: #f5f5f3; --ink-2: rgba(245, 245, 243, .68); --ink-3: rgba(245, 245, 243, .54);
+  --need-ink: var(--need); --busy-ink: var(--busy); --bad-ink: #ff938b;   /* on black the words keep the marks' colours */
+
+  --w-name: 500;
+  --t-s: 400 12px/16px var(--font);
+  --t-l: 600 22px/26px var(--font);
+  --t-code: 500 13px/18px var(--mono);
+
+  --raised-bg: linear-gradient(180deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, .06));
+  --raised-sh: inset 0 1px 0 rgba(255, 255, 255, .08);
+  --sunk-bg: none;
+  --sunk-sh: inset 0 0 0 1px rgba(255, 255, 255, .11);
+  --down-bg: rgba(255, 255, 255, .035);
+  --down-sh: 0 0 transparent;          /* it also stands in a list of shadows, where "none" can't */
+  --off-bg: none;
+  --off-sh: inset 0 0 0 1px rgba(255, 255, 255, .07);
+
+  --lit-sh: inset 0 0 0 1px rgba(202, 250, 71, .55);
+  --lit-lamp: none;
+  --dot-sh: none;
+  --fill-bg: rgba(255, 255, 255, .13);
+  --fill-sh: inset 0 1px 0 rgba(255, 255, 255, .5);
+
+  /* The card: one flat field of orange. */
+  --need-bg: var(--need); --need-sh: none;
+  --need-in: rgba(28, 15, 2, .10); --need-in-sh: none;
+  --need-track: rgba(28, 15, 2, .16);
+  --go-bg: #0b0b0c; --go-ink: #fff; --go-sh: none;
+}
+/* The type of each form. A name's weight is --w-name, which the forms take by themselves. */
+.dk[data-look="mono"][data-low][data-form="side"] { --t-l: 600 20px/24px var(--font); }
+.dk[data-look="mono"][data-form="wide"] { --t-s: 400 16px/20px var(--font); --t-l: 600 30px/34px var(--font); --t-code: 500 16px/22px var(--mono); }
+.dk[data-look="mono"][data-short] { --t-s: 400 14px/18px var(--font); --t-l: 600 26px/30px var(--font); --t-code: 500 15px/20px var(--mono); }
+.dk[data-look="mono"][data-form="tall"] { --t-s: 400 14px/18px var(--font); --t-l: 600 26px/30px var(--font); --t-code: 500 16px/22px var(--mono); }
+/* A page of the frame writes its own sizes in a large window. A request wears no look, but the deck under it wears this
+   one: what reaches down from there leaves out a request ([data-plain]). */
+.dk[data-look="mono"]:where([data-form="wide"], [data-form="tall"]) .fr:not([data-plain] *) { --t-s: 400 16px/20px var(--font); --t-l: 600 30px/34px var(--font); --t-code: 500 16px/22px var(--mono); }
+.dk[data-look="mono"][data-form="tall"] .fr:not([data-plain] *) { --t-l: 600 26px/30px var(--font); }
+/* A card of small keys, and the card that says something else on a short upright phone. */
+.dk[data-look="mono"] .key.tight { --t-l: 600 20px/24px var(--font); }
+@media (orientation: portrait) and (max-height: 669.98px) {
+  .dk[data-look="mono"][data-form="up"] .key.place { --t-l: 600 20px/24px var(--font); }
+}
+
+/* ---------- 2. What no token carries ---------- */
+/* The rail and the line of status: text only. */
+.dk[data-look="mono"] .rail { background: none; box-shadow: none; }
+.dk[data-look="mono"] .rail button { font-weight: 500; color: var(--ink-3); }
+.dk[data-look="mono"] .rail button[aria-current], .dk[data-look="mono"] .rail .profile { color: var(--ink); }
+.dk[data-look="mono"] .status:not([data-plain] *) b { font-weight: 500; }
+
+/* Values are large and light. The 20 px of the smallest keys stay. */
+:where(.dk[data-look="mono"]) .key .val { font: 400 28px/30px var(--font); letter-spacing: -.035em; }
+:where(.dk[data-look="mono"][data-low][data-form="side"]) .key .val { font: 400 26px/28px var(--font); }
+/* A limit of one place on the smallest phones: its lines stand close (tiles.css), so the number is no larger than they allow. */
+.dk[data-look="mono"][data-low] .key:not(.w2, .h2, .script):has(> .strip) > .foot > .val { font: 400 20px/20px var(--font); }
+:where(.dk[data-look="mono"][data-form="wide"]) .key .val { font: 400 40px/42px var(--font); }
+:where(.dk[data-look="mono"][data-short]) .key .val { font: 400 30px/32px var(--font); }
+:where(.dk[data-look="mono"][data-form="tall"]) .key .val { font: 400 34px/36px var(--font); }
+.dk[data-look="mono"] .now .clock { font-weight: 400; }   /* the board's */
+
+.dk[data-look="mono"] .key.git .bad { font-weight: 500; }
+:where(.dk[data-look="mono"]) .key .strip { background: rgb(var(--w) / .11); }
+.dk[data-look="mono"] .key.need .cap { font-weight: 600; }
+/* Switched on: a lime line around the key, a lime mark, the lamp. No glow. */
+:where(.dk[data-look="mono"]) .key.on:not(.off, [data-press]) { background: linear-gradient(180deg, rgba(202, 250, 71, .13), rgba(202, 250, 71, .07)); }
+
+/* ---------- 3. A mark without a plate: a line drawing in the key's colour ---------- */
+.dk[data-mark="plain"] [data-c="blue"]   { --tint: #8fb4ff; }
+.dk[data-mark="plain"] [data-c="sky"]    { --tint: #7cc8f5; }
+.dk[data-mark="plain"] [data-c="violet"] { --tint: #b0a4ff; }
+.dk[data-mark="plain"] [data-c="teal"]   { --tint: #69d2c4; }
+.dk[data-mark="plain"] [data-c="pink"]   { --tint: #ff9ac1; }
+.dk[data-mark="plain"] [data-c="slate"]  { --tint: #c2c6ce; }
+/* On a light ground a tint is the darker colour of the plate. */
+.dk[data-light][data-mark="plain"] .key { --tint: var(--c2); }
+
+.dk[data-mark="plain"] .key .chip { width: min(24px, var(--chip)); height: min(24px, var(--chip)); border-radius: 0; background: none; box-shadow: none; color: var(--tint, var(--ink)); }
+/* A large window: the mark grows with the key. */
+.dk[data-mark="plain"]:where([data-form="wide"], [data-form="tall"]) .key .chip { width: calc(var(--chip) * .62); height: calc(var(--chip) * .62); }
+.dk[data-mark="plain"] .key .chip svg { width: 100%; height: 100%; }
+.dk[data-mark="plain"] .key .chip svg * { fill: none; stroke: currentColor; stroke-width: 1.75; }
+
+/* Switched on, can't be used, failed. A failed key has a red line around it, as a lime one says on. The words say why. */
+.dk[data-mark="plain"] .key.on .chip { color: var(--lit); }
+.dk[data-mark="plain"] .key.off .chip { width: auto; height: min(24px, var(--off-chip)); color: var(--ink-3); }
+.dk[data-mark="plain"] .key.off .chip:not(.pic) { filter: none; }   /* a picture stays grey */
+.dk[data-mark="plain"] .key .badge { display: none; }
+.dk[data-mark="plain"] .key.failed:not(.off, [data-press]) { box-shadow: inset 0 0 0 1px rgba(255, 98, 87, .60); }
+.dk[data-mark="plain"] .key.failed .chip { color: var(--bad-ink); }
+/* Three letters are as wide as they are. */
+.dk[data-mark="plain"] .key .chip.three { width: auto; }
+
+/* ---------- 4. A hold as a line on the lower edge ---------- */
+/* Empty, and it fills while the finger stays down. No ring: a mark without a plate has nothing for it to go round. */
+.dk[data-mark="plain"] .key.hold .chip::after, .dk[data-hold="line"] .key.hold .chip::after { display: none; }
+.dk[data-hold="line"] .key.hold > .sig { background: linear-gradient(90deg, var(--ink) var(--h), rgb(var(--w) / .16) 0); }
+
+/* ---------- 5. A hold as the whole key ---------- */
+/* It fills behind the mark and the words, which say at rest that it needs one. No ring beside it. */
+.dk[data-hold="key"] .key.hold { isolation: isolate; }
+.dk[data-hold="key"] .key.hold .chip::after { display: none; }
+.dk[data-hold="key"] .key.hold > .sig { inset: 0; z-index: -1; height: auto; background: linear-gradient(90deg, var(--fill) var(--h), transparent 0); }
+/* Where the key's word is not "Hold", the lower edge says at rest that it needs one: the faint line of a hold as a line. */
+.dk[data-hold="key"] .key.hold:not(.worded) > .sig { background: linear-gradient(90deg, var(--fill) var(--h), transparent 0), linear-gradient(rgb(var(--w) / .16), rgb(var(--w) / .16)) bottom / 100% var(--edge) no-repeat; }

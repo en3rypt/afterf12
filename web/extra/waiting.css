@@ -1,0 +1,23 @@
+/* Everything that waits: rows with a mark before the name. */
+.fr .sheet .fr-none { margin: var(--s2) 0 0; font: var(--t-s); }
+.fr:where(:not([data-form="wide"], [data-form="tall"]) *) .own .row.se-ask { min-height: 60px; }
+.fr .own .what { overflow-wrap: anywhere; }
+.fr .own .se-marked { position: relative; padding-left: 20px; }
+.fr .se-lead { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 12px; height: 18px; }
+.fr .se-lead .fr-dot { --d: var(--need); }
+.fr .se-lead .se-ring { background: none; border: 1.5px solid var(--d); }
+.fr .se-lead svg { width: 12px; height: 12px; }
+.fr .own .what .se-line { font: var(--t-s); white-space: pre-wrap; }
+.fr .own .what .se-cmd { font: var(--t-code); white-space: pre-wrap; }
+.fr .se-time { font: var(--t-code); }
+.fr .own .cap.se-cap { margin-top: var(--s2); }
+.fr .own .row.fr-dim .se-time, .fr .own .row.fr-dim > .fr-chev { color: var(--ink-3); }   /* without a connection a row's time and arrow step back too */
+
+/* Upright: a side with one line is never squeezed by a long list */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .own > .sheet:has(> .fr-none:not([hidden])) { flex: none; }
+
+/* A large window */
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .own .se-marked { padding-left: 28px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-lead { width: 16px; height: 24px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-lead .fr-dot { width: 9px; height: 9px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-lead svg { width: 16px; height: 16px; }

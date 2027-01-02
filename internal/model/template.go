@@ -19,10 +19,21 @@ type TemplateFile struct {
 	LeftOut List[string]       `json:"leftOut"` // sentences
 }
 
-// TemplateNote names a line of a template and what it holds.
+// TemplateNote names a line of a template, what it holds and what the line is
+// part of.
 type TemplateNote struct {
 	Line int    `json:"line"`
 	What string `json:"what"`
+	Kind string `json:"kind"` // macro, prompt, key, page, project, head
+	ID   string `json:"id"`   // of the present configuration, "" if none
+	Name string `json:"name"`
+}
+
+// MissingKey is a key of a template that is left out, and why.
+type MissingKey struct {
+	Page  string `json:"page"`  // its name
+	Label string `json:"label"` // "" for one with hidden characters
+	Why   string `json:"why"`   // kind, field, macro, target
 }
 
 // TemplateParts is what a template holds, ready for the editor to add.
@@ -35,6 +46,7 @@ type TemplateParts struct {
 	Projects List[Hole]        `json:"projects"` // the places of the user's projects
 	Apps     map[string]string `json:"apps"`
 	LeftOut  List[string]      `json:"leftOut"` // sentences
+	Missing  List[MissingKey]  `json:"missing"` // the keys that are left out
 }
 
 // Hole is the place of a project in a template. The template has neither its

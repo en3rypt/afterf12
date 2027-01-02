@@ -1,0 +1,195 @@
+{
+  "version": 15,
+  "settings": {
+    "port": 47800,
+    "adminPort": 47801,
+    "followApp": true,
+    "keepAwake": true,
+    "extraHosts": [],
+    "claude": {
+      "hold": "handoff",
+      "claudePath": ""
+    },
+    "codex": {
+      "ask": true
+    },
+    "look": {
+      "theme": "tide",
+      "wear": ""
+    },
+    "git": {
+      "show": true,
+      "github": true
+    },
+    "talk": {
+      "keep": false
+    },
+    "usage": {
+      "codex": false
+    },
+    "push": {
+      "on": false
+    },
+    "input": {
+      "on": false
+    },
+    "clock": ""
+  },
+  "projects": [
+    { "id": "web", "name": "web", "path": "/Users/me/Work/web" },
+    { "id": "backend", "name": "backend", "path": "/Users/me/Work/backend" },
+    { "id": "docs", "name": "docs", "path": "/Users/me/Work/docs" },
+    { "id": "infra", "name": "infra", "path": "/Users/me/Work/infra" }
+  ],
+  "prompts": [
+    { "id": "pr_test", "name": "Run tests", "text": "Run the test suite and fix failures." },
+    { "id": "pr_review", "name": "Review changes", "text": "Review the uncommitted changes and report problems." }
+  ],
+  "reasons": [],
+  "profiles": [
+    {
+      "id": "work",
+      "name": "Work",
+      "apps": [],
+      "pages": [
+        {
+          "id": "pg_desk",
+          "name": "Desk",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_git", "slot": 2, "w": 2, "h": 1, "label": "backend", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "widget.git", "project": "backend" }
+            },
+            {
+              "id": "k_mic", "slot": 4, "w": 1, "h": 1, "label": "Mic", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "system", "op": "mic.mute" }
+            },
+            {
+              "id": "k_volume", "slot": 5, "w": 1, "h": 2, "label": "Volume", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "slider.volume" }
+            },
+            {
+              "id": "k_tests", "slot": 8, "w": 1, "h": 1, "label": "Run tests", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "macro", "macro": "m_tests" }
+            },
+            {
+              "id": "k_start", "slot": 9, "w": 1, "h": 1, "label": "Start web", "icon": { "type": "auto" },
+              "colour": "sky", "hold": true, "action": { "type": "macro", "macro": "m_start" }
+            },
+            {
+              "id": "k_meeting", "slot": 10, "w": 1, "h": 1, "label": "Meeting",
+              "icon": { "type": "symbol", "value": "meet" },
+              "colour": "pink", "hold": false, "action": { "type": "system", "op": "volume.mute" }
+            },
+            {
+              "id": "k_sessions", "slot": 12, "w": 2, "h": 1, "label": "Sessions", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "widget.sessions" }
+            },
+            {
+              "id": "k_push", "slot": 14, "w": 1, "h": 1, "label": "Push", "icon": { "type": "auto" },
+              "colour": "violet", "hold": true, "action": { "type": "macro", "macro": "m_push" }
+            },
+            {
+              "id": "k_site", "slot": 15, "w": 1, "h": 1, "label": "Local site", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "url", "url": "http://localhost:5173" }
+            },
+            {
+              "id": "k_lock", "slot": 16, "w": 1, "h": 1, "label": "Lock", "icon": { "type": "auto" },
+              "hold": true, "action": { "type": "system", "op": "lock" }
+            },
+            {
+              "id": "k_usage", "slot": 17, "w": 1, "h": 1, "label": "Usage", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "widget.usage", "agent": "claude" }
+            }
+          ]
+        },
+        {
+          "id": "pg_apps",
+          "name": "Apps",
+          "kind": "keys",
+          "keys": [
+            {
+              "id": "k_browser", "slot": 2, "w": 1, "h": 1, "label": "Browser", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "app", "app": "com.example.browser" }
+            },
+            {
+              "id": "k_mail", "slot": 3, "w": 1, "h": 1, "label": "Mail", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "app", "app": "com.example.mail" }
+            },
+            {
+              "id": "k_notes", "slot": 4, "w": 1, "h": 1, "label": "Notes", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "app", "app": "com.example.notes" }
+            },
+            {
+              "id": "k_calendar", "slot": 5, "w": 1, "h": 1, "label": "Calendar", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "app", "app": "com.example.calendar" }
+            },
+            {
+              "id": "k_terminal", "slot": 8, "w": 1, "h": 1, "label": "Terminal", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "app", "app": "com.example.terminal" }
+            },
+            {
+              "id": "k_editor", "slot": 9, "w": 1, "h": 1, "label": "Editor", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "app", "app": "com.example.editor" }
+            },
+            {
+              "id": "k_music", "slot": 10, "w": 1, "h": 1, "label": "Music", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "app", "app": "com.example.music" }
+            },
+            {
+              "id": "k_messages", "slot": 11, "w": 1, "h": 1, "label": "Messages", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "app", "app": "com.example.messages" }
+            },
+            {
+              "id": "k_play", "slot": 12, "w": 1, "h": 1, "label": "Play", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "system", "op": "media.play" }
+            },
+            {
+              "id": "k_next", "slot": 13, "w": 1, "h": 1, "label": "Next track", "icon": { "type": "auto" },
+              "hold": false, "action": { "type": "system", "op": "media.next" }
+            },
+            {
+              "id": "k_focus", "slot": 14, "w": 1, "h": 1, "label": "Focus",
+              "icon": { "type": "symbol", "value": "day" },
+              "hold": false, "action": { "type": "shortcut", "name": "Focus" }
+            }
+          ]
+        },
+        {
+          "id": "pg_sessions",
+          "name": "Sessions",
+          "kind": "sessions",
+          "keys": []
+        }
+      ]
+    }
+  ],
+  "macros": [
+    {
+      "id": "m_tests",
+      "name": "Run tests",
+      "project": "web",
+      "icon": { "type": "symbol", "value": "test" },
+      "steps": [{ "type": "shell", "script": "npm test", "cwd": "${project.path}" }]
+    },
+    {
+      "id": "m_start",
+      "name": "Start web",
+      "project": "web",
+      "icon": { "type": "symbol", "value": "run" },
+      "steps": [
+        { "type": "shell", "script": "npm run dev", "cwd": "${project.path}", "detach": true, "unlessPort": 5173 },
+        { "type": "wait.port", "port": 5173 }
+      ]
+    },
+    {
+      "id": "m_push",
+      "name": "Push",
+      "project": "backend",
+      "icon": { "type": "symbol", "value": "branch" },
+      "steps": [{ "type": "shell", "script": "git push", "cwd": "${project.path}" }]
+    }
+  ],
+  "styles": []
+}

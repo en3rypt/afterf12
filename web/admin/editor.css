@@ -1,0 +1,426 @@
+/* The editor's type, distances, shell and the parts that its views share.
+   The editor never wears the deck's look. Every colour is in theme.css. */
+
+:root {
+  /* Type: three sizes of text, one of code. --font and --mono are in tokens.css. */
+  --e-t-s: 400 12px/16px var(--font);     /* a hint, a caption */
+  --e-t-m: 400 13px/18px var(--font);     /* everything else */
+  --e-t-l: 600 15px/20px var(--font);     /* the title of a panel */
+  --e-t-xl: 600 22px/28px var(--font);    /* the title of a view */
+  --e-t-tag: 500 11px/14px var(--mono);   /* a key's number, a shortcut, a value */
+  --e-t-code: 400 12px/18px var(--mono);
+
+  /* Corners in three sizes. The steps of space are those of tokens.css. */
+  --e-r-s: 6px;
+  --e-r: 8px;
+  --e-r-l: 12px;
+  --e-row: 32px;          /* the height of a control and of a row */
+}
+
+svg { display: block; flex: none; }
+.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ic.lg { width: 20px; height: 20px; }
+.dim { color: var(--e-ink-2); } .faint { color: var(--e-ink-3); }
+
+/* The rail: where to go. The same shape as the rail on the deck. */
+.nav { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--s3) 0; border-right: 1px solid var(--e-line); background: var(--e-panel); }
+.nav .mark { width: 28px; height: 28px; margin-bottom: var(--s3); }
+.nav a { position: relative; width: 60px; min-height: 52px; padding: 4px 0; text-align: center; overflow-wrap: anywhere; hyphens: auto; border-radius: var(--e-r); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font: 500 11px/14px var(--font); color: var(--e-ink-3); text-decoration: none; }
+.nav a[aria-current] { color: var(--e-ink); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line); }
+.nav hr { width: 28px; height: 1px; margin: var(--s2) 0; border: 0; background: var(--e-line); }
+.nav .grow { flex: 1; }
+
+.main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(0, 1fr); min-width: 0; }
+/* The line at the top: where you are, and whether your work is safe */
+.top { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s4); border-bottom: 1px solid var(--e-line); }
+.top h1 { margin: 0; font: var(--e-t-l); }
+.top .right { margin-left: auto; display: flex; align-items: center; gap: var(--s3); }
+.saved { display: flex; align-items: center; gap: 6px; color: var(--e-ink-2); }
+.saved .ic { color: var(--e-ok); }
+
+/* Controls */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--e-row); padding: 0 var(--s3); border-radius: var(--e-r); font-weight: 500; white-space: nowrap; background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-edge), inset 0 1px 0 var(--e-gloss); }
+.btn.quiet { background: none; box-shadow: none; color: var(--e-ink-2); }
+.btn.icon { width: var(--e-row); padding: 0; }
+/* Pressed: the button whose menu, question or panel is open. */
+.btn.pressed, .btn[aria-expanded="true"] { background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.tag { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font: var(--e-t-tag); white-space: nowrap; color: var(--e-ink-2); background: var(--e-raise-2); }
+.tag.full { color: var(--e-warn-ink); background: none; box-shadow: inset 0 0 0 1px var(--e-warn-line); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--d, var(--e-lit-ink)); flex: none; }
+
+/* One of several: a row of choices of which one is on */
+.seg { display: inline-flex; padding: 2px; border-radius: var(--e-r); background: var(--e-trough); box-shadow: inset 0 0 0 1px var(--e-line); }
+.seg.wide { display: flex; }
+.seg button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--e-r-s); font-weight: 500; color: var(--e-ink-2); white-space: nowrap; }
+/* The chosen one is lighter and has an outline, so it reads as chosen at a glance. */
+.seg button[aria-pressed="true"] { color: var(--e-ink); font-weight: 600; background: var(--e-press); box-shadow: inset 0 0 0 1px var(--e-line-2), 0 1px 2px var(--e-shade); }
+
+/* Panels, sections, rows */
+.panel { display: flex; flex-direction: column; min-height: 0; background: var(--e-panel); }
+.panel > header { display: flex; align-items: center; gap: var(--s2); min-height: 52px; padding: 0 var(--s4); border-bottom: 1px solid var(--e-line); }
+.panel > header h2 { margin: 0; font: var(--e-t-l); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panel > header .right { margin-left: auto; display: flex; gap: var(--s1); }
+/* A list that is longer than its place scrolls, and a shade at the edge says that there is more beyond it. */
+.scroll { flex: 1; min-height: 0; overflow: hidden auto;
+  background: linear-gradient(var(--e-panel) 33%, transparent) top / 100% 36px no-repeat local, linear-gradient(transparent, var(--e-panel) 67%) bottom / 100% 36px no-repeat local,
+    linear-gradient(var(--e-shade), transparent) top / 100% 10px no-repeat scroll, linear-gradient(transparent, var(--e-shade)) bottom / 100% 10px no-repeat scroll; }
+
+.sect { padding: var(--s4); border-bottom: 1px solid var(--e-line); }
+.sect > h3 { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s3); font: 500 12px/16px var(--font); color: var(--e-ink-3); }
+.sect > h3 span { margin-left: auto; }
+.sect > :not(h3) + * { margin-top: var(--s3); }
+label.field { display: flex; flex-direction: column; gap: 6px; }
+/* :where keeps these light, so that .error, .hint and .dim win. A key that a panel
+   draws has texts of its own. */
+:where(.sect) p:not(:where(.deck *)) { margin: var(--s2) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.field > label { display: flex; margin-bottom: 6px; font: var(--e-t-s); color: var(--e-ink-2); }
+.field > label span { margin-left: auto; color: var(--e-ink-3); }
+.line { display: flex; align-items: center; gap: var(--s3); min-height: var(--e-row); }
+.line > .grow { flex: 1; min-width: 0; }
+.line small { display: block; font: var(--e-t-s); color: var(--e-ink-3); }
+
+.group { padding: var(--s2) var(--s2) 0; }
+.group > h3 { display: flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 var(--s2); font: 500 12px/16px var(--font); color: var(--e-ink-3); }
+.group > h3 span { margin-left: auto; font: var(--e-t-tag); }
+.item { display: flex; align-items: center; gap: 10px; height: var(--e-row); padding: 0 var(--s2); border-radius: var(--e-r-s); white-space: nowrap; }
+.item[aria-current] { background: var(--e-raise-2); }
+.item > span:not(:where(.glyph, .tag, .tile)) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.item small { font: var(--e-t-tag); color: var(--e-ink-3); }
+.item:focus-visible { outline-offset: -2px; }
+button.item { width: 100%; text-align: left; }
+.glyph { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--e-ink-2); background: var(--e-tint); }
+.glyph .ic { width: 13px; height: 13px; stroke-width: 2; }
+
+/* A card on a page of cards */
+.card { border-radius: var(--e-r-l); background: var(--e-panel); box-shadow: inset 0 0 0 1px var(--e-line); }
+.card > header { display: flex; align-items: center; gap: var(--s2); padding: var(--s4) var(--s4) 0; }
+.card > header h2 { margin: 0; font: var(--e-t-l); }
+.card > header .right { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
+.card > .body { padding: var(--s3) var(--s4) var(--s4); }
+
+/* Something the person should know. Never orange: orange is for what needs them on the deck. */
+.note { display: flex; gap: 10px; padding: 10px var(--s3); border-radius: var(--e-r); font: var(--e-t-s); color: var(--e-ink-2); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line); }
+.note .ic { margin-top: 1px; color: var(--e-ink-3); }
+.note.warn .ic { color: var(--e-warn-ink); }
+.note b { font-weight: 500; color: var(--e-ink); }
+.note a, .link { color: var(--e-ink); text-decoration: underline; text-decoration-color: var(--e-line-2); text-underline-offset: 3px; }
+
+/* The deck view */
+.stage { display: flex; flex-direction: column; min-width: 0; background-image: radial-gradient(var(--e-dots) 1px, transparent 1px); background-size: 24px 24px; background-position: 12px 12px; }
+/* With many pages the tabs scroll sideways in their own place. What stands beside them in the bar never gives way. */
+.tabs { display: flex; gap: 2px; min-width: 0; overflow: auto hidden; scrollbar-width: none; padding-right: 24px;
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+/* In a bar the name gives way first, with three dots. Its controls keep their size. */
+:is(.stage, .m-editor) > .bar > h2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.stage, .m-editor) > .bar > :not(.tabs, h2) { flex: none; }
+.tabs button { flex: none; display: flex; align-items: center; gap: 6px; height: var(--e-row); padding: 0 10px; border-radius: var(--e-r); font-weight: 500; color: var(--e-ink-2); }
+.tabs button small { font: var(--e-t-tag); color: var(--e-ink-3); white-space: nowrap; }
+/* A page's name takes at most 160 px of its tab. A longer one ends in three dots and is read in full in the page's panel. */
+.tabs button > span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs button[aria-current] { color: var(--e-ink); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line); }
+.sep { width: 1px; height: 20px; flex: none; background: var(--e-line); }
+.canvas { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); min-height: 0; }
+
+/* The phone itself, in its true shape, shown smaller */
+.device { position: relative; padding: 9px; border-radius: 34px; background: var(--e-device); box-shadow: inset 0 0 0 1px var(--e-device-line), 0 30px 60px -30px var(--e-device-shade), 0 0 0 1px var(--e-device); }
+.device .screen { position: relative; width: calc(844px * var(--z)); height: calc(390px * var(--z)); border-radius: 26px; overflow: hidden; }
+
+.foot { margin-top: auto; display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--e-line); }
+
+/* Under the pointer and under the keyboard */
+/* The keyboard draws one line around whatever it is on: two pixels wide, two pixels away, in the colour of "chosen".
+   It shows on every ground of both versions, and nothing else may look like it. */
+:focus-visible { outline: 2px solid var(--e-lit-ink); outline-offset: 2px; }
+/* What the keyboard scrolls to keeps room for its line. It weighs nothing, so a view can say otherwise. */
+:where(button, a, input, select, textarea, summary, [tabindex]) { scroll-margin: var(--s2); }
+/* A pointer makes a control one step lighter. A control that can't be used does not answer. */
+.btn:not([data-main], .fill-bad, .quiet, [disabled], [aria-disabled="true"]):hover, .item:hover, .tabs button:not([aria-current]):hover, .nav a:not([aria-current]):hover, .sizes button:hover { background: var(--e-raise-2); }
+.btn.quiet:not([disabled], [aria-disabled="true"]):hover { background: var(--e-raise); }
+.btn.quiet:not([data-danger], [disabled], [aria-disabled="true"]):hover { color: var(--e-ink); }
+.btn:is([data-main], .fill-bad):not([disabled], [aria-disabled="true"]):hover { filter: brightness(1.06); }
+/* Held down: one step beyond the pointer. At once, not faded in. */
+.btn:not([data-main], .fill-bad, [disabled], [aria-disabled="true"]):active,
+.btn.quiet:not([disabled], [aria-disabled="true"]):active { background: var(--e-tint); transition: none; }
+.btn:is([data-main], .fill-bad):not([disabled], [aria-disabled="true"]):active { filter: brightness(.92); }
+.link:hover { text-decoration-color: currentColor; }
+/* A name a person typed may be in a script that runs from right to left. Its own letters decide its direction. */
+.panel > header h2, :is(.stage, .m-editor) > .bar > h2, .item span, .tabs button, .card > header h2, .e-said span, .e-menu b { unicode-bidi: plaintext; }
+
+/* Nothing here, or nothing found. One part for every list and every view: a mark, what is the case, what to do. */
+.e-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s1); padding: var(--s5); text-align: center; }
+.e-empty > .ic { width: 20px; height: 20px; margin-bottom: var(--s1); color: var(--e-ink-3); }
+.e-empty b { font-weight: 500; }
+:where(.e-empty) p { margin: 0; max-width: 40ch; font: var(--e-t-s); color: var(--e-ink-2); text-wrap: balance; }
+.e-empty .btn { margin-top: var(--s3); }
+
+html, body, #app { height: 100%; }
+body {
+  overflow: hidden;
+  background: var(--e-bg);
+  color: var(--e-ink);
+  font: var(--e-t-m);
+  overflow-wrap: break-word;
+}
+
+/* The shell */
+.shell { display: grid; grid-template: minmax(0, 1fr) / 72px minmax(0, 1fr); height: 100%; }
+.nav { overflow: hidden auto; scrollbar-width: none; }
+.nav a { flex: none; }
+.nav a:focus-visible { outline-offset: -2px; }
+.nav .mark { flex: none; padding: 2px; border-radius: 7px; background: var(--e-mark-tile); fill: var(--e-mark); }
+.top .tools { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.top .tools:empty { display: none; }
+.top .about { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
+.view > .screen { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
+.narrow { display: none; }
+@media (max-width: 719.98px) {
+  .shell { display: none; }
+  .narrow { display: grid; }
+}
+@media (max-width: 1099.98px) {
+  .top .about { display: none; }
+}
+
+/* A message that has the window for itself */
+.notice, .narrow { place-content: center; height: 100%; padding: var(--s5); text-align: center; color: var(--e-ink-2); }
+.notice { display: grid; }
+
+/* Whether the work is saved */
+.top .right, .saved { min-width: 0; }
+.top h1 { flex: none; }
+.saved span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved .dot { --d: var(--e-busy); }
+.saved[data-bad] { color: var(--e-bad-ink); }
+.saved[data-bad] .ic { color: var(--e-bad); }
+
+/* Buttons. data-main is the one main action of a view, data-danger removes. */
+.btn { flex: none; }
+.btn[data-main] { color: var(--e-on-lit); background: var(--e-lit); box-shadow: inset 0 0 0 1px var(--e-lit-edge); font-weight: 600; }
+.btn[data-danger] { color: var(--e-bad-ink); }
+.btn.fill-bad { color: var(--e-on-bad); background: var(--e-bad); box-shadow: none; font-weight: 600; }
+.btn:is(:disabled, [aria-disabled="true"]) { color: var(--e-ink-3); background: none; box-shadow: inset 0 0 0 1px var(--e-line); font-weight: 500; cursor: default; }
+.btn.quiet:is(:disabled, [aria-disabled="true"]) { box-shadow: none; }
+.end { margin-left: auto; }
+
+/* Fields */
+input:where(:not([type="checkbox"], [type="radio"], [type="file"])), select, textarea {
+  width: 100%; min-width: 0; padding: 0 10px; border-radius: var(--e-r);
+  background-color: var(--e-field); box-shadow: inset 0 0 0 1px var(--e-line-2);
+}
+input:where(:not([type="checkbox"], [type="radio"], [type="file"])), select { height: var(--e-row); }
+textarea { display: block; padding: var(--s2) 10px; resize: vertical; }
+::placeholder { color: var(--e-ink-3); opacity: 1; }
+select {
+  padding-right: 28px; text-overflow: ellipsis; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--e-ink-2) 50%), linear-gradient(135deg, var(--e-ink-2) 50%, transparent 50%);
+  background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat;
+}
+.search { position: relative; }
+.search > .ic { position: absolute; top: 8px; left: 10px; color: var(--e-ink-3); pointer-events: none; }
+.search > input { padding-inline: 34px var(--e-row); }
+.search > input::-webkit-search-cancel-button { display: none; } /* search() of parts.js has its own */
+.search > .btn { position: absolute; top: 0; right: 0; }
+
+/* A tick and a choice */
+input:where([type="checkbox"]:not(.sw), [type="radio"]) {
+  position: relative; flex: none; width: 16px; height: 16px; margin: 0; border-radius: 4px;
+  background: var(--e-field); box-shadow: inset 0 0 0 1px var(--e-ink-3); cursor: pointer;
+}
+input:where([type="radio"]) { border-radius: 50%; }
+input:where([type="checkbox"]:not(.sw), [type="radio"]):checked { background: var(--e-lit); box-shadow: inset 0 0 0 1px var(--e-lit-edge); }
+input:where([type="checkbox"]:not(.sw)):checked::after {
+  content: ""; position: absolute; top: 2px; left: 5px; width: 6px; height: 9px;
+  border: solid var(--e-on-lit); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+input:where([type="radio"]):checked::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--e-on-lit); }
+
+/* On or off: a checkbox with role="switch". What can be pressed is 32 px high. */
+.sw { position: relative; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line-2); cursor: pointer; }
+.sw::before { content: ""; position: absolute; inset: -6px 0; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--e-ink-2); }
+.sw:checked { background: var(--e-lit); box-shadow: inset 0 0 0 1px var(--e-lit-edge); }
+.sw:checked::after { left: 17px; background: var(--e-on-lit); }
+input:disabled { opacity: .45; cursor: default; }
+
+/* One setting: its name, what it means, its switch at the right */
+.opt { display: flex; align-items: flex-start; gap: var(--s4); padding: var(--s3) 0; }
+.opt + .opt { border-top: 1px solid var(--e-line); }
+.opt > .grow { flex: 1; min-width: 0; }
+.opt label { display: block; font-weight: 500; cursor: pointer; }
+:where(.opt) p { margin-top: 2px; font: var(--e-t-s); color: var(--e-ink-2); }
+
+/* Texts */
+.hint { font: var(--e-t-s); color: var(--e-ink-3); }
+/* A key of the keyboard, named */
+.kbd { display: inline-block; min-width: 18px; padding: 1px 5px; border-radius: 4px; font: var(--e-t-tag); text-align: center; color: var(--e-ink-2); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.error { font: var(--e-t-s); color: var(--e-bad-ink); }
+.error:empty { display: none; }
+.code { max-height: 320px; margin: 0; overflow: auto; padding: var(--s3); border-radius: var(--e-r); background: var(--e-field); box-shadow: inset 0 0 0 1px var(--e-line-2); font: var(--e-t-code); white-space: pre; }
+.code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.path, .address { overflow-wrap: anywhere; }
+
+/* Rows and columns */
+.row { display: flex; align-items: center; gap: var(--s2); min-height: var(--e-row); }
+.list > * + * { border-top: 1px solid var(--e-line); }
+.stack { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); }
+.stack > :is(.fill, .field, .list, .code, .note) { align-self: stretch; }
+.field > :is(.dim, .error, .hint) { margin-top: 6px; }
+
+/* A folder's field with "Choose" beside it */
+.e-choose { display: flex; gap: var(--s2); }
+.e-choose > input { flex: 1; min-width: 0; }
+.e-choose > .btn { min-width: 88px; }
+.dim { font: var(--e-t-s); }
+.sect:is(:last-child, :has(+ .sect[hidden]:last-child)) { border-bottom: 0; }
+.card > .body:first-child { padding-top: var(--s4); }
+.row > span { min-width: 0; }
+
+/* Views: columns side by side, or a page of cards that scrolls */
+.work { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.page { min-height: 0; overflow: auto; padding: var(--s5); }
+/* A longer line is hard to follow. A box that a view sets narrower wins. */
+:where(.page) :where(p, .note) { max-width: 800px; }
+.column { display: flex; flex-direction: column; gap: var(--s4); max-width: 1120px; margin: 0 auto; }
+:is(.stage, .m-editor) > .bar { display: flex; flex: none; align-items: center; gap: var(--s2); height: 52px; padding: 0 var(--s4); border-bottom: 1px solid var(--e-line); background: var(--e-bg); }
+:is(.stage, .m-editor) > .bar > .end { display: flex; align-items: center; gap: var(--s2); }
+
+/* A key that the editor draws has the deck's colours, in both versions. */
+.deck { color: var(--text); }
+.deck :focus-visible { outline-color: var(--e-pick); }
+
+/* What is switched off, above its fields */
+.off-block { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3); border-radius: var(--e-r-l); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-warn-line); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .item, .nav a, .tabs button { transition: background-color var(--d-release) ease-out, color var(--d-release) ease-out; }
+}
+
+/* A state in one or two words, with a dot or a warning sign beside them */
+.pill { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; font: var(--e-t-s); white-space: nowrap; color: var(--e-ink-2); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.pill.warn { color: var(--e-warn-ink); box-shadow: inset 0 0 0 1px var(--e-warn-line); }
+.pill .ic { width: 14px; height: 14px; }
+/* A picture in a tinted square, larger than a glyph */
+.tile { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: var(--e-r-s); color: var(--e-ink-2); background: var(--e-tint); }
+/* A title over a line about it, each cut with three dots */
+.two { display: block; min-width: 0; }
+.two > :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.two > b { font-weight: 500; }
+.two > small { font: var(--e-t-s); color: var(--e-ink-3); }
+.item.tall { height: auto; min-height: 44px; padding-block: var(--s1); }
+.act { display: inline-flex; align-items: center; height: 28px; font: var(--e-t-s); }
+.rows > li { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 0; }
+.rows > li + li { border-top: 1px solid var(--e-line); }
+.rows .grow { flex: 1; min-width: 0; }
+/* What was just done, at the lower edge of the middle part, with the way back. Its place is always there
+   and empty, so that a screen reader hears what comes. */
+.stage, .m-editor { position: relative; }
+.e-said-place { position: absolute; z-index: 2; inset: auto 0 var(--s4); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; pointer-events: none; }
+.e-said { display: flex; align-items: center; gap: var(--s3); max-width: calc(100% - 2 * var(--s4)); min-height: 40px; padding: var(--s1) var(--s2) var(--s1) var(--s4); border-radius: var(--e-r-l); pointer-events: auto; background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line-2), 0 12px 32px -12px var(--e-shade-2); }
+.e-said > .ic { color: var(--e-ok); }
+.e-said > span { min-width: 0; }
+
+/* A question before something is lost: what is lost, what stays, and the way out as the first button */
+.e-ask { padding: var(--s4); border-radius: var(--e-r-l); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-bad-line); }
+.e-ask > b { display: block; font: var(--e-t-l); }
+:where(.e-ask) p { margin: var(--s1) 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.e-ask h3 { margin: var(--s4) 0 0; font: 500 12px/16px var(--font); color: var(--e-ink-3); }
+.e-ask ul { display: flex; flex-direction: column; gap: var(--s2); margin: var(--s3) 0 0; padding: 0; list-style: none; }
+.e-ask li { display: flex; align-items: flex-start; gap: var(--s2); }
+.e-ask li > span { min-width: 0; }
+.e-ask li .ic { margin-top: 1px; }
+.e-ask .lost .ic { color: var(--e-bad); }
+.e-ask .kept .ic { color: var(--e-ok); }
+.e-ask .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: var(--s4); }
+
+/* What can't be done, with its cause and a way on. 'warn': not failed, but not as things are.
+   'stack', in a narrow place: the buttons stand under the text. */
+.e-failed { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--e-r-l); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-bad-line); }
+.e-failed > .ic { margin-top: 2px; color: var(--e-bad); }
+.e-failed > div:first-of-type { flex: 1; min-width: 0; }
+.e-failed b { display: block; font-weight: 600; }
+:where(.e-failed) p { margin: 2px 0 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.e-failed > .acts { display: flex; align-items: center; gap: var(--s2); }
+.e-failed.warn { box-shadow: inset 0 0 0 1px var(--e-warn-line); }
+.e-failed.warn > .ic { color: var(--e-warn-ink); }
+.e-failed.stack { flex-direction: row; flex-wrap: wrap; }
+.e-failed.stack > .acts { flex-basis: 100%; padding-left: calc(16px + var(--s3)); }
+
+/* A limit that is reached, beside the control that is switched off for it */
+.e-limit { display: flex; align-items: center; gap: var(--s2); font: var(--e-t-s); color: var(--e-warn-ink); }
+.e-limit .ic { width: 14px; height: 14px; }
+
+/* A list of acts under its button, over it at the foot of a panel */
+.e-menu-at { position: relative; display: inline-flex; min-width: 0; }
+.e-menu { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; width: 296px; max-height: min(420px, 60vh); overflow: auto; padding: 4px; border-radius: 10px; background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-line-2), 0 16px 40px -16px var(--e-shade-2); }
+.foot .e-menu { top: auto; bottom: calc(100% + 4px); }
+.e-menu button { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 36px; padding: var(--s1) var(--s2); border-radius: var(--e-r-s); text-align: left; }
+.e-menu button:has(small) { min-height: 48px; }
+.e-menu button > span { flex: 1; min-width: 0; }
+.e-menu b { display: block; font-weight: 400; }
+.e-menu button:has(small) b { font-weight: 500; }
+.e-menu small { display: block; font: var(--e-t-s); color: var(--e-ink-3); text-wrap: balance; }
+.e-menu .ic { color: var(--e-ink-2); }
+.e-menu span + .ic { color: var(--e-lit-ink); } /* the tick of the chosen one */
+.e-menu hr { height: 1px; margin: var(--s1) 0; border: 0; background: var(--e-line); }
+:where(.e-menu) p { margin: 0; padding: var(--s1) var(--s2); font: var(--e-t-s); color: var(--e-ink-3); }
+.e-menu button:not([aria-disabled="true"]):hover { background: var(--e-raise-2); }
+.e-menu button:not([aria-disabled="true"]):active { background: var(--e-tint); }
+.e-menu button:focus-visible { outline-offset: -2px; }
+.e-menu [aria-disabled="true"] { cursor: default; }
+.e-menu [aria-disabled="true"] :is(b, .ic) { color: var(--e-ink-3); }
+
+/* What a search found */
+mark { background: none; color: var(--e-lit-ink); font-weight: 600; }
+
+/* Behind a drawer: the page, out of reach */
+.veil { position: fixed; z-index: 9; inset: 0; background: var(--e-veil); }
+.for-narrow { display: none; }
+
+/* The narrow form. A view marks its panels: p-list is a list at the left, p-side a panel at the right
+   that goes under the main part, p-over a panel at the right that rises over the page. A view's own grid
+   for a wide window, and the areas of its panels, stand inside @media (min-width: 1370px): written
+   without it, they would come later than these rules and undo them. */
+@media (max-width: 1369.98px) {
+  .for-narrow { display: inline-flex; }
+
+  /* The rail shows its pictures. The words stay for screen readers. */
+  .shell { grid-template-columns: 56px minmax(0, 1fr); }
+  .nav .mark { width: 24px; height: 24px; }
+  .nav a { width: 44px; height: 44px; min-height: 0; padding: 0; }
+  .nav a > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  /* A list at the left is a drawer, opened by a button in the bar. */
+  .p-list:not([data-open]) { display: none; }
+  .p-list[data-open] { position: fixed; z-index: 10; inset: 0 auto 0 56px; width: 304px; border-right: 1px solid var(--e-line-2); box-shadow: 24px 0 48px -24px var(--e-shade-2); }
+
+  /* A panel at the right goes under the main part. What is chosen stays in sight. */
+  .work { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .work:has(> .p-side:not([hidden])) { grid-template-rows: minmax(0, 1fr) minmax(260px, 44%); }
+  .work > * { grid-column: 1; }
+  .work > .p-side { grid-row: 2; border-left: 0; border-top: 1px solid var(--e-line); }
+  /* In two columns. A grid, not columns of text: it grows downwards, where it can be scrolled
+     to, and columns of text in a box of a set height go on to the side. What is long to read
+     (data-long) stays in one. */
+  .p-side > .scroll { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  .p-side > .scroll > :nth-child(even) { border-left: 1px solid var(--e-line); }
+  .p-side > .scroll[data-long] { display: block; }
+  .p-side > .scroll[data-long] > * { border-left: 0; }
+
+  /* Or it rises over the page. */
+  .p-over:not([data-open]) { display: none; }
+  .p-over[data-open] { position: fixed; z-index: 10; inset: auto 0 0 56px; max-height: min(600px, 100% - 52px); border-top: 1px solid var(--e-line-2); border-radius: var(--e-r-l) var(--e-r-l) 0 0; box-shadow: 0 -24px 48px -24px var(--e-shade-2); }
+}
+@media (min-width: 901px) and (max-width: 1369.98px) {
+  .column { max-width: 880px; }
+  .p-over[data-open] > :is(header, .scroll, .foot) { padding-inline: max(var(--s4), calc((100% - 880px) / 2)); }
+}
+/* Very low, as with text at 200%: one scrolling column. */
+@media (max-width: 1369.98px) and (max-height: 559.98px) {
+  .nav { padding: var(--s2) 0; }
+  .nav .mark { margin-bottom: var(--s1); }
+  .nav a { height: 40px; }
+  .nav hr { margin: var(--s1) 0; }
+  .work, .work:has(> .p-side:not([hidden])) { display: block; overflow: auto; }
+  .work > .p-side > .scroll { overflow: visible; background: none; }
+}

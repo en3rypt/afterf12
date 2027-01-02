@@ -713,7 +713,7 @@ func TestRule41(t *testing.T) {
 		{`{"may":[]}`, model.List[string]{}}, // "View only"
 		{`{"may":["keys","approve"]}`, model.List[string]{"keys", "approve"}},
 		{`{"may":["keys","macros","approve","sessions"]}`, model.FullControl()},
-		{``, model.FullControl()},
+		{``, model.List[string]{}}, // without a body, nothing beyond looking
 	} {
 		id, secret := code(tt.body)
 		// A phone that asks for more is not paired, and the code stays.

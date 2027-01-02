@@ -37,6 +37,7 @@ import (
 	"deck/internal/model"
 	"deck/internal/platform"
 	"deck/internal/platform/fake"
+	"deck/internal/recent"
 	"deck/internal/sessions"
 	"deck/internal/store"
 	"deck/internal/talk"
@@ -79,6 +80,7 @@ type rig struct {
 	phone    *phone
 	admin    *admin
 	log      *syncBuffer
+	dir      string // the data folder
 	settings string // the file SettingsPath answers with
 	pending  chan model.Approval
 	follow   *follow.Waiters
@@ -117,14 +119,14 @@ func page(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(tex
 func pages() fstest.MapFS {
 	return fstest.MapFS{
 		"phone/index.html":  page("<!doctype html><title>%NAME%</title><p>phone %NAME%</p>"),
-		"phone/app.js":      page("// phone %NAME%\n" + strings.Repeat("export const a = 1;\n", 50)),
+		"phone/app.js":      page("export const name = \"%NAME%\";\n" + strings.Repeat("export const a = 1;\n", 50)),
 		"phone/awake.mp4":   page("0123456789abcdef"),
 		"phone/notes.txt":   page("not a page file"),
 		"phone/.hidden.js":  page("hidden"),
 		"shared/tokens.css": page(":root { --bg: black; }\n"),
 		"admin/index.html":  page("<!doctype html><title>%NAME%</title><p>editor</p>"),
 		"admin/admin.js":    page("export const editor = true;\n"),
-		"extra/look.css":    page("[data-theme] { --sheen: #FFFFFF0F; }\n"),
+		"extra/mono.css":    page(".dk[data-look=\"mono\"] { --r: 4px; }\n"),
 	}
 }
 
@@ -159,7 +161,8 @@ func newRig(t *testing.T, options ...setup) *rig {
 	logger := slog.New(slog.NewTextHandler(r.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	var err error
-	if r.store, err = store.Open(t.TempDir()); err != nil {
+	r.dir = t.TempDir()
+	if r.store, err = store.Open(r.dir); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.store.SaveConfig(testConfig(t), 1); err != nil {
@@ -210,6 +213,7 @@ func newRig(t *testing.T, options ...setup) *rig {
 		PhoneURL: func() (string, error) { return "http://" + phoneHost, nil },
 		Follow:   r.follow,
 		Log:      logger,
+		Recent:   recent.New(nil),
 	}
 	for _, option := range options {
 		option(&r.deps)

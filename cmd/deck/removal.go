@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log/slog"
 
 	"deck/internal/hub"
@@ -16,20 +17,6 @@ type removal struct {
 	removed func() // follows the removal; nil means nothing does
 }
 
-// delete removes every phone on disk and returns their IDs, whose streams are
-// then to be ended. If it fails, the phones keep working.
-func (r removal) delete() (ids []string, ok bool) {
-	devices := r.store.Devices()
-	if err := r.store.DeleteAllDevices(); err != nil {
-		r.log.Error("phones not removed from disk", "err", err)
-		return nil, false
-	}
-	for _, d := range devices {
-		ids = append(ids, d.ID)
-	}
-	return ids, true
-}
-
 // end ends the streams of phones that were removed.
 func (r removal) end(ids []string) {
 	for _, id := range ids {
@@ -42,13 +29,36 @@ func (r removal) end(ids []string) {
 	}
 }
 
+// switched follows a switch of the store that removes the phones with it: it ends
+// the streams of those that are gone. It returns what to say if the switch was not
+// made, else "".
+func (r removal) switched(gone []string, err error) string {
+	if len(gone) > 0 {
+		r.end(gone)
+	}
+	if err == nil {
+		return ""
+	}
+	r.log.Error("connection not saved", "err", err)
+	if errors.Is(err, store.ErrPhonesLost) {
+		return msgPhonesLost
+	}
+	return msgNotSaved
+}
+
 // all removes every phone, on disk first, and then ends its streams.
 func (r removal) all() bool {
-	ids, ok := r.delete()
-	if ok {
-		r.end(ids)
+	devices := r.store.Devices()
+	if err := r.store.DeleteAllDevices(); err != nil {
+		r.log.Error("phones not removed from disk", "err", err)
+		return false
 	}
-	return ok
+	var ids []string
+	for _, d := range devices {
+		ids = append(ids, d.ID)
+	}
+	r.end(ids)
+	return true
 }
 
 // latecomers removes a phone that was paired after the others were removed,

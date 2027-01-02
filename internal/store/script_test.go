@@ -11,47 +11,6 @@ import (
 	"deck/internal/model"
 )
 
-// Version 7 had no script keys. It becomes the current version and nothing else
-// changes.
-func TestConfigVersion7(t *testing.T) {
-	old := full(t)
-	content := withVersion(t, old, 7)
-
-	data, err := migrate([]byte(content), 7)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := generic(t, []byte(content)).(map[string]any)
-	got := generic(t, data).(map[string]any)
-	if fmt.Sprint(got["version"]) != "11" {
-		t.Fatalf("became version %v", got["version"])
-	}
-	// What later steps add.
-	want["settings"].(map[string]any)["push"] = map[string]any{"on": false}
-	want["settings"].(map[string]any)["input"] = map[string]any{"on": false}
-	delete(want, "version")
-	delete(got, "version")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the step changed more than the version:\n%s", data)
-	}
-
-	dir := t.TempDir()
-	write(t, dir, configName, content)
-	s := open(t, dir)
-	c, _ := s.Config()
-	if s.Fresh() || c.Version != 11 || !reflect.DeepEqual(c, old) || len(brokenFiles(t, dir, configName)) != 0 {
-		t.Fatalf("version %d: something else changed, or the file was taken as broken", c.Version)
-	}
-	if read(t, dir, configName) != content {
-		t.Fatal("Open rewrote config.json")
-	}
-	save(t, s, c)
-	version, err := readVersion([]byte(read(t, dir, configName)))
-	if err != nil || version != 11 || read(t, dir, configName+bakSuffix) != content {
-		t.Fatalf("saved as %v, %v", version, err)
-	}
-}
-
 // scriptKey returns a script key at slot.
 func scriptKey(id string, slot int, a model.Action) model.Key {
 	k := sized(id, slot, 1, 1)
@@ -93,7 +52,7 @@ func TestScriptKeyStored(t *testing.T) {
 		for w := 1; w <= 2; w++ {
 			for h := 1; h <= 2; h++ {
 				project := []string{"", "web"}[i%2]
-				k := scriptKey("k_s", 0, model.Action{Script: "date", Every: every, Project: project})
+				k := scriptKey("k_s", 2, model.Action{Script: "date", Every: every, Project: project})
 				k.W, k.H, k.Hold = w, h, h == 2
 				c := onePage(t, k)
 				c.Projects = model.List[model.Project]{{ID: "web", Name: "Web", Path: "/tmp/web"}}
@@ -107,14 +66,14 @@ func TestScriptKeyStored(t *testing.T) {
 		strings.Repeat("é", 10000),
 		"- ${project.path} ${nope}\n\techo \"<a & b>\"\n",
 	} {
-		c := onePage(t, scriptKey("k_s", 0, model.Action{Script: script}))
+		c := onePage(t, scriptKey("k_s", 2, model.Action{Script: script}))
 		storedScript(t, script[:4], c)
 	}
 
 	// The names in the file, and nothing of a script for a key that is none.
 	dir := t.TempDir()
 	save(t, open(t, dir), onePage(t,
-		scriptKey("k_s", 0, model.Action{Script: "date", Every: 60}), sized("k_c", 1, 1, 1)))
+		scriptKey("k_s", 2, model.Action{Script: "date", Every: 60}), sized("k_c", 3, 1, 1)))
 	var file struct {
 		Profiles []struct {
 			Pages []struct {
@@ -157,7 +116,7 @@ func TestScriptKeyRefused(t *testing.T) {
 		{"a field of a usage widget", model.Action{Script: "date", Agent: model.SourceClaude}, "agent", "Not used here"},
 		{"a field of a clipboard key", model.Action{Script: "date", Text: "x"}, "text", "Not used here"},
 	} {
-		refusedScript(t, c.name, onePage(t, scriptKey("k_s", 0, c.action)), path+c.field, c.message)
+		refusedScript(t, c.name, onePage(t, scriptKey("k_s", 2, c.action)), path+c.field, c.message)
 	}
 
 	// No other kind takes a command or an interval.
@@ -168,7 +127,7 @@ func TestScriptKeyRefused(t *testing.T) {
 			"script": {Type: typ, Script: "date"},
 			"every":  {Type: typ, Every: 60},
 		} {
-			k := sized("k_s", 0, 1, 2)
+			k := sized("k_s", 2, 1, 2)
 			k.Action = action
 			refusedScript(t, typ+" with "+field, onePage(t, k), path+field, "Not used here")
 		}
@@ -181,9 +140,9 @@ func TestScriptKeyLimit(t *testing.T) {
 	// others on a page of a second profile, after a key that is none.
 	with := func(n int) model.Config {
 		var first, second model.List[model.Key]
-		second = append(second, sized("k_clock", 23, 1, 1))
+		second = append(second, sized("k_clock", 17, 1, 1))
 		for i := range n {
-			k := scriptKey(fmt.Sprintf("k_%d", i), i%10, model.Action{Script: "date"})
+			k := scriptKey(fmt.Sprintf("k_%d", i), pinnedSlots[i%10], model.Action{Script: "date"})
 			if i < 10 {
 				first = append(first, k)
 			} else {

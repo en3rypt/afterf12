@@ -22,6 +22,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"deck/internal/auth"
 	"deck/internal/claudecli"
 	"deck/internal/model"
 	"deck/web"
@@ -40,6 +41,7 @@ var phoneAPI = []struct{ method, path, body string }{
 	{"POST", "/api/session", `{"rid":"c","sessionId":"x","op":"jump","held":false}`},
 	{"POST", "/api/run/cancel", `{"rid":"d","runId":"x"}`},
 	{"POST", "/api/unpair", `{"rid":"e"}`},
+	{"POST", "/api/outcome", `{"rid":"j","of":"a"}`},
 	{"POST", "/api/push", `{"rid":"g","endpoint":"x","p256dh":"x","auth":"x","done":false}`},
 	{"POST", "/api/push/off", `{"rid":"h"}`},
 	{"POST", "/api/push/test", `{"rid":"i"}`},
@@ -63,6 +65,9 @@ var adminAPI = []struct{ method, path string }{
 	{"POST", "/admin/usage/uninstall"},
 	{"GET", "/admin/push"}, {"POST", "/admin/push/test"},
 	{"GET", "/admin/input"}, {"POST", "/admin/input/ask"},
+	{"GET", "/admin/arrivals"},
+	{"GET", "/admin/style"}, {"POST", "/admin/style/resolve"}, {"POST", "/admin/style/export"},
+	{"POST", "/admin/style/read"},
 }
 
 // Rule 1: the LAN port serves no admin or hook route.
@@ -450,7 +455,7 @@ func (r *rig) pairWith(id string, secret []byte, body string) (int, []byte) {
 
 func (r *rig) offer() (id string, secret []byte) {
 	r.t.Helper()
-	id, encoded, _ := r.pairing.New(model.FullControl())
+	id, encoded, _ := r.pairing.New(model.FullControl(), auth.PairLife)
 	secret, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		r.t.Fatal(err)
@@ -474,6 +479,9 @@ func TestRule07(t *testing.T) {
 		if code, _ := r.pairWith(id, secret, pairBody(id, "Intruder")); code != http.StatusUnauthorized {
 			t.Errorf("second use: status %d", code)
 		}
+
+		// Its phone opens its stream, so that the pairing is kept.
+		r.phone.claims.claim(r.store.Devices()[0].ID)
 
 		id, secret = r.offer()
 		time.Sleep(2 * time.Minute)
@@ -659,6 +667,7 @@ func TestRule10(t *testing.T) {
 		{model.SessionRequest{}, "held op promptId rid sessionId"},
 		{model.CancelRequest{}, "rid runId"},
 		{model.UnpairRequest{}, "rid"},
+		{model.OutcomeRequest{}, "of rid"},
 		{model.PushRequest{}, "auth done endpoint p256dh rid"},
 	} {
 		if got := strings.Join(jsonNames(reflect.TypeOf(tt.request)), " "); got != tt.fields {
@@ -973,8 +982,8 @@ func TestRule16(t *testing.T) {
 	)
 	config, rev := r.store.Config()
 	config.Prompts[0].Text = promptText
-	for i := range config.Profiles[0].Pages[2].Keys {
-		key := &config.Profiles[0].Pages[2].Keys[i]
+	for i := range config.Profiles[0].Pages[3].Keys {
+		key := &config.Profiles[0].Pages[3].Keys[i]
 		switch key.ID {
 		case "k_clip":
 			key.Action.Text = clipText
@@ -994,7 +1003,7 @@ func TestRule16(t *testing.T) {
 	code := r.tokens.NewCode()
 	w := serve(r.admin, adminRequest("POST", "/admin/login", `{"code":"`+code+`"}`))
 	token := decode[model.LoginResponse](t, w).Token
-	offered := r.editor("POST", "/admin/pair", "")
+	offered := r.editor("POST", "/admin/pair", `{"may":["keys","macros","approve","sessions"]}`)
 	wantOK(t, offered)
 	offer := decode[model.PairOffer](t, offered)
 	_, fragment, _ := strings.Cut(offer.URL, "#p=")

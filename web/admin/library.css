@@ -1,0 +1,37 @@
+/* The library of the Deck view: what can be added, and the search. */
+
+.l-shelf > header .right { align-items: center; gap: var(--s2); }
+
+/* "/" goes to the search. While it holds text, its "Clear" stands there. */
+.l-slash { position: absolute; top: 7px; right: var(--s2); pointer-events: none; }
+.search[data-esc] > .l-slash { display: none; }
+
+/* What Enter takes from the search field */
+.l-shelf:has(.search input:focus) [data-first] { background: var(--e-raise-2); }
+
+/* A name over what it is or where it is */
+.l-two > * { display: block; overflow: hidden; text-overflow: ellipsis; }
+.l-two > small { font: var(--e-t-s); color: var(--e-ink-3); }
+.l-key > * { pointer-events: none; }
+/* Where a key is may take a second line. */
+.l-key .l-two > small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+/* The command that was hit takes up to three, and is not cut with dots: "and more" then says that there is more. */
+.l-key .l-two > .l-cmd { display: block; max-height: 3lh; text-overflow: clip; -webkit-line-clamp: none; }
+.l-key .l-two > .l-more { display: block; }
+.l-key .l-two > [hidden] { display: none; }
+/* In line with the names above it */
+.l-all { padding-left: calc(var(--s2) + 30px); color: var(--e-ink-3); }
+
+/* The foot: how to add, in the page and in the drawer, and the keys of a search */
+.l-how-drawer { display: none; }
+.p-list[data-open] .l-how-drawer { display: block; }
+.p-list[data-open] .l-how { display: none; }
+.l-keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); font: var(--e-t-s); color: var(--e-ink-3); }
+.l-keys .kbd { margin-right: 2px; }
+
+/* Read out, not seen */
+.l-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* An app's own picture has no ground of its own behind it, also in the results of a search. */
+.l-shelf .glyph img { width: 20px; height: 20px; }
+.l-shelf .glyph:has(img) { background: none; }

@@ -97,6 +97,23 @@ func (s *Store) SetCertificate(c Certificate) error {
 	c = c.clone()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setCertificate(c)
+}
+
+// SwitchToCertificate writes c as SetCertificate does, and removes the phones
+// with it: both are done, or neither. It returns the IDs of the phones that are
+// gone, and ErrPhonesLost if only they could not be kept.
+func (s *Store) SwitchToCertificate(c Certificate) (gone []string, err error) {
+	// Before anything is written.
+	if !c.usable() {
+		return nil, errUnusable
+	}
+	c = c.clone()
+	return s.withoutPhones(func() error { return s.setCertificate(c) })
+}
+
+// setCertificate writes c, which is usable and the store's own. s.mu is held.
+func (s *Store) setCertificate(c Certificate) error {
 	if err := writeJSON(s.dir, certificateName, certificateFile{certificateVersion, c}, false); err != nil {
 		return err
 	}
@@ -109,6 +126,17 @@ func (s *Store) SetCertificate(c Certificate) error {
 func (s *Store) DeleteCertificate() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.deleteCertificate()
+}
+
+// SwitchFromCertificate removes the certificate as DeleteCertificate does, and
+// the phones with it, as SwitchToCertificate does.
+func (s *Store) SwitchFromCertificate() (gone []string, err error) {
+	return s.withoutPhones(s.deleteCertificate)
+}
+
+// deleteCertificate is DeleteCertificate with s.mu held.
+func (s *Store) deleteCertificate() error {
 	err := os.Remove(filepath.Join(s.dir, certificateName))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

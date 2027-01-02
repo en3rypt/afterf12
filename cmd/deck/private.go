@@ -28,6 +28,13 @@ const (
 	stateWorking = "working"
 )
 
+// Why the connection is broken, beside missing, stopped and nohttps.
+const (
+	causeRenamed = "renamed" // this computer has another name than the phones know
+	causeRule    = "rule"    // the rule isn't there
+	causeOther   = "other"   // the port has another rule, or the rules can't be read
+)
+
 // Time limits of the private connection. Tests shorten them.
 var (
 	changeLimit  = 60 * time.Second // a whole change
@@ -283,13 +290,9 @@ func (p *privateConn) state(ctx context.Context, ts tailscaleCLI) (model.Private
 	view := model.PrivateView{On: on, Command: tailnet.Command(port)}
 
 	if on {
-		view.State, view.Address = stateBroken, address(stored)
-		if ts != nil {
-			info, err := ts.Info(ctx)
-			if err == nil && usable(info) && strings.EqualFold(info.Name, stored) &&
-				ruleIs(ctx, ts, stored, port, tailnet.RuleOurs) {
-				view.State = stateOn
-			}
+		view.State, view.Address = stateOn, address(stored)
+		if view.Cause, view.Name = broken(ctx, ts, stored, port); view.Cause != "" {
+			view.State = stateBroken
 		}
 		return view, ""
 	}
@@ -319,6 +322,31 @@ func (p *privateConn) state(ctx context.Context, ts tailscaleCLI) (model.Private
 	return view, info.Name
 }
 
+// broken says why the connection that is on under the name stored does not work,
+// or "" if it does. name is the new name of a computer that was renamed, which is
+// shown and never logged.
+func broken(ctx context.Context, ts tailscaleCLI, stored string, port int) (cause, name string) {
+	if ts == nil {
+		return stateMissing, ""
+	}
+	info, err := ts.Info(ctx)
+	switch {
+	case err != nil || !info.Running:
+		return stateStopped, ""
+	case !usable(info):
+		return stateNoHTTPS, ""
+	case !strings.EqualFold(info.Name, stored):
+		return causeRenamed, info.Name
+	}
+	switch rule, err := ts.Rule(ctx, stored, port); {
+	case err == nil && rule == tailnet.RuleOurs:
+		return "", ""
+	case err == nil && rule == tailnet.RuleNone:
+		return causeRule, ""
+	}
+	return causeOther, ""
+}
+
 // turnOn makes the connection private. The rule is recorded before it is set. If
 // a step before the choice is stored fails, the rule is removed again and the
 // connection stays as it was.
@@ -338,12 +366,8 @@ func (p *privateConn) turnOn(ctx context.Context, ts tailscaleCLI) string {
 	if !p.addRule(ctx, ts, name, port) {
 		return p.undo(ts, msgUnavailable)
 	}
-	if !p.removal().all() {
-		return p.undo(ts, msgFailed)
-	}
-	if err := p.store.SetPrivate(true, name); err != nil {
-		p.log.Error("private connection not saved", "err", err)
-		return p.undo(ts, msgFailed)
+	if message := p.removal().switched(p.store.SwitchToPrivate(name)); message != "" {
+		return p.undo(ts, message)
 	}
 	message := p.switchTo(name)
 	p.log.Info("private connection on")
@@ -385,12 +409,8 @@ func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string
 	}
 	message := ""
 	if renamed {
-		if !p.removal().all() {
-			return p.undo(ts, msgFailed)
-		}
-		if err := p.store.SetPrivate(true, info.Name); err != nil {
-			p.log.Error("private connection not saved", "err", err)
-			return p.undo(ts, msgFailed)
+		if message := p.removal().switched(p.store.SwitchToPrivate(info.Name)); message != "" {
+			return p.undo(ts, message)
 		}
 		message = p.switchTo(info.Name)
 	}
@@ -399,16 +419,12 @@ func (p *privateConn) repair(ctx context.Context, ts tailscaleCLI, stored string
 }
 
 // turnOff goes back to Wi-Fi, or to the own certificate if there is one. The
-// phones are removed on disk first; if that fails, the connection stays private.
-// The port is opened to the network only when the next code is shown, and with a
-// certificate not at all.
+// phones go with the switch, on disk first; if it can't be saved, they stay as
+// they were and the connection stays private. The port is opened to the network
+// only when the next code is shown, and with a certificate not at all.
 func (p *privateConn) turnOff(ctx context.Context, ts tailscaleCLI) string {
-	if !p.removal().all() {
-		return msgFailed
-	}
-	if err := p.store.SetPrivate(false, ""); err != nil {
-		p.log.Error("private connection not saved", "err", err)
-		return msgFailed
+	if message := p.removal().switched(p.store.SwitchFromPrivate()); message != "" {
+		return message
 	}
 	_, certified, _ := p.store.Certificate()
 	p.phone.leavePrivate(certified)

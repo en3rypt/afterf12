@@ -1,19 +1,21 @@
 package actions
 
 import (
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"deck/internal/model"
+	"deck/internal/style"
 )
 
 // BuildLayout returns what the phone shows of a configuration, the keys of each
-// page in the order of their slots and with their places upright and sideways. A
-// switched-off key says so, and a switched-off prompt is not listed. icon
-// returns the address of an app's icon, or "" if there is none. Nothing that a
-// key would run, open or copy goes into the result.
+// page in the order of their slots and with their places sideways and upright. A
+// switched-off key says so, as an unfinished one does, and a switched-off prompt
+// is not listed. icon returns the address of an app's icon, or "" if there is
+// none. Nothing that a key would run, open or copy goes into the result.
 func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.Layout {
 	macros := map[string]model.Macro{}
 	for _, m := range c.Macros {
@@ -23,31 +25,54 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 	for _, p := range c.Projects {
 		projects[p.ID] = p.Name
 	}
-	layout := model.Layout{Rev: rev, FollowApp: c.Settings.FollowApp, Look: c.Settings.Look}
+	layout := model.Layout{Rev: rev, FollowApp: c.Settings.FollowApp, Look: lookView(c), Clock: c.Settings.Clock}
+	// Keys that would start the same session are listed once.
+	prepared := map[model.Action]bool{}
 	for _, profile := range c.Profiles {
 		view := model.ProfileView{ID: profile.ID, Name: profile.Name, Apps: slices.Clone(profile.Apps)}
 		for _, page := range profile.Pages {
 			pageView := model.PageView{ID: page.ID, Name: page.Name, Kind: page.Kind}
 			keys := slices.Clone(page.Keys)
 			slices.SortStableFunc(keys, func(a, b model.Key) int { return a.Slot - b.Slot })
-			side := sideways(keys)
+			var up []int
+			if page.Kind != model.PageSessions { // which fills itself
+				sizes := make([]model.Size, len(keys))
+				for i, key := range keys {
+					sizes[i] = model.Size{W: key.W, H: key.H}
+				}
+				up, pageView.Rows = model.Upright(sizes)
+			}
 			for i, key := range keys {
 				// An unknown type gets none; a press of it is refused all the same.
 				need, _ := model.NeedOf(key.Action.Type)
-				pageView.Keys = append(pageView.Keys, model.KeyView{
-					ID:    key.ID,
-					Slot:  key.Slot,
-					Side:  side[i],
-					W:     key.W,
-					H:     key.H,
-					Label: key.Label,
-					Icon:  iconView(key, macros, icon),
-					Kind:  key.Action.Type,
-					Ref:   ref(key.Action, projects),
-					Hold:  key.Hold,
-					Need:  need,
-					Off:   switchedOff(c, key),
-				})
+				shown := model.KeyView{
+					ID:     key.ID,
+					Slot:   key.Slot,
+					W:      key.W,
+					H:      key.H,
+					Label:  key.Label,
+					Icon:   iconView(key, macros, icon),
+					Colour: key.Colour,
+					Kind:   key.Action.Type,
+					Ref:    ref(key.Action, projects),
+					Hold:   key.Hold,
+					Need:   need,
+					Off:    switchedOff(c, key),
+					Draft:  key.Draft,
+				}
+				if up != nil {
+					shown.Up = up[i]
+				}
+				pageView.Keys = append(pageView.Keys, shown)
+				act := key.Action
+				same := model.Action{Project: act.Project, Mode: act.Mode, Prompt: act.Prompt}
+				if act.Type == model.ActClaudeNew && !shown.Off && !prepared[same] {
+					prepared[same] = true
+					layout.Starts = append(layout.Starts, model.StartView{
+						Key: key.ID, Name: key.Label, Project: projects[act.Project],
+						Mode: act.Mode, Prompt: act.Prompt != "",
+					})
+				}
 			}
 			view.Pages = append(view.Pages, pageView)
 		}
@@ -61,74 +86,22 @@ func BuildLayout(c model.Config, rev int, icon func(appID string) string) model.
 	return layout
 }
 
-// The grid of a page with the phone held sideways. Upright it is 4 wide and 6
-// high.
-const (
-	sideColumns = 6
-	sideRows    = model.SlotsPerPage / sideColumns
-)
-
-// sideways returns the top left cell of each key in the sideways grid of 6 by 4.
-// keys are in the order of their slots.
-func sideways(keys []model.Key) []int {
-	order := make([]int, len(keys))
-	for i := range order {
-		order[i] = i
+// lookView says what the deck wears. A look that can't be drawn is not worn: the
+// phones get Tide, and one line in the log says so, without the name of a style.
+func lookView(c model.Config) model.LookView {
+	view := model.LookView{Theme: c.Settings.Look.Theme}
+	if _, made := style.Made(c); !made {
+		return view
 	}
-	if side, ok := firstFit(keys, order); ok {
-		return side
+	look, ok := style.Worn(c)
+	if !ok {
+		slog.Error("the style can't be drawn")
+		view.Theme = model.ThemeTide
+		return view
 	}
-	// Large keys first: 2×2, then 1×2, then 2×1, then 1×1 (width × height), each
-	// in the order of their slots. That places the keys of every valid page.
-	slices.SortStableFunc(order, func(a, b int) int { return sizeRank(keys[a]) - sizeRank(keys[b]) })
-	if side, ok := firstFit(keys, order); ok {
-		return side
-	}
-	side := make([]int, len(keys)) // not reached with a valid page
-	for i, key := range keys {
-		side[i] = key.Slot
-	}
-	return side
-}
-
-func sizeRank(key model.Key) int { return 2*(model.MaxSpan-key.H) + (model.MaxSpan - key.W) }
-
-// firstFit gives the keys, taken in order, the first cell each, row by row,
-// where all their cells are inside the sideways grid and free. ok is false if a
-// key finds none.
-func firstFit(keys []model.Key, order []int) (side []int, ok bool) {
-	var taken [sideColumns * sideRows]bool
-	// free reports whether key can have its top left corner in cell.
-	free := func(key model.Key, cell int) bool {
-		if cell%sideColumns+key.W > sideColumns || cell/sideColumns+key.H > sideRows {
-			return false
-		}
-		for y := range key.H {
-			for x := range key.W {
-				if taken[cell+y*sideColumns+x] {
-					return false
-				}
-			}
-		}
-		return true
-	}
-	side = make([]int, len(keys))
-	for _, i := range order {
-		key, cell := keys[i], 0
-		for cell < len(taken) && !free(key, cell) {
-			cell++
-		}
-		if cell == len(taken) {
-			return nil, false
-		}
-		for y := range key.H {
-			for x := range key.W {
-				taken[cell+y*sideColumns+x] = true
-			}
-		}
-		side[i] = cell
-	}
-	return side, true
+	view.Theme = model.ThemeMade
+	view.Sheet, view.Light, view.Mark, view.Hold = look.ID(), look.Light, look.Mark, look.Hold
+	return view
 }
 
 // ref is the one thing about an action that the phone may know. projects are the

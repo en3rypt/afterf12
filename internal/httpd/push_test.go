@@ -70,7 +70,7 @@ func (f *fakePush) changes() int {
 	return f.changed
 }
 
-const workerText = "// the worker of the test\n"
+const workerText = "self.name = \"the worker of the test\";\n"
 
 // withPush gives the servers f and a worker of the test's own.
 func withPush(f *fakePush) setup {

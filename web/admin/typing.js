@@ -17,6 +17,39 @@ export const NAMED = [
 
 export const namedKey = (key) => NAMED.find(([name]) => name === key);
 
+// The keys with a name, as a browser calls them (KeyboardEvent.key).
+const PRESSED = {
+  Enter: 'return', Tab: 'tab', Backspace: 'delete', Delete: 'forwarddelete', Escape: 'escape',
+  ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
+  Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown',
+};
+
+// The modifiers that are held during a key press.
+export function pressedMods({ metaKey, shiftKey, altKey, ctrlKey }) {
+  const held = { cmd: metaKey, shift: shiftKey, alt: altKey, ctrl: ctrlKey };
+  return MODIFIERS.map(([name]) => name).filter((name) => held[name]);
+}
+
+// The one key of a key press, as it is stored; '' for a modifier and for a key
+// that cannot be stored.
+export function pressedKey({ key, code, altKey, shiftKey }) {
+  if (code === 'Space') return 'space';
+  // With Option or Shift the sign of a letter or a digit is another one.
+  const plain = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(code);
+  if ((altKey || shiftKey) && plain) return (plain[1] ?? plain[2]).toLowerCase();
+  if (Object.hasOwn(PRESSED, key)) return PRESSED[key];
+  if (/^F([1-9]|1[0-9]|20)$/.test(key)) return key.toLowerCase();
+  const low = key.toLowerCase();
+  return Array.from(low).length === 1 ? low : '';
+}
+
+// A shortcut as it is read out: "Command Shift P".
+export function shortcutSpoken(keys) {
+  const { mods, key } = parseKeys(keys);
+  const held = MODIFIERS.filter(([name]) => mods.includes(name)).map(([, , spoken]) => spoken);
+  return [...held, namedKey(key)?.[1] ?? upper(key)].join(' ');
+}
+
 // The modifiers a shortcut holds, and its one key, '' while there is none.
 export function parseKeys(keys = '') {
   let key = keys;

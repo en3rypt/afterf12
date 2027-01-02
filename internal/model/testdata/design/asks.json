@@ -1,0 +1,316 @@
+{
+  "asks": [
+    {"name": "agent", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command", "body": "rm -rf node_modules && npm install", "bodyKind": "command",
+      "cwd": "/Users/me/Work/web", "reason": "Reinstall dependencies", "tier": "hold", "stop": true, "why": "listed",
+      "agent": "reviewer"
+    }},
+    {"name": "one", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command", "body": "rm -rf node_modules && npm install", "bodyKind": "command",
+      "cwd": "/Users/me/Work/web", "reason": "Reinstall dependencies", "tier": "hold", "stop": true, "why": "listed"
+    }},
+    {"name": "long", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command",
+      "body": "set -euo pipefail\ncd ~/Work/web\nbranch=\"$(git branch --show-current)\"\nif [ \"$branch\" != \"main\" ]; then\n  echo \"Not on main: $branch\"\n  exit 1\nfi\nversion=\"$(node -p 'require(\"./package.json\").version')\"\nout=\"build/$version\"\nmkdir -p \"$out\"\nnpm ci\nnpm run lint\nnpm test\nnpm run build\nrm -rf \"$out/tmp\"\ncp -R dist \"$out/dist\"\ncp package.json \"$out/\"\ncp package-lock.json \"$out/\"\ncd \"$out\"\nnpm ci --omit=dev\ncd -\nfor file in robots.txt sitemap.xml; do\n  cp \"public/$file\" \"$out/dist/\"\ndone\ngit tag \"v$version\"\ngit push origin \"v$version\"\necho \"Tagged v$version\"\ndu -sh \"$out\"\nnode scripts/check-size.js \"$out/dist\"\nnode scripts/write-manifest.js \"$out/dist\"\ntest -f \"$out/dist/index.html\"\ntest -f \"$out/dist/manifest.json\"\necho \"Packing\"\ntar -czf \"$out/web.tgz\" dist\nshasum -a 256 \"$out/web.tgz\" > \"$out/SHA256\"\nfor host in web-1 web-2; do\n  scp \"$out/web.tgz\" \"$host:/srv/web/\"\n  ssh \"$host\" \"systemctl restart web\"\ndone\necho \"Deployed $version\"",
+      "bodyKind": "command", "cwd": "/Users/me/Work/web", "reason": "Deploy the release build", "tier": "hold",
+      "stop": true, "why": "listed"
+    }},
+    {"name": "one-line", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command",
+      "body": "node -e \"const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));const p=require('path');console.log(p.join(process.cwd(),'build'));\"",
+      "bodyKind": "command", "cwd": "/Users/me/Work/web", "reason": "Deploy the release build", "tier": "hold",
+      "stop": true, "why": "listed"
+    }},
+    {"name": "edit", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Edit",
+      "title": "Edit a file",
+      "body": "@ src/server.ts\n import { createServer } from \"http\";\n-const port = 3000;\n+const port = Number(process.env.PORT ?? 3000);\n createServer(app).listen(port);",
+      "bodyKind": "diff", "cwd": "/Users/me/Work/web", "tier": "tap", "stop": true, "why": "inside", "files": [""]
+    }},
+    {"name": "create", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Write",
+      "title": "Create a file",
+      "body": "@ src/limits.ts\n+export const limits = {\n+  windowMs: 60_000,\n+  max: 100,\n+  retries: false,\n+};",
+      "bodyKind": "diff", "cwd": "/Users/me/Work/web", "tier": "tap", "stop": true, "why": "inside", "files": ["new"]
+    }},
+    {"name": "replace", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Write",
+      "title": "Replace a file", "body": "@ data.json\n+{\n+  \"limits\": [100, 500],\n+  \"burst\": 20\n+}",
+      "bodyKind": "diff", "cwd": "/Users/me/Work/web", "tier": "tap", "stop": true, "why": "inside",
+      "files": ["replaced"]
+    }},
+    {"name": "notebook", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "NotebookEdit",
+      "title": "Edit a notebook",
+      "body": "@ analysis.ipynb\n cell 7\n+df = df[df[\"retries\"] == 0]\n+df.groupby(\"host\").size()",
+      "bodyKind": "diff", "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "simple", "files": [""]
+    }},
+    {"name": "many", "request": {
+      "source": "codex", "session": "web 2", "project": "web", "kind": "tool", "tool": "apply_patch",
+      "title": "Change 3 files",
+      "body": "@ src/api/limits.ts (new)\n+export const limits = {\n+  windowMs: 60_000,\n+  max: 100,\n+  retries: false,\n+};\n@ src/web/limits.ts\n import { createServer } from \"http\";\n-const port = 3000;\n+const port = Number(process.env.PORT ?? 3000);\n+const max = 100;\n createServer(app).listen(port);\n@ src/old-limits.ts (deleted)\n-export const LIMIT = 100;\n-export const WINDOW = 60;",
+      "bodyKind": "diff", "cwd": "/Users/me/Work/web", "tier": "hold", "why": "codex",
+      "files": ["new", "", "deleted"]
+    }},
+    {"name": "nine", "request": {
+      "source": "codex", "session": "web 2", "project": "web", "kind": "tool", "tool": "apply_patch",
+      "title": "Change 9 files",
+      "body": "@ src/api/limits.ts (new)\n+export const limits = {\n+  windowMs: 60_000,\n+  max: 100,\n+  retries: false,\n+};\n@ src/web/limits.ts\n import { createServer } from \"http\";\n-const port = 3000;\n+const port = Number(process.env.PORT ?? 3000);\n+const max = 100;\n createServer(app).listen(port);\n@ src/old-limits.ts (deleted)\n-export const LIMIT = 100;\n-export const WINDOW = 60;\n@ src/api/index.ts\n export * from \"./routes\";\n+export * from \"./limits\";\n@ src/web/index.ts\n export * from \"./server\";\n+export * from \"./limits\";\n@ test/limits.test.ts (new)\n+import { limits } from \"../src/api/limits\";\n+test(\"max is 100\", () => {\n+  expect(limits.max).toBe(100);\n+});\n@ docs/limits.md (new)\n+# Limits\n+100 requests a minute for each key.\n@ package.json\n \"name\": \"web\",\n-\"version\": \"1.4.0\",\n+\"version\": \"1.5.0\",\n@ src/limit.ts\n@ moved to src/limits/key.ts",
+      "bodyKind": "diff", "cwd": "/Users/me/Work/web", "tier": "hold", "why": "codex",
+      "files": ["new", "", "deleted", "", "", "new", "new", "", "", "moved"]
+    }},
+    {"name": "plan", "request": {
+      "source": "claude", "session": "Rate limits", "project": "backend", "kind": "plan", "tool": "ExitPlanMode",
+      "title": "Approve this plan",
+      "body": "# Plan: add rate limiting to the API\n## Steps\n1. Add a counter for each key, kept in memory.\n2. Refuse a request over the limit with 429.\n3. Say in a header when to try again.\n4. Do not count a retry of the same request.\n## Checks\n5. Test the limit, the header and a retry.\n6. Run the load test for one minute.\n## Afterwards\n7. Describe the limits in the documentation.\n8. Tell the teams that call the API.",
+      "bodyKind": "text", "cwd": "/Users/me/Work/backend", "tier": "tap", "stop": true, "why": "plan"
+    }},
+    {"name": "web", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "WebFetch",
+      "title": "Open a web page", "body": "https://pkg.go.dev/net/http#Client", "bodyKind": "text",
+      "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "web"
+    }},
+    {"name": "search", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "WebSearch",
+      "title": "Search the web", "body": "go http client timeout per request", "bodyKind": "text",
+      "cwd": "/Users/me/Work/web", "tier": "tap", "stop": true, "why": "search"
+    }},
+    {"name": "read", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Read",
+      "title": "Read a file", "body": "~/Work/web/src/server.ts", "bodyKind": "text",
+      "cwd": "/Users/me/Work/web", "tier": "tap", "stop": true, "why": "inside"
+    }},
+    {"name": "tool", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool",
+      "tool": "mcp__github__create_issue", "title": "Use github: create_issue",
+      "body": "{\n  \"title\": \"Login fails after the token expires\",\n  \"labels\": [\"bug\"]\n}", "bodyKind": "json",
+      "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "service"
+    }},
+    {"name": "network", "request": {
+      "source": "codex", "session": "web 2", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command with network access", "body": "npm install zod", "bodyKind": "command",
+      "cwd": "/Users/me/Work/web", "reason": "install the missing package", "tier": "hold", "why": "network"
+    }},
+    {"name": "permissions", "request": {
+      "source": "codex", "session": "web 2", "project": "web", "kind": "tool", "tool": "request_permissions",
+      "title": "Give more permissions", "body": "{\n  \"write\": [\"build/\"]\n}", "bodyKind": "json",
+      "cwd": "/Users/me/Work/web", "reason": "write to the build folder", "tier": "hold", "why": "codex"
+    }},
+    {"name": "typing", "request": {
+      "source": "codex", "session": "web 2", "project": "web", "kind": "tool", "tool": "write_stdin",
+      "title": "Type into a running command", "body": "{\n  \"session\": 3,\n  \"text\": \"y\\n\"\n}",
+      "bodyKind": "json", "cwd": "/Users/me/Work/web", "tier": "hold", "why": "codex"
+    }},
+    {"name": "sandbox", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command outside the sandbox", "body": "log show --last 5m --predicate 'process == \"web\"'",
+      "bodyKind": "command", "cwd": "/Users/me/Work/web", "reason": "Read the system log", "tier": "hold",
+      "stop": true, "why": "sandbox"
+    }},
+    {"name": "cut", "repeat": {"line": "INSERT INTO limits VALUES ({n}, 100);", "from": 1, "to": 2000}, "request": {
+      "source": "claude", "session": "Rate limits", "project": "backend", "kind": "tool", "tool": "Bash",
+      "title": "Run a command", "bodyKind": "command", "cwd": "/Users/me/Work/backend",
+      "reason": "Apply the generated migration", "tier": "hold", "truncated": true, "cut": ["body"], "stop": true
+    }},
+    {"name": "cut-reason", "request": {
+      "source": "claude", "session": "Rate limits", "project": "backend", "kind": "tool", "tool": "Bash",
+      "title": "Run a command", "body": "npm run db:migrate", "bodyKind": "command", "cwd": "/Users/me/Work/backend",
+      "reason": "The migration was generated from the schema. It adds the table limits, fills it with the values of the old table, and then ",
+      "tier": "hold", "truncated": true, "cut": ["reason"], "stop": true
+    }},
+    {"name": "cut-change", "repeat": {"line": "+INSERT INTO limits VALUES ({n}, 100);", "from": 1, "to": 1999}, "request": {
+      "source": "claude", "session": "Rate limits", "project": "backend", "kind": "tool", "tool": "Write",
+      "title": "Create a file", "body": "@ db/limits.sql", "bodyKind": "diff", "cwd": "/Users/me/Work/backend",
+      "tier": "hold", "truncated": true, "cut": ["body"], "stop": true, "files": ["new"]
+    }},
+    {"name": "hidden", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Write",
+      "title": "Create a file",
+      "body": "@ src/config\\u000A.ts\n+export const attachment =\n+  \"notes\\u202Etxt.exe\";", "bodyKind": "diff",
+      "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "hidden", "files": ["new"],
+      "hidden": {"body": [12, 58]}
+    }},
+    {"name": "raw", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Edit",
+      "title": "Edit a file",
+      "body": "{\n  \"file_path\": \"src/server.ts\",\n  \"edits\": [{ \"mode\": \"smart\" }],\n  \"dry_run\": false\n}",
+      "bodyKind": "json", "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "unknown", "raw": true
+    }},
+    {"name": "question", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "tap",
+      "stop": true,
+      "questions": [
+        {"question": "Which framework?", "header": "Framework", "options": [
+          {"label": "React", "description": "Component library"},
+          {"label": "Vue", "description": "Progressive framework"},
+          {"label": "Svelte", "description": "Compiled components"}]},
+        {"question": "Which checks?", "header": "Checks", "multi": true, "options": [
+          {"label": "Lint"}, {"label": "Types"}, {"label": "Tests"}]}
+      ]
+    }},
+    {"name": "picked", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "tap",
+      "stop": true,
+      "questions": [
+        {"question": "Which framework?", "header": "Framework", "options": [
+          {"label": "React", "description": "Component library"},
+          {"label": "Vue", "description": "Progressive framework"},
+          {"label": "Svelte", "description": "Compiled components"}]},
+        {"question": "Which checks?", "header": "Checks", "multi": true, "options": [
+          {"label": "Lint"}, {"label": "Types"}, {"label": "Tests"}]}
+      ]
+    }},
+    {"name": "several", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "tap",
+      "stop": true,
+      "questions": [
+        {"question": "Which checks?", "header": "Checks", "multi": true, "options": [
+          {"label": "Lint"}, {"label": "Types"}, {"label": "Tests"}]}
+      ]
+    }},
+    {"name": "four", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "tap",
+      "stop": true,
+      "questions": [
+        {"question": "Which framework?", "header": "Framework", "options": [
+          {"label": "React", "description": "Component library"},
+          {"label": "Vue", "description": "Progressive framework"},
+          {"label": "Svelte", "description": "Compiled components"},
+          {"label": "None of these", "description": "Claude then asks in words"}]},
+        {"question": "Which checks?", "header": "Checks", "multi": true, "options": [
+          {"label": "Lint"}, {"label": "Types"}, {"label": "Tests"}]}
+      ]
+    }},
+    {"name": "long-question", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "tap",
+      "stop": true,
+      "questions": [
+        {"question": "Which framework?", "header": "Framework", "options": [
+          {"label": "React"}, {"label": "Vue"}, {"label": "Svelte"}, {"label": "Solid"}, {"label": "Angular"},
+          {"label": "None of these"}]}
+      ]
+    }},
+    {"name": "sentence", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "tap",
+      "stop": true,
+      "questions": [
+        {"question": "Some older clients send no idempotency key. Should the limiter treat two equal requests of such a client within one second as one?",
+          "header": "Retries", "options": [
+          {"label": "Yes, as one", "description": "Counts them once"},
+          {"label": "No, count both", "description": "Stays as it is today"},
+          {"label": "Only for payments", "description": "Everything else is counted twice"}]}
+      ]
+    }},
+    {"name": "third", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "tap",
+      "stop": true,
+      "questions": [
+        {"question": "Which framework?", "header": "Framework", "options": [
+          {"label": "React", "description": "Component library"},
+          {"label": "Vue", "description": "Progressive framework"},
+          {"label": "Svelte", "description": "Compiled components"}]},
+        {"question": "Which checks?", "header": "Checks", "multi": true, "options": [
+          {"label": "Lint"}, {"label": "Types"}, {"label": "Tests"}]},
+        {"question": "How long should a key live?", "header": "Lifetime", "options": [
+          {"label": "One minute"}, {"label": "One hour"}, {"label": "One day"}]},
+        {"question": "Some older clients send no idempotency key. Should the limiter treat two equal requests of such a client within one second as one?",
+          "header": "Retries", "options": [
+          {"label": "Yes, as one", "description": "Counts them once"},
+          {"label": "No, count both", "description": "Stays as it is today"},
+          {"label": "Only for payments", "description": "Everything else is counted twice"}]}
+      ]
+    }},
+    {"name": "lines2000", "repeat": {"line": "INSERT INTO t VALUES ({n});", "from": 1, "to": 2000}, "request": {
+      "source": "claude", "session": "Rate limits", "project": "backend", "kind": "tool", "tool": "Bash",
+      "title": "Run a command", "bodyKind": "command", "cwd": "/Users/me/Work/backend",
+      "reason": "Apply the generated migration", "tier": "hold", "stop": true, "why": "listed"
+    }},
+
+    {"name": "tap", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command", "body": "npm test", "bodyKind": "command", "cwd": "/Users/me/Work/web",
+      "reason": "Run test suite", "tier": "tap", "stop": true, "why": "harmless",
+      "always": [{"index": 0, "label": "npm test"}]
+    }},
+    {"name": "rules", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command", "body": "npm test --watch", "bodyKind": "command", "cwd": "/Users/me/Work/web",
+      "reason": "Run test suite", "tier": "hold", "stop": true, "why": "listed",
+      "always": [
+        {"index": 0, "label": "npm test --watch"},
+        {"index": 1, "label": "Read src/**"},
+        {"index": 2, "label": "file edits, and commands such as mv and cp"}]
+    }},
+    {"name": "outside", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Read",
+      "title": "Read a file", "body": "/etc/hosts", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "hold",
+      "stop": true, "why": "outside"
+    }},
+    {"name": "dotfile", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Edit",
+      "title": "Edit a file", "body": "@ .env\n-PORT=3000\n+PORT=8080", "bodyKind": "diff",
+      "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "dotfile", "files": [""]
+    }},
+    {"name": "link", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Read",
+      "title": "Read a file", "body": "/Users/me/Work/web/shared/config.json", "bodyKind": "text",
+      "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "link"
+    }},
+    {"name": "secret", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Glob",
+      "title": "Search files", "body": "{\n  \"pattern\": \"**/.env*\"\n}", "bodyKind": "json",
+      "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "secret"
+    }},
+    {"name": "unchecked", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Edit",
+      "title": "Edit a file", "body": "@ /Users/me/Work/web/src/../notes.txt\n-old\n+new", "bodyKind": "diff",
+      "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "unchecked", "files": [""]
+    }},
+    {"name": "grants", "request": {
+      "source": "claude", "session": "Rate limits", "project": "backend", "kind": "plan", "tool": "ExitPlanMode",
+      "title": "Approve this plan",
+      "body": "# Plan: add rate limiting to the API\n1. Add a counter for each key, kept in memory.\n2. Test the limit.\nAllowed with this plan:\nBash: run tests\nBash: install dependencies",
+      "bodyKind": "text", "cwd": "/Users/me/Work/backend", "tier": "hold", "stop": true, "why": "grants"
+    }},
+    {"name": "unended", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Write",
+      "title": "Create a file", "body": "@ notes.txt\n+first line\n+last line\nNo line break at the end",
+      "bodyKind": "diff", "cwd": "/Users/me/Work/web", "tier": "tap", "stop": true, "why": "inside", "files": ["new"]
+    }},
+    {"name": "cut-rule", "request": {
+      "source": "claude", "session": "API refactor", "project": "web", "kind": "tool", "tool": "Bash",
+      "title": "Run a command", "body": "npm run deploy", "bodyKind": "command", "cwd": "/Users/me/Work/web",
+      "reason": "Deploy the release build", "tier": "hold", "truncated": true, "cut": ["rule"], "stop": true
+    }},
+    {"name": "cut-question", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question", "bodyKind": "text", "cwd": "/Users/me/Work/web", "tier": "hold",
+      "truncated": true, "cut": ["question"], "stop": true,
+      "questions": [
+        {"question": "Which framework fits a project that has to", "header": "Framework", "options": [
+          {"label": "React", "description": "Component library"},
+          {"label": "Vue", "description": "Progressive framework"}]}
+      ]
+    }},
+    {"name": "raw-question", "request": {
+      "source": "claude", "session": "Pick a framework", "project": "web", "kind": "question",
+      "tool": "AskUserQuestion", "title": "Question",
+      "body": "{\n  \"questions\": [\n    {\n      \"question\": \"Which framework?\",\n      \"header\": \"Framework\",\n      \"options\": [\n        {\n          \"label\": \"React\",\n          \"preview\": \"npm create vite\"\n        },\n        {\n          \"label\": \"Vue\"\n        }\n      ]\n    }\n  ]\n}",
+      "bodyKind": "json", "cwd": "/Users/me/Work/web", "tier": "hold", "stop": true, "why": "unknown", "raw": true,
+      "questions": [
+        {"question": "Which framework?", "header": "Framework", "options": [{"label": "React"}, {"label": "Vue"}]}
+      ]
+    }}
+  ]
+}

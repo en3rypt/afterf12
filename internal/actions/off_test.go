@@ -36,7 +36,9 @@ func TestLayoutOff(t *testing.T) {
 
 	c := fixture(t)
 	// What the fixture may hold that is switched off already is taken out.
-	c.Profiles[0].Pages = slices.DeleteFunc(c.Profiles[0].Pages, func(p model.Page) bool { return p.ID == "template" })
+	for i := range c.Profiles {
+		c.Profiles[i].Pages = slices.DeleteFunc(c.Profiles[i].Pages, func(p model.Page) bool { return p.ID == "template" })
+	}
 	c.Macros = slices.DeleteFunc(c.Macros, func(m model.Macro) bool { return m.Off })
 	c.Prompts = slices.DeleteFunc(c.Prompts, func(p model.Prompt) bool { return p.Off })
 	if got := offKeys(c); len(got) != 0 {
@@ -48,7 +50,7 @@ func TestLayoutOff(t *testing.T) {
 		t.Errorf("the layout: %v, %s", err, data)
 	}
 
-	macros := &c.Profiles[0].Pages[2]
+	macros := &c.Profiles[0].Pages[slices.IndexFunc(c.Profiles[0].Pages, func(p model.Page) bool { return p.ID == "macros" })]
 	at := func(id string) *model.Key {
 		return &macros.Keys[slices.IndexFunc(macros.Keys, func(k model.Key) bool { return k.ID == id })]
 	}

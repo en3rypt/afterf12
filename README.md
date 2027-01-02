@@ -35,7 +35,7 @@ You’re halfway through a change when the **Sessions** widget shows **1 waiting
 
 ![Demo sequence: one session is waiting. Claude asks to run npm test. The phone offers Deny, Approve, or Answer at computer.](docs/images/review.png)
 
-Approve it, deny it with a reason, or take it back to the Mac. [Claude Code and Codex](docs/guide.md#claude-code-and-codex) are optional. The rest of the deck works without either.
+Approve opens once the whole request has been on your screen. Approve it, deny it with a reason, or take it back to the Mac. [Claude Code and Codex](docs/guide.md#claude-code-and-codex) are optional. The rest of the deck works without either.
 
 ### Then the meeting starts
 
@@ -48,7 +48,7 @@ Drag a key into place on the Mac. Watch it appear on your phone. Give the contro
 [![The AfterF12 layout editor next to a phone showing the matching deck and another showing a command review.](docs/images/hero.png)](docs/guide.md#make-a-deck)
 
 <p align="center">
-  <strong>19</strong> key and widget types &nbsp;·&nbsp; <strong>24</strong> slots per page &nbsp;·&nbsp; <strong>16</strong> style and theme combinations<br>
+  <strong>19</strong> key and widget types &nbsp;·&nbsp; <strong>14</strong> keys per page &nbsp;·&nbsp; <strong>6</strong> looks, and styles of your own<br>
   <sub>Images use sample data from the local demo.</sub>
 </p>
 
@@ -56,7 +56,7 @@ Drag a key into place on the Mac. Watch it appear on your phone. Give the contro
 
 - **A build monitor.** Put your Git branch, last detected test run, and GitHub checks beside a button that runs your build. [Connect GitHub →](docs/guide.md#optional-integrations)
 - **A tiny dashboard.** Show a teammate’s local time, free disk space, or today’s commit count. A script can turn its output into a label, a color, or a progress bar. [Make a live key →](docs/guide.md#put-command-output-on-a-key)
-- **A layout worth sharing.** Pick a look, export just the pages you want, and reconnect them to projects on another Mac. Imported commands start disabled. [Share a template →](docs/guide.md#share-a-layout)
+- **A layout worth sharing.** Export just the pages you want, and reconnect them to projects on another Mac. Imported commands start disabled. [Share a template →](docs/guide.md#share-a-layout)
 
 ## Try the demo
 
@@ -70,7 +70,7 @@ cd afterf12
 make mock
 ```
 
-Open the full **Admin** and **Phone** links from the terminal on the same computer, including everything after `#`. Narrow the Phone window. In Admin, drag a clock onto an empty slot in **Layout** and watch the other window. Press `Ctrl+C` to stop.
+Open the full **Admin** and **Phone** links from the terminal on the same computer, including everything after `#`. Narrow the Phone window. In Admin, drag a clock onto an empty slot in **Deck** and watch the other window. Press `Ctrl+C` to stop.
 
 ## Install
 
@@ -110,11 +110,11 @@ Open AfterF12 on your Mac and choose **Connect a phone…** from its menu bar ic
 > [!IMPORTANT]
 > The default Wi-Fi connection uses **unencrypted HTTP**. Only use it on a network you trust. For sensitive work, [choose HTTPS](docs/guide.md#choose-a-connection) before pairing. Switching modes removes existing pairings. Never expose the ports to the public internet.
 
-1. On the Mac, set **A new phone gets** to **View only** and click **Show code**.
-2. Scan the code with your phone. The deck opens in its browser.
-3. On the Mac, choose **Change… → Press keys → Save**. Tap **Quieter** on the phone to lower the volume.
+1. On the Mac, click **Show code**. A first phone starts as **Press keys**; you can choose another level beside the code.
+2. Scan the code with your phone. The deck opens in its browser. A phone without a camera can [type a code](docs/guide.md#pair-a-phone-without-a-camera) instead.
+3. Tap **Quieter** on the phone to lower the volume.
 
-[Customize your first page](docs/guide.md#make-a-deck) · [Add a Home Screen icon](docs/guide.md#save-the-deck-to-your-home-screen) · [Troubleshoot pairing](docs/guide.md#troubleshooting)
+[Customize your first page](docs/guide.md#make-a-deck) · [Answer a request](docs/guide.md#answer-a-request) · [Add a Home Screen icon](docs/guide.md#save-the-deck-to-your-home-screen) · [When something doesn’t work](docs/guide.md#when-something-doesnt-work)
 
 ## Platform support
 
@@ -132,7 +132,7 @@ The [device test log](docs/roadmap.md#real-device-checks) tracks hands-on result
 
 ## Security and privacy
 
-**Your Mac serves the deck.** A [roughly 10 MB menu bar app](docs/roadmap.md#size-limits) sends your phone a first page of about 30 KB compressed. Local control needs no cloud relay. The editor stays on the Mac. GitHub, Tailscale, and Web Push are optional and off by default.
+**Your Mac serves the deck.** A [menu bar app of 11 MB](docs/roadmap.md#sizes) sends your phone a first page of 49 KB compressed. Local control needs no cloud relay. The editor stays on the Mac. GitHub, Tailscale, and Web Push are optional and off by default.
 
 Each phone gets its own signing key and six configurable permissions. **View only** still reveals running apps and session names. Macros can run commands as your Mac user. Reading conversations and typing require HTTPS and separate permission, even with **Full control**.
 

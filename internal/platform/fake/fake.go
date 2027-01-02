@@ -44,6 +44,7 @@ type Fake struct {
 	attention   bool
 	onMenu      func(id string)
 	loginItem   bool
+	folder      string // what ChooseFolder returns
 	canInput    bool
 	inputOn     func() bool // nil: on
 	inputInfo   platform.InputInfo
@@ -594,6 +595,23 @@ func (f *Fake) KeepResponsive(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("KeepResponsive", on)
+}
+
+// SetFolder sets what ChooseFolder returns: "" as if the user gave up.
+func (f *Fake) SetFolder(path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.folder = path
+}
+
+// ChooseFolder shows no window. It returns what SetFolder was given.
+func (f *Fake) ChooseFolder(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record("ChooseFolder"); err != nil {
+		return "", err
+	}
+	return f.folder, nil
 }
 
 // LoginItem reports what SetLoginItem last set.

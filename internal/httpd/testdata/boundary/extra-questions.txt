@@ -53,6 +53,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "question",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": true
   }
@@ -73,6 +74,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "idle",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }
@@ -190,6 +192,7 @@ sessions sent: [
     "kind": "interactive",
     "status": "waiting",
     "startedAt": "NOW",
+    "since": "NOW",
     "stopping": false,
     "canStop": false
   }

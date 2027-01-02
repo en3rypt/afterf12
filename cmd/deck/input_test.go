@@ -44,11 +44,14 @@ func putKeys(config *model.Config, actions map[string]model.Action) {
 	slices.Sort(ids)
 	keys := model.List[model.Key]{}
 	for slot, id := range ids {
-		keys = append(keys, model.Key{ID: id, Slot: slot, W: 1, H: 1, Icon: model.Icon{Type: model.IconAuto},
+		keys = append(keys, model.Key{ID: id, Slot: freeSlot(slot), W: 1, H: 1, Icon: model.Icon{Type: model.IconAuto},
 			Action: actions[id]})
 	}
 	config.Profiles[0].Pages[0].Keys = keys
 }
+
+// freeSlot is the nth place of a page, counted from 0, that is not the card's.
+func freeSlot(n int) int { return []int{2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}[n] }
 
 func pressBody(t *testing.T, keyID string) string {
 	t.Helper()

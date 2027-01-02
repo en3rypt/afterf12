@@ -120,7 +120,7 @@ func (m *mock) scriptKey(id string) *scriptView {
 	if k := m.script.keys[id]; k != nil {
 		return k
 	}
-	now := time.Now()
+	now := m.now()
 	k := &scriptView{}
 	switch m.scriptStart {
 	case "empty": // nothing has run yet
@@ -194,7 +194,7 @@ func (m *mock) tapScript(id string) reply {
 			// The last good content stays.
 			k.view.Error, k.view.Running = script.Read(failedRun()).Error, false
 		default:
-			k.view = shown(printed(m.scriptStart, k.runs), time.Now())
+			k.view = shown(printed(m.scriptStart, k.runs), m.now())
 		}
 		m.publishWidgets()
 	})
@@ -237,7 +237,7 @@ func (m *mock) testScript(r *http.Request, req scriptTest) reply {
 	}
 	view := model.WidgetView(script.Read(o))
 	if view.Error == "" {
-		view.At = model.Ms(time.Now())
+		view.At = model.Ms(m.now())
 	}
 	return ok(scriptTested{View: view, ExitCode: &code, Out: o.Out, Err: o.Err})
 }

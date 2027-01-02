@@ -1,0 +1,36 @@
+/* The Settings view: cards in two columns, one below 1,200 px. */
+
+.set-columns {
+  display: grid;
+  gap: var(--s4);
+  max-width: 1120px;
+  margin: 0 auto;
+  align-items: start;
+}
+@media (min-width: 1200px) {
+  .set-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* .column centres itself, which would shrink it to its text here. */
+.set-columns > .column { max-width: none; margin: 0; }
+
+.settings > .error { max-width: 1120px; margin: 0 auto var(--s4); }
+
+/* A card that begins with a setting has that setting's own room above. */
+.settings .card > .body:has(> .opt:first-child) { padding-top: 0; }
+.settings .body > :where(:not(.opt, :first-child)) { margin-top: var(--s2); }
+.settings .ask-place:not(:has(.e-ask)) { display: none; }
+.settings .body > h3 { margin: var(--s4) 0 var(--s1); font: 500 12px/16px var(--font); color: var(--e-ink-3); }
+
+/* The card "Backup". */
+.settings .sv-buttons { flex-wrap: wrap; }
+.settings .sv-under, .settings .sv-said { display: flex; flex-direction: column; gap: var(--s2); }
+.settings .sv-under:empty, .settings .body > .error:empty { display: none; }
+/* What is read out stays in the page while empty, or it would not be heard. */
+.settings .body > :is(.sv-said, .e-said-place):empty { margin: 0; }
+/* What was done stands under the buttons, not over the page. */
+.settings .e-said-place { position: static; justify-items: start; }
+.settings .sv-ruled { border-top: 1px solid var(--e-line); }
+.settings .sv-item + .sv-item { border-top: 1px solid var(--e-line); }
+.settings .sv-item[hidden] + .sv-item { border-top: 0; }
+.settings .sv-item > .ask-place { padding: var(--s3) 0; }
+.settings .sv-item .opt > .grow > b { display: block; font-weight: 500; }

@@ -1,5 +1,7 @@
 package model
 
+import "encoding/json"
+
 // Error codes of the phone and admin APIs.
 const (
 	ErrAuth        = "auth"        // 401
@@ -13,6 +15,7 @@ const (
 	ErrLimited     = "limited"     // 429
 	ErrUnsupported = "unsupported" // 501
 	ErrFailed      = "failed"      // 500
+	ErrNewer       = "newer"       // 409, the editor's API while the settings are of a newer version
 )
 
 // PingResponse answers /ping.
@@ -105,10 +108,49 @@ type PushRequest struct {
 	Done     bool   `json:"done"`     // also when a session has finished
 }
 
+// OutcomeRequest asks what became of the request Of of the same phone, whose
+// answer it never got.
+type OutcomeRequest struct {
+	RID string `json:"rid"`
+	Of  string `json:"of"`
+}
+
+// OutcomeResponse tells it. A request that was not Known is closed: it does
+// nothing if it still arrives. With Lost, answers were forgotten before their
+// time, so nothing is known and nothing is closed.
+type OutcomeResponse struct {
+	Known  bool            `json:"known"`
+	OK     bool            `json:"ok,omitempty"`     // it was answered with success
+	Answer json.RawMessage `json:"answer,omitempty"` // the body of that answer
+	Lost   bool            `json:"lost,omitempty"`
+}
+
+// RequestState tells what became of a request, GET /api/request.
+type RequestState struct {
+	State  string `json:"state"`            // How*, without "ran"
+	Choice string `json:"choice,omitempty"` // of the asking phone's own answer
+}
+
 // ErrorResponse is the body of every API error.
 type ErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
 	Path    string `json:"path,omitempty"`
 	Now     int64  `json:"now,omitempty"`
+	Start   string `json:"start,omitempty"` // only a 401 of the editor's API
+	// Checks is what was found right in a refused template, in the order it is
+	// looked at, up to the first thing that was not.
+	Checks []bool `json:"checks,omitempty"`
+	// Cause is a word beside the message, for a page that says what helps. The
+	// editor is told why there is no code for a phone: network or port. A phone
+	// is told why it was refused: a Cause* value.
+	Cause string `json:"cause,omitempty"`
 }
+
+// Why a request of a phone is refused before anything of it is looked at.
+const (
+	CauseNetwork  = "network"  // only this network can connect
+	CauseAddress  = "address"  // not under this address
+	CauseAttempts = "attempts" // too many failures from this address
+	CauseFull     = "full"     // as many phones are connected as can be
+)

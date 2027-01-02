@@ -7,6 +7,7 @@ package httpd
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"io/fs"
 	"log"
@@ -22,6 +23,7 @@ import (
 	"deck/internal/hub"
 	"deck/internal/macro"
 	"deck/internal/platform"
+	"deck/internal/recent"
 	"deck/internal/store"
 )
 
@@ -121,8 +123,37 @@ type Deps struct {
 	RunScript func(ctx context.Context, s macro.Script) (macro.Output, error)
 	// Quit ends the program, as the menu's Quit does.
 	Quit func()
-	Log  *slog.Logger
+	// Reset makes the deck new, if rev is the current revision, and returns the
+	// new one and what could not be done, or "". nil means that it can't be.
+	Reset func(rev int) (int, string, error)
+	Log   *slog.Logger
+	// Started is when the program started. Phones are told it. The zero time
+	// means when NewPhone is called.
+	Started time.Time
+	// Recent is where what the phones and agents did lately is noted for the
+	// editor. nil means that nothing is kept.
+	Recent *recent.Log
+	// PhoneAt is the address a phone would use now, without a final slash, for
+	// the help guide to try. Unlike PhoneURL it opens nothing. It returns
+	// ErrNoNetwork, a *PortError, or ErrNotOpen if no phone is let in now. nil
+	// means that nothing is tried.
+	PhoneAt func() (string, error)
 }
+
+// ErrNotOpen is PhoneAt's error while the port is not open to phones.
+var ErrNotOpen = errors.New("httpd: the port isn't open to phones")
+
+// PortError is PhoneURL's error for a port that another program has. Message is
+// what the user is told.
+type PortError struct {
+	Message string
+	Err     error
+}
+
+func (e *PortError) Error() string { return e.Err.Error() }
+
+// Unwrap returns why the port was not opened.
+func (e *PortError) Unwrap() error { return e.Err }
 
 // NewServer returns a server for h. It has no write timeout, because streams
 // and held hooks stay open.

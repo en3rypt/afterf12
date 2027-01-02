@@ -128,12 +128,13 @@ func TestTalkStates(t *testing.T) {
 		m := flagged(t, withTalk(state))
 		view := func() model.TalkView { return m.talk.View("s_0", 0) }
 		got := view()
-		entries := map[string]int{"off": 0, "empty": 0, "long": len(longTalk()), "hostile": len(hostileTalk())}
+		entries := map[string]int{"off": 0, "empty": 0, "long": len(longTalk()), "hostile": len(hostileTalk()),
+			"fifty": 50} // as many as are kept of a session
 		if got.Kept != (state != "off") || len(got.Entries) != entries[state] {
 			t.Errorf("-talk %s: kept %v, %d entries", state, got.Kept, len(got.Entries))
 		}
 		m.trigger("7")
-		if more := view(); state != "off" && len(more.Entries) != len(got.Entries)+1 {
+		if more := view(); state != "off" && len(more.Entries) != min(len(got.Entries)+1, 50) {
 			t.Errorf("-talk %s, trigger 7: %d entries", state, len(more.Entries))
 		}
 

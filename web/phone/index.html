@@ -1,32 +1,26 @@
 <!doctype html>
-<html lang="en" data-name="%NAME%">
+<html lang="en" data-name="%NAME%" data-page="%PAGE%">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#050a0c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="%NAME%">
 <title>%NAME%</title>
-<link rel="stylesheet" href="/s/shared/tokens.css">
+<link rel="stylesheet" href="/s/shared/deck.css">
 <link rel="icon" type="image/png" href="/s/shared/icon.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/s/shared/icon.png">
-<link rel="stylesheet" href="/s/shared/keys.css">
 <link rel="stylesheet" href="/s/phone/app.css">
 <script type="module" src="/s/phone/app.js"></script>
 </head>
-<body class="wall">
+<body class="dk">
 <video class="awake" muted playsinline loop aria-hidden="true"></video>
-<main id="app" data-link="off" hidden>
-<header class="strip" data-mode="normal">
-<button class="strip-main" type="button" hidden></button>
-<span class="strip-marks"></span>
-<button class="strip-side" type="button" hidden></button>
-</header>
-<div class="pager"></div>
-<div class="marks"></div>
-</main>
+<div id="app" class="deck" hidden>
+<nav class="rail" aria-label="Pages"><button class="profile" type="button"></button><hr><div class="pages"></div><button class="set" type="button"></button></nav>
+<main><div class="status"><span class="said" role="status"></span><time></time></div><div class="pager"></div></main>
+</div>
 <div id="layers"></div>
 </body>
 </html>

@@ -14,7 +14,8 @@ import (
 )
 
 func TestGitFlags(t *testing.T) {
-	for _, value := range [][2]string{{"dirty", "ok"}, {"busy", "off"}, {"", "ok"}} {
+	// "off" is a value of -github; "on" is none.
+	for _, value := range [][2]string{{"dirty", "ok"}, {"busy", "on"}, {"", "ok"}} {
 		err := run(context.Background(), "127.0.0.1:0", "127.0.0.1:0", webDir, dataDir, "ok", "missing", "off",
 			"full", "off", withGit(value[0], value[1]))
 		if err == nil || !strings.Contains(err.Error(), "-git") {

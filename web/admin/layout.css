@@ -1,346 +1,219 @@
 /* Styles of the layout editor. */
 
-.layout {
-  display: flex;
-  gap: var(--s4);
-  height: 100%;
+/* With room three parts: what can be added, the page, and what is chosen. Under 1,370 px
+   the first is a drawer (editor.css). */
+@media (min-width: 1370px) {
+  .layout { grid-template-columns: 272px minmax(0, 1fr) 320px; }
+  .layout > .l-shelf { grid-area: 1 / 1; border-right: 1px solid var(--e-line); }
+  .layout > .stage { grid-area: 1 / 2; }
+  .layout > .l-side { grid-area: 1 / 3; border-left: 1px solid var(--e-line); }
+}
+/* Below that what is chosen is a sheet under the phone (editor.css). The stage takes the height that the phone needs,
+   at most 46% of the window. */
+@media (max-width: 1369.98px) and (min-height: 560px) {
+  .work.layout:has(> .p-side:not([hidden])) { grid-template-rows: fit-content(46vh) minmax(260px, 1fr); }
+  .layout > .stage { min-height: 0; overflow: hidden; }
+}
+@media (min-width: 901px) and (max-width: 1369.98px) {
+  .layout > .p-side > :is(header, .foot) { padding-inline: max(var(--s4), calc((100% - 880px) / 2 + var(--s4))); }
+  .layout > .p-side > .scroll { padding-inline: max(0px, calc((100% - 880px) / 2)); }
 }
 
-.layout .l-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s3);
-  min-width: 0;
-  overflow: auto;
-}
+.l-pick { display: flex; position: relative; }
+.l-profile { max-width: 200px; }
+.l-profile > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
 
-.layout :is(.l-bar, .l-tabs) {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s2);
-}
+/* A tab that is scrolled into view stays clear of the fade at the end of the tabs. */
+.l-tabs { scroll-padding-right: 24px; }
+.l-tab:focus-visible { outline-offset: -2px; }
 
-.layout .l-bar {
-  flex: none;
-}
-
-.layout .l-pick {
-  display: flex;
-  position: relative;
-}
-
-.layout .l-profile {
-  max-width: 200px;
-}
-
-.layout .l-tab {
-  display: block;
-  position: relative;
-  max-width: 160px;
-  overflow: hidden;
-  line-height: 32px;
-  text-overflow: ellipsis;
-}
-
-/* g: the page tabs stay on one row */
-.layout .l-bar { max-width: 100%; }
-.layout .l-bar:has(.l-tabs) { flex-wrap: nowrap; }
-.layout .l-tabs {
-  flex-wrap: nowrap; justify-content: safe center;
-  min-width: 0; overflow-x: auto; scrollbar-width: thin;
-  gap: 6px;
-}
-.layout .l-tab { flex: none; max-width: 120px; }
-.layout .l-tab { padding: 0 var(--s2); }
-
-/* The lamp of the current page and of the chosen symbol, and the red one of a
-   refused field. z-index keeps it above the outline of a selected key. */
-.layout :is(.l-tab, .l-symbols button)[data-on]::before,
-.layout :is(.l-tab, .l-pick, .cell)[data-bad]::before {
+/* The red lamps of a refused field */
+.l-tabs .l-tab[data-bad] { box-shadow: inset 0 -2px 0 var(--e-bad); }
+.l-pick[data-bad] { border-radius: var(--e-r); box-shadow: 0 2px 0 var(--e-bad); }
+.layout .l-cell[data-bad]::before {
   content: "";
   position: absolute;
   z-index: 1;
   top: 0;
   right: 8px;
   left: 8px;
-  height: var(--lamp);
-  background: var(--text);
+  height: 4px;
+  background: var(--e-pick-bad);
 }
 
-.layout .l-main :is(.l-tab, .l-pick, .cell)[data-bad]::before {
-  background: var(--bad);
+/* What can be added */
+.l-search { flex: none; padding-bottom: var(--s3); }
+.l-item { cursor: grab; }
+.l-item .glyph img { width: 20px; height: 20px; pointer-events: none; }
+.l-item .glyph:has(img) { background: none; }
+.l-item > * { pointer-events: none; }
+/* Nothing is dragged out of the drawer. */
+.p-list[data-open] .l-item { cursor: pointer; }
+.l-shelf .group:last-child { padding-bottom: var(--s3); }
+.layout .group > .error { padding: 0 var(--s2) var(--s2); }
+
+/* The phone takes the largest size at which it fits. Its box is as high as the phone would be at the width there is, and
+   gives way where the window is low: preview.js measures the box, so the box must not take its size from the phone.
+   18 px are the edge of the device, twice. */
+.layout .canvas { container-type: inline-size; gap: var(--s2); overflow: auto; padding: var(--s3); justify-content: safe center; }
+.layout .canvas > * { flex: none; }
+.layout .canvas > .l-fit {
+  display: flex; flex: 0 1 var(--basis); align-items: center; justify-content: center; align-self: stretch; min-width: 0;
+  min-height: var(--least);
+}
+.layout .l-fit[data-kind="side"] { --basis: min(408px, calc((100cqw - 18px) * 390 / 844 + 18px)); --least: 174px; }
+.layout .l-fit[data-kind="up"] { --basis: min(862px, calc((100cqw - 18px) * 844 / 390 + 18px)); --least: 356px; }
+.layout .l-fit[data-kind="wide"] { --basis: min(838px, calc((100cqw - 18px) * 820 / 1180 + 18px)); --least: 346px; }
+/* Under the sheet's stage the phone stays large enough to be read, and the rest scrolls. */
+@media (max-width: 1369.98px) {
+  .layout .l-fit[data-kind="side"] { --least: 232px; }
+  .layout .h-banner { padding-block: var(--s2); }
+}
+/* In a low window the line under the grid fits only with less room between. */
+@media (max-height: 647.98px), (max-width: 1369.98px) {
+  .layout .canvas { gap: 4px; padding-block: 4px; }
+}
+/* Where the whole view scrolls, the window's height still holds an upright phone or a tablet in sight. */
+@media (max-height: 559.98px) {
+  .layout .canvas > .l-fit { flex-basis: min(var(--basis), max(var(--least), calc(100vh - 100px))); }
 }
 
-/* The page of keys: 4 x 6 cells of 88 x 92 px, 6 px apart. Rows get lower in a
-   low window, down to 62 px. */
-.layout .l-board {
-  container-type: size;
-  flex: 1 1 0;
-  width: 370px;
-  min-height: 402px;
-  max-height: 582px;
+/* Over and under the phone */
+.layout .l-size-line, .layout .l-hint { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s1) var(--s4); margin: 0; font: var(--e-t-s); color: var(--e-ink-3); }
+.layout .l-size-line > .l-mono { font: var(--e-t-code); }
+.layout .l-hint[hidden], .layout .l-hint > [hidden] { display: none; }
+.layout .l-hint > span { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; text-align: center; }
+.layout .l-upright { flex-direction: column; text-wrap: balance; }
+/* The keys of the keyboard are told where there is room for all three parts. */
+@media (max-width: 1369.98px) {
+  .layout .l-keys { display: none; }
 }
-.layout .l-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 88px);
-  grid-auto-rows: calc((100cqh - 30px) / 6);
-  gap: 6px;
-}
-/* display: the line keeps its space while it is empty, unlike other .error lines */
-.layout .l-say { display: block; flex: none; min-height: 22px; }
 
-.layout .cell { container-type: size; }
-.layout .cell img {
-  width: min(48cqmin, 100cqh - 36px);
-  height: min(48cqmin, 100cqh - 36px);
+/* The places of the page: each is a button, and the key in it is the phone's own drawing. What is measured on the deck
+   is divided by the scale, --z of .device. */
+.layout .l-cell { position: relative; display: grid; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r); background: none; cursor: pointer; }
+.layout .l-cell[hidden] { display: none; }
+.layout .l-cell > * { pointer-events: none; }
+.layout .l-cell > .key { width: 100%; height: 100%; }
+.layout .l-cell > .ic { position: absolute; inset: 0; width: 28px; height: 28px; margin: auto; color: var(--ink-3); visibility: hidden; }
+.layout .l-cell:not([data-key], [aria-disabled="true"]):is(:hover, :focus-visible) > .ic { visibility: visible; }
+.layout .l-cell[aria-disabled="true"] { cursor: default; }
+.layout .l-kept { grid-area: 1 / 1 / span 2 / span 2; display: grid; min-width: 0; cursor: pointer; }
+.layout .l-kept > .key { width: 100%; height: 100%; pointer-events: none; }
+/* A page that fills itself is as high as one of keys, as on the phone. */
+.layout .l-grid[data-self] { grid-template-rows: repeat(3, var(--u)); }
+.layout .l-sessions { display: grid; place-content: center; margin: 0; padding: var(--s3); font: var(--t-m); color: var(--ink-2); text-align: center; text-wrap: balance; }
+.layout .l-readout { cursor: pointer; border-radius: var(--r); }
+.layout .l-readout > * { pointer-events: none; }
+.layout .l-readout[data-selected] { box-shadow: 0 0 0 calc(2px / var(--z)) var(--e-pick), 0 0 0 calc(6px / var(--z)) var(--e-pick-soft); }
+.layout :is(.l-cell, .l-readout):focus-visible { outline-width: calc(2px / var(--z)); outline-offset: calc(3px / var(--z)); }
+
+/* Under the phone: what letting go does, why no page can be added, and why something
+   was not done. Its room is kept, so that nothing jumps under a dragged key. */
+.layout .l-under { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 36px; max-width: 100%; text-align: center; }
+/* display: an empty line stays in the page, so that a screen reader hears what comes */
+.layout .l-say { display: block; }
+.layout .l-note { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--s4); margin: 0; font: var(--e-t-s); color: var(--e-ink-2); }
+.layout .l-note:empty { display: none; }
+.layout .l-note b { font-weight: 600; color: var(--e-ink); }
+.layout .l-note .l-name { unicode-bidi: plaintext; }
+.layout .l-esc { color: var(--e-ink-3); }
+@media (max-height: 647.98px), (max-width: 1369.98px) {
+  .layout .l-under { height: 22px; }
 }
-.layout .cell .label {
-  position: absolute; right: 3px; bottom: 7px; left: 3px; overflow: hidden;
-  font: var(--t-key); text-align: center; text-overflow: ellipsis; white-space: nowrap;
+
+/* In a narrow or low window what was done takes its own room under the phone: laid over it, it
+   would cover a key or "Look at them". */
+@media (max-width: 959.98px), (max-height: 839.98px) {
+  .layout > .stage > .e-said-place { position: static; flex: none; }
+  .layout > .stage > .e-said-place:not(:empty) { padding-bottom: var(--s2); }
 }
-/* Two lines where there is room, as on the phone */
-@container (min-height: 84px) {
-  .layout .cell .label {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-    overflow-wrap: anywhere; text-wrap: balance; white-space: normal;
+/* Lower still, the message is slimmer, and the empty line under the phone gives up its room to
+   it, so that "Look at them" stays in sight. The line stays in the page for what may come. */
+@media (max-height: 703.98px) {
+  .layout > .stage > .e-said-place .e-said { min-height: var(--e-row); padding-block: 0; }
+  .layout > .stage > .e-said-place:not(:empty) { padding-bottom: 4px; }
+  .layout > .stage:has(.e-said) > .canvas { padding-block: 0; }
+  .layout > .stage:has(.e-said) .l-under:has(> .l-note:empty):has(> .e-limit[hidden]):has(> .l-say:empty) {
+    height: 0;
+    overflow: hidden;
   }
-  .layout .cell img {
-    width: min(48cqmin, 100cqh - 50px);
-    height: min(48cqmin, 100cqh - 50px);
-  }
 }
 
-.layout .cell {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--well);
-}
+/* How many keys are chosen, for a screen reader alone */
+.l-tally { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.layout .cell[data-key] {
-  background: var(--key);
-}
+/* In the top line, after the count of unfinished keys: "Everything else is saved" stands for
+   the "Saved" at the right, which stays for a screen reader. While the right says anything
+   else, the sentence would not be true, or would be said twice. */
+.l-rest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--e-t-s); color: var(--e-ink-2); }
+.top:has(> .right > .saved > :is(.pill, .faint, .dot)) .l-rest { display: none; }
+.top:has(.l-rest:not([hidden])) .saved:has(> .ic) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.layout .cell > * {
-  pointer-events: none;
-}
+/* The chosen key: a line over its edge and a glow. One of several chosen keys has the line alone. */
+.layout .l-cell[data-selected] { z-index: 1; box-shadow: 0 0 0 calc(2px / var(--z)) var(--e-pick), 0 0 0 calc(6px / var(--z)) var(--e-pick-soft); }
+.layout .l-cell[data-many] { box-shadow: 0 0 0 calc(2px / var(--z)) var(--e-pick); }
 
-.layout .cell .art {
-  position: absolute;
-  top: 13px;
-  right: 0;
-  left: 0;
-  display: flex;
-  justify-content: center;
-}
-
-.layout .cell b {
-  font: var(--t-title);
-  line-height: 28px;
-}
-
-/* The selected key */
-.layout .cell[data-selected] {
-  outline: 2px solid var(--text);
-  outline-offset: -2px;
-}
-
-/* While something is dragged or resized, only the frame is outlined. */
-.layout[data-dragging] .cell {
-  outline: none;
-}
-
-/* Where a dragged or resized key would be, and the corner that resizes */
-.layout .l-drop {
-  z-index: 2;
-  border-radius: var(--radius);
-  outline: 2px solid var(--text);
-  outline-offset: -2px;
-  pointer-events: none;
-}
-.layout .l-drop[data-bad] { outline-color: var(--bad); }
-.layout .l-drop { border: 3px solid var(--bg); }
-.layout .l-size {
-  position: relative;
-  z-index: 3;
-  place-self: end;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: nwse-resize;
-  touch-action: none;
-}
-.layout .l-size::after {
+/* A key that is not finished, and a place where an earlier state differs, have a dashed line. A chosen draft has that
+   line alone. The phone's picture is dark in light too, where the ink of a warning is brown: the line has its own
+   colour. */
+.layout .l-cell[data-draft]::after,
+.layout .l-cell[data-differs]::after {
   content: "";
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--bg);
-  border-radius: 3px;
-  background: var(--text);
+  inset: calc(-3px / var(--z));
+  border: calc(2px / var(--z)) dashed var(--e-pick-warn);
+  border-radius: calc(var(--r) + 3px / var(--z));
+  pointer-events: none;
+}
+.layout .l-cell[data-draft][data-selected]:not([data-many]) { box-shadow: none; }
+
+/* While something is dragged or resized, only the frame is outlined. */
+.layout[data-dragging] .l-cell { box-shadow: none; }
+
+/* Where a dragged or resized key would be, and the corner that resizes */
+.layout .l-drop { z-index: 2; margin: calc(-3px / var(--z)); border: calc(2px / var(--z)) dashed var(--e-pick); border-radius: calc(var(--r) + 3px / var(--z)); pointer-events: none; }
+.layout .l-drop[data-bad] { border-color: var(--e-pick-bad); }
+.layout .l-size {
+  position: relative; z-index: 3; place-self: end; width: calc(24px / var(--z)); height: calc(24px / var(--z));
+  padding: 0; border: 0; background: none; cursor: nwse-resize; touch-action: none;
+}
+.layout .l-size[hidden] { display: none; }
+.layout .l-size::after {
+  content: ""; position: absolute; right: calc(-3px / var(--z)); bottom: calc(-3px / var(--z));
+  width: calc(10px / var(--z)); height: calc(10px / var(--z)); border: calc(2px / var(--z)) solid var(--ground);
+  border-radius: calc(3px / var(--z)); background: var(--ink);
 }
 
-/* Large keys */
-.layout .cell[data-h="2"] .art { top: 8px; bottom: 36px; align-items: center; }
-.layout .cell[data-h="2"] .label { -webkit-line-clamp: 3; }
-.layout .cell[data-w="2"][data-h="2"] img {
-  width: min(44cqmin, 100cqh - 84px);
-  height: min(44cqmin, 100cqh - 84px);
-}
-.layout .cell[data-w="2"][data-h="2"] svg { width: 44px; height: 44px; }
-.layout .cell[data-w="2"][data-h="2"] b { font-size: 32px; line-height: 44px; }
-.layout .cell[data-w="2"][data-h="2"] .label { font: var(--t-button); -webkit-line-clamp: 2; }
+/* Under the phone, while the page has a key that is not finished */
+.layout .l-drafts { max-width: 370px; margin: 0; text-align: center; text-wrap: balance; }
 
-/* Panel */
-.layout .panel {
+/* A field that lacks its value */
+.layout .sect [aria-describedby^="l-why-"] { box-shadow: inset 0 0 0 1.5px var(--e-warn-ink); }
+
+/* Looking back: the banner over the phone, what restoring does under it, and the
+   list of the page's states. */
+.layout .h-banner {
   display: flex;
-  flex-direction: column;
-  gap: var(--s4);
-}
-
-.layout .panel > * {
-  flex: none;
-}
-
-.layout .panel > .btn {
-  align-self: flex-start;
-}
-
-.layout .panel textarea {
-  resize: vertical;
-}
-
-.layout .panel h2 {
-  padding: 0 var(--s2) var(--s1);
-  color: var(--dim);
-  font: var(--t-strip);
-}
-
-.layout .l-item {
-  display: block;
-  width: 100%;
-  height: 32px;
-  padding: 0 var(--s2);
-  overflow: hidden;
-  cursor: grab;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Apps: the icon before the name */
-.layout .l-item[data-app] {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s2);
-}
-
-.layout .l-item img {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  pointer-events: none;
-}
-
-.layout .l-item span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.layout .l-symbols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 32px);
-  gap: var(--s1);
-}
-
-.layout .l-symbols button {
-  display: grid;
-  position: relative;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: var(--radius);
-  background: var(--key);
-}
-
-/* A shortcut's key: one character, or a name from the list */
-.layout .l-key { display: flex; gap: var(--s2); }
-.layout .l-key input { flex: none; width: 48px; text-align: center; }
-.layout .l-key select { flex: 1; }
-
-.layout .l-apps {
-  max-height: 320px;
-  overflow: auto;
-}
-
-.layout .l-apps span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.layout .l-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s4);
-}
-
-/* A script key: its command, and the test below it */
-.layout .panel textarea.l-command { font: var(--t-code); }
-
-.layout .l-test {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  justify-content: flex-end;
   gap: var(--s3);
-}
-
-.layout .l-test > .field { align-self: stretch; }
-
-.layout .l-test .btn[aria-disabled="true"] {
-  background: var(--well);
-  color: var(--faint);
-  cursor: default;
-}
-
-/* The key with the size it has on a phone 360 px wide, as on the Look page. */
-.layout .l-preview {
+  width: 100%;
+  max-width: 720px;
   padding: var(--s3);
-  border-radius: var(--radius);
-  color: var(--text);
+  border-radius: var(--e-r-l);
+  background: var(--e-raise);
+  box-shadow: inset 0 0 0 1px var(--e-warn-line);
 }
-
-.layout .l-preview .key { width: 79.5px; height: 92px; }
-.layout .l-preview .key[data-w="2"] { width: 165px; }
-.layout .l-preview .key[data-h="2"] { height: 190px; }
-
-/* The header's .bar must not reach the bar of a key. */
-.layout .l-preview .key .bar { padding: 0; border: 0; }
-
-.layout .l-test pre {
-  max-height: 240px;
-  margin: 0;
-  overflow: auto;
-  padding: var(--s3);
-  border-radius: var(--radius);
-  background: var(--well);
-  font: var(--t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* A switched-off key is pale, as the unavailable surface of the phone. */
-.layout .cell[data-off] { background: var(--well); color: var(--faint); }
-.layout .cell[data-off] img { opacity: 0.35; filter: grayscale(1); }
+.layout .h-banner > .ic { color: var(--e-warn-ink); }
+:where(.layout .h-banner) p { flex: 1 1 200px; min-width: 0; margin: 0; color: var(--e-ink-2); }
+.layout .h-banner b { font-weight: 600; color: var(--e-ink); unicode-bidi: plaintext; }
+.layout .h-banner .btn[aria-disabled="true"] { background: var(--e-field); color: var(--e-ink-3); cursor: default; }
+.layout .h-keeps { max-width: 560px; margin: 0; text-align: center; text-wrap: balance; font: var(--e-t-s); color: var(--e-ink-2); }
+.layout .h-list { margin: 0; padding: 0; list-style: none; }
+.layout .h-list .two > small { font: var(--e-t-tag); }
+.layout .h-list > .line > .btn { flex: none; }
 
 /* The line under the grid */
 .layout .l-off {
@@ -352,66 +225,112 @@
   gap: var(--s3);
 }
 
-/* Templates: making one and using one */
-.layout .tpl { display: flex; flex-direction: column; gap: var(--s5); }
-.layout .tpl > * + * { padding-top: var(--s4); border-top: 1px solid var(--line); }
-.layout .tpl-part { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
-.layout .tpl-part:empty { display: none; }
-.layout .tpl-part > .btn { align-self: flex-start; }
-.layout .tpl .btn[aria-disabled="true"] { background: var(--well); color: var(--faint); cursor: default; }
-.layout .tpl ul { overflow-wrap: anywhere; }
-.layout .tpl-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.layout .tpl .row { flex-wrap: wrap; }
-
-/* The panel's h3: the kinds in the list "Switched off" */
-.layout .panel h3 { padding: 0 var(--s2) var(--s1); font: var(--t-strip); }
-
-/* A file that is shown scrolls in its own box. */
-.layout .tpl-file {
-  max-height: 320px;
-  margin: 0;
-  overflow: auto;
-  padding: var(--s3);
-  border-radius: var(--radius);
-  background: var(--well);
-  font: var(--t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.layout .tpl-file { counter-reset: line; }
-.layout .tpl-file span { position: relative; display: block; padding-left: 40px; counter-increment: line; }
-.layout .tpl-file span::before {
-  content: counter(line);
-  position: absolute;
-  left: 0;
-  width: 28px;
-  color: var(--dim);
-  text-align: right;
-  white-space: nowrap; /* four digits are wider than the box, and would break */
-}
-.layout .tpl-file span[data-note] { color: var(--bad); }
-
-/* What is switched off is shown whole: nothing here scrolls by itself. */
-.layout .off-item,
-.layout .off-field,
-.layout .off-steps,
-.layout .off-steps li {
+/* The panel of what is chosen: the four sizes, each with a picture of it */
+.layout .sizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: var(--s2); }
+.layout .sizes button {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 56px;
+  padding-bottom: 6px;
+  border-radius: var(--e-r);
+  font: var(--e-t-tag);
+  color: var(--e-ink-3);
+  box-shadow: inset 0 0 0 1px var(--e-line);
 }
-.layout .off-item { gap: var(--s2); padding: var(--s3) var(--s2); }
-.layout .off-item > .btn,
-.layout .panel section > .btn { align-self: flex-start; }
-.layout .off-steps { gap: var(--s3); }
-.layout .off-steps li { gap: var(--s1); }
-.layout .off-text {
-  margin: 0;
-  padding: var(--s2);
-  border-radius: var(--radius);
-  background: var(--well);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.layout .sizes i { display: block; width: 12px; height: 12px; border-radius: 3px; background: var(--e-ink-3); }
+.layout .sizes i[data-w="2"] { width: 26px; }
+.layout .sizes i[data-h="2"] { height: 26px; }
+.layout .sizes button[aria-pressed="true"] { color: var(--e-ink); background: var(--e-raise-2); box-shadow: inset 0 0 0 1px var(--e-line-2); }
+.layout .sizes button[aria-pressed="true"] i { background: var(--e-lit); }
+
+.layout .l-symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 32px);
+  gap: var(--s1);
 }
-.layout pre.off-text { font: var(--t-code); }
+.layout .l-symbols button { display: grid; width: 32px; height: 32px; place-items: center; border-radius: var(--e-r); background: var(--e-raise); box-shadow: inset 0 0 0 1px var(--e-edge); }
+.layout .l-symbols button[data-on] { background: var(--e-press); box-shadow: inset 0 0 0 1.5px var(--e-lit-ink); }
+
+/* A shortcut's key: one character, or a name from the list */
+.layout .l-key { display: flex; gap: var(--s2); }
+.layout .l-key input { flex: none; width: 48px; text-align: center; }
+.layout .l-key select { flex: 1; }
+
+/* The padding leaves room for the line around a tick, which the list would cut. */
+.layout .l-apps {
+  max-height: 320px;
+  overflow: auto;
+  margin-inline: calc(-1 * var(--s1));
+  padding-inline: var(--s1);
+}
+
+.layout .l-apps label { cursor: pointer; }
+.layout .l-apps .l-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+.layout .l-apps .glyph img { width: 20px; height: 20px; }
+.layout .l-apps .glyph:has(img) { background: none; }
+
+/* The pages of a profile, in their order */
+.layout .l-pages .item { cursor: grab; }
+.layout .l-pages .ic { width: 14px; height: 14px; color: var(--e-ink-3); }
+
+/* The page's panel: a fact and its value, and the two ways to move */
+.layout .l-fact { justify-content: space-between; }
+.layout .l-fact > span + span { color: var(--e-ink-2); }
+.layout .l-name { unicode-bidi: plaintext; }
+.layout .l-side [data-focus="left"] .ic { transform: rotate(90deg); }
+.layout .l-side [data-focus="right"] .ic { transform: rotate(-90deg); }
+
+/* The panel of a tablet's board */
+.layout .l-readouts { display: flex; flex-direction: column; gap: var(--s3); margin: 0; padding: 0; list-style: none; font-weight: 500; }
+.layout .l-readouts small { display: block; font: var(--e-t-s); color: var(--e-ink-2); }
+.layout .l-where { justify-content: space-between; align-items: baseline; }
+.layout .l-where > span:first-child { white-space: nowrap; }
+.layout .l-where > span:last-child { color: var(--e-ink-2); text-align: right; text-wrap: balance; }
+
+/* The devices in the bar. In the narrow form the tabs have no numbers, and "History" is its picture. */
+.layout .l-devices button { width: 32px; padding: 0; }
+@media (max-width: 1369.98px) {
+  .layout .l-tabs small { display: none; }
+  .layout .l-undo .l-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* The several chosen keys */
+.layout .l-chosen .glyph img { width: 20px; height: 20px; }
+.layout .l-chosen .glyph:has(img) { background: none; }
+.layout .l-chosen .glyph svg { width: 13px; height: 13px; }
+.layout .l-chosen .glyph b { font: var(--e-t-tag); }
+
+.layout .l-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+/* A script key: its command, and the test below it */
+.layout .panel textarea.l-command { font: var(--e-t-code); }
+
+.layout .l-test {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+.layout .l-test > .field { align-self: stretch; }
+
+.layout .l-test .btn[aria-disabled="true"] {
+  background: var(--e-field);
+  color: var(--e-ink-3);
+  cursor: default;
+}
+
+.layout .l-test pre { max-height: 240px; }

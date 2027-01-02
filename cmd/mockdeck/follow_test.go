@@ -42,8 +42,11 @@ func TestFollowFlags(t *testing.T) {
 		if where, message := reasonProblem(reasons); message != "" {
 			t.Errorf("-reasons %d: %s %s", n, where, message)
 		}
-		if n == 12 && len([]rune(reasons[11].Text)) != 200 {
-			t.Errorf("the longest has %d characters", len([]rune(reasons[11].Text)))
+		// Those of the design's page of reasons, in its order.
+		if n > 0 && (reasons[0].Text != "Explain first what this does and why." ||
+			reasons[2].Text != "Don't install anything new.") ||
+			n == 12 && reasons[11].Text != "Write down what you found and stop." {
+			t.Errorf("-reasons %d: %v", n, reasons)
 		}
 	}
 	for _, wrong := range []func(*mock) error{withFollow("", 0), withFollow("yes", 0), withFollow("on", 4)} {

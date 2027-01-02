@@ -25,11 +25,15 @@ const (
 // running after it counts as started. A variable only so that a test can raise it.
 var detachWait = 300 * time.Millisecond
 
+// errSkipped is what shell returns for a command that it did not start, because
+// the port of the step was open.
+var errSkipped = errors.New("skipped")
+
 // shell runs the script of a shell step. The script is passed on exactly as
 // written: project values reach it only through the environment.
 func (e *Engine) shell(ctx context.Context, r *run, n int, s model.Step) error {
 	if s.UnlessPort > 0 && portOpen(ctx, s.UnlessPort) {
-		return nil
+		return errSkipped
 	}
 	var dir string
 	switch {
@@ -95,7 +99,7 @@ func (e *Engine) detach(ctx context.Context, r *run, n int, script, dir string) 
 	if err := os.MkdirAll(e.env.LogDir, 0o700); err != nil {
 		return err
 	}
-	path := filepath.Join(e.env.LogDir, r.view.MacroID+"-"+strconv.Itoa(n)+".log")
+	path := e.logPath(r, n)
 	log, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
@@ -129,10 +133,16 @@ func (e *Engine) detach(ctx context.Context, r *run, n int, script, dir string) 
 		}
 		return err
 	case <-time.After(detachWait):
+		r.left = n
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// logPath is the file with the output of the command that step n leaves running.
+func (e *Engine) logPath(r *run, n int) string {
+	return filepath.Join(e.env.LogDir, r.view.MacroID+"-"+strconv.Itoa(n)+".log")
 }
 
 // copyLog puts the end of a log file into the output of a run.

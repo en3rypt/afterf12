@@ -82,6 +82,8 @@ type branchKey struct{ top, name string }
 
 type branch struct {
 	asked      time.Time
+	none       bool // the last answer was that there is no pull request
+	failed     bool // the last question got no answer
 	pr         *model.PRView
 	title, url string
 	checks     []model.CheckView
@@ -187,14 +189,18 @@ func (w *Watcher) dropOldest() {
 	delete(w.sessions, id)
 }
 
-// Fill sets Repo, Test and Note of the sessions. It reads memory only.
+// Fill sets Repo, Test, Note and Missing of the sessions. It reads memory only.
 func (w *Watcher) Fill(list []model.Session) {
 	set := w.o.Settings()
 	unknown := false
 	w.mu.Lock()
 	for i := range list {
 		out := &list[i]
-		out.Repo, out.Test = nil, nil
+		out.Repo, out.Test, out.Missing = nil, nil, nil
+		var missing model.MissingView
+		if !set.Show {
+			missing.Git = model.MissingOff
+		}
 		s := w.sessions[out.ID]
 		if s == nil || !s.scanned {
 			unknown = true
@@ -209,9 +215,17 @@ func (w *Watcher) Fill(list []model.Session) {
 				if b := w.pull(r, set); b != nil {
 					pr := *b.pr
 					view.PR = &pr
+				} else {
+					missing.Pull = w.noPull(r, set)
 				}
 				out.Repo = &view
 			}
+		}
+		if out.Repo == nil && set.Show {
+			missing.Git = w.noGit(s)
+		}
+		if missing != (model.MissingView{}) {
+			out.Missing = &missing
 		}
 		out.Note = note(out.Repo, out.Test)
 	}
@@ -219,6 +233,52 @@ func (w *Watcher) Fill(list []model.Session) {
 	if unknown {
 		w.signal()
 	}
+}
+
+// noGit is why the status of the folder of s, which may be nil, is not shown
+// while the setting is on, or "" if it is. The caller holds w.mu.
+func (w *Watcher) noGit(s *session) string {
+	if s == nil || !s.scanned {
+		return model.MissingWait
+	}
+	if s.top == "" {
+		return model.MissingNone
+	}
+	switch r := w.repos[s.top]; {
+	case r == nil:
+		return model.MissingWait
+	case !r.chosen:
+		return model.MissingMany
+	case r.view == nil:
+		return model.MissingWait
+	}
+	return ""
+}
+
+// noPull is why r, which is shown, has no pull request to show. The caller holds
+// w.mu.
+func (w *Watcher) noPull(r *repo, set model.GitSettings) string {
+	switch {
+	case !set.GitHub:
+		return model.MissingOff
+	case r.branch == "": // a detached head has none
+		return model.MissingNone
+	case w.notGitHub[r.top]:
+		return model.MissingElsewhere
+	case w.ghState == "missing":
+		return model.MissingTool
+	case w.ghState == "signedout":
+		return model.MissingSignedOut
+	}
+	switch b := w.branches[branchKey{r.top, r.branch}]; {
+	case b == nil:
+		return model.MissingWait
+	case b.failed:
+		return model.MissingFailed
+	case b.none:
+		return model.MissingNone
+	}
+	return model.MissingWait
 }
 
 // shown returns the repository of s if its status is to be shown.
@@ -435,6 +495,11 @@ func (w *Watcher) scan(listed []Session) {
 	here := map[string]bool{}
 	found := map[string]*repo{}
 	var order []*repo
+	// Why each had no status until now: a changed reason is news too.
+	before := make([]string, len(listed))
+	for i, l := range listed {
+		before[i] = w.noGit(w.sessions[l.ID])
+	}
 	for i, l := range listed {
 		here[l.ID] = true
 		s := w.sessions[l.ID]
@@ -488,6 +553,11 @@ func (w *Watcher) scan(listed []Session) {
 		r.chosen = chosen
 	}
 	w.order = order[:min(len(order), maxRepos)]
+	for i, l := range listed {
+		if w.noGit(w.sessions[l.ID]) != before[i] {
+			w.changed = true
+		}
+	}
 }
 
 func (w *Watcher) hasView(top string) bool {
@@ -600,9 +670,10 @@ func (w *Watcher) ghDone(res ghResult) {
 	case ghFound:
 		res.pr.At = model.Ms(now)
 		b.pr, b.title, b.url, b.checks = &res.pr, res.title, res.url, res.checks
+		b.none, b.failed = false, false
 		w.ghState, w.ghAt = "ok", model.Ms(now)
 	case ghNone:
-		*b = branch{asked: now}
+		*b = branch{asked: now, none: true}
 		w.ghState, w.ghAt = "ok", model.Ms(now)
 	case ghNotGitHub:
 		*b = branch{asked: now}
@@ -610,6 +681,7 @@ func (w *Watcher) ghDone(res ghResult) {
 	case ghSignedOut:
 		w.signedOut, w.ghState = now.Add(signedRest), "signedout"
 	case ghFailed:
+		b.failed = true
 		w.ghState = "failed"
 	}
 }

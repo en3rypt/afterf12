@@ -20,6 +20,8 @@
       "label": "file edits, and commands such as mv and cp"
     }
   ],
+  "why": "inside",
+  "files": [""],
   "createdAt": 1798200000000,
   "expiresAt": 1798200045000
 }

@@ -1,0 +1,334 @@
+/* The Phones page: cards in a column and, at the right, the panel of the chosen
+   phone. */
+
+@media (min-width: 1370px) {
+  .phones-view { grid-template-columns: minmax(0, 1fr) 384px; }
+  .ph-side { grid-column: 2; grid-row: 1; border-left: 1px solid var(--e-line); }
+}
+
+/* The connection, and under it adding a phone. */
+.ph-pair {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+/* What is only read out is placed without room, so its card holds it: else it
+   lengthens the document, and a scroll can push the whole editor up. */
+.phones .card {
+  position: relative;
+}
+
+/* The parts of a card stand in a column. */
+.phones .card > .body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+/* The connection's texts stay readable when the card is wide. */
+.phones .connection .body > p {
+  max-width: 72ch;
+}
+
+.phones .connection .row:empty {
+  display: none;
+}
+
+.phones code {
+  font: var(--e-t-code);
+  overflow-wrap: anywhere;
+}
+
+/* Adding a phone: what stands where the picture goes, and under it the level. */
+.phones .ph-add > .body {
+  align-items: flex-start;
+}
+
+.ph-add .body > :is(.ph-scan, .ph-typed, .ph-wait, .ph-news, .ph-level, .error),
+.ph-add .body > div:has(> .e-failed) {
+  align-self: stretch;
+}
+
+/* What is there to be read out takes no room while it is empty. */
+.ph-add .ph-news:empty {
+  position: absolute;
+}
+
+.ph-add :is(.ph-typed, .ph-box, .e-failed, .seg) {
+  max-width: 560px;
+}
+
+.ph-scan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s4);
+}
+
+.ph-pic {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.ph-scan > .ph-words {
+  flex: 1 1 200px;
+}
+
+.ph-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.ph-typed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+
+.ph-typed > .ph-words {
+  align-self: stretch;
+  align-items: stretch;
+}
+
+/* The address and the letters are read and typed, so they are larger than code. */
+.phones .ph-typed .code {
+  font: 600 15px/24px var(--mono);
+}
+
+.phones .ph-typed .ph-letters {
+  font-size: 18px;
+}
+
+/* The words link, under the picture and in a note. */
+.ph-link {
+  min-height: 28px;
+  font: var(--e-t-s);
+}
+
+.note .ph-link {
+  min-height: 0;
+  font: inherit;
+}
+
+/* A code that was used, one that ran out, and the place of one that is coming. */
+.ph-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s5) var(--s4);
+  border-radius: var(--e-r-l);
+  background: var(--e-raise);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.ph-box > .ic {
+  width: 20px;
+  height: 20px;
+  color: var(--e-ink-3);
+}
+
+.ph-box.ph-joined > .ic {
+  color: var(--e-ok);
+}
+
+.ph-box > b {
+  font-weight: 600;
+}
+
+.ph-tried {
+  color: var(--e-warn-ink);
+}
+
+.ph-wait {
+  min-height: 240px;
+}
+
+.ph-level {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ph-label {
+  font: var(--e-t-s);
+  color: var(--e-ink-2);
+}
+
+.ph-level .seg button[aria-disabled="true"] {
+  opacity: .45;
+  cursor: default;
+}
+
+/* The ground behind a code is white in both versions: a camera reads it. */
+.phones img {
+  width: 216px;
+  height: 216px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--e-paper);
+}
+
+/* A paired phone: its picture, name over rights, state and an arrow to its panel. */
+.ph-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ph-row { min-height: 56px; }
+
+.ph-row > .ph-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font: var(--e-t-s);
+  color: var(--e-ink-2);
+}
+
+.ph-row > .ic {
+  color: var(--e-ink-3);
+  transform: rotate(-90deg);
+}
+
+/* Buttons that don't fit beside each other take another line. */
+.phones .row {
+  flex-wrap: wrap;
+}
+
+/* The question before phones are removed. Its place takes no room without one. */
+.phones div.ask-place {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  align-items: stretch;
+}
+
+.phones div.ask-place:not(:has(.e-ask)) {
+  display: none;
+}
+
+.phones .e-ask {
+  max-width: 72ch;
+}
+
+.phones .e-ask ul {
+  padding-left: 0;
+  list-style: none;
+}
+
+.phones .btn[data-danger][aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--e-bad-line);
+}
+
+.ph-who {
+  unicode-bidi: isolate;
+}
+
+:is(.phones, .ph-side) .e-ask {
+  overflow-wrap: anywhere;
+}
+
+/* In the panel the question takes the foot's place. What is above it gives way first; it
+   scrolls only where the window itself is too low for it. */
+.ph-side > .e-ask {
+  flex: none;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  margin: auto var(--s4) var(--s4);
+}
+
+.ph-side[data-open] > .e-ask {
+  margin-inline: max(var(--s4), calc((100% - 880px) / 2));
+}
+
+/* The panel of the chosen phone. */
+.ph-side .sect > .opt + .opt { margin-top: 0; }
+.ph-side .opt { padding: var(--s2) 0; }
+.ph-side .seg button:disabled { opacity: .45; cursor: default; }
+.ph-value { color: var(--e-ink-2); text-align: right; }
+
+/* The six rights, while no phone is chosen. */
+.ph-rights > li + li { margin-top: var(--s3); }
+.ph-rights small { display: block; }
+
+/* Notifications: the switch, what is sent, and a line for each paired phone. */
+.notify .opt {
+  padding: 0;
+}
+
+.ph-sent h3 {
+  margin: 0 0 var(--s2);
+  font: 500 12px/16px var(--font);
+  color: var(--e-ink-3);
+}
+
+.ph-sent ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-width: 800px;
+}
+
+.ph-sent li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+.ph-sent li .ic {
+  margin-top: 1px;
+  color: var(--e-ok);
+}
+
+.ph-sent > p {
+  margin-top: var(--s2);
+}
+
+/* Read out, not seen: it takes no room. */
+.ph-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* A phone: its picture, its name, how it stands, and the test. */
+.phones .ph-told > li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.6fr) 112px;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 48px;
+  padding: var(--s2) 0;
+}
+
+.ph-told b {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+/* A problem, as the program words it, can be long. */
+.ph-push {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ph-push[data-kind="todo"] { color: var(--e-warn-ink); }
+.ph-push[data-kind="bad"] { color: var(--e-bad-ink); }
+.ph-push[data-kind="off"] { color: var(--e-ink-3); }
+
+.ph-told > li > .btn {
+  justify-self: end;
+}

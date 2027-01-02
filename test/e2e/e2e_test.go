@@ -212,7 +212,7 @@ func TestMacroRun(t *testing.T) {
 	d := startDeck(t)
 	proof := filepath.Join(t.TempDir(), "proof.txt")
 	d.addPage(t,
-		[]map[string]any{key("k_e2e", 0, true, map[string]any{"type": "macro", "macro": "m_e2e"})},
+		[]map[string]any{key("k_e2e", 2, true, map[string]any{"type": "macro", "macro": "m_e2e"})},
 		[]map[string]any{
 			macro("m_e2e",
 				map[string]any{"type": "shell", "script": "echo e2e-macro-output; echo ran >> '" + proof + "'"},
@@ -361,10 +361,10 @@ func TestNoSecretsInLog(t *testing.T) {
 	)
 	d.addPage(t,
 		[]map[string]any{
-			key("k_clip", 0, false, map[string]any{"type": "clipboard", "text": clipboard}),
-			key("k_url", 1, false, map[string]any{"type": "url", "url": "https://example.invalid/" + address}),
-			key("k_gone", 2, false, map[string]any{"type": "app", "app": "com.example.missing"}),
-			key("k_fail", 3, true, map[string]any{"type": "macro", "macro": "m_fail"}),
+			key("k_clip", 2, false, map[string]any{"type": "clipboard", "text": clipboard}),
+			key("k_url", 3, false, map[string]any{"type": "url", "url": "https://example.invalid/" + address}),
+			key("k_gone", 4, false, map[string]any{"type": "app", "app": "com.example.missing"}),
+			key("k_fail", 5, true, map[string]any{"type": "macro", "macro": "m_fail"}),
 		},
 		[]map[string]any{macro("m_fail",
 			map[string]any{"type": "shell", "script": "echo " + script + "; exit 3", "onError": "continue"},

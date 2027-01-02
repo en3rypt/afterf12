@@ -284,7 +284,7 @@ func TestRule66(t *testing.T) {
 		}
 		// The place is rule 64's. Beside it there is only what was typed for the
 		// key and the name of its project.
-		want := model.KeyView{ID: key.ID, Slot: key.Slot, Side: got.Side, W: key.W, H: key.H, Label: key.Label,
+		want := model.KeyView{ID: key.ID, Slot: key.Slot, Up: got.Up, W: key.W, H: key.H, Label: key.Label,
 			Icon: model.IconView{Symbol: symbols[key.Action.Type]}, Kind: key.Action.Type, Ref: ref}
 		if got != want {
 			t.Errorf("layout: %+v, want %+v", got, want)

@@ -1,0 +1,77 @@
+/* One session: its facts at the left, what can be done with it at the right. session.js loads it; frame.css has the
+   rest. */
+
+.fr .se-one { grid-template-columns: minmax(0, 1fr) 260px; }
+.fr .se-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.fr .sheet .se-head h1 { display: flex; align-items: center; gap: var(--s2); margin: 0; }
+.fr .se-head h1 .fr-dot { width: 10px; height: 10px; }
+.fr .se-ring { background: none; border: 1.5px solid var(--d); }
+.fr .se-head h1 .se-ring { border-width: 2px; }
+.fr .se-head h1 svg { flex: none; width: 18px; height: 18px; margin: 0 -4px; }
+.fr .se-detail { min-width: 0; font: var(--t-m); font-weight: 500; color: var(--ink-2); text-align: right; }
+
+.fr .se-facts { margin: var(--s2) 0 0; }
+.fr .se-facts > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; min-height: 32px; border-top: 1px solid var(--rule); }
+.fr .se-facts dt { font: var(--t-s); color: var(--ink-3); }
+.fr .se-facts dd { min-width: 0; margin: 0; font: var(--t-m); font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }   /* never cut */
+.fr .se-facts code { font: var(--t-code); }
+.fr .se-facts svg { display: inline-block; width: 12px; height: 12px; margin-right: var(--s1); vertical-align: -1px; }
+.fr .se-facts dd :has(+ .se-more) { margin-right: var(--s3); }   /* the gap stays with what it follows: a wrapped line starts at the edge */
+.fr .se-more { display: inline-block; color: var(--ink-2); }
+
+/* The column of actions: all equally high, together as high as the panel. :where keeps the frame's own heights of a
+   button in force */
+.fr :where(.se-col) > * { flex: 1 1 0; min-height: 44px; }
+.fr:where([data-low][data-form="side"] *) .se-col > .btn { min-height: 44px; }
+/* A request, a pull request and everything else are six buttons: closer together, and scrolled where even that is too
+   much */
+.fr:where([data-form="side"] *) .se-col:has(> :nth-child(6)) { gap: 6px; overflow: hidden auto; }
+.fr:where([data-form="side"] *) .se-col:has(> :nth-child(6)) > .btn { min-height: 44px; }
+.fr:where([data-low][data-form="side"] *) .se-col:has(> :nth-child(6)) { gap: var(--s1); }   /* so that the sixth is whole on the smallest phone */
+.fr .se-col > .btn:has(small.fr-failed) { min-height: min-content; }   /* why something failed is never cut */
+.fr .se-col .fr-need small { color: var(--on-need); }
+.fr .se-col .fr-dim small { color: var(--ink-3); }
+.fr .se-col small svg { display: inline-block; width: 11px; height: 11px; margin-right: var(--s1); vertical-align: -1px; }   /* the mark of a failure, beside its words */
+.fr .se-col .se-did small { display: none; }
+.fr .se-code { font: var(--t-code); }
+.fr .fr-act .se-code { flex: none; }
+.fr .se-col .pane { justify-content: center; padding: 0 var(--s3); color: var(--ink-2); }   /* no padding above and below: it is as high as a button */
+.fr .se-col .se-look { justify-content: flex-start; padding: var(--s4); font: var(--t-m); font-weight: 500; }
+
+/* With larger text the small line can take two lines: that button gets the room, the others share the rest. Not in a
+   window so low that the page scrolls */
+@media (min-height: 290px) {
+  .fr:where([data-far] *) .se-col > .btn:has(small) { min-height: min-content; }
+}
+
+@media (orientation: landscape) and (max-width: 760px) {
+  .fr .se-one { grid-template-columns: minmax(0, 1fr) 220px; }
+}
+
+/* Upright */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-facts > div { min-height: 40px; padding: var(--s2) 0; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-facts .se-more { display: block; }
+.fr:where([data-form="up"]:not([data-flat]) *, [data-form="tall"] *) .fr-main.se-one > .sheet { flex: 1 1 0; min-height: 0; }   /* beside the buttons the facts give way, and scroll */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: 68px; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-col > .btn { padding: 0 var(--s3); }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-col small { text-wrap: balance; }
+/* Full width by what the button is, never by whether it can be used now: without a connection nothing changes its place */
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-col > :is(.fr-hold, .pane, .se-wide) { grid-column: 1 / -1; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-col:has(> .se-look) { display: flex; }
+.fr:where([data-form="up"] *, [data-form="tall"] *) .se-look { flex: none; }
+
+@media (orientation: portrait) and (max-height: 735px) {
+  .fr .se-col { grid-auto-rows: minmax(52px, auto); }
+  .fr .se-col > .btn:has(small) { padding-block: 4px; }   /* three lines of words never touch the edge of their button */
+}
+@media (orientation: portrait) and (max-height: 650px) {
+  .fr .se-col { grid-auto-rows: minmax(44px, auto); }
+  .fr .se-col small:not(.fr-bad, .se-why) { display: none; }   /* why something failed or can't be done stays */
+}
+
+/* A large window */
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-one { grid-template-columns: minmax(0, 1fr) 300px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-facts > div { grid-template-columns: 128px minmax(0, 1fr); min-height: 52px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-facts svg { width: 16px; height: 16px; vertical-align: -2px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-head h1 .fr-dot { width: 13px; height: 13px; }
+.fr:where([data-form="wide"] *, [data-form="tall"] *) .se-head h1 svg { width: 24px; height: 24px; }
