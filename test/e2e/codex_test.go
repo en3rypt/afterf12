@@ -255,7 +255,7 @@ func TestCodexApprove(t *testing.T) {
 		`@ src/old.ts (deleted)`,
 	}, "\n")
 	if item.Source != "codex" || item.SessionID != codexSession || item.Tool != "apply_patch" ||
-		item.Title != "Change files" || item.BodyKind != "diff" || item.Tier != "hold" ||
+		item.Title != "Change 3 files" || item.BodyKind != "diff" || item.Tier != "hold" ||
 		item.Stop || item.Truncated || strings.TrimSuffix(item.Body, "\n") != diff {
 		t.Fatalf("approval: %+v\nwant the diff:\n%s", item, diff)
 	}
