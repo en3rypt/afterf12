@@ -128,11 +128,14 @@ export function mount(box, tools) {
   const phoneName = el('bdi');
   const rights = el('small');
   const version = el('em', { class: 'fr-val' });
+  const thisOne = tells(mark('phone'), [phoneName, rights], el('em', {}, 'Set on the computer'));
+  thisOne.classList.add('ph-mine');
+
   const deck = reading(
     'row',
     {},
     tells(mark('computer'), [host, el('small', {}, SECURE ? 'Private, encrypted' : 'Wi-Fi, not encrypted')]),
-    tells(mark('phone'), [phoneName, rights], el('em', {}, 'Set on the computer')),
+    thisOne,
     tells(brand(), document.documentElement.dataset.name, version),
   );
 

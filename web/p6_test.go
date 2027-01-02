@@ -255,6 +255,19 @@ console.log(String(open.keep));
 	}
 }
 
+// With larger text on the smallest phone the words beside this phone's name would leave it no room: they stand under it.
+func TestPhoneNameWhole(t *testing.T) {
+	inOrder(t, "the row", readFile(t, "extra/settings.js"), "'Set on the computer'", "classList.add('ph-mine')")
+	for _, want := range []string{
+		`.fr:where([data-far][data-low][data-form="side"] *) .own .row.ph-mine { display: grid; grid-template-columns: 20px minmax(0, 1fr);`,
+		`.fr:where([data-far][data-low][data-form="side"] *) .own .row.ph-mine > :is(.what, em) { grid-column: 2; }`,
+	} {
+		if !strings.Contains(readFile(t, "extra/phone.css"), want) {
+			t.Errorf("phone.css does not have %s", want)
+		}
+	}
+}
+
 // A control that can't be used is flat, and a small line says why.
 func TestFlatSaysWhy(t *testing.T) {
 	settings, notify, profiles := readFile(t, "extra/settings.js"), readFile(t, "extra/notify.js"), readFile(t, "extra/profiles.js")
