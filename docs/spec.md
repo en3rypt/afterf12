@@ -2075,7 +2075,7 @@ export function createNet({ device, onEvent, onLink, onAuthLost })
 - 401 `auth` → `onAuthLost()`.
 
 **`pair.js`** `export async function loadDevice()` → device or `null`, painting its own screen while busy.
-1. `#d=<id>.<key>`: store, strip the fragment.
+1. `#d=<id>.<key>`: store it only where nothing is stored, strip the fragment (117.1).
 2. `#p=<pairId>.<secret>`: GET `/ping`; if `local` is set and the page is not already on it, test `http://<local>:<port>/ping` twice (1.5 s each); if both return the same `inst`, `location.replace` there with the fragment. Else pair, derive the key, store, strip.
 3. Else read `localStorage['deck.device']` = `{id, key, inst, name}`.
 
@@ -18004,7 +18004,7 @@ A request of Codex says "Codex" where these say "Claude". With two or more waiti
 | **173** | An answer, a prompt and a new session are sent only from a touch or a finished hold, while connected, for a request or a session that is still there, once. One whose outcome is not known is not offered again before it is known | `TestRule173`, `web`; scenes `answers`, `prompts`, `starts` |
 | **174** | What an agent, a repository or a person wrote gets into a page as text and nothing else | `TestRule174`, `web`; rule 77 for the conversation |
 
-`FIGURE` (the time from a tap on the card to a request with 2,000 lines, on a processor slowed 4 times).
+A request with 2,000 lines is in the page about 0.2 s after the tap on the card, on a processor slowed 4 times (2 January 2027: 179 to 226 ms in five openings at 390 x 844, in a browser on the computer).
 
 ### 114.5 What changes in earlier sections
 
@@ -18151,7 +18151,13 @@ An unpaired phone says "This phone is not paired yet", or "This phone was remove
 | 5xx | "The computer couldn't pair this phone" |
 | Any of these, on a phone that is paired | "Open the deck": the old pairing stays |
 
-The page never says whether a code ran out or was used (rule 143). "Pair again" keeps the old pairing until a new one succeeds.
+The page never says whether a code ran out or was used (rule 143). "Pair again" keeps the old pairing until a new one succeeds. A phone that pairs again ends its former pairing with that computer. The computer then lists it once.
+
+"Stop" sends nothing more that pairs. If the code had already left, the phone waits for the computer's answer, for at most 10 seconds, and then asks the computer to remove the phone it made. If that can't be done, the page says "The computer may still list this phone. Remove it there, under Phones."
+
+A phone that has not opened the deck within two minutes of its pairing is removed: its answer may never have arrived. The computer keeps these two minutes in memory only, so after a restart such a phone stays listed.
+
+The icon that an iPhone saves brings its pairing in its address (`#d=<id>.<key>`). It is stored only where no pairing is stored, so a pairing made since is kept. The address is cleared as soon as it is read.
 
 **The first minute,** once after a pairing: "Tap Quieter", "Some keys need a hold", "Requests show here" and "Make it yours" ("Turn on Sound" on an iPhone). A phone that may not answer has no third step, and a phone that may only look is told so instead. The key to tap has an outline, and the tap is a real press. "Skip" and "Got it" end it.
 
@@ -18215,14 +18221,14 @@ The first load, what comes after it by itself and what comes when it is opened a
 
 | What | Measured | Figure to watch |
 |---|---|---|
-| First load, download | FIGURE | FIGURE |
-| First load, as stored | FIGURE | FIGURE |
-| Loaded ahead, download (with everything a request needs) | FIGURE | FIGURE |
-| `web/extra` together, download | FIGURE | FIGURE |
-| The largest file of `web/extra`, download | FIGURE | FIGURE |
-| Setup page, download | FIGURE | FIGURE |
-| `web/admin`, packed | FIGURE | none |
-| Program | FIGURE | FIGURE |
+| First load, download | 48,605 bytes | 32,768 |
+| First load, as stored | 60,695 bytes | none |
+| Loaded ahead, download (with everything a request needs) | 62,662 bytes | 28,672 |
+| `web/extra` together, download | 115,857 bytes | 61,440 |
+| The largest file of `web/extra`, download | 12,247 bytes (`tiles.js`) | 8,192 |
+| Setup page, download | 5,154 bytes | 6,144 |
+| `web/admin`, packed | 247,184 bytes | none |
+| Program | 10,976,034 bytes | 10,485,760 |
 
 | Rule | Statement | Held by |
 |---|---|---|

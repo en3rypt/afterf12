@@ -29,18 +29,18 @@ This is the one place that says what AfterF12 has, what comes next, and what it 
 
 ### Sizes
 
-| What | Figure to watch | Measured | |
+| What | Figure to watch | Measured | Above it by |
 |---|---|---|---|
-| The phone's first load, download | FIGURE | FIGURE | FIGURE |
-| The phone's first load, source | FIGURE | FIGURE | FIGURE |
-| Files loaded on demand, all together, download | FIGURE | FIGURE | FIGURE |
-| One file loaded on demand, download | FIGURE | FIGURE | FIGURE |
-| What a phone loads by itself after the first load, download | FIGURE | FIGURE | FIGURE |
-| The setup page, download | FIGURE | FIGURE | FIGURE |
-| The editor, packed | none | FIGURE | |
-| The program | FIGURE | FIGURE | FIGURE |
+| The phone's first load, download | 32,768 bytes | 48,605 | 15,837 |
+| The phone's first load, source | 83,968 bytes | 178,451 | 94,483 |
+| Files loaded on demand, all together, download | 61,440 bytes | 115,857 | 54,417 |
+| The largest file loaded on demand, download | 8,192 bytes | 12,247 | 4,055 |
+| What a phone loads by itself after the first load, download | 28,672 bytes | 62,662 | 33,990 |
+| The setup page, download | 6,144 bytes | 5,154 | |
+| The editor, packed | none | 247,184 | |
+| The program | 10,485,760 bytes | 10,976,034 | 490,274 |
 
-The date of the numbers is FIGURE. A figure that is passed is not a fault and stops no build. What is loaded on demand still stays out of the first load, so that the deck appears as fast as it can.
+The numbers are from 2 January 2027. A figure that is passed is not a fault and stops no build. What is loaded on demand still stays out of the first load, so that the deck appears as fast as it can.
 
 ## Now: the next three months
 
